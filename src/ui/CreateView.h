@@ -175,6 +175,10 @@ namespace syntri
         std::function<void (int pad, const juce::File&)> onPadFileDropped;
         std::function<void()> onNewProject, onOpenProject, onSaveProject, onSaveProjectAs;
         void showPadMenu (int pad);
+        juce::AudioFormatManager* formats = nullptr;   // lo asigna la ventana principal
+        void openChopEditor (int fromPad = -1);
+        void editPadSample (int pad);
+        void loadFolderToPads (int firstPad);
         void showPadParams (int pad);
 
         void paint (juce::Graphics&) override;
@@ -202,6 +206,9 @@ namespace syntri
         ChannelRack rack;
         PianoRoll roll;
         PatternStrip patternStrip { engine, *this };
+        juce::Slider noteVar { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
+        juce::TextButton noteVarModeBtn { "TUNE" };
+        juce::Label noteVarLabel;
     public:
         void selectSequence (int index);
         void newSequence (bool cloneCurrent);
@@ -224,7 +231,7 @@ namespace syntri
         juce::TextButton playStartBtn { "PLAY START" }, playBtn { "PLAY" }, stopBtn { "STOP" }, recBtn { "REC" },
                          overdubBtn { "OVERDUB" }, eraseBtn { "ERASE" }, repeatBtn { "NOTE REPEAT" }, latchBtn { "LATCH" },
                          tapBtn { "TAP" }, metroBtn { "METRONOMO" }, loopBtn { "BUCLE" }, followBtn { "= TC" },
-                         addChannelBtn { "+ Canal" }, renderBtn { "Renderizar..." }, projectBtn { "Proyecto..." }, newSeqBtn { "+" }, quantizeBtn { "Cuantizar pista" };
+                         addChannelBtn { "+ Canal" }, chopBtn { "Chop..." }, renderBtn { "Renderizar..." }, projectBtn { "Proyecto..." }, newSeqBtn { "+" }, quantizeBtn { "Cuantizar pista" }, shuffleBtn { "SHUFFLE" };
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },

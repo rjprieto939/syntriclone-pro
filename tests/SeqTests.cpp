@@ -4,6 +4,7 @@
 #include "seq/MusicTools.h"
 #include "seq/Chords.h"
 #include "seq/NativeSynths.h"
+#include "seq/Chop.h"
 #include "seq/BeatProject.h"
 #include "seq/Synth.h"
 
@@ -583,6 +584,45 @@ int main()
         check (c2.getSequences()[0].automation.size() == 2 && c2.getSequences()[0].automation[1].param == "p:tr"
                    && std::abs (c2.channelPan[(size_t) ch].load() + 0.5f) < 1e-4f, "Proyecto: automatizacion y paneo de canal guardados");
         f.deleteFile();
+    }
+
+    // ---- Auto-chop y 16 LEVELS cromatico (Hito 15)
+    {
+        // loop sintetico: 8 golpes (ruido con decaimiento) a 120 BPM en corcheas
+        const int len = (int) (sr * 2.0);
+        AudioBuffer<float> loop (1, len);
+        loop.clear();
+        Random r (5);
+        std::vector<int> hits;
+        for (int k = 0; k < 8; ++k)
+        {
+            const int p0 = (int) (k * 0.25 * sr) + (k == 0 ? 0 : 0);
+            hits.push_back (p0);
+            for (int i = 0; i < (int) (0.2 * sr) && p0 + i < len; ++i)
+                loop.setSample (0, p0 + i, (r.nextFloat() * 2 - 1) * 0.8f * std::exp (-i / (0.03f * (float) sr)));
+        }
+        auto cuts = chop::transients (loop, sr, 0.5f);
+        int matched = 0;
+        for (int h : hits)
+            for (int c : cuts)
+                if (std::abs (c - h) < (int) (0.015 * sr)) { ++matched; break; }
+        check (matched == 8 && cuts.size() == 8, "Auto-chop por transitorios: " + String ((int) cuts.size()) + " cortes, " + String (matched) + "/8 en su golpe");
+        {
+            // un bombo (seno grave que decae) no debe partirse en varios cortes
+            AudioBuffer<float> kick (1, (int) (0.6 * sr));
+            for (int i = 0; i < kick.getNumSamples(); ++i)
+                kick.setSample (0, i, 0.9f * std::exp (-i / (0.15f * (float) sr)) * (float) std::sin (MathConstants<double>::twoPi * 55.0 * i / sr));
+            auto kc = chop::transients (kick, sr, 0.5f);
+            check (kc.size() == 1, "Auto-chop: un bombo grave = 1 corte (" + String ((int) kc.size()) + ")");
+        }
+        auto eq = chop::equal (len, 16);
+        check (eq.size() == 16 && eq[8] == len / 2, "Auto-chop en 16 partes iguales");
+        auto sl = chop::slice (loop, cuts[1], cuts[2], sr);
+        check (sl.getNumSamples() == cuts[2] - cuts[1] && std::abs (sl.getSample (0, 0)) < 1e-6f, "Corte con micro-fundido");
+        check (std::abs (chop::loopBpm (len, sr, 1) - 120.0) < 0.01, "Tempo del loop: 1 compas en 2 s = 120 BPM");
+        check (SequencerEngine::levelTune ((int) SequencerEngine::SixteenLevels::chromatic, 15) == 15
+               && SequencerEngine::levelTune ((int) SequencerEngine::SixteenLevels::chromaticLow, 0) == -12
+               && SequencerEngine::levelTune ((int) SequencerEngine::SixteenLevels::tune, 0) == -8, "16 LEVELS: afinacion y escalas cromaticas");
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

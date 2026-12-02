@@ -198,6 +198,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         });
     };
     createView->onHistoryChanged = [this] { commands.commandStatusChanged(); };
+    createView->formats = &formatManager;
     createView->clearHistory();
     createView->onNewProject = [this] {
         engine.stop();

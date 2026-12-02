@@ -5,6 +5,7 @@
 #include "seq/Chords.h"
 #include "seq/NativeSynths.h"
 #include "ui/SynthEditor.h"
+#include "ui/ChopEditor.h"
 #include "ui/ParamDialog.h"
 
 namespace syntri
@@ -139,7 +140,8 @@ void PadGrid::paint (Graphics& g)
         if (engine.sixteenLevels.load() != 0)
         {
             g.setColour (theme::meterYellow);
-            g.drawText (engine.sixteenLevels.load() == 1 ? "V" + String ((i + 1) * 8 - 1) : String (i - 8) + "st", r.reduced (6, 4), Justification::topRight);
+            const int lt = SequencerEngine::levelTune (engine.sixteenLevels.load(), i);
+            g.drawText (engine.sixteenLevels.load() == 1 ? "V" + String ((i + 1) * 8 - 1) : (lt > 0 ? "+" : "") + String (lt) + "st", r.reduced (6, 4), Justification::topRight);
         }
     }
 }
@@ -1242,6 +1244,51 @@ CreateView::CreateView (SequencerEngine& e)
 {
     addChildComponent (playlist);
     addAndMakeVisible (patternStrip);
+    addAndMakeVisible (chopBtn);
+    chopBtn.setTooltip ("Auto-chop de loops (MPC): corta un loop por golpes o en partes iguales y lo reparte en los pads");
+    chopBtn.onClick = [this] { openChopEditor(); };
+    // NOTE VARIATION (fader de la MPC 2000XL)
+    addAndMakeVisible (noteVar);
+    addAndMakeVisible (noteVarModeBtn);
+    addAndMakeVisible (noteVarLabel);
+    noteVar.setRange (0.0, 1.0, 0.0);
+    noteVar.setValue (0.5, dontSendNotification);
+    noteVar.setDoubleClickReturnValue (true, 0.5);
+    noteVar.setTooltip ("NOTE VARIATION (como la MPC 2000XL): afina los pads en vivo (+-12 st, se graba con la nota) o ajusta decay/attack/filtro del pad activo. Doble clic = centro");
+    noteVarLabel.setJustificationType (Justification::centred);
+    noteVarLabel.setFont (theme::monoFont (10.0f, true));
+    noteVarLabel.setColour (Label::textColourId, Colour (0xff7dff9a));
+    auto updateNv = [this] {
+        static const char* names[] = { "TUNE", "DECAY", "ATTCK", "FILTR" };
+        const int m = engine.noteVarMode.load();
+        noteVarModeBtn.setButtonText (names[m]);
+        const float v = (float) noteVar.getValue();
+        noteVarLabel.setText (m == 0 ? String (engine.noteVarTune()) + "st" : String (roundToInt (v * 100)) + "%", dontSendNotification);
+    };
+    noteVarModeBtn.setTooltip ("Funcion del fader NOTE VARIATION: afinacion / decay / attack / filtro");
+    noteVarModeBtn.onClick = [this, updateNv] {
+        engine.noteVarMode = (engine.noteVarMode.load() + 1) % 4;
+        if (engine.noteVarMode.load() == 0) noteVar.setValue (0.5);
+        updateNv();
+    };
+    noteVar.onValueChange = [this, updateNv] {
+        engine.noteVar = (float) noteVar.getValue();
+        const int m = engine.noteVarMode.load();
+        if (m != 0)
+        {
+            // decay / attack / filtro del pad activo (como la variacion de la MPC)
+            auto& sm = engine.getDrumSampler();
+            const int pad = engine.sixteenLevelsPad.load();
+            auto p = sm.getPad (pad);
+            const float v = (float) noteVar.getValue();
+            if (m == 1) p.decayMs = v >= 0.99f ? 0.0f : 20.0f + v * v * 3000.0f;
+            else if (m == 2) p.attackMs = v * v * 400.0f;
+            else p.cutoff = 80.0f * std::pow (250.0f, v);
+            sm.setPad (pad, p);
+        }
+        updateNv();
+    };
+    updateNv();
     for (auto* b : { &undoBtn, &redoBtn, &octDownBtn, &octUpBtn, &trDownBtn, &trUpBtn })
         addAndMakeVisible (b);
     addAndMakeVisible (octLbl);
@@ -1329,6 +1376,52 @@ CreateView::CreateView (SequencerEngine& e)
         }
     };
     quantizeBtn.onClick = [this] { engine.quantizeExisting (engine.selectedChannel.load()); edited(); };
+    addAndMakeVisible (shuffleBtn);
+    shuffleBtn.setTooltip ("NOTE SHUFFLE: aplica shuffle/swing cuantizado a la rejilla elegida (1/8 o 1/16) o baraja las notas");
+    shuffleBtn.onClick = [this] {
+        PopupMenu m, all;
+        const int ch = engine.selectedChannel.load();
+        auto apply = [this] (int amount, int track) {
+            swing.setValue (amount);                       // ajusta el swing (se ve en el LCD)
+            if (tcBox.getSelectedId() != (int) Division::q8 + 1 && tcBox.getSelectedId() != (int) Division::q16 + 1)
+                tcBox.setSelectedId ((int) Division::q16 + 1);   // el shuffle de la MPC solo actua en 1/8 y 1/16
+            engine.quantizeExisting (track);
+            edited();
+            lcd.flash ("SHUFFLE " + String (amount) + "% " + divisionName (engine.timingCorrect.division));
+        };
+        m.addSectionHeader ("Shuffle cuantizado (" + divisionName (engine.timingCorrect.division) + ") - pista actual");
+        for (int a : { 50, 54, 58, 62, 66, 71, 75 })
+        {
+            m.addItem (String (a) + " %" + (a == 50 ? "  (recto)" : a == 66 ? "  (tresillo, MPC)" : ""), [apply, a, ch] { apply (a, ch); });
+            all.addItem (String (a) + " %", [apply, a] { apply (a, -1); });
+        }
+        m.addSubMenu ("Aplicar a todas las pistas", all);
+        m.addSeparator();
+        m.addItem ("Barajar alturas de las notas (mismo ritmo)", [this, ch] {
+            engine.ensureTracks();
+            auto& notes = engine.currentSequence().tracks[(size_t) ch].notes;
+            std::vector<int> pitches;
+            for (auto& n : notes) pitches.push_back (n.note);
+            Random r;
+            for (int i = (int) pitches.size() - 1; i > 0; --i) std::swap (pitches[(size_t) i], pitches[(size_t) r.nextInt (i + 1)]);
+            for (size_t i = 0; i < notes.size(); ++i) notes[i].note = pitches[i];
+            edited();
+            lcd.flash ("NOTAS BARAJADAS");
+        });
+        m.addItem ("Barajar posiciones en la rejilla (cuantizado)", [this, ch] {
+            engine.ensureTracks();
+            auto& t = engine.currentSequence().tracks[(size_t) ch];
+            const int g = divisionTicks (engine.timingCorrect.division);
+            const int slots = (int) jmax ((int64) 1, engine.currentSequence().lengthTicks() / g);
+            Random r;
+            for (auto& n : t.notes) n.tick = (int64) r.nextInt (slots) * g;
+            t.sort();
+            engine.quantizeExisting (ch);   // aplica el swing actual
+            edited();
+            lcd.flash ("POSICIONES BARAJADAS");
+        });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&shuffleBtn));
+    };
     quantizeBtn.setTooltip ("Aplica Timing Correct (division, swing, fuerza) a las notas de la pista del canal seleccionado");
 
     const StringArray divs { "OFF", "1/4", "1/8", "1/8(3)", "1/16", "1/16(3)", "1/32", "1/32(3)" };
@@ -1384,7 +1477,8 @@ CreateView::CreateView (SequencerEngine& e)
             if (ps[i].name == cur) mapBox.setSelectedItemIndex ((int) i, dontSendNotification);
     }
     mapBox.setTooltip ("Controlador MIDI USB (Akai MPK mini: pads canal 10 desde la nota 36, mandos CC 70-77)");
-    levelsBox.addItemList ({ "16 LEVELS: OFF", "16 LEVELS: velocidad", "16 LEVELS: afinacion" }, 1);
+    levelsBox.addItemList ({ "16 LEVELS: OFF", "16 LEVELS: velocidad", "16 LEVELS: afinacion (-8..+7)",
+                            "16 LEVELS: cromatica (0..+15)", "16 LEVELS: cromatica (-12..+3)" }, 1);
     levelsBox.setSelectedItemIndex (0, dontSendNotification);
     levelsBox.onChange = [this] { engine.sixteenLevels = levelsBox.getSelectedItemIndex(); pads.repaint(); };
     countInBox.addItemList ({ "Sin cuenta", "Cuenta 1 comp.", "Cuenta 2 comp." }, 1);
@@ -1707,10 +1801,97 @@ void CreateView::showPadMenu (int pad)
     m.addSectionHeader ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name);
     m.addItem ("Cargar muestra (WAV/AIFF/FLAC/MP3)...", [this, pad] { if (onLoadPadSample) onLoadPadSample (pad); });
     m.addItem ("Parametros del pad...", [this, pad] { showPadParams (pad); });
+    m.addItem ("Editar muestra (recortar / normalizar / invertir)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] { editPadSample (pad); });
+    m.addItem ("Cortar la muestra de este pad (chop)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] { openChopEditor (pad); });
+    m.addSeparator();
+    m.addItem ("Auto-chop de un loop a los pads...", [this] { openChopEditor(); });
+    m.addItem ("Cargar una carpeta de samples desde este pad...", [this, pad] { loadFolderToPads (pad); });
     m.addItem ("Usar en 16 LEVELS", [this, pad] { engine.sixteenLevelsPad = pad; pads.repaint(); });
     m.addSeparator();
     m.addItem ("Restaurar el kit por defecto (todos los pads)", [this] { engine.getDrumSampler().loadDefaultKit(); pads.repaint(); rack.repaint(); });
     m.showMenuAsync ({});
+}
+
+void CreateView::openChopEditor (int fromPad)
+{
+    if (formats == nullptr) return;
+    auto* ed = new ChopEditor (engine, *this, *formats);
+    if (fromPad >= 0)
+    {
+        const auto p = engine.getDrumSampler().getPad (fromPad);
+        if (p.original != nullptr)
+            ed->setBuffer (*p.original, p.originalRate, p.name);
+    }
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (ed);
+    o.dialogTitle = "Auto-chop de loops (estilo MPC)";
+    o.dialogBackgroundColour = theme::background;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
+}
+
+void CreateView::editPadSample (int pad)
+{
+    const auto p = engine.getDrumSampler().getPad (pad);
+    if (p.original == nullptr) return;
+    std::vector<ParamSpec> specs {
+        ParamSpec::slider ("start", "Inicio", 0, 99, 0, "%", 0, 1),
+        ParamSpec::slider ("end", "Final", 1, 100, 100, "%", 0, 1),
+        ParamSpec::slider ("fin", "Fundido de entrada", 0, 500, 0, "ms", 50, 0),
+        ParamSpec::slider ("fout", "Fundido de salida", 0, 2000, 5, "ms", 100, 0),
+        ParamSpec::slider ("gain", "Ganancia", -24, 24, 0, "dB", 0, 1),
+        ParamSpec::check ("norm", "Normalizar a 0 dB", false),
+        ParamSpec::check ("rev", "Invertir (reverse)", false) };
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this, pad] (const ParamValues& v) {
+        const auto pp = engine.getDrumSampler().getPad (pad);
+        if (pp.original == nullptr) return;
+        const auto& src = *pp.original;
+        const int n = src.getNumSamples();
+        const int s0 = (int) (n * v.at ("start") / 100.0), s1 = jmax (s0 + 32, (int) (n * v.at ("end") / 100.0));
+        AudioBuffer<float> b (src.getNumChannels(), jmin (n, s1) - s0);
+        for (int ch = 0; ch < b.getNumChannels(); ++ch) b.copyFrom (ch, 0, src, ch, s0, b.getNumSamples());
+        if (v.at ("rev") > 0.5) b.reverse (0, b.getNumSamples());
+        b.applyGain (Decibels::decibelsToGain ((float) v.at ("gain")));
+        if (v.at ("norm") > 0.5) { const float m = b.getMagnitude (0, b.getNumSamples()); if (m > 0) b.applyGain (1.0f / m); }
+        const int fi = jmin (b.getNumSamples() / 2, (int) (v.at ("fin") * 0.001 * pp.originalRate));
+        const int fo = jmin (b.getNumSamples() / 2, (int) (v.at ("fout") * 0.001 * pp.originalRate));
+        if (fi > 0) b.applyGainRamp (0, fi, 0.0f, 1.0f);
+        if (fo > 0) b.applyGainRamp (b.getNumSamples() - fo, fo, 1.0f, 0.0f);
+        engine.getDrumSampler().setPadSample (pad, b, pp.originalRate, pp.name);
+        pads.repaint();
+        lcd.flash ("MUESTRA EDITADA: " + padLabel (pad));
+    };
+    ParamDialog::launch (this, "Editar muestra del pad " + padLabel (pad), std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, false));
+}
+
+void CreateView::loadFolderToPads (int firstPad)
+{
+    if (formats == nullptr) return;
+    chooser = std::make_unique<FileChooser> ("Carpeta de samples", File(), "*");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this, firstPad] (const FileChooser& fc) {
+        const auto dir = fc.getResult();
+        if (! dir.isDirectory()) return;
+        auto files = dir.findChildFiles (File::findFiles, false, formats->getWildcardForAllFormats());
+        files.sort();
+        int pad = firstPad;
+        for (auto& f : files)
+        {
+            if (pad >= PadSampler::numPads) break;
+            std::unique_ptr<AudioFormatReader> r (formats->createReaderFor (f));
+            if (r == nullptr) continue;
+            const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 30.0));
+            AudioBuffer<float> b ((int) jmin (2u, r->numChannels), len);
+            r->read (&b, 0, len, 0, true, b.getNumChannels() > 1);
+            engine.getDrumSampler().setPadSample (pad, b, r->sampleRate, f.getFileNameWithoutExtension());
+            ++pad;
+        }
+        pads.repaint();
+        rack.repaint();
+        lcd.flash (String (pad - firstPad) + " SAMPLES CARGADOS");
+    });
 }
 
 void CreateView::showPadParams (int pad)
@@ -2172,7 +2353,7 @@ void CreateView::resized()
     place (row1, countInBox, row1.getWidth());
 
     place (row2, tcBox, 90); place (row2, swingLbl, 46); place (row2, swing, 150); place (row2, strengthLbl, 52);
-    place (row2, strength, 140); place (row2, quantizeBtn, row2.getWidth());
+    place (row2, strength, 140); place (row2, shuffleBtn, 86); place (row2, quantizeBtn, row2.getWidth());
 
     place (row3, repeatBtn, 104); place (row3, latchBtn, 56); place (row3, followBtn, 46); place (row3, repeatBox, 80);
     place (row3, levelsBox, 170); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
@@ -2211,11 +2392,19 @@ void CreateView::resized()
         b.setBounds (bankRow.removeFromLeft (bw).reduced (1, 0));
     right.removeFromTop (4);
     auto extra = right.removeFromBottom (28);
-    const int ew = extra.getWidth() / 3;
+    const int ew = extra.getWidth() / 4;
     projectBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     addChannelBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
+    chopBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     renderBtn.setBounds (extra.reduced (1, 0));
     right.removeFromBottom (18);
+    {
+        auto nv = right.removeFromRight (44);
+        noteVarModeBtn.setBounds (nv.removeFromTop (22).reduced (1, 0));
+        noteVarLabel.setBounds (nv.removeFromBottom (16));
+        noteVar.setBounds (nv.reduced (0, 2));
+        right.removeFromRight (4);
+    }
     pads.setBounds (right);
     r.removeFromRight (6);
     patternStrip.setBounds (r.removeFromTop (26));

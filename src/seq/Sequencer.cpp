@@ -140,7 +140,7 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
                     {
                         const int64 t = rep + n.tick;
                         if (t >= start && t < end && t < idx->length)
-                            idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), sq.tracks[ti].program, 0 });
+                            idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), sq.tracks[ti].program, n.tune });
                     }
             for (int64 rep = start; rep < end; rep += plen)
                 addAutos (*idx, sq, rep, rep, jmin (end, rep + plen));
@@ -162,7 +162,7 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
         idx->trackAudible.push_back (! t.mute && (! anySolo || t.solo));
         for (auto& n : t.notes)
             if (n.tick >= 0 && n.tick < idx->length)
-                idx->byTick[(size_t) n.tick].push_back ({ (int) ti, n.id, n.note, n.velocity, jmax (1, n.length), t.program, 0 });
+                idx->byTick[(size_t) n.tick].push_back ({ (int) ti, n.id, n.note, n.velocity, jmax (1, n.length), t.program, n.tune });
     }
     addAutos (*idx, s, 0, 0, idx->length);
     return idx;
@@ -312,6 +312,7 @@ void SequencerEngine::stop()
             n.length = (int) std::max<int64> (1, currentTick.load() - h.absTick);
             n.note = h.note;
             n.velocity = h.velocity;
+            n.tune = h.tune;
             pushRecord ({ 0, h.track, n });
             h.active = false;
         }
@@ -465,9 +466,10 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             note = PadSampler::baseNote + sixteenLevelsPad.load();
             if (mode == (int) SixteenLevels::velocity && velocity > 0)
                 velocity = jlimit (1, 127, (level + 1) * 8 - 1);
-            else if (mode == (int) SixteenLevels::tune)
-                tune = level - 8;
+            else
+                tune = levelTune (mode, level);
         }
+        tune += noteVarTune();
         heldPadVel[(size_t) code] = velocity;
         if (velocity > 0)
             padActivity[(size_t) code] = velocity;
@@ -533,6 +535,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             n.length = (int) std::max<int64> (1, tickOff - h.absTick);
             n.note = h.note;
             n.velocity = h.velocity;
+            n.tune = h.tune;
             pushRecord ({ 0, h.track, n });
             h.active = false;
         }
@@ -724,8 +727,9 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                     {
                         note = PadSampler::baseNote + sixteenLevelsPad.load();
                         if (mode == (int) SixteenLevels::velocity) v = jlimit (1, 127, (p % 16 + 1) * 8 - 1);
-                        else tune = p % 16 - 8;
+                        else tune = levelTune (mode, p % 16);
                     }
+                    tune += noteVarTune();
                     events.push_back ({ off, evOn, programForPads(), note, v, tune });
                     scheduleOff (t + jmax (1, g / 2), programForPads(), note);
                     padActivity[(size_t) p] = v;
@@ -736,6 +740,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                         rn.length = jmax (1, g / 2);
                         rn.note = note;
                         rn.velocity = v;
+                        rn.tune = tune;
                         pushRecord ({ 0, programForPads(), rn });
                     }
                 }

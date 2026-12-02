@@ -69,9 +69,22 @@ namespace syntri::seq
         std::atomic<int> recordTrack { 0 };
         std::atomic<int> selectedChannel { 0 };
         std::atomic<int> padBank { 0 };           // A-D
-        enum class SixteenLevels { off = 0, velocity, tune };
+        enum class SixteenLevels { off = 0, velocity, tune, chromatic, chromaticLow };
         std::atomic<int> sixteenLevels { 0 };
         std::atomic<int> sixteenLevelsPad { 0 };
+        /** Desplazamiento en semitonos de un nivel de 16 LEVELS (pad 0..15). */
+        static int levelTune (int mode, int level)
+        {
+            if (mode == (int) SixteenLevels::tune) return level - 8;
+            if (mode == (int) SixteenLevels::chromatic) return level;
+            if (mode == (int) SixteenLevels::chromaticLow) return level - 12;
+            return 0;
+        }
+        // ---- NOTE VARIATION (fader de la MPC 2000XL)
+        enum class NoteVarMode { tune = 0, decay, attack, filter };
+        std::atomic<int> noteVarMode { 0 };
+        std::atomic<float> noteVar { 0.5f };   // 0..1 (centro = sin cambio)
+        int noteVarTune() const { return noteVarMode.load() == 0 ? juce::roundToInt ((noteVar.load() - 0.5f) * 24.0f) : 0; }
         std::atomic<float> metronomeLevel { 0.5f };
         std::atomic<float> masterLevel { 0.8f };
         // ---- Mezcla por canal (volumen 0..2 lineal, paneo -1..1); la automatizacion los sobrescribe

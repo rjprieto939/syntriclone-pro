@@ -88,6 +88,7 @@ namespace syntri::seq
         int note = 36;          // nota MIDI (pads: 36..99)
         int velocity = 100;     // 1..127
         int id = 0;
+        int tune = 0;           // semitonos (16 LEVELS TUNE / NOTE VARIATION de la MPC)
     };
 
     struct Track
