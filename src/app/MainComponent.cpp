@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "ui/ToolWindow.h"
 #include "app/CommandIDs.h"
 #include "dsp/NoiseReduction.h"
 #include "seq/PluginInstrument.h"
@@ -48,7 +49,10 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
 
     // Dispositivo de audio (WASAPI / DirectSound / ASIO) con estado guardado
     auto saved = props->getUserSettings()->getXmlValue ("audioDevice");
-    auto err = engine.getDeviceManager().initialise (2, 2, saved.get(), true);
+    // full duplex: por defecto se abren todas las entradas y salidas del dispositivo (p. ej. 12 x 10 en la TASCAM Model 12)
+    auto err = engine.getDeviceManager().initialise (64, 64, saved.get(), true);
+    firstAudioRun = saved == nullptr;
+    audioOpts.load (*props->getUserSettings());
     if (err.isNotEmpty())
         Logger::writeToLog ("Audio: " + err);
     engine.setSource (&doc);
@@ -99,6 +103,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         auto* d = engine.getDeviceManager().getCurrentAudioDevice();
         return d != nullptr ? d->getActiveInputChannels().countNumberOfSetBits() : 2;
     };
+    multiView->getInputNames = [this] { return engine.getActiveInputNames(); };
     multiView->onOpenRack = [this] (int t) { openTrackRack (t); };
     multiView->onError = [this] (const String& e) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "SyntriClone Pro", e, {}, this); };
     multiView->onEditClipInWave = [this] (const Clip& c) {
@@ -254,6 +259,11 @@ MainComponent::~MainComponent()
     shutdownPlugins();
     if (auto xml = engine.getDeviceManager().createStateXml())
         props->getUserSettings()->setValue ("audioDevice", xml.get());
+    audioOpts.save (*props->getUserSettings());
+    sequencer.clockOutput = nullptr;
+    if (surface != nullptr) surface->close (engine.getDeviceManager());
+    surface.reset();
+    clockOut.reset();
     props->saveIfNeeded();
     engine.removeChangeListener (this);
     doc.removeChangeListener (this);
@@ -424,7 +434,10 @@ void MainComponent::updateStatus()
         t.add (String ((int) session.getState().tracks.size()) + " pistas, " + String (clips) + " clips");
         t.add (WaveformView::formatTime (session.getLengthSeconds()));
         auto dev = engine.getDeviceManager().getCurrentAudioDevice();
-        t.add (dev != nullptr ? dev->getTypeName() + ": " + String ((int) dev->getCurrentSampleRate()) + " Hz" : String ("Sin dispositivo"));
+        t.add (dev != nullptr ? dev->getTypeName() + " " + String ((int) dev->getCurrentSampleRate()) + " Hz / " + String (dev->getCurrentBufferSizeSamples())
+                       + " (" + String ((dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples()) * 1000.0 / jmax (1.0, dev->getCurrentSampleRate()), 1)
+                       + " ms) " + String (dev->getActiveInputChannels().countNumberOfSetBits()) + "x" + String (dev->getActiveOutputChannels().countNumberOfSetBits())
+                     : String ("Sin dispositivo"));
         t.add ("CPU " + String (engine.getCpuUsage() * 100.0, 1) + "%");
         t.add (File::descriptionOfSizeInBytes (File::getSpecialLocation (File::tempDirectory).getBytesFreeOnVolume()) + " libres");
         status.setTexts (t);
@@ -442,7 +455,10 @@ void MainComponent::updateStatus()
     t.add (File::descriptionOfSizeInBytes ((int64) bytes));
     t.add (samplesToTime (doc.getLength(), sr));
     auto dev = engine.getDeviceManager().getCurrentAudioDevice();
-    t.add (dev != nullptr ? dev->getTypeName() + ": " + String ((int) dev->getCurrentSampleRate()) + " Hz" : String ("Sin dispositivo"));
+    t.add (dev != nullptr ? dev->getTypeName() + " " + String ((int) dev->getCurrentSampleRate()) + " Hz / " + String (dev->getCurrentBufferSizeSamples())
+                       + " (" + String ((dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples()) * 1000.0 / jmax (1.0, dev->getCurrentSampleRate()), 1)
+                       + " ms) " + String (dev->getActiveInputChannels().countNumberOfSetBits()) + "x" + String (dev->getActiveOutputChannels().countNumberOfSetBits())
+                     : String ("Sin dispositivo"));
     t.add ("CPU " + String (engine.getCpuUsage() * 100.0, 1) + "%");
     t.add (File::descriptionOfSizeInBytes (File::getSpecialLocation (File::tempDirectory).getBytesFreeOnVolume()) + " libres");
     status.setTexts (t);
@@ -504,7 +520,84 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* src)
     {
         reconcileRacks();
         updateMidiTarget();
+        updateMonitors();
     }
+    if (src == &engine)
+        updateMonitors();
+}
+
+// ============================================================================
+// Audio / MIDI avanzado
+// ============================================================================
+void MainComponent::applyAudioOptions()
+{
+    engine.mainOutPair = audioOpts.mainOutPair;
+    engine.mirrorToAllOutputs = audioOpts.mirrorOutputs;
+    engine.monitorGain = Decibels::decibelsToGain (audioOpts.monitorGainDb);
+    engine.monitorOnlyWhileRecording = audioOpts.monitorMode != 2;
+    updateMonitors();
+    if (surface == nullptr)
+    {
+        surface = std::make_unique<ControlSurface> (session);
+        surface->onPlay = [this] { commands.invokeDirectly (cmd::transportPlay, true); };
+        surface->onStop = [this] { doStop(); };
+        surface->onRecord = [this] { commands.invokeDirectly (cmd::transportRecord, true); };
+        surface->onRewind = [this] { commands.invokeDirectly (cmd::transportRewind, true); };
+        surface->onForward = [this] { commands.invokeDirectly (cmd::transportForward, true); };
+        surface->onToStart = [this] { commands.invokeDirectly (cmd::transportGotoStart, true); };
+        surface->onToEnd = [this] { commands.invokeDirectly (cmd::transportGotoEnd, true); };
+        surface->onLoop = [this] { commands.invokeDirectly (cmd::transportLoop, true); };
+    }
+    if (surface->getInputId() != audioOpts.surfaceIn || surface->getOutputId() != audioOpts.surfaceOut)
+        surface->setPorts (engine.getDeviceManager(), audioOpts.surfaceIn, audioOpts.surfaceOut);
+    const String wantClock = audioOpts.sendClock ? audioOpts.clockOut : String();
+    if (wantClock != openClockId)
+    {
+        sequencer.clockOutput = nullptr;
+        clockOut.reset();
+        openClockId = wantClock;
+        if (wantClock.isNotEmpty())
+        {
+            clockOut = MidiOutput::openDevice (wantClock);
+            if (clockOut != nullptr) clockOut->startBackgroundThread();
+        }
+        sequencer.clockOutput = clockOut.get();
+    }
+    const auto li = engine.getLatencyInfo();
+    sequencer.clockLatencyMs = li.outputSamples * 1000.0 / jmax (1.0, li.sampleRate);
+    audioOpts.save (*props->getUserSettings());
+    if (auto xml = engine.getDeviceManager().createStateXml())
+        props->getUserSettings()->setValue ("audioDevice", xml.get());
+}
+
+void MainComponent::updateMonitors()
+{
+    engine.clearMonitors();
+    if (audioOpts.monitorMode == 0)
+        return;
+    int m = 0;
+    for (auto& t : session.getState().tracks)
+    {
+        if (! t.armed) continue;
+        if (t.inputPair < 0)
+        {
+            if (m < AudioEngine::maxMonitors) { engine.monitorPan[(size_t) m] = t.pan; engine.monitorInputs[(size_t) m++] = -t.inputPair - 1; }
+        }
+        else
+            for (int k = 0; k < 2 && m < AudioEngine::maxMonitors; ++k)
+            {
+                engine.monitorPan[(size_t) m] = k == 0 ? -1.0f : 1.0f;
+                engine.monitorInputs[(size_t) m++] = t.inputPair * 2 + k;
+            }
+    }
+}
+
+int MainComponent::recordCompensationSamples() const
+{
+    const auto li = engine.getLatencyInfo();
+    if (audioOpts.recCompMode == 2) return 0;
+    if (audioOpts.recCompMode == 1) return (int) (audioOpts.recCompMs * 0.001 * li.sampleRate);
+    return li.inputSamples + li.outputSamples;
 }
 
 // ============================================================================
@@ -601,7 +694,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::editSelectNone:info.setInfo ("Quitar seleccion", "Quitar seleccion", "Edicion", 0); info.addDefaultKeypress (KeyPress::escapeKey, 0); break;
         case cmd::editAddMarker: info.setInfo ("Agregar marcador", "Agregar marcador", "Edicion", 0); info.addDefaultKeypress (KeyPress::F8Key, 0); info.setActive (wave && hasData); break;
 
-        case cmd::optAudioSettings: info.setInfo ("Dispositivos de audio...", "Configurar dispositivos (ASIO / WASAPI / DirectSound)", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
+        case cmd::optAudioSettings: info.setInfo ("Configuracion de audio y MIDI...", "Tarjeta, canales, latencia, monitoreo, MIDI, superficie de control", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
         case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
         case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
         default: if (! getMultiCommandInfo (id, info)) getEditCommandInfo (id, info); break;
@@ -1053,16 +1146,8 @@ void MainComponent::finishRecording (const Array<File>& files)
 // ============================================================================
 void MainComponent::showAudioSettings()
 {
-    auto* sel = new AudioDeviceSelectorComponent (engine.getDeviceManager(), 0, 32, 0, 32, false, false, true, false);
-    sel->setSize (560, 480);
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (sel);
-    o.dialogTitle = "Dispositivos de audio (ASIO / WASAPI / DirectSound)";
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = this;
-    o.useNativeTitleBar = true;
-    o.resizable = true;
-    o.launchAsync();
+    applyAudioOptions();
+    ToolWindow::show ("Configuracion de audio y MIDI", new AudioMidiSettings (engine, *surface, audioOpts, [this] { applyAudioOptions(); }), this);
 }
 
 void MainComponent::showAbout()

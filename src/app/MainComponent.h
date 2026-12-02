@@ -1,4 +1,6 @@
 #pragma once
+#include "ui/AudioMidiSettings.h"
+#include "core/ControlSurface.h"
 #include "core/AudioEngine.h"
 #include "core/WaveDocument.h"
 #include "ui/WaveformView.h"
@@ -185,6 +187,15 @@ namespace syntri
         void launchWindow (juce::Component* content, const juce::String& title);
 
         void showAudioSettings();
+        // ---- Audio/MIDI avanzado (tarjetas multicanal, TASCAM Model 12)
+        AudioMidiOptions audioOpts;
+        bool firstAudioRun = false;
+        std::unique_ptr<ControlSurface> surface;
+        std::unique_ptr<juce::MidiOutput> clockOut;
+        juce::String openClockId;
+        void applyAudioOptions();
+        void updateMonitors();
+        int recordCompensationSamples() const;
         void showAbout();
         void showShortcuts();
 

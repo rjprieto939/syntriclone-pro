@@ -95,15 +95,19 @@ void TrackHeader::refresh (const Track& t, int numBuses, int numInputs)
     output.setSelectedItemIndex (jlimit (0, numBuses, t.output), dontSendNotification);
 
     numInputs = jmax (1, numInputs);
-    if (numInputs != lastInputs)
+    const auto names = owner.getInputNames ? owner.getInputNames() : StringArray();
+    const auto joined = names.joinIntoString ("|");
+    if (numInputs != lastInputs || joined != lastInputNames)
     {
         lastInputs = numInputs;
+        lastInputNames = joined;
         input.clear (dontSendNotification);
+        auto nm = [&names] (int i) { return i < names.size() ? names[i] : "Ent. " + String (i + 1); };
         int id = 1;
         for (int i = 0; i < numInputs; ++i)
-            input.addItem ("Ent. " + String (i + 1) + " (mono)", id++);
+            input.addItem (nm (i) + " (mono)", id++);
         for (int i = 0; i + 1 < numInputs; i += 2)
-            input.addItem ("Ent. " + String (i + 1) + "+" + String (i + 2) + " (estereo)", id++);
+            input.addItem (nm (i) + " + " + nm (i + 1) + " (estereo)", id++);
     }
     const int sel = t.inputPair < 0 ? jmin (numInputs - 1, -t.inputPair - 1) : numInputs + jmin (t.inputPair, jmax (0, numInputs / 2 - 1));
     input.setSelectedItemIndex (sel, dontSendNotification);

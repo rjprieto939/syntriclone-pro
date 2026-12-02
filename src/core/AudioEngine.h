@@ -44,6 +44,24 @@ namespace syntri
         std::atomic<TrackInsertProcessor*> outputInsert { nullptr };
         int getBlockSize() const noexcept { return blockSize.load(); }
 
+        // ---- Ruteo de salida, monitoreo y latencia (tarjetas multicanal, p. ej. TASCAM Model 12)
+        /** Par de salidas (indice de canal ACTIVO) donde sale la mezcla principal: 0 = salidas 1-2. */
+        std::atomic<int> mainOutPair { 0 };
+        /** Copiar la mezcla tambien a todas las demas salidas activas (por ejemplo, auriculares). */
+        std::atomic<bool> mirrorToAllOutputs { false };
+        /** Monitoreo por software de entradas: hasta 16 entradas (indice activo; -1 = libre) con su paneo. */
+        static constexpr int maxMonitors = 16;
+        std::array<std::atomic<int>, maxMonitors> monitorInputs;
+        std::array<std::atomic<float>, maxMonitors> monitorPan;
+        std::atomic<bool> monitorOnlyWhileRecording { true };
+        std::atomic<float> monitorGain { 1.0f };
+        void clearMonitors() { for (auto& m : monitorInputs) m = -1; }
+        /** Nombres de las entradas / salidas ACTIVAS del dispositivo (en orden de indice). */
+        juce::StringArray getActiveInputNames() const;
+        juce::StringArray getActiveOutputNames() const;
+        struct LatencyInfo { int bufferSamples = 0, inputSamples = 0, outputSamples = 0; double sampleRate = 44100.0; juce::String device, driver; };
+        LatencyInfo getLatencyInfo() const;
+
         // AudioIODeviceCallback
         void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,
                                                int numOutputs, int numSamples,

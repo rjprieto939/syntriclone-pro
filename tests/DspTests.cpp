@@ -5,6 +5,7 @@
 #include "dsp/BasicOps.h"
 #include "dsp/ClassicDsp.h"
 #include "dsp/StemSeparator.h"
+#include "core/ControlSurface.h"
 #include "core/Processing.h"
 #include "core/Session.h"
 #include "core/LivePreview.h"
@@ -524,6 +525,35 @@ int main()
         };
         const double dr = hiEnergy (st.drums), totHi = dr + hiEnergy (st.vocals) + hiEnergy (st.bass) + hiEnergy (st.other);
         check (dr / totHi > 0.6, "Stems: los golpes van al stem de bateria (" + String (dr / totHi * 100, 0) + " %)");
+    }
+
+    // ---- Superficie de control Mackie (TASCAM Model 12 en modo MCU)
+    {
+        Session sess;
+        sess.reset (sr, 12);
+        ControlSurface cs (sess);
+        int plays = 0, stops = 0;
+        cs.onPlay = [&] { ++plays; };
+        cs.onStop = [&] { ++stops; };
+        cs.handleMessage (MidiMessage::pitchWheel (1, ControlSurface::dbToFader (-6.0f)));
+        check (std::abs (sess.getState().tracks[0].volumeDb + 6.0f) < 0.3f, "MCU: fader 1 -> pista 1 a -6 dB (" + String (sess.getState().tracks[0].volumeDb, 2) + ")");
+        cs.handleMessage (MidiMessage::pitchWheel (9, ControlSurface::dbToFader (0.0f)));
+        check (std::abs (sess.getState().masterDb) < 0.3f, "MCU: fader maestro a 0 dB");
+        cs.handleMessage (MidiMessage::noteOn (1, 0x10 + 2, (uint8) 127));
+        cs.handleMessage (MidiMessage::noteOn (1, 0x08 + 3, (uint8) 127));
+        cs.handleMessage (MidiMessage::noteOn (1, 0x00 + 4, (uint8) 127));
+        check (sess.getState().tracks[2].mute && sess.getState().tracks[3].solo && sess.getState().tracks[4].armed, "MCU: MUTE / SOLO / REC por pista");
+        cs.handleMessage (MidiMessage::noteOn (1, 0x2F, (uint8) 127));   // banco >
+        cs.handleMessage (MidiMessage::pitchWheel (1, ControlSurface::dbToFader (-12.0f)));
+        check (cs.getBank() == 1 && std::abs (sess.getState().tracks[8].volumeDb + 12.0f) < 0.3f, "MCU: banco 2 -> el fader 1 mueve la pista 9");
+        cs.handleMessage (MidiMessage::controllerEvent (1, 0x10, 0x05));  // V-Pot 1 a la derecha
+        check (sess.getState().tracks[8].pan > 0.05f, "MCU: V-Pot = paneo");
+        cs.handleMessage (MidiMessage::noteOn (1, 0x5E, (uint8) 127));
+        cs.handleMessage (MidiMessage::noteOn (1, 0x5D, (uint8) 127));
+        cs.handleMessage (MidiMessage::noteOn (1, 0x5E, (uint8) 0));      // soltar no cuenta
+        check (plays == 1 && stops == 1, "MCU: transporte PLAY / STOP");
+        check (std::abs (ControlSurface::faderToDb (ControlSurface::dbToFader (3.0f)) - 3.0f) < 0.1f
+               && ControlSurface::faderToDb (0) < -90.0f, "MCU: curva del fader ida y vuelta");
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

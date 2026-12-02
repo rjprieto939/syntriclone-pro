@@ -87,6 +87,9 @@ namespace syntri::seq
         int noteVarTune() const { return noteVarMode.load() == 0 ? juce::roundToInt ((noteVar.load() - 0.5f) * 24.0f) : 0; }
         std::atomic<float> metronomeLevel { 0.5f };
         std::atomic<float> masterLevel { 0.8f };
+        /** Salida de MIDI Clock (24 PPQN) + Start/Stop/SPP mientras suena el secuenciador. La crea y destruye la ventana principal. */
+        std::atomic<juce::MidiOutput*> clockOutput { nullptr };
+        std::atomic<double> clockLatencyMs { 0.0 };
         // ---- Mezcla por canal (volumen 0..2 lineal, paneo -1..1); la automatizacion los sobrescribe
         static constexpr int maxChannels = 64;
         std::array<std::atomic<float>, maxChannels> channelVolume, channelPan;
@@ -174,6 +177,8 @@ namespace syntri::seq
         std::array<std::atomic<float>, maxChannels> liveVol, livePan;
         std::array<float, maxChannels> lastChanGain {};
         juce::AudioBuffer<float> chanBuf;
+        juce::MidiBuffer clockBuf;
+        bool clockRunning = false;
         void applyAutomation (const PlayIndex&, juce::int64 tick);
         void addAutos (PlayIndex&, const Sequence&, juce::int64 offset, juce::int64 regionStart, juce::int64 regionEnd) const; // octava aplicada a cada tecla pulsada (hilo de audio)
         mutable juce::SpinLock mapLock;

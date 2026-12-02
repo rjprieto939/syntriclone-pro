@@ -13,6 +13,8 @@ AudioEngine::AudioEngine()
         clip[i] = false;
     }
     recPtrs.allocate (64, true);
+    for (auto& m : monitorInputs) m = -1;
+    for (auto& p : monitorPan) p = 0.0f;
     writerThread.startThread (Thread::Priority::high);
     deviceManager.addAudioCallback (this);
 }
@@ -331,11 +333,87 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
             ins->process (view, numSamples);
         }
 
+    // Monitoreo de entradas por software (se suma a la mezcla)
+    if (! monitorOnlyWhileRecording.load() || recording.load())
+    {
+        const float mg = monitorGain.load();
+        for (int m = 0; m < maxMonitors; ++m)
+        {
+            const int in = monitorInputs[(size_t) m].load();
+            if (in < 0 || in >= numInputs || inputs[in] == nullptr) continue;
+            const float pn = jlimit (-1.0f, 1.0f, monitorPan[(size_t) m].load());
+            outBuffer.addFrom (0, 0, inputs[in], numSamples, mg * jmin (1.0f, 1.0f - pn));
+            outBuffer.addFrom (1, 0, inputs[in], numSamples, mg * jmin (1.0f, 1.0f + pn));
+        }
+    }
+
+    // Salidas: la mezcla estereo va al par principal elegido; el resto en silencio (o espejo)
+    const int pair = jmax (0, mainOutPair.load());
+    const bool mirror = mirrorToAllOutputs.load();
     for (int ch = 0; ch < numOutputs; ++ch)
-        if (outputs[ch] != nullptr)
-            FloatVectorOperations::copy (outputs[ch], outBuffer.getReadPointer (jmin (ch, outBuffer.getNumChannels() - 1)), numSamples);
+    {
+        if (outputs[ch] == nullptr) continue;
+        const int rel = ch - pair * 2;
+        if (rel == 0 || rel == 1)
+            FloatVectorOperations::copy (outputs[ch], outBuffer.getReadPointer (rel), numSamples);
+        else if (mirror)
+            FloatVectorOperations::copy (outputs[ch], outBuffer.getReadPointer (ch & 1), numSamples);
+        else
+            FloatVectorOperations::clear (outputs[ch], numSamples);
+    }
+    // si el par elegido no existe (p. ej. se desactivaron salidas), se usan las salidas 1-2
+    if (pair * 2 + 1 >= numOutputs)
+        for (int ch = 0; ch < jmin (2, numOutputs); ++ch)
+            if (outputs[ch] != nullptr)
+                FloatVectorOperations::copy (outputs[ch], outBuffer.getReadPointer (ch), numSamples);
 
     if (! recording.load())
         updateMeters (outBuffer.getArrayOfReadPointers(), outBuffer.getNumChannels(), numSamples);
+}
+}
+
+namespace syntri
+{
+using namespace juce;
+
+StringArray AudioEngine::getActiveInputNames() const
+{
+    StringArray out;
+    if (auto* dev = const_cast<AudioDeviceManager&> (deviceManager).getCurrentAudioDevice())
+    {
+        const auto names = dev->getInputChannelNames();
+        const auto bits = dev->getActiveInputChannels();
+        for (int i = 0; i < names.size(); ++i)
+            if (bits[i]) out.add (names[i].isNotEmpty() ? names[i] : "Entrada " + String (i + 1));
+    }
+    return out;
+}
+
+StringArray AudioEngine::getActiveOutputNames() const
+{
+    StringArray out;
+    if (auto* dev = const_cast<AudioDeviceManager&> (deviceManager).getCurrentAudioDevice())
+    {
+        const auto names = dev->getOutputChannelNames();
+        const auto bits = dev->getActiveOutputChannels();
+        for (int i = 0; i < names.size(); ++i)
+            if (bits[i]) out.add (names[i].isNotEmpty() ? names[i] : "Salida " + String (i + 1));
+    }
+    return out;
+}
+
+AudioEngine::LatencyInfo AudioEngine::getLatencyInfo() const
+{
+    LatencyInfo li;
+    if (auto* dev = const_cast<AudioDeviceManager&> (deviceManager).getCurrentAudioDevice())
+    {
+        li.bufferSamples = dev->getCurrentBufferSizeSamples();
+        li.inputSamples = dev->getInputLatencyInSamples();
+        li.outputSamples = dev->getOutputLatencyInSamples();
+        li.sampleRate = dev->getCurrentSampleRate();
+        li.device = dev->getName();
+        li.driver = dev->getTypeName();
+    }
+    return li;
 }
 }

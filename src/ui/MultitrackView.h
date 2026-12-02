@@ -29,6 +29,7 @@ namespace syntri
         juce::ComboBox output, input;
         float peak = 0.0f, shownPeak = 0.0f;
         int lastBuses = -1, lastInputs = -1;
+        juce::String lastInputNames;
         bool selected = false;
     };
 
@@ -47,6 +48,7 @@ namespace syntri
         std::function<juce::int64()> getPlayPosition;   // muestras a la frecuencia de la sesion
         std::function<void (int track)> onOpenRack;
         std::function<int()> getNumInputs;
+        std::function<juce::StringArray()> getInputNames;   // nombres de las entradas activas del dispositivo
         std::function<void (const juce::String&)> onError;
         /** Parametros automatizables de los inserts de una pista: (destino "fx:r:p", nombre). */
         std::function<std::vector<std::pair<juce::String, juce::String>> (int track)> getFxTargets;

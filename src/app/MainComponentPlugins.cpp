@@ -14,13 +14,16 @@ void MainComponent::initPlugins()
 
     // MIDI en vivo: todas las entradas MIDI van al rack seleccionado (instrumentos VSTi)
     auto& dm = engine.getDeviceManager();
-    for (auto& d : MidiInput::getAvailableDevices())
-        dm.setMidiInputDeviceEnabled (d.identifier, true);
+    // Primera ejecucion: se activan todas las entradas MIDI; despues se respeta lo elegido en Configuracion
+    if (firstAudioRun)
+        for (auto& d : MidiInput::getAvailableDevices())
+            dm.setMidiInputDeviceEnabled (d.identifier, true);
     dm.addMidiInputDeviceCallback ({}, &pluginHost->midi);
     dm.addMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
     sequencer.setControllerMap (seq::ControllerMap::fromString (props->getUserSettings()->getValue ("controllerMap", seq::ControllerMap::mpkMini().toString())));
     devicePrepared();
     updateMidiTarget();
+    applyAudioOptions();
 }
 
 void MainComponent::shutdownPlugins()

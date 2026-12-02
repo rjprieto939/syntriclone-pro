@@ -24,19 +24,23 @@ jobs:
           path: build/_deps/juce-src
           key: juce-8.0.17-security-${{ runner.os }}
 
-      # ASIO es opcional: su SDK se distribuye con licencia GPLv3/propietaria.
-      # Para activarlo crea la variable de repositorio ENABLE_ASIO = true
-      # (Settings > Secrets and variables > Actions > Variables).
-      - name: Descargar ASIO SDK (opcional)
-        if: ${{ vars.ENABLE_ASIO == 'true' }}
+      # ASIO activado por defecto (necesario para usar todos los canales de tarjetas como la TASCAM Model 12).
+      # El SDK de Steinberg se publica con licencia dual GPLv3/propietaria desde octubre de 2025.
+      # Para compilar sin ASIO crea la variable de repositorio DISABLE_ASIO = true.
+      - name: Descargar ASIO SDK
+        if: ${{ vars.DISABLE_ASIO != 'true' }}
         continue-on-error: true
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path deps | Out-Null
-          Invoke-WebRequest -Uri "https://www.steinberg.net/asiosdk" -OutFile deps/asiosdk.zip -MaximumRedirection 5
+          $urls = @("https://download.steinberg.net/sdk_downloads/ASIO-SDK_2.3.4_2025-10-15.zip", "https://www.steinberg.net/asiosdk")
+          foreach ($u in $urls) {
+            try { Invoke-WebRequest -Uri $u -OutFile deps/asiosdk.zip -MaximumRedirection 5; if ((Get-Item deps/asiosdk.zip).Length -gt 100000) { break } } catch { Write-Host "No se pudo descargar $u" }
+          }
           Expand-Archive deps/asiosdk.zip -DestinationPath deps/asio -Force
           $h = Get-ChildItem deps/asio -Recurse -Filter iasiodrv.h | Select-Object -First 1
           if ($h) { "ASIO_DIR=$($h.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append; "ASIO SDK: $($h.FullName)" }
+          else { Write-Host "::warning::No se encontro el ASIO SDK: se compila sin ASIO" }
 
       - name: Configurar CMake (Visual Studio x64)
         shell: pwsh

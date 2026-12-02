@@ -654,6 +654,32 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     const auto idx = audioIndex;
     if (songRunning && idx != nullptr && t0 >= 0)
         applyAutomation (*idx, t0);
+    // MIDI Clock de salida (24 pulsos por negra = cada 4 ticks de 96 PPQ)
+    auto* clockOut = clockOutput.load();
+    clockBuf.clear();
+    if (clockOut != nullptr)
+    {
+        if (songRunning && ! clockRunning && t0 >= 0)
+        {
+            const int beats16 = (int) (jmax ((int64) 0, t0) / (PPQ / 4));          // posicion en semicorcheas (SPP)
+            clockBuf.addEvent (MidiMessage::songPositionPointer (beats16), 0);
+            clockBuf.addEvent (MidiMessage::midiStart(), 0);
+            clockRunning = true;
+        }
+        else if (! songRunning && clockRunning)
+        {
+            clockBuf.addEvent (MidiMessage::midiStop(), 0);
+            clockRunning = false;
+        }
+        if (songRunning)
+            for (int64 t = jmax ((int64) 0, t0); t <= t1; ++t)
+                if (t % (PPQ / 24) == 0)
+                    clockBuf.addEvent (MidiMessage::midiClock(), offsetOf (t));
+        if (! clockBuf.isEmpty())
+            clockOut->sendBlockOfMessages (clockBuf, Time::getMillisecondCounterHiRes() + clockLatencyMs.load(), deviceRate);
+    }
+    else
+        clockRunning = false;
     for (int64 t = t0; t <= t1; ++t)
     {
         const int off = offsetOf (t);

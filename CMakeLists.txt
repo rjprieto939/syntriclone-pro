@@ -104,6 +104,7 @@ if(SYNTRI_BUILD_TESTS)
         tests/DspTests.cpp
         src/dsp/ClassicDsp.cpp
         src/dsp/StemSeparator.cpp
+        src/core/ControlSurface.cpp
         src/dsp/Processors.cpp
         src/dsp/NoiseReduction.cpp
         src/core/Processing.cpp
@@ -115,7 +116,7 @@ if(SYNTRI_BUILD_TESTS)
         target_link_options(SyntriDspTests PRIVATE /STACK:67108864)
     endif()
     target_compile_definitions(SyntriDspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(SyntriDspTests PRIVATE juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics
+    target_link_libraries(SyntriDspTests PRIVATE juce::juce_dsp juce::juce_audio_devices juce::juce_audio_formats juce::juce_gui_basics
         PUBLIC juce::juce_recommended_config_flags)
 endif()
 

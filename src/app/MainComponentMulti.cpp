@@ -420,8 +420,10 @@ void MainComponent::finishMultiRecording (const Array<File>& files)
         std::unique_ptr<AudioFormatReader> reader (formatManager.createReaderFor (files[i]));
         if (reader != nullptr && reader->lengthInSamples > 0)
         {
-            AudioBuffer<float> take ((int) reader->numChannels, (int) reader->lengthInSamples);
-            reader->read (&take, 0, take.getNumSamples(), 0, true, true);
+            // compensacion de latencia: se descarta el retraso de entrada+salida del driver
+            const int comp = jlimit (0, (int) jmax ((int64) 0, reader->lengthInSamples - 1), recordCompensationSamples());
+            AudioBuffer<float> take ((int) reader->numChannels, (int) reader->lengthInSamples - comp);
+            reader->read (&take, 0, take.getNumSamples(), comp, true, true);
             auto audio = session.makeAudio (std::move (take), reader->sampleRate,
                                             session.getState().tracks[(size_t) recordingTracks[(size_t) i]].name + " - toma");
             multiView->insertAudio (audio, recordingTracks[(size_t) i], recordStartSec, "Grabar en pista");
