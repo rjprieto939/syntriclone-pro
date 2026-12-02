@@ -3,6 +3,7 @@
 #include "dsp/Processors.h"
 #include "dsp/NoiseReduction.h"
 #include "dsp/BasicOps.h"
+#include "dsp/ClassicDsp.h"
 #include "core/Processing.h"
 #include "core/Session.h"
 #include "core/LivePreview.h"
@@ -289,6 +290,140 @@ int main()
         lp.renderBlock (out, 100, 1950);
         check (std::abs (out.getSample (0, 60) - 0.25f) < 1e-6f, "Vista previa: bucle continuo al pasar el final");
         check (lp.mapToDoc (1100) == 600, "Vista previa: el cabezal se mapea a la posicion del documento");
+    }
+
+    // ================= Efectos clasicos de Cool Edit (Hito 11)
+    {
+        namespace cl = syntri::dsp::classic;
+        // Convolucion FFT == convolucion directa
+        std::vector<float> x (30000), h (3000);
+        Random r (3);
+        for (auto& v : x) v = r.nextFloat() - 0.5f;
+        for (auto& v : h) v = (r.nextFloat() - 0.5f) * 0.1f;
+        auto y = cl::fftConvolve (x.data(), (int) x.size(), h.data(), (int) h.size());
+        double maxErr = 0;
+        for (int i : { 0, 17, 2999, 15000, 32998 })
+        {
+            double d = 0;
+            for (int k = 0; k < (int) h.size(); ++k)
+                if (i - k >= 0 && i - k < (int) x.size()) d += (double) x[(size_t) (i - k)] * h[(size_t) k];
+            maxErr = jmax (maxErr, std::abs (d - y[(size_t) i]));
+        }
+        check (maxErr < 1e-4, "Convolucion FFT coincide con la directa (err " + String (maxErr, 7) + ")");
+
+        // Filtros cientificos: -3 dB (Butterworth/Bessel) en el corte, rechazo en banda eliminada
+        for (int fam = 0; fam < 3; ++fam)
+        {
+            auto secs = cl::designScientific ((cl::Family) fam, cl::Response::lowPass, 6, sr, 1000.0, 0.0, 1.0);
+            auto mag = [&] (double f) { double m = 1; for (auto& q : secs) m *= q.magnitude (sr, f); return dbg ((float) m); };
+            const String nm = fam == 0 ? "Butterworth" : fam == 1 ? "Chebyshev" : "Bessel";
+            check (std::abs (mag (50)) < (fam == 1 ? 1.05f : 0.1f), nm + " LP orden 6: banda de paso plana (" + String (mag (50), 2) + " dB)");
+            if (fam != 1) check (std::abs (mag (1000) + 3.01f) < 0.3f, nm + " LP: -3 dB en el corte (" + String (mag (1000), 2) + " dB)");
+            check (mag (8000) < (fam == 2 ? -40.0f : -60.0f), nm + " LP: rechazo a 8 kHz (" + String (mag (8000), 1) + " dB)");
+        }
+        {
+            auto secs = cl::designScientific (cl::Family::butterworth, cl::Response::highPass, 4, sr, 500.0, 0, 0);
+            auto mag = [&] (double f) { double m = 1; for (auto& q : secs) m *= q.magnitude (sr, f); return dbg ((float) m); };
+            check (std::abs (mag (500) + 3.01f) < 0.3f && mag (100) < -50.0f && std::abs (mag (10000)) < 0.1f, "Butterworth paso alto 500 Hz");
+            auto bp = cl::designScientific (cl::Family::butterworth, cl::Response::bandPass, 4, sr, 800.0, 1250.0, 0);
+            auto magb = [&] (double f) { double m = 1; for (auto& q : bp) m *= q.magnitude (sr, f); return dbg ((float) m); };
+            check (std::abs (magb (1000)) < 0.2f && magb (100) < -60.0f && magb (10000) < -60.0f, "Butterworth paso banda 800-1250 Hz");
+            auto bs = cl::designScientific (cl::Family::chebyshev, cl::Response::bandStop, 3, sr, 900.0, 1100.0, 0.5);
+            auto mags = [&] (double f) { double m = 1; for (auto& q : bs) m *= q.magnitude (sr, f); return dbg ((float) m); };
+            check (mags (995) < -30.0f && std::abs (mags (100)) < 0.6f, "Chebyshev elimina banda 900-1100 Hz (" + String (mags (995), 1) + " dB)");
+        }
+
+        // Filtro FFT: corte de graves (curva -60 dB por debajo de ~300 Hz)
+        {
+            std::vector<float> curve (24, 0.0f);
+            for (int i = 0; i < 6; ++i) curve[(size_t) i] = -60.0f;
+            auto lo = sine (sr, 60.0, 1.0, 0.5f), hi = sine (sr, 3000.0, 1.0, 0.5f);
+            cl::fftFilter (lo, sr, curve, 13, noProgress);
+            cl::fftFilter (hi, sr, curve, 13, noProgress);
+            check (dbg (rms (lo, 0, 10000, 20000) / 0.3536f) < -40.0f, "Filtro FFT atenua 60 Hz (" + String (dbg (rms (lo, 0, 10000, 20000) / 0.3536f), 1) + " dB)");
+            check (std::abs (dbg (rms (hi, 0, 10000, 20000) / 0.3536f)) < 0.5f, "Filtro FFT conserva 3 kHz");
+        }
+
+        // Notch a 1 kHz
+        {
+            auto b = sine (sr, 1000.0, 1.0, 0.5f);
+            cl::notchFilter (b, sr, { { 1000.0f, true } }, 60.0f, 8.0f, true);
+            check (dbg (rms (b, 0, 20000, 20000) / 0.3536f) < -40.0f, "Notch elimina 1 kHz");
+        }
+
+        // Eliminador de clics: senal con clics -> se detectan y la senal vuelve cerca del original
+        {
+            auto clean = sine (sr, 440.0, 1.0, 0.3f);
+            auto b = clean;
+            for (int p : { 5000, 12000, 23000, 31000 }) { b.setSample (0, p, 0.95f); b.setSample (0, p + 1, -0.8f); }
+            const int fixedN = cl::clickPopEliminator (b, sr, 60.0f, 2.0f, noProgress);
+            float err = 0;
+            for (int p : { 5000, 12000, 23000, 31000 }) err = jmax (err, std::abs (b.getSample (0, p) - clean.getSample (0, p)));
+            check (fixedN >= 4 && err < 0.05f, "Eliminador de clics: " + String (fixedN) + " reparados, error max " + String (err, 4));
+        }
+
+        // Restauracion de recortes
+        {
+            auto clean = sine (sr, 200.0, 0.5, 1.0f);
+            auto b = clean;
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, jlimit (-0.8f, 0.8f, b.getSample (0, i)));
+            const int runs = cl::clipRestoration (b, 99.0f, 3, 0.0f);
+            const float pk = b.getMagnitude (0, 0, b.getNumSamples());
+            check (runs > 50 && pk > 0.9f, "Restauracion de recortes: " + String (runs) + " tramos, pico " + String (pk, 3));
+        }
+
+        // Pitch Bender: +12 semitonos constantes = doble de frecuencia y mitad de duracion
+        {
+            auto b = sine (sr, 300.0, 1.0, 0.5f);
+            auto out = cl::pitchBend (b, { 12.0f, 12.0f });
+            check (std::abs (out.getNumSamples() - 22050) < 10, "Pitch Bender +12: duracion a la mitad");
+            check (std::abs (zeroCrossFreq (out, sr, 2000, 15000) - 600.0) < 3.0, "Pitch Bender +12: 600 Hz");
+        }
+
+        // Doppler: la frecuencia baja al pasar la fuente
+        {
+            auto b = sine (sr, 1000.0, 2.0, 0.5f, 2);
+            cl::DopplerSettings s; s.distance = 5; s.speed = 40; s.passPoint = 0.5f; s.adjustPan = false;
+            cl::doppler (b, sr, s);
+            const double f1 = zeroCrossFreq (b, sr, 4000, 8000), f2 = zeroCrossFreq (b, sr, 76000, 8000);
+            check (f1 > 1080 && f2 < 920, "Doppler: " + String (f1, 0) + " Hz acercandose, " + String (f2, 0) + " Hz alejandose");
+        }
+
+        // DTMF: el digito 5 contiene 770 y 1336 Hz
+        {
+            auto d = cl::dtmf (8000.0, 1, { 5 }, 200.0f, 0.0f, -6.0f, 0.0f);
+            auto goertzel = [&] (double f) {
+                double s1 = 0, s2 = 0; const double c = 2 * std::cos (MathConstants<double>::twoPi * f / 8000.0);
+                for (int i = 0; i < d.getNumSamples(); ++i) { const double s0 = d.getSample (0, i) + c * s1 - s2; s2 = s1; s1 = s0; }
+                return std::sqrt (s1 * s1 + s2 * s2 - c * s1 * s2);
+            };
+            check (goertzel (770) > 20 * goertzel (697) && goertzel (1336) > 20 * goertzel (1209), "DTMF: digito 5 = 770 + 1336 Hz");
+            check (d.getNumSamples() == 1600, "DTMF: duracion del tono");
+        }
+
+        // Vocoder, reverberacion completa, camara de eco y phaser: estabilidad
+        {
+            auto b = sine (sr, 220.0, 1.0, 0.5f, 2);
+            cl::VocoderSettings vs; cl::vocoder (b, sr, vs, noProgress);
+            bool ok = b.getMagnitude (0, b.getNumSamples()) < 4.0f && b.getRMSLevel (0, 0, b.getNumSamples()) > 0.01f;
+            auto r = sine (sr, 220.0, 0.3, 0.5f, 2);
+            r.setSize (2, (int) (sr * 3), true, true);
+            cl::FullReverbSettings fr; cl::fullReverb (r, sr, fr, noProgress);
+            const float tail = r.getRMSLevel (0, (int) (sr * 1.0), 4410), late = r.getRMSLevel (0, (int) (sr * 2.8), 4410);
+            ok = ok && tail > 1e-3f && late < tail && r.getMagnitude (0, r.getNumSamples()) < 3.0f;
+            check (ok, "Vocoder y reverberacion completa estables (cola " + String (dbg (tail), 1) + " dB -> " + String (dbg (late), 1) + " dB)");
+            auto e = sine (sr, 300.0, 0.5, 0.5f, 2);
+            cl::Room room; cl::echoChamber (e, sr, room, 100.0f, 50.0f, noProgress);
+            auto p = sine (sr, 300.0, 0.5, 0.5f, 2);
+            cl::sweepingPhaser (p, sr, 8, 0.5f, 200.0f, 4000.0f, 60.0f, 50.0f, 90.0f, true);
+            check (e.getMagnitude (0, e.getNumSamples()) < 3.0f && p.getMagnitude (0, p.getNumSamples()) < 3.0f, "Camara de eco y phaser estables");
+        }
+        // Mezclador de canales: intercambio L/R
+        {
+            AudioBuffer<float> b (2, 4); b.clear(); b.setSample (0, 0, 1.0f);
+            cl::channelMixer (b, 0, 100, 100, 0, false, false);
+            check (b.getSample (1, 0) == 1.0f && b.getSample (0, 0) == 0.0f, "Mezclador de canales: intercambiar L/R");
+        }
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

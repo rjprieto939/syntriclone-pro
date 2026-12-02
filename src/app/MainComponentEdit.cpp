@@ -75,8 +75,9 @@ bool MainComponent::getEditCommandInfo (CommandID id, ApplicationCommandInfo& in
     auto& reg = getEffectRegistry();
     if (auto it = reg.find (id); it != reg.end())
     {
-        info.setInfo (it->second.name + "...", it->second.name, "Efectos", 0);
-        info.setActive (wave && hasData);
+        const bool gen = (bool) it->second.generate;
+        info.setInfo (it->second.name + "...", it->second.name, gen ? "Generar" : "Efectos", 0);
+        info.setActive (wave && (hasData || gen));
         return true;
     }
     return false;
@@ -168,11 +169,14 @@ void MainComponent::addEditMenuItems (int menuIndex, PopupMenu& m)
     {
         add (cmd::fxInvert); add (cmd::fxReverse); add (cmd::fxSilence);
         m.addSeparator();
-        addSub ("Amplitud", { cmd::fxAmplify, cmd::fxNormalize, cmd::fxFadeIn, cmd::fxFadeOut, cmd::fxDynamics, cmd::fxHardLimit });
-        addSub ("Efectos de retardo", { cmd::fxDelay, cmd::fxEcho, cmd::fxReverb, cmd::fxChorus, cmd::fxFlanger });
-        addSub ("Filtros", { cmd::fxParametricEQ, cmd::fxGraphicEQ });
-        addSub ("Restauracion", { cmd::fxNoiseReduction });
-        addSub ("Tiempo / Tono", { cmd::fxTimePitch });
+        addSub ("Amplitud", { cmd::fxAmplify, cmd::fxChannelMixer, cmd::fxDynamics, cmd::fxEnvelope, cmd::fxHardLimit,
+                              cmd::fxNormalize, cmd::fxPanExpand, cmd::fxFadeIn, cmd::fxFadeOut });
+        addSub ("Efectos de retardo", { cmd::fxChorus, cmd::fxFlanger, cmd::fxDelay, cmd::fxMultiTap, cmd::fxEcho, cmd::fxEchoChamber,
+                                        cmd::fxFullReverb, cmd::fxReverb, cmd::fxPhaser });
+        addSub ("Filtros", { cmd::fxDynamicEQ, cmd::fxFFTFilter, cmd::fxGraphicEQ, cmd::fxNotch, cmd::fxParametricEQ, cmd::fxScientific });
+        addSub ("Reduccion de ruido / Restauracion", { cmd::fxClickPop, cmd::fxClipRestore, cmd::fxHiss, cmd::fxNoiseReduction });
+        addSub ("Tiempo / Tono", { cmd::fxDoppler, cmd::fxPitchBend, cmd::fxTimePitch });
+        addSub ("Especiales", { cmd::fxBrainwave, cmd::fxConvolution, cmd::fxDistortion, cmd::fxVocoder });
         m.addSeparator();
         add (cmd::fxRepeatLast);
         m.addSeparator();
@@ -181,7 +185,7 @@ void MainComponent::addEditMenuItems (int menuIndex, PopupMenu& m)
     }
     else if (menuIndex == 4) // Generar
     {
-        add (cmd::genTone); add (cmd::genNoise); add (cmd::genSilence);
+        add (cmd::genTone); add (cmd::genNoise); add (cmd::genSilence); add (cmd::genDTMF); add (cmd::genMusic);
     }
 }
 
@@ -372,9 +376,30 @@ void MainComponent::showEffect (int commandID)
 {
     auto& reg = getEffectRegistry();
     auto it = reg.find (commandID);
-    if (it == reg.end() || doc.isEmpty())
+    if (it == reg.end())
         return;
     const EffectDef& def = it->second;
+    if (def.generate)
+    {
+        // Generador (DTMF, Musica): crea audio nuevo
+        ParamDialog::Callbacks cb;
+        cb.onApply = [this, &def] (const ParamValues& v) {
+            saveParams (def.name, v);
+            insertGenerated (def.generate (doc.getSampleRate(), jmax (1, doc.getNumChannels()), v), def.name);
+        };
+        wirePreview (cb, [this, &def] (const ParamValues& v) -> PreviewRender {
+            const int chans = jmax (1, doc.getNumChannels());
+            return [&def, v, chans] (AudioBuffer<float>& b, double sr, const ProgressFn&) { b = def.generate (sr, chans, v); };
+        }, false);
+        auto dlg = std::make_unique<ParamDialog> (def.params, loadParams (def.name), cb, nullptr, 0, true);
+        if (def.makeExtra)
+            dlg->setExtra (def.makeExtra (*dlg), def.extraHeight, def.extraLeft);
+        dlg->setPresets (def.presets, makePresetStore (def.name));
+        ParamDialog::launch (this, "Generar - " + def.name, std::move (dlg));
+        return;
+    }
+    if (doc.isEmpty())
+        return;
 
     ParamDialog::Callbacks cb;
     cb.onApply = [this, commandID, &def] (const ParamValues& v) {

@@ -102,6 +102,7 @@ if(SYNTRI_BUILD_TESTS)
     juce_generate_juce_header(SyntriDspTests)
     target_sources(SyntriDspTests PRIVATE
         tests/DspTests.cpp
+        src/dsp/ClassicDsp.cpp
         src/dsp/Processors.cpp
         src/dsp/NoiseReduction.cpp
         src/core/Processing.cpp

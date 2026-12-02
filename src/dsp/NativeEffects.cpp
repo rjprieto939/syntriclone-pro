@@ -288,7 +288,7 @@ namespace
     EffectDef reverb()
     {
         EffectDef e;
-        e.name = "Reverberacion";
+        e.name = "Reverberacion rapida (QuickVerb)";
         e.params = { ParamSpec::slider ("room", "Tamano de la sala", 0.0, 100.0, 70.0, "%", 0.0, 0),
                      ParamSpec::slider ("damp", "Absorcion de agudos", 0.0, 100.0, 40.0, "%", 0.0, 0),
                      ParamSpec::slider ("width", "Amplitud estereo", 0.0, 100.0, 100.0, "%", 0.0, 0),

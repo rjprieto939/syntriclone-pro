@@ -43,6 +43,7 @@ namespace
 }
 
 void registerNativeEffects (std::map<int, EffectDef>& reg); // implementado en NativeEffects.cpp (Hito 3)
+void registerClassicEffects (std::map<int, EffectDef>& reg); // ClassicEffects.cpp (Hito 11)
 
 const std::map<int, EffectDef>& getEffectRegistry()
 {
@@ -52,6 +53,7 @@ const std::map<int, EffectDef>& getEffectRegistry()
         r[cmd::fxFadeIn] = makeFade (true);
         r[cmd::fxFadeOut] = makeFade (false);
         registerNativeEffects (r);
+        registerClassicEffects (r);
         return r;
     }();
     return reg;

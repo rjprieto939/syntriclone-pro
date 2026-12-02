@@ -25,6 +25,8 @@ namespace syntri
         std::function<juce::String()> validate;
         /** Preajustes de fabrica (estilo Cool Edit). */
         std::vector<Preset> presets;
+        /** Si existe, es un generador: crea audio nuevo que se inserta en el cursor / reemplaza la seleccion. */
+        std::function<juce::AudioBuffer<float> (double sampleRate, int channels, const ParamValues&)> generate;
     };
 
     /** Fuente de reproduccion para la Vista previa (buffer en memoria, en bucle). */

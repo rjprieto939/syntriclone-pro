@@ -24,9 +24,12 @@ namespace syntri::cmd
         fxSilence = 0x5000, fxInvert, fxReverse, fxNormalize, fxFadeIn, fxFadeOut, fxAmplify,
         fxNoiseReduction, fxParametricEQ, fxGraphicEQ, fxDynamics, fxHardLimit, fxDelay, fxEcho, fxReverb,
         fxChorus, fxFlanger, fxTimePitch, fxRepeatLast,
+        fxChannelMixer, fxEnvelope, fxPanExpand, fxMultiTap, fxEchoChamber, fxFullReverb, fxPhaser, fxDynamicEQ,
+        fxFFTFilter, fxNotch, fxScientific, fxClickPop, fxClipRestore, fxHiss, fxPitchBend, fxDoppler,
+        fxBrainwave, fxConvolution, fxDistortion, fxVocoder,
 
         // Generar
-        genTone = 0x6000, genNoise, genSilence,
+        genTone = 0x6000, genNoise, genSilence, genDTMF, genMusic,
 
         // Multipista
         mtAddTrack = 0x7000, mtInsertAudio, mtMixdown, mtNewSession, mtOpenSession, mtSaveSession, mtAddBus,
