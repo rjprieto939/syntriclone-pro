@@ -20,7 +20,7 @@ namespace syntri
     };
 
     /** Rejilla de 16 pads (4x4) del banco activo; tambien se tocan con el teclado del PC. */
-    class PadGrid : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+    class PadGrid : public juce::Component, public juce::SettableTooltipClient, public juce::FileDragAndDropTarget, private juce::Timer
     {
     public:
         PadGrid (seq::SequencerEngine& e, CreateView& o);
@@ -29,6 +29,8 @@ namespace syntri
         void mouseUp (const juce::MouseEvent&) override;
         int padAt (juce::Point<int>) const;
         juce::Rectangle<int> padRect (int i) const;
+        bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+        void filesDropped (const juce::StringArray& files, int x, int y) override;
 
     private:
         seq::SequencerEngine& engine;
@@ -95,6 +97,32 @@ namespace syntri
         seq::Note* noteAt (juce::Point<int>, bool& onEdge);
     };
 
+    /** Playlist (modo cancion, estilo FL Studio): bloques de patrones en pistas. */
+    class PlaylistView : public juce::Component
+    {
+    public:
+        PlaylistView (seq::SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+        void mouseMove (const juce::MouseEvent&) override;
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    private:
+        seq::SequencerEngine& engine;
+        CreateView& owner;
+        int barW = 48, trackH = 26, scrollBar = 0, scrollTrack = 0;
+        static constexpr int headerW = 110, rulerH = 20;
+        int dragId = -1, dragBar0 = 0, dragTrack0 = 0, dragLen0 = 0, dragX0 = 0, dragY0 = 0;
+        bool resizing = false;
+        int barAt (int x) const { return juce::jmax (0, (x - headerW) / barW + scrollBar); }
+        int trackAt (int y) const { return (y - rulerH) / trackH + scrollTrack; }
+        seq::PlaylistClip* clipAt (juce::Point<int>, bool& edge);
+        static juce::Colour colourFor (int seq) { return juce::Colour::fromHSV ((float) ((seq * 0.13) - std::floor (seq * 0.13)), 0.55f, 0.85f, 1.0f); }
+    };
+
     /** Vista Crear: consola MPC + Channel Rack + pads + piano roll. */
     class CreateView : public juce::Component, private juce::Timer, private juce::ChangeListener, private juce::ScrollBar::Listener
     {
@@ -105,6 +133,11 @@ namespace syntri
         std::function<void()> onPlay, onStop, onRecord, onPlayStart;
         std::function<void()> onAddVsti, onRenderToWave, onRenderToMultitrack, onExportMidi;
         std::function<void (const juce::String&)> onControllerMapChanged;
+        std::function<void (int pad)> onLoadPadSample;
+        std::function<void (int pad, const juce::File&)> onPadFileDropped;
+        std::function<void()> onNewProject, onOpenProject, onSaveProject, onSaveProjectAs;
+        void showPadMenu (int pad);
+        void showPadParams (int pad);
 
         void paint (juce::Graphics&) override;
         void resized() override;
@@ -122,12 +155,14 @@ namespace syntri
         PadGrid pads;
         ChannelRack rack;
         PianoRoll roll;
+        PlaylistView playlist;
+        juce::TextButton rollTab { "PIANO ROLL" }, playlistTab { "PLAYLIST (CANCION)" }, songBtn { "PAT / SONG" };
         juce::ScrollBar rackScroll { true };
 
         juce::TextButton playStartBtn { "PLAY START" }, playBtn { "PLAY" }, stopBtn { "STOP" }, recBtn { "REC" },
                          overdubBtn { "OVERDUB" }, eraseBtn { "ERASE" }, repeatBtn { "NOTE REPEAT" }, latchBtn { "LATCH" },
                          tapBtn { "TAP" }, metroBtn { "METRONOMO" }, loopBtn { "BUCLE" }, followBtn { "= TC" },
-                         addChannelBtn { "+ Canal" }, renderBtn { "Renderizar..." }, newSeqBtn { "+" }, quantizeBtn { "Cuantizar pista" };
+                         addChannelBtn { "+ Canal" }, renderBtn { "Renderizar..." }, projectBtn { "Proyecto..." }, newSeqBtn { "+" }, quantizeBtn { "Cuantizar pista" };
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "Corregir a escala" },

@@ -1,0 +1,257 @@
+#include "seq/BeatProject.h"
+#include "seq/Synth.h"
+#include "seq/PluginInstrument.h"
+
+namespace syntri::seq
+{
+using namespace juce;
+
+namespace
+{
+    // Serializacion generica de SynthParams (lista fija de campos)
+    struct Field { const char* name; std::function<float& (SynthParams&)> ref; };
+    const std::vector<Field>& synthFields()
+    {
+        static const std::vector<Field> f {
+            { "detune2", [] (SynthParams& p) -> float& { return p.detune2; } }, { "mix2", [] (SynthParams& p) -> float& { return p.mix2; } },
+            { "cutoff", [] (SynthParams& p) -> float& { return p.cutoff; } }, { "resonance", [] (SynthParams& p) -> float& { return p.resonance; } },
+            { "filterEnvAmt", [] (SynthParams& p) -> float& { return p.filterEnvAmt; } }, { "keyTrack", [] (SynthParams& p) -> float& { return p.keyTrack; } },
+            { "attack", [] (SynthParams& p) -> float& { return p.attack; } }, { "decay", [] (SynthParams& p) -> float& { return p.decay; } },
+            { "sustain", [] (SynthParams& p) -> float& { return p.sustain; } }, { "release", [] (SynthParams& p) -> float& { return p.release; } },
+            { "fAttack", [] (SynthParams& p) -> float& { return p.fAttack; } }, { "fDecay", [] (SynthParams& p) -> float& { return p.fDecay; } },
+            { "fSustain", [] (SynthParams& p) -> float& { return p.fSustain; } }, { "fRelease", [] (SynthParams& p) -> float& { return p.fRelease; } },
+            { "lfoRate", [] (SynthParams& p) -> float& { return p.lfoRate; } }, { "lfoPitch", [] (SynthParams& p) -> float& { return p.lfoPitch; } },
+            { "lfoFilter", [] (SynthParams& p) -> float& { return p.lfoFilter; } }, { "glide", [] (SynthParams& p) -> float& { return p.glide; } },
+            { "drive", [] (SynthParams& p) -> float& { return p.drive; } }, { "level", [] (SynthParams& p) -> float& { return p.level; } } };
+        return f;
+    }
+}
+
+bool BeatProject::loadPadSample (SequencerEngine& eng, int pad, const File& f, AudioFormatManager& fm, String& error)
+{
+    std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr)
+    {
+        error = "Formato no soportado: " + f.getFileName();
+        return false;
+    }
+    const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 120.0)); // hasta 2 minutos por pad
+    AudioBuffer<float> data ((int) jlimit (1u, 2u, r->numChannels), len);
+    r->read (&data, 0, len, 0, true, true);
+    auto& s = eng.getDrumSampler();
+    s.setPadSample (pad, std::move (data), r->sampleRate, f.getFileNameWithoutExtension());
+    auto p = s.getPad (pad);
+    p.sourcePath = f.getFullPathName();
+    s.setPad (pad, p);
+    return true;
+}
+
+bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error)
+{
+    XmlElement root ("SYNTRICLONE_BEAT");
+    root.setAttribute ("version", 1);
+    root.setAttribute ("bpm", eng.getTempo());
+    root.setAttribute ("engine", (int) eng.getEngineSpec().model);
+    root.setAttribute ("linear60", eng.getEngineSpec().model == EngineModel::model60 && ! eng.getEngineSpec().nonLinear);
+    root.setAttribute ("tc", (int) eng.timingCorrect.division);
+    root.setAttribute ("swing", eng.timingCorrect.swing);
+    root.setAttribute ("strength", eng.timingCorrect.strength);
+    root.setAttribute ("current", eng.getCurrentSequence());
+    root.setAttribute ("songMode", eng.songMode.load());
+
+    auto* chans = root.createNewChildElement ("CHANNELS");
+    for (int i = 1; i < eng.getNumInstruments(); ++i)
+    {
+        auto* inst = eng.getInstrument (i);
+        auto* x = chans->createNewChildElement ("CHANNEL");
+        if (auto* s = dynamic_cast<SubSynth*> (inst))
+        {
+            x->setAttribute ("type", "synth");
+            x->setAttribute ("preset", s->presetName);
+            auto p = s->getParams();
+            x->setAttribute ("wave1", p.wave1); x->setAttribute ("wave2", p.wave2); x->setAttribute ("octave2", p.octave2); x->setAttribute ("mono", p.mono);
+            for (auto& fl : synthFields()) x->setAttribute (fl.name, (double) fl.ref (p));
+        }
+        else if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
+        {
+            x->setAttribute ("type", "vsti");
+            x->addChildElement (pi->getPlugin().getPluginDescription().createXml().release());
+            MemoryBlock mb;
+            pi->getPlugin().getStateInformation (mb);
+            x->setAttribute ("state", mb.toBase64Encoding());
+        }
+    }
+
+    auto* pads = root.createNewChildElement ("PADS");
+    auto& sampler = const_cast<SequencerEngine&> (eng).getDrumSampler();
+    for (int i = 0; i < PadSampler::numPads; ++i)
+    {
+        const auto p = sampler.getPad (i);
+        auto* x = pads->createNewChildElement ("PAD");
+        x->setAttribute ("index", i);
+        x->setAttribute ("name", p.name);
+        x->setAttribute ("file", p.sourcePath);
+        x->setAttribute ("tune", (double) p.tune); x->setAttribute ("level", (double) p.level); x->setAttribute ("pan", (double) p.pan);
+        x->setAttribute ("attack", (double) p.attackMs); x->setAttribute ("decay", (double) p.decayMs); x->setAttribute ("oneShot", p.oneShot);
+        x->setAttribute ("muteGroup", p.muteGroup); x->setAttribute ("poly", p.poly); x->setAttribute ("cutoff", (double) p.cutoff);
+        x->setAttribute ("resonance", (double) p.resonance); x->setAttribute ("filterEnv", (double) p.filterEnv); x->setAttribute ("velToLevel", (double) p.velToLevel);
+    }
+
+    auto* seqs = root.createNewChildElement ("SEQUENCES");
+    for (auto& s : eng.getSequences())
+    {
+        auto* x = seqs->createNewChildElement ("SEQUENCE");
+        x->setAttribute ("name", s.name); x->setAttribute ("bars", s.bars); x->setAttribute ("bpb", s.beatsPerBar);
+        x->setAttribute ("bpm", s.bpm); x->setAttribute ("loop", s.loop);
+        for (auto& t : s.tracks)
+        {
+            auto* tx = x->createNewChildElement ("TRACK");
+            tx->setAttribute ("name", t.name); tx->setAttribute ("mute", t.mute); tx->setAttribute ("solo", t.solo);
+            String notes;
+            for (auto& n : t.notes)
+                notes << n.tick << "," << n.length << "," << n.note << "," << n.velocity << ";";
+            tx->setAttribute ("notes", notes);
+        }
+    }
+    auto* song = root.createNewChildElement ("SONG");
+    song->setAttribute ("loop", eng.getSong().loop);
+    for (auto& c : eng.getSong().clips)
+    {
+        auto* x = song->createNewChildElement ("CLIP");
+        x->setAttribute ("seq", c.sequence); x->setAttribute ("track", c.track); x->setAttribute ("start", c.startBar); x->setAttribute ("len", c.lengthBars);
+    }
+    String mutes;
+    for (bool m : eng.getSong().trackMute) mutes << (m ? "1" : "0");
+    song->setAttribute ("mutes", mutes);
+
+    if (! root.writeTo (f))
+    {
+        error = "No se pudo guardar " + f.getFullPathName();
+        return false;
+    }
+    return true;
+}
+
+bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager& fm, MakePlugin makePlugin, String& error)
+{
+    auto root = XmlDocument::parse (f);
+    if (root == nullptr || ! root->hasTagName ("SYNTRICLONE_BEAT"))
+    {
+        error = "No es un proyecto de la vista Crear: " + f.getFileName();
+        return false;
+    }
+    eng.stop();
+    eng.resetInstruments();
+    StringArray problems;
+    eng.setEngineModel ((EngineModel) root->getIntAttribute ("engine"), root->getBoolAttribute ("linear60"));
+    eng.timingCorrect.division = (Division) root->getIntAttribute ("tc", (int) Division::q16);
+    eng.timingCorrect.swing = root->getIntAttribute ("swing", 50);
+    eng.timingCorrect.strength = root->getIntAttribute ("strength", 100);
+
+    // Canales (el canal 0 siempre es el sampler de pads)
+    if (auto* chans = root->getChildByName ("CHANNELS"))
+        for (auto* x : chans->getChildIterator())
+        {
+            if (x->getStringAttribute ("type") == "synth")
+            {
+                auto s = std::make_unique<SubSynth>();
+                SynthParams p;
+                p.wave1 = x->getIntAttribute ("wave1", 1); p.wave2 = x->getIntAttribute ("wave2", 2);
+                p.octave2 = x->getIntAttribute ("octave2"); p.mono = x->getBoolAttribute ("mono");
+                for (auto& fl : synthFields()) fl.ref (p) = (float) x->getDoubleAttribute (fl.name, fl.ref (p));
+                s->setParams (p);
+                s->presetName = x->getStringAttribute ("preset", "Init");
+                eng.addInstrument (std::move (s));
+            }
+            else if (x->getStringAttribute ("type") == "vsti" && makePlugin)
+            {
+                PluginDescription d;
+                String err;
+                std::unique_ptr<AudioPluginInstance> inst;
+                if (auto* dx = x->getChildByName ("PLUGIN"); dx != nullptr && d.loadFromXml (*dx))
+                    inst = makePlugin (d, err);
+                if (inst == nullptr)
+                {
+                    problems.add ("VSTi no disponible: " + d.name + " " + err);
+                    eng.addInstrument (std::make_unique<SubSynth>()); // mantiene la numeracion de canales
+                    continue;
+                }
+                MemoryBlock mb;
+                if (mb.fromBase64Encoding (x->getStringAttribute ("state")))
+                    inst->setStateInformation (mb.getData(), (int) mb.getSize());
+                eng.addInstrument (std::make_unique<PluginInstrument> (std::move (inst)));
+            }
+        }
+
+    if (auto* pads = root->getChildByName ("PADS"))
+        for (auto* x : pads->getChildIterator())
+        {
+            const int i = x->getIntAttribute ("index");
+            const auto file = x->getStringAttribute ("file");
+            if (file.isNotEmpty())
+            {
+                String err;
+                if (! loadPadSample (eng, i, File (file), fm, err))
+                    problems.add ("Pad " + String (i + 1) + ": " + file);
+            }
+            auto p = eng.getDrumSampler().getPad (i);
+            p.name = x->getStringAttribute ("name", p.name);
+            p.tune = (float) x->getDoubleAttribute ("tune"); p.level = (float) x->getDoubleAttribute ("level", 1.0);
+            p.pan = (float) x->getDoubleAttribute ("pan"); p.attackMs = (float) x->getDoubleAttribute ("attack");
+            p.decayMs = (float) x->getDoubleAttribute ("decay"); p.oneShot = x->getBoolAttribute ("oneShot", true);
+            p.muteGroup = x->getIntAttribute ("muteGroup"); p.poly = x->getBoolAttribute ("poly", true);
+            p.cutoff = (float) x->getDoubleAttribute ("cutoff", 20000.0); p.resonance = (float) x->getDoubleAttribute ("resonance");
+            p.filterEnv = (float) x->getDoubleAttribute ("filterEnv"); p.velToLevel = (float) x->getDoubleAttribute ("velToLevel", 1.0);
+            eng.getDrumSampler().setPad (i, p);
+        }
+
+    auto& v = eng.edit();
+    v.clear();
+    if (auto* seqs = root->getChildByName ("SEQUENCES"))
+        for (auto* x : seqs->getChildIterator())
+        {
+            Sequence s;
+            s.name = x->getStringAttribute ("name"); s.bars = x->getIntAttribute ("bars", 2); s.beatsPerBar = x->getIntAttribute ("bpb", 4);
+            s.bpm = x->getDoubleAttribute ("bpm", 90.0); s.loop = x->getBoolAttribute ("loop", true);
+            for (auto* tx : x->getChildIterator())
+            {
+                Track t;
+                t.name = tx->getStringAttribute ("name"); t.mute = tx->getBoolAttribute ("mute"); t.solo = tx->getBoolAttribute ("solo");
+                StringArray items;
+                items.addTokens (tx->getStringAttribute ("notes"), ";", {});
+                for (auto& it : items)
+                {
+                    StringArray f4;
+                    f4.addTokens (it, ",", {});
+                    if (f4.size() < 4) continue;
+                    Note n;
+                    n.tick = f4[0].getLargeIntValue(); n.length = f4[1].getIntValue(); n.note = f4[2].getIntValue(); n.velocity = f4[3].getIntValue();
+                    n.id = eng.nextNoteId();
+                    t.notes.push_back (n);
+                }
+                s.tracks.push_back (t);
+            }
+            v.push_back (s);
+        }
+    if (v.empty()) v.push_back (Sequence());
+
+    auto& song = eng.editSong();
+    song.clips.clear();
+    if (auto* sx = root->getChildByName ("SONG"))
+    {
+        song.loop = sx->getBoolAttribute ("loop");
+        for (auto* x : sx->getChildIterator())
+            song.clips.push_back ({ x->getIntAttribute ("seq"), x->getIntAttribute ("track"), x->getIntAttribute ("start"), x->getIntAttribute ("len", 1), eng.nextClipId() });
+        const auto m = sx->getStringAttribute ("mutes");
+        for (int i = 0; i < m.length() && i < (int) song.trackMute.size(); ++i) song.trackMute[(size_t) i] = m[i] == '1';
+    }
+    eng.songMode = root->getBoolAttribute ("songMode");
+    eng.setCurrentSequence (jlimit (0, (int) v.size() - 1, root->getIntAttribute ("current")));
+    eng.setTempo (root->getDoubleAttribute ("bpm", 90.0));
+    eng.commit();
+    eng.sendChangeMessage();
+    if (! problems.isEmpty())
+        error = problems.joinIntoString ("\n");
+    return true;
+}
+}

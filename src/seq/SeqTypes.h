@@ -111,6 +111,32 @@ namespace syntri::seq
         juce::int64 lengthTicks() const { return (juce::int64) bars * beatsPerBar * PPQ; }
     };
 
+    /** Bloque de patron en la Playlist (modo cancion). */
+    struct PlaylistClip
+    {
+        int sequence = 0;
+        int track = 0;
+        int startBar = 0;
+        int lengthBars = 2;
+        int id = 0;
+        int endBar() const { return startBar + lengthBars; }
+    };
+
+    /** Cancion: pistas de la Playlist con bloques de patrones (estilo FL Studio). */
+    struct Song
+    {
+        std::vector<PlaylistClip> clips;
+        int numTracks = 16;
+        std::vector<bool> trackMute = std::vector<bool> (64, false);
+        bool loop = false;
+        int lengthBars() const
+        {
+            int e = 0;
+            for (auto& c : clips) e = juce::jmax (e, c.endBar());
+            return e;
+        }
+    };
+
     /** Formato BAR:BEAT:TICK de la pantalla de la MPC (001:01:00). */
     inline juce::String formatBBT (juce::int64 tick, int beatsPerBar = 4)
     {

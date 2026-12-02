@@ -49,7 +49,7 @@ void MpcLcd::paint (Graphics& g)
     StringArray lines {
         "SEQ:" + String (engine.getCurrentSequence() + 1).paddedLeft ('0', 2) + "-" + sq.name.substring (0, 18).paddedRight (' ', 18)
             + " BPM:" + String (engine.getTempo(), 1).paddedLeft (' ', 6) + "  " + String (sq.bars) + " COMP",
-        "NOW:" + formatBBT (engine.isPlaying() ? std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks()) : 0, sq.beatsPerBar)
+        "NOW:" + formatBBT (engine.isPlaying() ? std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, engine.getPlayLength()) : 0, sq.beatsPerBar)
             + "   " + state.paddedRight (' ', 8) + (engine.metronome.load() ? " CLICK" : "      ") + (sq.loop ? " LOOP" : ""),
         "TIMING CORRECT:" + divisionName (tc.division).paddedRight (' ', 8) + "SWING:" + String (tc.swing) + "%  STR:" + String (tc.strength) + "%",
         "NOTE REPEAT:" + divisionName (rd).paddedRight (' ', 8) + (engine.noteRepeat.load() ? "[ON] " : "     ")
@@ -140,11 +140,27 @@ void PadGrid::paint (Graphics& g)
     }
 }
 
+void PadGrid::filesDropped (const StringArray& files, int x, int y)
+{
+    const int i = padAt ({ x, y });
+    if (i < 0 || files.isEmpty() || ! owner.onPadFileDropped) return;
+    // varios archivos: se reparten en pads consecutivos
+    for (int k = 0; k < files.size() && i + k < 16; ++k)
+        owner.onPadFileDropped (engine.padBank.load() * 16 + i + k, File (files[k]));
+    repaint();
+}
+
 void PadGrid::mouseDown (const MouseEvent& e)
 {
     const int i = padAt (e.getPosition());
     if (i < 0) return;
     const int pad = engine.padBank.load() * 16 + i;
+    if (e.mods.isPopupMenu())
+    {
+        engine.sixteenLevelsPad = pad;
+        owner.showPadMenu (pad);
+        return;
+    }
     auto r = padRect (i);
     const int vel = e.mods.isShiftDown() ? 127 : jlimit (20, 127, 127 - (int) ((e.y - r.getY()) * 90.0f / jmax (1, r.getHeight())));
     mousePad = pad;
@@ -592,11 +608,242 @@ void PianoRoll::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 }
 
 // ============================================================================
+// Playlist
+// ============================================================================
+PlaylistClip* PlaylistView::clipAt (Point<int> p, bool& edge)
+{
+    auto& clips = engine.editSong().clips;
+    for (auto it = clips.rbegin(); it != clips.rend(); ++it)
+    {
+        Rectangle<int> r (headerW + (it->startBar - scrollBar) * barW, rulerH + (it->track - scrollTrack) * trackH, it->lengthBars * barW, trackH);
+        if (r.contains (p))
+        {
+            edge = p.x > r.getRight() - 7;
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
+void PlaylistView::paint (Graphics& g)
+{
+    g.fillAll (Colour (0xff1e242b));
+    const auto& song = engine.getSong();
+    const auto& seqs = engine.getSequences();
+    // regla de compases
+    g.setColour (theme::panel);
+    g.fillRect (0, 0, getWidth(), rulerH);
+    g.setFont (theme::monoFont (10.0f));
+    for (int b = scrollBar; headerW + (b - scrollBar) * barW < getWidth(); ++b)
+    {
+        const int x = headerW + (b - scrollBar) * barW;
+        g.setColour (b % 4 == 0 ? theme::text : theme::textDim);
+        g.drawText (String (b + 1), x + 2, 2, 30, 16, Justification::centredLeft);
+        g.setColour (b % 4 == 0 ? Colour (0xff3a4552) : Colour (0xff2a323b));
+        g.drawVerticalLine (x, (float) rulerH, (float) getHeight());
+    }
+    // pistas
+    for (int t = scrollTrack; rulerH + (t - scrollTrack) * trackH < getHeight() && t < song.numTracks; ++t)
+    {
+        const int y = rulerH + (t - scrollTrack) * trackH;
+        Rectangle<int> hdr (0, y, headerW - 2, trackH - 1);
+        const bool muted = isPositiveAndBelow (t, (int) song.trackMute.size()) && song.trackMute[(size_t) t];
+        g.setColour (theme::panel);
+        g.fillRect (hdr);
+        theme::drawBevel (g, hdr, false);
+        g.setColour (muted ? theme::textDim : theme::text);
+        g.setFont (theme::uiFont (11.0f));
+        g.drawText ("Pista " + String (t + 1), hdr.reduced (6, 0), Justification::centredLeft);
+        auto mb = Rectangle<int> (hdr.getRight() - 22, hdr.getY() + 4, 18, hdr.getHeight() - 8);
+        g.setColour (muted ? theme::meterYellow : theme::panelLight);
+        g.fillRect (mb);
+        g.setColour (Colours::black);
+        g.drawText ("M", mb, Justification::centred);
+        g.setColour (Colour (0xff2a323b));
+        g.drawHorizontalLine (y + trackH - 1, (float) headerW, (float) getWidth());
+    }
+    // bloques de patrones
+    for (auto& c : song.clips)
+    {
+        Rectangle<int> r (headerW + (c.startBar - scrollBar) * barW, rulerH + (c.track - scrollTrack) * trackH, c.lengthBars * barW, trackH);
+        if (r.getRight() < headerW || r.getY() < rulerH - trackH) continue;
+        const bool muted = isPositiveAndBelow (c.track, (int) song.trackMute.size()) && song.trackMute[(size_t) c.track];
+        auto col = colourFor (c.sequence).withAlpha (muted ? 0.3f : 1.0f);
+        g.setColour (col.darker (0.5f));
+        g.fillRect (r.reduced (1));
+        g.setColour (col);
+        g.fillRect (r.reduced (1).removeFromTop (12));
+        // miniatura de notas
+        if (isPositiveAndBelow (c.sequence, (int) seqs.size()))
+        {
+            const auto& sq = seqs[(size_t) c.sequence];
+            const double tpp = (double) barW / (4 * PPQ);
+            const int64 plen = std::max<int64> (1, sq.lengthTicks());
+            g.setColour (col.brighter (0.4f));
+            for (int64 rep = 0; rep < (int64) c.lengthBars * 4 * PPQ; rep += plen)
+                for (auto& t : sq.tracks)
+                    for (auto& n : t.notes)
+                    {
+                        const int64 tt = rep + n.tick;
+                        if (tt >= (int64) c.lengthBars * 4 * PPQ) continue;
+                        const int x = r.getX() + (int) (tt * tpp);
+                        const int y = r.getY() + 13 + (127 - n.note) * (trackH - 15) / 127;
+                        g.fillRect (x, y, jmax (1, (int) (n.length * tpp)), 2);
+                    }
+            g.setColour (Colours::black);
+            g.setFont (theme::uiFont (10.0f, true));
+            g.drawText (String (c.sequence + 1).paddedLeft ('0', 2) + " " + sq.name, r.reduced (3, 0).removeFromTop (12), Justification::centredLeft);
+        }
+    }
+    // cabezal (modo cancion)
+    if (engine.isPlaying() && engine.songMode.load() && engine.getCurrentTick() >= 0)
+    {
+        const int64 len = std::max<int64> (1, engine.getPlayLength());
+        const double bars = (double) (engine.getCurrentTick() % len) / (4 * PPQ);
+        const int x = headerW + (int) ((bars - scrollBar) * barW);
+        g.setColour (theme::playhead);
+        g.drawVerticalLine (x, 0.0f, (float) getHeight());
+    }
+    if (song.clips.empty())
+    {
+        g.setColour (theme::textDim);
+        g.setFont (theme::uiFont (13.0f));
+        g.drawText ("Clic: pinta la secuencia seleccionada - arrastrar: mover - borde: alargar (repite) - clic derecho: borrar - doble clic: editar patron",
+                    getLocalBounds().withTrimmedLeft (headerW).withTrimmedTop (rulerH), Justification::centred);
+    }
+}
+
+void PlaylistView::mouseDown (const MouseEvent& e)
+{
+    dragId = -1;
+    auto& song = engine.editSong();
+    if (e.x < headerW && e.y >= rulerH)
+    {
+        const int t = trackAt (e.y);
+        if (isPositiveAndBelow (t, (int) song.trackMute.size()))
+        {
+            song.trackMute[(size_t) t] = ! song.trackMute[(size_t) t];
+            owner.edited();
+        }
+        return;
+    }
+    if (e.y < rulerH) return;
+    bool edge = false;
+    auto* c = clipAt (e.getPosition(), edge);
+    if (e.mods.isPopupMenu())
+    {
+        if (c != nullptr)
+        {
+            const int id = c->id;
+            song.clips.erase (std::remove_if (song.clips.begin(), song.clips.end(), [id] (auto& x) { return x.id == id; }), song.clips.end());
+            owner.edited();
+        }
+        return;
+    }
+    if (c == nullptr || e.mods.isShiftDown())
+    {
+        PlaylistClip nc;
+        if (c != nullptr) nc = *c; // Mayus + arrastrar = copiar
+        else
+        {
+            nc.sequence = engine.getCurrentSequence();
+            nc.track = jlimit (0, song.numTracks - 1, trackAt (e.y));
+            nc.startBar = barAt (e.x);
+            nc.lengthBars = engine.getSequences()[(size_t) nc.sequence].bars;
+        }
+        nc.id = engine.nextClipId();
+        song.clips.push_back (nc);
+        c = &song.clips.back();
+        edge = false;
+        owner.edited();
+    }
+    dragId = c->id;
+    dragBar0 = c->startBar;
+    dragTrack0 = c->track;
+    dragLen0 = c->lengthBars;
+    dragX0 = e.x;
+    dragY0 = e.y;
+    resizing = edge;
+}
+
+void PlaylistView::mouseDrag (const MouseEvent& e)
+{
+    if (dragId < 0) return;
+    auto& clips = engine.editSong().clips;
+    auto it = std::find_if (clips.begin(), clips.end(), [this] (auto& x) { return x.id == dragId; });
+    if (it == clips.end()) return;
+    const int db = (int) std::round ((e.x - dragX0) / (double) barW);
+    if (resizing)
+        it->lengthBars = jmax (1, dragLen0 + db);
+    else
+    {
+        it->startBar = jmax (0, dragBar0 + db);
+        it->track = jlimit (0, engine.getSong().numTracks - 1, dragTrack0 + (int) std::round ((e.y - dragY0) / (double) trackH));
+    }
+    repaint();
+}
+
+void PlaylistView::mouseUp (const MouseEvent&)
+{
+    if (dragId >= 0)
+        owner.edited();
+    dragId = -1;
+}
+
+void PlaylistView::mouseDoubleClick (const MouseEvent& e)
+{
+    bool edge = false;
+    if (auto* c = clipAt (e.getPosition(), edge))
+    {
+        engine.setCurrentSequence (c->sequence);
+        owner.refreshAll();
+    }
+}
+
+void PlaylistView::mouseMove (const MouseEvent& e)
+{
+    bool edge = false;
+    auto* c = e.x > headerW && e.y > rulerH ? clipAt (e.getPosition(), edge) : nullptr;
+    setMouseCursor (c == nullptr ? MouseCursor::NormalCursor : edge ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor);
+}
+
+void PlaylistView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
+{
+    if (e.mods.isCtrlDown())
+        barW = jlimit (12, 240, barW + (w.deltaY > 0 ? 8 : -8));
+    else if (e.mods.isShiftDown())
+        scrollBar = jmax (0, scrollBar - (w.deltaY > 0 ? 2 : -2));
+    else
+        scrollTrack = jlimit (0, jmax (0, engine.getSong().numTracks - 4), scrollTrack - (w.deltaY > 0 ? 1 : -1));
+    repaint();
+}
+
+// ============================================================================
 // Vista Crear
 // ============================================================================
 CreateView::CreateView (SequencerEngine& e)
-    : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this)
+    : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this), playlist (e, *this)
 {
+    addChildComponent (playlist);
+    for (auto* b : { &rollTab, &playlistTab })
+    {
+        addAndMakeVisible (b);
+        b->setRadioGroupId (91);
+        b->setClickingTogglesState (true);
+    }
+    rollTab.setToggleState (true, dontSendNotification);
+    rollTab.onClick = [this] { roll.setVisible (true); playlist.setVisible (false); };
+    playlistTab.onClick = [this] { roll.setVisible (false); playlist.setVisible (true); };
+    addAndMakeVisible (songBtn);
+    songBtn.setClickingTogglesState (true);
+    songBtn.setTooltip ("PAT = reproduce la secuencia actual en bucle; SONG = reproduce la Playlist");
+    songBtn.onClick = [this] {
+        engine.songMode = songBtn.getToggleState();
+        songBtn.setButtonText (engine.songMode.load() ? "SONG" : "PAT");
+        if (engine.songMode.load()) playlistTab.triggerClick();
+        edited();
+    };
+    songBtn.setButtonText ("PAT");
     for (Component* c : { (Component*) &lcd, (Component*) &pads, (Component*) &rack, (Component*) &roll, (Component*) &rackScroll })
         addAndMakeVisible (c);
     rackScroll.setAutoHide (false);
@@ -754,6 +1001,15 @@ CreateView::CreateView (SequencerEngine& e)
         m.addItem ("Instrumento VST3 (VSTi)...", [this] { if (onAddVsti) onAddVsti(); });
         m.showMenuAsync ({});
     };
+    addAndMakeVisible (projectBtn);
+    projectBtn.onClick = [this] {
+        PopupMenu m;
+        m.addItem ("Nuevo proyecto", [this] { if (onNewProject) onNewProject(); });
+        m.addItem ("Abrir proyecto (.scbeat)...", [this] { if (onOpenProject) onOpenProject(); });
+        m.addItem ("Guardar proyecto", [this] { if (onSaveProject) onSaveProject(); });
+        m.addItem ("Guardar proyecto como...", [this] { if (onSaveProjectAs) onSaveProjectAs(); });
+        m.showMenuAsync ({});
+    };
     renderBtn.onClick = [this] {
         PopupMenu m;
         m.addItem ("Renderizar secuencia a la vista de onda", [this] { if (onRenderToWave) onRenderToWave(); });
@@ -846,6 +1102,7 @@ void CreateView::edited()
     engine.commit();
     rack.repaint();
     roll.repaint();
+    playlist.repaint();
     lcd.repaint();
 }
 
@@ -876,6 +1133,67 @@ void CreateView::showChannelMenu (int channel)
         edited();
     });
     m.showMenuAsync ({});
+}
+
+void CreateView::showPadMenu (int pad)
+{
+    PopupMenu m;
+    m.addSectionHeader ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name);
+    m.addItem ("Cargar muestra (WAV/AIFF/FLAC/MP3)...", [this, pad] { if (onLoadPadSample) onLoadPadSample (pad); });
+    m.addItem ("Parametros del pad...", [this, pad] { showPadParams (pad); });
+    m.addItem ("Usar en 16 LEVELS", [this, pad] { engine.sixteenLevelsPad = pad; pads.repaint(); });
+    m.addSeparator();
+    m.addItem ("Restaurar el kit por defecto (todos los pads)", [this] { engine.getDrumSampler().loadDefaultKit(); pads.repaint(); rack.repaint(); });
+    m.showMenuAsync ({});
+}
+
+void CreateView::showPadParams (int pad)
+{
+    auto& s = engine.getDrumSampler();
+    const auto p = s.getPad (pad);
+    std::vector<ParamSpec> specs {
+        ParamSpec::slider ("tune", "Afinacion", -36, 36, 0, "st", 0, 1, 0.1),
+        ParamSpec::slider ("level", "Nivel", 0, 100, 100, "%", 0, 0, 1),
+        ParamSpec::slider ("pan", "Paneo", -100, 100, 0, "", 0, 0, 1),
+        ParamSpec::slider ("attack", "Ataque", 0, 500, 0, "ms", 50, 0, 1),
+        ParamSpec::slider ("decay", "Decaimiento (0 = completo)", 0, 5000, 0, "ms", 500, 0, 1),
+        ParamSpec::choice ("mode", "Disparo", { "ONE SHOT", "NOTE ON (mientras se mantiene)" }, 0),
+        ParamSpec::choice ("poly", "Voz", { "POLY", "MONO" }, 0),
+        ParamSpec::slider ("mute", "Grupo de silencio (0 = no)", 0, 32, 0, "", 0, 0, 1),
+        ParamSpec::slider ("vel", "Velocidad -> nivel", 0, 100, 100, "%", 0, 0, 1),
+        ParamSpec::slider ("cutoff", "Filtro: corte (3000/moderno)", 50, 20000, 20000, "Hz", 1500, 0, 1),
+        ParamSpec::slider ("res", "Filtro: resonancia", 0, 100, 0, "%", 0, 0, 1),
+        ParamSpec::slider ("fenv", "Filtro: envolvente", -100, 100, 0, "%", 0, 0, 1) };
+    ParamValues init { { "tune", p.tune }, { "level", p.level * 100 }, { "pan", p.pan * 100 }, { "attack", p.attackMs }, { "decay", p.decayMs },
+                       { "mode", p.oneShot ? 0 : 1 }, { "poly", p.poly ? 0 : 1 }, { "mute", p.muteGroup }, { "vel", p.velToLevel * 100 },
+                       { "cutoff", p.cutoff }, { "res", p.resonance * 100 }, { "fenv", p.filterEnv * 100 } };
+    auto apply = [this, pad] (const ParamValues& v) {
+        auto& sm = engine.getDrumSampler();
+        auto q = sm.getPad (pad);
+        q.tune = (float) v.at ("tune"); q.level = (float) v.at ("level") / 100.0f; q.pan = (float) v.at ("pan") / 100.0f;
+        q.attackMs = (float) v.at ("attack"); q.decayMs = (float) v.at ("decay"); q.oneShot = v.at ("mode") < 0.5;
+        q.poly = v.at ("poly") < 0.5; q.muteGroup = (int) v.at ("mute"); q.velToLevel = (float) v.at ("vel") / 100.0f;
+        q.cutoff = (float) v.at ("cutoff"); q.resonance = (float) v.at ("res") / 100.0f; q.filterEnv = (float) v.at ("fenv") / 100.0f;
+        sm.setPad (pad, q);
+    };
+    ParamDialog::Callbacks cb;
+    cb.onApply = apply;
+    cb.onChange = [this, apply, pad] (const ParamValues& v) {
+        apply (v);  // cambios en vivo: se oyen al tocar el pad
+        engine.padInput (pad, 100);
+        engine.padInput (pad, 0);
+    };
+    auto dlg = std::make_unique<ParamDialog> (specs, init, cb, nullptr, 0, false);
+    dlg->setPresets ({ { "Bombo con pegada", { { "tune", -1 }, { "decay", 400 }, { "level", 100 } } },
+                       { "Caja corta (gated)", { { "decay", 120 }, { "level", 95 } } },
+                       { "Charles cerrado (grupo 1)", { { "mute", 1 }, { "decay", 80 } } },
+                       { "Charles abierto (grupo 1)", { { "mute", 1 } } },
+                       { "Bajo 808 largo (mono)", { { "poly", 1 }, { "mode", 1 }, { "tune", 0 } } },
+                       { "Chop vocal (note on)", { { "mode", 1 }, { "attack", 5 } } },
+                       { "Filtro lo-fi (3000)", { { "cutoff", 3500 }, { "res", 30 } } },
+                       { "Afinado -12 (una octava abajo)", { { "tune", -12 } } } },
+                     {});
+    ParamDialog::launch (this, "Parametros del pad " + padLabel (pad), std::move (dlg));
 }
 
 int CreateView::ensureMelodicChannel()
@@ -998,6 +1316,7 @@ void CreateView::timerCallback()
     {
         rack.repaint();
         roll.repaint();
+        playlist.repaint();
     }
     playBtn.setToggleState (engine.isPlaying() && ! engine.isRecording(), dontSendNotification);
     recBtn.setToggleState (engine.isRecording(), dontSendNotification);
@@ -1110,14 +1429,18 @@ void CreateView::resized()
     place (row3, repeatBtn, 104); place (row3, latchBtn, 56); place (row3, followBtn, 46); place (row3, repeatBox, 80);
     place (row3, levelsBox, 170); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
 
-    place (row4, seqBox, 170); place (row4, newSeqBtn, 26); place (row4, barsBox, 104); place (row4, engineBox, 210);
+    place (row4, songBtn, 54); place (row4, seqBox, 150); place (row4, newSeqBtn, 26); place (row4, barsBox, 96); place (row4, engineBox, 200);
     place (row4, mapBox, row4.getWidth());
 
     r.removeFromTop (6);
     auto bottom = r.removeFromBottom (jmax (200, r.getHeight() * 2 / 5));
     auto tools = bottom.removeFromTop (28);
     bottom.removeFromTop (4);
+    auto tabs = bottom.removeFromTop (22);
+    rollTab.setBounds (tabs.removeFromLeft (120).reduced (1, 0));
+    playlistTab.setBounds (tabs.removeFromLeft (170).reduced (1, 0));
     roll.setBounds (bottom);
+    playlist.setBounds (bottom);
     place (tools, arpBtn, 46); place (tools, arpLatchBtn, 54); place (tools, arpModeBox, 118); place (tools, arpOctBox, 64);
     place (tools, arpDivBox, 74); place (tools, arpGate, 150); tools.removeFromLeft (8);
     place (tools, scaleBtn, 64); place (tools, rootBox, 64); place (tools, scaleBox, 170); place (tools, fixScaleBtn, 130);
@@ -1131,7 +1454,9 @@ void CreateView::resized()
         b.setBounds (bankRow.removeFromLeft (bw).reduced (1, 0));
     right.removeFromTop (4);
     auto extra = right.removeFromBottom (28);
-    addChannelBtn.setBounds (extra.removeFromLeft (extra.getWidth() / 2).reduced (1, 0));
+    const int ew = extra.getWidth() / 3;
+    projectBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
+    addChannelBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     renderBtn.setBounds (extra.reduced (1, 0));
     right.removeFromBottom (18);
     pads.setBounds (right);

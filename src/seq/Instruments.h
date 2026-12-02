@@ -36,6 +36,7 @@ namespace syntri::seq
         bool poly = true;           // POLY / MONO
         float cutoff = 20000.0f, resonance = 0.0f, filterEnv = 0.0f, velToFilter = 0.0f; // solo modelo 3000 / moderno
         float velToLevel = 1.0f;
+        juce::String sourcePath;    // archivo de origen (vacio = kit sintetizado)
         bool hasSound() const { return engineData != nullptr && engineData->getNumSamples() > 0; }
     };
 

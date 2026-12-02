@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include "seq/Sequencer.h"
 #include "seq/MusicTools.h"
+#include "seq/BeatProject.h"
+#include "seq/Synth.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -264,6 +266,37 @@ int main()
         eng.stop();
     }
 
+    // ---- Playlist / modo cancion
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        auto& v = eng.edit();
+        v[0].bars = 1;
+        Sequence s2; s2.bars = 1; v.push_back (s2);
+        eng.ensureTracks();
+        Note a; a.tick = 0; a.note = 60; a.id = eng.nextNoteId(); v[0].tracks[(size_t) ch].notes.push_back (a);
+        Note b; b.tick = 48; b.note = 62; b.id = eng.nextNoteId(); v[1].tracks[(size_t) ch].notes.push_back (b);
+        eng.editSong().clips = { { 0, 0, 0, 2, 1 }, { 1, 1, 2, 1, 2 } };
+        eng.songMode = true;
+        eng.setTempo (120.0);
+        eng.commit();
+        check (eng.getPlayLength() == 3 * 384, "Cancion: duracion = fin del ultimo bloque (3 compases)");
+        eng.start (0, false);
+        AudioBuffer<float> buf (2, 512);
+        const double spt = sr * 60.0 / (120.0 * 96.0);
+        while (pr->elapsed < (int64) (spt * 3 * 384)) eng.renderBlock (buf, 300, 0);
+        bool ok = pr->onsets.size() == 3;
+        const int64 ticks[] = { 0, 384, 816 };
+        const int notes[] = { 60, 60, 62 };
+        for (size_t k = 0; ok && k < 3; ++k)
+            ok = pr->onsets[k].second == notes[k] && pr->onsets[k].first == (int64) std::floor (ticks[k] * spt + 0.5);
+        check (ok, "Cancion: patron 1 repetido en su bloque y patron 2 encadenado, exactos a la muestra (" + String ((int) pr->onsets.size()) + " notas)");
+        eng.stop();
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");
@@ -281,6 +314,47 @@ int main()
         bool libOk = patternLibrary().size() >= 10;
         for (auto& p : patternLibrary()) libOk = libOk && ! p.make (2).empty();
         check (libOk, "Biblioteca de patrones MIDI: " + String ((int) patternLibrary().size()) + " presets");
+    }
+
+    // ---- Proyecto .scbeat: guardar y abrir
+    {
+        SequencerEngine a;
+        a.prepare (sr, 512);
+        auto syn = std::make_unique<SubSynth>();
+        auto pr = synthPresets()[2];
+        syn->setParams (pr.p);
+        syn->presetName = pr.name;
+        a.addInstrument (std::move (syn));
+        a.setEngineModel (EngineModel::model3000);
+        a.timingCorrect.swing = 62;
+        a.ensureTracks();
+        Note n; n.tick = 120; n.length = 30; n.note = 64; n.velocity = 77; n.id = a.nextNoteId();
+        a.currentSequence().tracks[1].notes.push_back (n);
+        Sequence s2; s2.name = "Coro"; s2.bars = 4; a.edit().push_back (s2);
+        a.editSong().clips = { { 0, 0, 0, 2, 1 }, { 1, 2, 2, 4, 2 } };
+        auto pad = a.getDrumSampler().getPad (3);
+        pad.tune = -3.0f; pad.muteGroup = 5;
+        a.getDrumSampler().setPad (3, pad);
+        a.setTempo (97.5);
+        a.commit();
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-test.scbeat");
+        String err;
+        check (BeatProject::save (a, f, err), "Proyecto Crear: guardar " + err);
+        SequencerEngine b;
+        b.prepare (sr, 512);
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        check (BeatProject::load (b, f, fm, nullptr, err) && err.isEmpty(), "Proyecto Crear: abrir " + err);
+        auto* bs = dynamic_cast<SubSynth*> (b.getInstrument (1));
+        check (b.getNumInstruments() == 2 && bs != nullptr && bs->presetName == pr.name && std::abs (bs->getParams().cutoff - pr.p.cutoff) < 0.01f,
+               "Proyecto: canal de sinte con su preajuste");
+        check (b.getSequences().size() == 2 && b.getSequences()[1].name == "Coro" && b.getSequences()[0].tracks.size() >= 2
+                   && b.getSequences()[0].tracks[1].notes.size() == 1 && b.getSequences()[0].tracks[1].notes[0].tick == 120
+                   && b.getSequences()[0].tracks[1].notes[0].velocity == 77, "Proyecto: secuencias y notas");
+        check (b.getSong().clips.size() == 2 && b.getSong().clips[1].lengthBars == 4, "Proyecto: Playlist");
+        check (b.getDrumSampler().getPad (3).muteGroup == 5 && std::abs (b.getDrumSampler().getPad (3).tune + 3.0f) < 0.01f, "Proyecto: parametros de pad");
+        check (b.getEngineSpec().model == EngineModel::model3000 && b.timingCorrect.swing == 62 && std::abs (b.getTempo() - 97.5) < 0.01, "Proyecto: motor, swing y tempo");
+        f.deleteFile();
     }
 
     // ---- Mapa MPK mini

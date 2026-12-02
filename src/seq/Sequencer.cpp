@@ -59,8 +59,27 @@ int SequencerEngine::addInstrument (std::unique_ptr<Instrument> inst)
 {
     inst->prepare (deviceRate, maxBlock);
     inst->setEngine (spec);
+    const ScopedLock sl (channelsLock);
     channels.push_back (std::move (inst));
     return (int) channels.size() - 1;
+}
+
+void SequencerEngine::resetInstruments()
+{
+    std::vector<std::unique_ptr<Instrument>> old;
+    {
+        const ScopedLock sl (channelsLock);
+        while (channels.size() > 1)
+        {
+            old.push_back (std::move (channels.back()));
+            channels.pop_back();
+        }
+    }
+    old.clear(); // se destruyen fuera del candado
+    for (int i = 0; i < PadSampler::numPads; ++i)
+        drums->setPad (i, Pad { String::charToString ((juce_wchar) ('A' + i / 16)) + String (i % 16 + 1).paddedLeft ('0', 2) });
+    drums->loadDefaultKit();
+    selectedChannel = 0;
 }
 
 Instrument* SequencerEngine::getInstrument (int i) const
@@ -75,8 +94,48 @@ void SequencerEngine::setCurrentSequence (int i)
     commit();
 }
 
+int64 SequencerEngine::getPlayLength() const
+{
+    if (songMode.load() && ! song.clips.empty())
+        return (int64) song.lengthBars() * 4 * PPQ;
+    return sequences[(size_t) current].lengthTicks();
+}
+
 std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() const
 {
+    if (songMode.load() && ! song.clips.empty())
+    {
+        // Modo cancion: se aplanan los bloques de la Playlist (cada patron se repite dentro de su bloque)
+        auto idx = std::make_shared<PlayIndex>();
+        const int64 bar = 4 * PPQ;
+        idx->length = std::max<int64> (bar, (int64) song.lengthBars() * bar);
+        idx->loop = song.loop;
+        idx->beatsPerBar = 4;
+        idx->byTick.resize ((size_t) idx->length);
+        const auto& cur = sequences[(size_t) current];
+        bool anySolo = false;
+        for (auto& t : cur.tracks) anySolo = anySolo || t.solo;
+        for (size_t ti = 0; ti < jmax (cur.tracks.size(), channels.size()); ++ti)
+            idx->trackAudible.push_back (ti >= cur.tracks.size() || (! cur.tracks[ti].mute && (! anySolo || cur.tracks[ti].solo)));
+        for (auto& c : song.clips)
+        {
+            if (! isPositiveAndBelow (c.sequence, (int) sequences.size()) || (isPositiveAndBelow (c.track, (int) song.trackMute.size()) && song.trackMute[(size_t) c.track]))
+                continue;
+            const auto& sq = sequences[(size_t) c.sequence];
+            const int64 plen = std::max<int64> (1, sq.lengthTicks());
+            const int64 start = (int64) c.startBar * bar, end = (int64) c.endBar() * bar;
+            for (int64 rep = start; rep < end; rep += plen)
+                for (size_t ti = 0; ti < sq.tracks.size(); ++ti)
+                    for (auto& n : sq.tracks[ti].notes)
+                    {
+                        const int64 t = rep + n.tick;
+                        if (t >= start && t < end && t < idx->length)
+                            idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), sq.tracks[ti].program, 0 });
+                    }
+        }
+        return idx;
+    }
+
     auto idx = std::make_shared<PlayIndex>();
     const auto& s = sequences[(size_t) current];
     idx->length = std::max<int64> (1, s.lengthTicks());
@@ -146,6 +205,11 @@ void SequencerEngine::start (int64 fromTick, bool record)
     commit();
     startTick = std::max<int64> (0, fromTick);
     recording = record;
+    if (record && songMode.load())
+    {
+        songMode = false; // se graba sobre el patron actual (como en FL Studio)
+        commit();
+    }
     stopRequested = false;
     pendingStart = true;
     playing = true;
@@ -459,6 +523,12 @@ void SequencerEngine::renderIdle (AudioBuffer<float>& dest, int n)
 void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning)
 {
     dest.clear (0, n);
+    const ScopedTryLock channelGuard (channelsLock);
+    if (! channelGuard.isLocked())
+    {
+        (songRunning ? clock : idleClock).advance (n);
+        return;
+    }
     if (mix.getNumSamples() < n)
         mix.setSize (2, n, false, false, true);
     mix.clear();
@@ -515,7 +585,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                     if (! isPositiveAndBelow (r.track, (int) idx->trackAudible.size()) || ! idx->trackAudible[(size_t) r.track])
                         continue;
                     // ERASE: mantener borrar + pad elimina ese pad al pasar el cabezal
-                    if (erase.load() && r.note >= PadSampler::baseNote && r.note < PadSampler::baseNote + 64
+                    if (erase.load() && r.noteId >= 0 && r.note >= PadSampler::baseNote && r.note < PadSampler::baseNote + 64
                         && heldPadVel[(size_t) (r.note - PadSampler::baseNote)] > 0)
                     {
                         Note del;

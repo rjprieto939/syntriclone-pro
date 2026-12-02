@@ -2,6 +2,7 @@
 #include "app/CommandIDs.h"
 #include "dsp/NoiseReduction.h"
 #include "seq/PluginInstrument.h"
+#include "seq/BeatProject.h"
 
 namespace syntri
 {
@@ -132,6 +133,64 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         setMultitrackMode (true);
         multiView->insertAudio (audio, t, session.cursor, "Insertar secuencia");
     };
+    createView->onLoadPadSample = [this] (int pad) {
+        chooser = std::make_unique<FileChooser> ("Cargar muestra en el pad", File (props->getUserSettings()->getValue ("lastDir")), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pad] (const FileChooser& fc) {
+            String err;
+            if (fc.getResult().existsAsFile() && ! seq::BeatProject::loadPadSample (sequencer, pad, fc.getResult(), formatManager, err))
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Pad", err, {}, this);
+            createView->refreshAll();
+        });
+    };
+    createView->onPadFileDropped = [this] (int pad, const File& f) {
+        String err;
+        if (! seq::BeatProject::loadPadSample (sequencer, pad, f, formatManager, err))
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Pad", err, {}, this);
+        createView->refreshAll();
+    };
+    auto saveBeat = [this] (bool as) {
+        auto doSave = [this] (const File& f) {
+            String err;
+            if (! seq::BeatProject::save (sequencer, f, err))
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar proyecto", err, {}, this);
+            else
+                props->getUserSettings()->setValue ("beatFile", f.getFullPathName());
+        };
+        const File cur (props->getUserSettings()->getValue ("beatFile"));
+        if (! as && cur.existsAsFile()) { doSave (cur); return; }
+        chooser = std::make_unique<FileChooser> ("Guardar proyecto de Crear", cur.existsAsFile() ? cur : File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Beat.scbeat"), "*.scbeat");
+        chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [doSave] (const FileChooser& fc) {
+            if (fc.getResult() != File()) doSave (fc.getResult().withFileExtension ("scbeat"));
+        });
+    };
+    createView->onSaveProject = [saveBeat] { saveBeat (false); };
+    createView->onSaveProjectAs = [saveBeat] { saveBeat (true); };
+    createView->onOpenProject = [this] {
+        chooser = std::make_unique<FileChooser> ("Abrir proyecto de Crear", File (props->getUserSettings()->getValue ("lastDir")), "*.scbeat");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
+            if (! fc.getResult().existsAsFile()) return;
+            engine.stop();
+            String err;
+            const bool ok = seq::BeatProject::load (sequencer, fc.getResult(), formatManager,
+                [this] (const PluginDescription& d, String& e) { return pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), e); }, err);
+            if (ok) props->getUserSettings()->setValue ("beatFile", fc.getResult().getFullPathName());
+            if (! ok || err.isNotEmpty())
+                AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir proyecto", err, {}, this);
+            createView->refreshAll();
+        });
+    };
+    createView->onNewProject = [this] {
+        engine.stop();
+        sequencer.stop();
+        sequencer.resetInstruments();
+        auto& v = sequencer.edit();
+        v.clear();
+        v.push_back (seq::Sequence());
+        sequencer.editSong().clips.clear();
+        sequencer.setCurrentSequence (0);
+        props->getUserSettings()->setValue ("beatFile", String());
+        createView->refreshAll();
+    };
     addChildComponent (*createView);
 
     addAndMakeVisible (waveView);
@@ -248,7 +307,8 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
     const double sr = sequencer.getSourceSampleRate();
     const auto& sq = sequencer.currentSequence();
     const double spt = sr * 60.0 / (sequencer.getTempo() * seq::PPQ);
-    const int total = (int) (sq.lengthTicks() * loops * spt + sr * 2.0); // + 2 s de cola
+    const int64 playLen = sequencer.getPlayLength();
+    const int total = (int) (playLen * loops * spt + sr * 2.0); // + 2 s de cola
     AudioBuffer<float> out (2, total), block (2, 512);
     const int countIn = sequencer.countInBars.load();
     sequencer.countInBars = 0;
@@ -259,7 +319,7 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
         sequencer.renderBlock (block, n, pos);
         for (int ch = 0; ch < 2; ++ch)
             out.copyFrom (ch, pos, block, ch, 0, n);
-        if (pos > (int) (sq.lengthTicks() * loops * spt) && sequencer.isPlaying())
+        if (pos > (int) (playLen * loops * spt) && sequencer.isPlaying())
             sequencer.stop(); // deja sonar las colas
     }
     sequencer.stop();
@@ -374,7 +434,7 @@ void MainComponent::onTick()
     if (createMode)
     {
         const auto& sq = sequencer.currentSequence();
-        transport.timeDisplay.setText (seq::formatBBT (sequencer.isPlaying() ? std::max<int64> (0, sequencer.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks()) : 0, sq.beatsPerBar));
+        transport.timeDisplay.setText (seq::formatBBT (sequencer.isPlaying() ? std::max<int64> (0, sequencer.getCurrentTick()) % std::max<int64> (1, sequencer.getPlayLength()) : 0, sq.beatsPerBar));
         transport.timeDisplay.setState (sequencer.isCountingIn() ? "CUENTA" : sequencer.isRecording() ? "REC" : sequencer.isPlaying() ? "PLAY" : "");
         return;
     }

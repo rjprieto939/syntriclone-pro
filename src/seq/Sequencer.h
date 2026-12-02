@@ -23,6 +23,8 @@ namespace syntri::seq
         EngineSpec getEngineSpec() const { return spec; }
         PadSampler& getDrumSampler() { return *drums; }
         int addInstrument (std::unique_ptr<Instrument>);
+        /** Quita todos los canales salvo el sampler de pads y restaura el kit por defecto. */
+        void resetInstruments();
         Instrument* getInstrument (int index) const;
         int getNumInstruments() const { return (int) channels.size(); }
 
@@ -37,6 +39,13 @@ namespace syntri::seq
         /** Garantiza una pista por canal (pista i = canal i, como el Channel Rack). */
         void ensureTracks();
         int nextNoteId() { return ++noteCounter; }
+
+        // ---- Playlist / modo cancion
+        Song& editSong() { return song; }
+        const Song& getSong() const { return song; }
+        std::atomic<bool> songMode { false };
+        juce::int64 getPlayLength() const;
+        int nextClipId() { return ++clipCounter; }
 
         // ---- Transporte
         void start (juce::int64 fromTick, bool record);
@@ -119,9 +128,12 @@ namespace syntri::seq
         struct HeldNote { int track = 0; bool active = false; juce::int64 absTick = 0; juce::int64 pos = 0; int velocity = 0; int tune = 0; int note = 0; };
 
         std::vector<Sequence> sequences;
+        Song song;
+        int clipCounter = 0;
         int current = 0;
         int noteCounter = 0;
         std::vector<std::unique_ptr<Instrument>> channels;
+        juce::CriticalSection channelsLock; // el hilo de audio solo lo intenta (nunca espera)
         PadSampler* drums = nullptr;
         EngineSpec spec = getSpec (EngineModel::model60);
         OutputStage outputStage;
