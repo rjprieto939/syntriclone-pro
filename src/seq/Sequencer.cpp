@@ -493,7 +493,15 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
             if (selectedChannel.load() == 0 && e.index >= PadSampler::baseNote && e.index < PadSampler::baseNote + 64)
                 handleNote (true, e.index - PadSampler::baseNote, e.value, off, blockStart, songRunning);
             else
-                handleNote (false, e.index, e.value, off, blockStart, songRunning);
+            {
+                // Octava del teclado: la nota soltada usa la misma octava con la que se pulso
+                int shift;
+                if (e.value > 0) { shift = jlimit (-4, 4, keyOctave.load()) * 12; keyShiftHeld[(size_t) e.index] = (int8) (shift / 12); }
+                else shift = keyShiftHeld[(size_t) e.index] * 12;
+                const int nn = e.index + shift;
+                if (isPositiveAndBelow (nn, 128))
+                    handleNote (false, nn, e.value, off, blockStart, songRunning);
+            }
         }
         else if (e.type == MappedEvent::knob)
         {

@@ -12,8 +12,12 @@ namespace syntri
     public:
         explicit MpcLcd (seq::SequencerEngine& e) : engine (e) {}
         void paint (juce::Graphics&) override;
+        /** Mensaje temporal en la ultima linea del LCD (como los avisos de la MPC). */
+        void flash (const juce::String& msg) { flashText = msg; flashUntil = juce::Time::getMillisecondCounter() + 2000; repaint(); }
 
     private:
+        juce::String flashText;
+        juce::uint32 flashUntil = 0;
         seq::SequencerEngine& engine;
         juce::uint32 lastMidi = 0;
         int midiBlink = 0;
@@ -69,6 +73,8 @@ namespace syntri
     {
     public:
         PianoRoll (seq::SequencerEngine& e, CreateView& o);
+        /** Desplaza la vista vertical para que se vean las notas de la pista. */
+        void focusNotes();
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
@@ -145,6 +151,14 @@ namespace syntri
         bool keyStateChanged (bool isKeyDown) override;
 
         void edited();              // la UI cambio la secuencia: publicar al motor
+        // ---- Deshacer / rehacer de la seccion Crear (instantaneas de secuencias y playlist)
+        bool canUndo() const noexcept { return ! undoStack.empty(); }
+        bool canRedo() const noexcept { return ! redoStack.empty(); }
+        void undo();
+        void redo();
+        void clearHistory();
+        std::function<void()> onHistoryChanged;
+        void transposeTrack (int semitones);
         void selectChannel (int c);
         void showChannelMenu (int channel);
         void refreshAll();
@@ -156,6 +170,16 @@ namespace syntri
         ChannelRack rack;
         PianoRoll roll;
         PlaylistView playlist;
+        struct Snapshot { std::vector<seq::Sequence> seqs; seq::Song song; int current = 0; };
+        std::vector<Snapshot> undoStack, redoStack;
+        Snapshot lastState;
+        juce::uint32 lastPushMs = 0;
+        Snapshot capture() const;
+        void restore (const Snapshot&);
+        juce::TextButton undoBtn { juce::CharPointer_UTF8 ("\xe2\x86\xb6 Deshacer") }, redoBtn { juce::CharPointer_UTF8 ("\xe2\x86\xb7 Rehacer") },
+                         octDownBtn { "OCT -" }, octUpBtn { "OCT +" }, trDownBtn { juce::CharPointer_UTF8 ("\xe2\x96\xbc 8va") },
+                         trUpBtn { juce::CharPointer_UTF8 ("\xe2\x96\xb2 8va") };
+        juce::Label octLbl;
         juce::TextButton rollTab { "PIANO ROLL" }, playlistTab { "PLAYLIST (CANCION)" }, songBtn { "PAT / SONG" };
         juce::ScrollBar rackScroll { true };
 
@@ -165,13 +189,14 @@ namespace syntri
                          addChannelBtn { "+ Canal" }, renderBtn { "Renderizar..." }, projectBtn { "Proyecto..." }, newSeqBtn { "+" }, quantizeBtn { "Cuantizar pista" };
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
-        juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "Corregir a escala" },
-                         melodyBtn { "Generar melodia..." }, patternsBtn { "Patrones MIDI..." }, importMidiBtn { "Importar .mid..." };
+        juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },
+                         melodyBtn { "Melodia..." }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, importMidiBtn { "Importar .mid" };
         juce::ComboBox arpModeBox, arpOctBox, arpDivBox, rootBox, scaleBox;
         juce::Slider arpGate { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         int ensureMelodicChannel();
         void putNotes (int channel, std::vector<seq::Note> notes, bool replace);
         void showMelodyGenerator();
+        void showChordGenerator();
         void importMidi();
         std::unique_ptr<juce::FileChooser> chooser;
         juce::ComboBox tcBox, repeatBox, engineBox, mapBox, levelsBox, seqBox, barsBox, countInBox;
@@ -180,6 +205,7 @@ namespace syntri
                      strength { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         juce::Label swingLbl { {}, "SWING" }, tempoLbl { {}, "BPM" }, strengthLbl { {}, "FUERZA" };
         std::vector<double> taps;
+        bool wasRecording = false;
         std::set<int> kbdHeld;
         bool repeatHeldByKey = false;
 

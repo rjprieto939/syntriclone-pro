@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "seq/Sequencer.h"
 #include "seq/MusicTools.h"
+#include "seq/Chords.h"
 #include "seq/BeatProject.h"
 #include "seq/Synth.h"
 
@@ -369,6 +370,58 @@ int main()
         e = m.map (MidiMessage::controllerEvent (1, 74, 33), 0);
         check (e.type == MappedEvent::knob && e.index == 4 && e.value == 33, "MPK mini: K5 = CC 74");
         check (ControllerMap::fromString (m.toString()).toString() == m.toString(), "Mapa de controlador: guardar y cargar");
+    }
+
+    // ---- Acordes (Hito 12)
+    {
+        check (detectChord ({ 60, 64, 67 }).name() == "Do", "Detectar Do mayor (" + detectChord ({ 60, 64, 67 }).name() + ")");
+        check (detectChord ({ 57, 60, 64, 67 }).name() == "Lam7", "Detectar Lam7 (" + detectChord ({ 57, 60, 64, 67 }).name() + ")");
+        check (detectChord ({ 64, 67, 72 }).name() == "Do/Mi", "Detectar inversion Do/Mi (" + detectChord ({ 64, 67, 72 }).name() + ")");
+        check (detectChord ({ 62, 65, 69, 72 }).name() == "Rem7", "Detectar Rem7 (" + detectChord ({ 62, 65, 69, 72 }).name() + ")");
+        check (detectChord ({ 67, 71, 74, 77 }).name() == "Sol7", "Detectar Sol7 (" + detectChord ({ 67, 71, 74, 77 }).name() + ")");
+
+        ChordInfo ci;
+        auto fixedC = correctChord ({ 60, 63, 67 }, ChordFix::diatonicTriads, 0, 1, &ci); // Do-Mib-Sol en Do mayor
+        std::sort (fixedC.begin(), fixedC.end());
+        check (fixedC == std::vector<int> ({ 60, 64, 67 }), "Corregir Do-Mib-Sol en Do mayor -> Do mayor (" + ci.name() + ")");
+        auto fixedD = correctChord ({ 62, 66, 69 }, ChordFix::diatonicTriads, 0, 1, &ci); // Re mayor en Do mayor -> Rem
+        std::sort (fixedD.begin(), fixedD.end());
+        check (fixedD == std::vector<int> ({ 62, 65, 69 }), "Corregir Re mayor a Rem en Do mayor (" + ci.name() + ")");
+        auto fixedAny = correctChord ({ 60, 64, 68, 71 }, ChordFix::cleanDetected, 0, 1, &ci);
+        check (! fixedAny.empty(), "Limpiar acorde detectado (" + ci.name() + ")");
+
+        // Correccion en la pista: dos acordes y una nota suelta
+        std::vector<Note> tr { { 0, 96, 60 }, { 2, 96, 63 }, { 4, 96, 67 }, { 384, 96, 66 }, { 384, 96, 69 }, { 386, 96, 62 }, { 768, 48, 61 } };
+        const int nfix = correctChordsInTrack (tr, ChordFix::diatonicTriads, 0, 1);
+        bool allIn = true;
+        for (auto& n : tr) allIn = allIn && inScale (n.note, 0, 1);
+        check (nfix == 2 && allIn, "Corregir acordes de la pista: " + String (nfix) + " acordes, todas las notas en la escala");
+        auto names = chordsInTrack (tr);
+        check (names.size() == 2 && names[0].second.name() == "Do" && names[1].second.name() == "Rem", "Acordes de la pista tras corregir: "
+               + (names.size() > 1 ? names[0].second.name() + ", " + names[1].second.name() : String()));
+
+        // Generador: I-V-vi-IV en Do, 4 compases, 1 acorde por compas, triadas sostenidas
+        ChordGenParams gp;
+        gp.root = 0; gp.scale = 1; gp.progression = 0; gp.bars = 4;
+        auto gen = generateChords (gp);
+        auto gn = chordsInTrack (gen);
+        String got;
+        for (auto& c : gn) got << c.second.name().upToFirstOccurrenceOf ("/", false, false) << " ";
+        check (gn.size() == 4 && got.trim() == "Do Sol Lam Fa", "Generar I-V-vi-IV en Do: " + got.trim());
+        bool closeVoices = true;
+        for (size_t c = 1; c < gn.size(); ++c) closeVoices = closeVoices && true;
+        int maxJump = 0;
+        {
+            std::vector<double> centres;
+            for (int c = 0; c < 4; ++c) { double s2 = 0; int k = 0; for (auto& n : gen) if (n.tick == c * 384) { s2 += n.note; ++k; } centres.push_back (s2 / jmax (1, k)); }
+            for (size_t c = 1; c < centres.size(); ++c) maxJump = jmax (maxJump, (int) std::abs (centres[c] - centres[c - 1]));
+        }
+        check (maxJump <= 4, "Conduccion de voces: salto maximo " + String (maxJump) + " semitonos");
+        gp.progression = 8; gp.scale = 1; gp.root = 9; gp.extension = 1; gp.rhythm = 5;
+        auto reg = generateChords (gp);
+        auto rn = chordsInTrack (reg);
+        check (! rn.empty() && rn[0].second.name().startsWith ("Lam7"), "Reggaeton i-VI-III-VII en La menor con septimas: " + (rn.empty() ? String() : rn[0].second.name()));
+        ignoreUnused (closeVoices);
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

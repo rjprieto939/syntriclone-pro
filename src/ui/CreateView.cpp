@@ -2,6 +2,7 @@
 #include "seq/Synth.h"
 #include "seq/PluginInstrument.h"
 #include "seq/MusicTools.h"
+#include "seq/Chords.h"
 #include "ui/ParamDialog.h"
 
 namespace syntri
@@ -54,7 +55,8 @@ void MpcLcd::paint (Graphics& g)
         "TIMING CORRECT:" + divisionName (tc.division).paddedRight (' ', 8) + "SWING:" + String (tc.swing) + "%  STR:" + String (tc.strength) + "%",
         "NOTE REPEAT:" + divisionName (rd).paddedRight (' ', 8) + (engine.noteRepeat.load() ? "[ON] " : "     ")
             + "16 LEV:" + (lv == 0 ? String ("OFF") : lv == 1 ? String ("VEL") : String ("TUNE")) + "  BANCO:" + bankLetter (engine.padBank.load()),
-        "MOTOR:" + spec.name + "  VOCES:" + String (voices) + "/" + String (spec.voices),
+        Time::getMillisecondCounter() < flashUntil ? ">> " + flashText
+                                                   : "MOTOR:" + spec.name + "  VOCES:" + String (voices) + "/" + String (spec.voices),
     };
     g.setFont (theme::monoFont ((float) jmin (16, (lcd.getHeight() - 8) / 5 - 2), true));
     auto text = lcd.reduced (10, 6);
@@ -363,6 +365,17 @@ int PianoRoll::snapTicks() const
     return d == Division::off ? 1 : divisionTicks (d);
 }
 
+void PianoRoll::focusNotes()
+{
+    auto* t = track();
+    if (t == nullptr || t->notes.empty()) return;
+    int lo = 127, hi = 0;
+    for (auto& n : t->notes) { lo = jmin (lo, n.note); hi = jmax (hi, n.note); }
+    const int rows = jmax (4, gridArea().getHeight() / keyH);
+    topNote = jlimit (rows - 1, 127, (lo + hi) / 2 + rows / 2);
+    repaint();
+}
+
 Track* PianoRoll::track()
 {
     auto& sq = engine.currentSequence();
@@ -462,6 +475,23 @@ void PianoRoll::paint (Graphics& g)
             g.fillRect (r.reduced (0, 1));
             g.setColour (Colours::black.withAlpha (0.6f));
             g.drawRect (r.reduced (0, 1));
+        }
+        // Nombres de los acordes detectados (corrector de acordes)
+        if (engine.selectedChannel.load() != 0)
+        {
+            g.setFont (theme::uiFont (11.0f, true));
+            for (auto& [tick, chord] : chordsInTrack (t->notes))
+            {
+                const int x = tickToX (tick);
+                if (x < keysW - 40 || x > getWidth()) continue;
+                const auto nm = chord.name();
+                const int w = jmax (28, (int) GlyphArrangement::getStringWidth (g.getCurrentFont(), nm) + 8);
+                Rectangle<int> badge (x + 1, grid.getY() + 2, w, 15);
+                g.setColour (Colour (0xdd1d2733));
+                g.fillRoundedRectangle (badge.toFloat(), 3.0f);
+                g.setColour (theme::meterYellow);
+                g.drawText (nm, badge, Justification::centred);
+            }
         }
         g.restoreState();
         // velocidad
@@ -825,6 +855,27 @@ CreateView::CreateView (SequencerEngine& e)
     : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this), playlist (e, *this)
 {
     addChildComponent (playlist);
+    for (auto* b : { &undoBtn, &redoBtn, &octDownBtn, &octUpBtn, &trDownBtn, &trUpBtn })
+        addAndMakeVisible (b);
+    addAndMakeVisible (octLbl);
+    octLbl.setJustificationType (Justification::centred);
+    octLbl.setColour (Label::backgroundColourId, Colours::black);
+    octLbl.setColour (Label::textColourId, Colour (0xff00ff66));
+    octLbl.setFont (theme::monoFont (13.0f, true));
+    auto showOct = [this] { const int o = engine.keyOctave.load(); octLbl.setText ("OCT " + String (o > 0 ? "+" : "") + String (o), dontSendNotification); };
+    showOct();
+    undoBtn.setTooltip ("Deshacer (Ctrl+Z)");
+    redoBtn.setTooltip ("Rehacer (Ctrl+Y)");
+    undoBtn.onClick = [this] { undo(); };
+    redoBtn.onClick = [this] { redo(); };
+    octDownBtn.setTooltip ("Baja una octava el teclado MIDI / controlador");
+    octUpBtn.setTooltip ("Sube una octava el teclado MIDI / controlador");
+    octDownBtn.onClick = [this, showOct] { engine.keyOctave = jmax (-4, engine.keyOctave.load() - 1); showOct(); lcd.flash (octLbl.getText()); };
+    octUpBtn.onClick = [this, showOct] { engine.keyOctave = jmin (4, engine.keyOctave.load() + 1); showOct(); lcd.flash (octLbl.getText()); };
+    trDownBtn.setTooltip ("Baja una octava todas las notas de la pista del piano roll");
+    trUpBtn.setTooltip ("Sube una octava todas las notas de la pista del piano roll");
+    trDownBtn.onClick = [this] { transposeTrack (-12); };
+    trUpBtn.onClick = [this] { transposeTrack (12); };
     for (auto* b : { &rollTab, &playlistTab })
     {
         addAndMakeVisible (b);
@@ -1019,7 +1070,7 @@ CreateView::CreateView (SequencerEngine& e)
     };
 
     // ---- Arpegiador / escala / generador
-    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &melodyBtn, &patternsBtn, &importMidiBtn })
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &importMidiBtn })
         addAndMakeVisible (b);
     for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
         b->setClickingTogglesState (true);
@@ -1056,6 +1107,30 @@ CreateView::CreateView (SequencerEngine& e)
         edited();
     };
     melodyBtn.onClick = [this] { showMelodyGenerator(); };
+    chordGenBtn.onClick = [this] { showChordGenerator(); };
+    chordFixBtn.setTooltip ("Corrige los acordes de la pista del piano roll (notas que empiezan juntas)");
+    chordFixBtn.onClick = [this] {
+        PopupMenu m;
+        const auto names = chordFixNames();
+        for (int i = 0; i < names.size(); ++i)
+            m.addItem (names[i], [this, i] {
+                engine.ensureTracks();
+                const int ch = engine.selectedChannel.load();
+                if (ch == 0)
+                {
+                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Corregir acordes",
+                                                      "Selecciona un canal melodico (sinte, sampler o VSTi) en el Channel Rack.", {}, this);
+                    return;
+                }
+                auto& notes = engine.currentSequence().tracks[(size_t) ch].notes;
+                const int n = correctChordsInTrack (notes, (ChordFix) i, engine.scaleRoot.load(), engine.scaleIndex.load());
+                engine.currentSequence().tracks[(size_t) ch].sort();
+                edited();
+                refreshAll();
+                lcd.flash (String (n) + " ACORDES CORREGIDOS");
+            });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&chordFixBtn));
+    };
     patternsBtn.onClick = [this] {
         PopupMenu drums, mel;
         const auto& lib = patternLibrary();
@@ -1097,8 +1172,82 @@ void CreateView::refreshAll()
     repaint();
 }
 
+CreateView::Snapshot CreateView::capture() const
+{
+    return { engine.getSequences(), engine.getSong(), engine.getCurrentSequence() };
+}
+
+void CreateView::restore (const Snapshot& sn)
+{
+    engine.edit() = sn.seqs;
+    if (engine.edit().empty()) engine.edit().push_back (Sequence());
+    engine.editSong() = sn.song;
+    engine.setCurrentSequence (jlimit (0, (int) engine.getSequences().size() - 1, sn.current));
+    engine.ensureTracks();
+    engine.commit();
+    lastState = capture();
+    refreshAll();
+    rack.repaint(); roll.focusNotes(); playlist.repaint(); lcd.repaint();
+    if (onHistoryChanged) onHistoryChanged();
+}
+
+void CreateView::undo()
+{
+    if (undoStack.empty()) return;
+    redoStack.push_back (capture());
+    auto sn = std::move (undoStack.back());
+    undoStack.pop_back();
+    restore (sn);
+    lcd.flash ("DESHACER");
+}
+
+void CreateView::redo()
+{
+    if (redoStack.empty()) return;
+    undoStack.push_back (capture());
+    auto sn = std::move (redoStack.back());
+    redoStack.pop_back();
+    restore (sn);
+    lcd.flash ("REHACER");
+}
+
+void CreateView::clearHistory()
+{
+    undoStack.clear();
+    redoStack.clear();
+    lastState = capture();
+    lastPushMs = 0;
+    if (onHistoryChanged) onHistoryChanged();
+}
+
+void CreateView::transposeTrack (int semis)
+{
+    engine.ensureTracks();
+    const int ch = engine.selectedChannel.load();
+    auto& t = engine.currentSequence().tracks[(size_t) ch];
+    if (t.notes.empty()) return;
+    int lo = 127, hi = 0;
+    for (auto& n : t.notes) { lo = jmin (lo, n.note); hi = jmax (hi, n.note); }
+    if (lo + semis < 0 || hi + semis > 127) { lcd.flash ("FUERA DE RANGO"); return; }
+    for (auto& n : t.notes) n.note += semis;
+    edited();
+    roll.focusNotes();
+    lcd.flash (String ("PISTA ") + (semis > 0 ? "+" : "") + String (semis / 12) + " OCTAVA");
+}
+
 void CreateView::edited()
 {
+    // Historial: un paso por gesto (los cambios seguidos en <300 ms, como un arrastre, se agrupan)
+    const auto now = Time::getMillisecondCounter();
+    if (now - lastPushMs > 300 || undoStack.empty())
+    {
+        undoStack.push_back (lastState);
+        if (undoStack.size() > 200) undoStack.erase (undoStack.begin());
+    }
+    lastPushMs = now;
+    redoStack.clear();
+    lastState = capture();
+    if (onHistoryChanged) onHistoryChanged();
     engine.commit();
     rack.repaint();
     roll.repaint();
@@ -1227,6 +1376,7 @@ void CreateView::putNotes (int channel, std::vector<Note> notes, bool replace)
     selectChannel (channel);
     edited();
     refreshAll();
+    roll.focusNotes();
 }
 
 void CreateView::showMelodyGenerator()
@@ -1274,6 +1424,66 @@ void CreateView::showMelodyGenerator()
     ParamDialog::launch (this, "Generador de melodias", std::move (dlg));
 }
 
+void CreateView::showChordGenerator()
+{
+    StringArray roots = noteNames(), scs, progs, bars { "1", "2", "4", "8", "16" };
+    for (auto& sc : scales()) scs.add (sc.name);
+    for (auto& pr : progressions()) progs.add (pr.name);
+    std::vector<ParamSpec> specs {
+        ParamSpec::choice ("prog", "Progresion", progs, 0),
+        ParamSpec::choice ("root", "Tonica", roots, engine.scaleRoot.load()),
+        ParamSpec::choice ("scale", "Escala", scs, jmax (1, engine.scaleIndex.load())),
+        ParamSpec::choice ("ext", "Tipo de acorde", { "Triadas", "Septimas", "Novenas", "Sus4", "Quintas (power)" }, 0),
+        ParamSpec::choice ("voicing", "Disposicion", voicingNames(), 0),
+        ParamSpec::choice ("rhythm", "Ritmo", chordRhythmNames(), 0),
+        ParamSpec::choice ("bars", "Compases", bars, 2),
+        ParamSpec::slider ("cpb", "Acordes por compas", 1, 4, 1, "", 0, 0, 1),
+        ParamSpec::slider ("octave", "Octava", 2, 6, 4, "", 0, 0, 1),
+        ParamSpec::slider ("vel", "Velocidad", 1, 127, 96, "", 0, 0, 1),
+        ParamSpec::check ("lead", "Conduccion de voces (inversiones suaves)", true),
+        ParamSpec::check ("bass", "Anadir bajo (tonica abajo)", false),
+        ParamSpec::check ("replace", "Reemplazar las notas de la pista", true) };
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this] (const ParamValues& v) {
+        ChordGenParams p;
+        p.progression = (int) v.at ("prog");
+        p.root = (int) v.at ("root");
+        p.scale = (int) v.at ("scale");
+        p.extension = (int) v.at ("ext");
+        p.voicing = (int) v.at ("voicing");
+        p.rhythm = (int) v.at ("rhythm");
+        p.bars = jmin (engine.currentSequence().bars, (int) std::pow (2, (int) v.at ("bars")));
+        p.chordsPerBar = (int) v.at ("cpb");
+        p.octave = (int) v.at ("octave");
+        p.velocity = (int) v.at ("vel");
+        p.voiceLeading = v.at ("lead") > 0.5;
+        p.addBass = v.at ("bass") > 0.5;
+        // la escala del corrector sigue a la del generador
+        rootBox.setSelectedItemIndex (p.root);
+        scaleBox.setSelectedItemIndex (p.scale);
+        putNotes (ensureMelodicChannel(), generateChords (p, engine.currentSequence().beatsPerBar), v.at ("replace") > 0.5);
+    };
+    auto dlg = std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, false);
+    auto P = [] (int prog, int root, int scale, int ext, int voicing, int rhythm, int cpb = 1, bool bass = false) {
+        return ParamValues { { "prog", prog }, { "root", root }, { "scale", scale }, { "ext", ext }, { "voicing", voicing },
+                             { "rhythm", rhythm }, { "bars", 2 }, { "cpb", cpb }, { "octave", 4 }, { "vel", 96 },
+                             { "lead", 1 }, { "bass", bass ? 1 : 0 }, { "replace", 1 } };
+    };
+    dlg->setPresets ({ { "Pop I-V-vi-IV en Do", P (0, 0, 1, 0, 0, 4) },
+                       { "Balada emotiva vi-IV-I-V en Sol (septimas)", P (1, 7, 1, 1, 1, 0) },
+                       { "Reggaeton i-VI-III-VII en La menor (dembow)", P (8, 9, 2, 0, 0, 5, 1, true) },
+                       { "Trap oscuro i-VI-III-VII en Fa menor", P (8, 5, 2, 1, 3, 0) },
+                       { "Jazz ii-V-I en Si bemol (novenas)", P (3, 10, 1, 2, 2, 6) },
+                       { "Salsa I-IV-V-IV en Do (montuno)", P (5, 0, 1, 0, 0, 9, 2) },
+                       { "Bachata i-VI-iv-v en Mi menor (arpegio)", P (12, 4, 2, 0, 0, 8) },
+                       { "House off-beat en Re menor", P (13, 2, 2, 1, 0, 7) },
+                       { "Blues 12 compases en La (septimas)", P (7, 9, 1, 1, 0, 6) },
+                       { "Flamenco: cadencia andaluza en Mi", P (10, 4, 2, 0, 0, 3) },
+                       { "Lo-fi i-iv en Do menor (novenas)", P (13, 0, 2, 2, 3, 0) } },
+                     {});
+    ParamDialog::launch (this, "Generador de acordes MIDI", std::move (dlg));
+}
+
 void CreateView::importMidi()
 {
     chooser = std::make_unique<FileChooser> ("Importar MIDI a la secuencia", File(), "*.mid;*.midi");
@@ -1312,6 +1522,16 @@ void CreateView::importMidi()
 void CreateView::timerCallback()
 {
     lcd.repaint();
+    // Al terminar una grabacion, lo grabado se vuelve un paso de deshacer
+    const bool rec = engine.isRecording();
+    if (wasRecording && ! rec && ! lastState.seqs.empty())
+    {
+        undoStack.push_back (lastState);
+        redoStack.clear();
+        lastState = capture();
+        if (onHistoryChanged) onHistoryChanged();
+    }
+    wasRecording = rec;
     if (engine.isPlaying())
     {
         rack.repaint();
@@ -1439,13 +1659,22 @@ void CreateView::resized()
     auto tabs = bottom.removeFromTop (22);
     rollTab.setBounds (tabs.removeFromLeft (120).reduced (1, 0));
     playlistTab.setBounds (tabs.removeFromLeft (170).reduced (1, 0));
+    redoBtn.setBounds (tabs.removeFromRight (90).reduced (1, 0));
+    undoBtn.setBounds (tabs.removeFromRight (96).reduced (1, 0));
+    tabs.removeFromRight (12);
+    trUpBtn.setBounds (tabs.removeFromRight (62).reduced (1, 0));
+    trDownBtn.setBounds (tabs.removeFromRight (62).reduced (1, 0));
+    tabs.removeFromRight (12);
+    octUpBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
+    octLbl.setBounds (tabs.removeFromRight (62).reduced (1, 0));
+    octDownBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
     roll.setBounds (bottom);
     playlist.setBounds (bottom);
-    place (tools, arpBtn, 46); place (tools, arpLatchBtn, 54); place (tools, arpModeBox, 118); place (tools, arpOctBox, 64);
-    place (tools, arpDivBox, 74); place (tools, arpGate, 150); tools.removeFromLeft (8);
-    place (tools, scaleBtn, 64); place (tools, rootBox, 64); place (tools, scaleBox, 170); place (tools, fixScaleBtn, 130);
-    tools.removeFromLeft (8);
-    place (tools, melodyBtn, 140); place (tools, patternsBtn, 126); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, arpBtn, 42); place (tools, arpLatchBtn, 50); place (tools, arpModeBox, 104); place (tools, arpOctBox, 56);
+    place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
+    place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
+    place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);

@@ -70,6 +70,12 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createModeBtn.onClick = [this] { setCreateMode (true); };
     createModeBtn.setTooltip ("Crear: secuenciador por pasos, pads, piano roll (F7)");
     spectralBtn.onClick = [this] { commands.invokeDirectly (cmd::viewSpectral, true); };
+    for (auto* b : { &undoBtn, &redoBtn })
+        addAndMakeVisible (b);
+    undoBtn.setTooltip ("Deshacer (Ctrl+Z) - en la vista activa: onda, multipista o Crear");
+    redoBtn.setTooltip ("Rehacer (Ctrl+Y)");
+    undoBtn.onClick = [this] { commands.invokeDirectly (cmd::editUndo, true); };
+    redoBtn.onClick = [this] { commands.invokeDirectly (cmd::editRedo, true); };
 
     {
         auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
@@ -177,8 +183,11 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
             if (! ok || err.isNotEmpty())
                 AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir proyecto", err, {}, this);
             createView->refreshAll();
+            createView->clearHistory();
         });
     };
+    createView->onHistoryChanged = [this] { commands.commandStatusChanged(); };
+    createView->clearHistory();
     createView->onNewProject = [this] {
         engine.stop();
         sequencer.stop();
@@ -190,6 +199,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         sequencer.setCurrentSequence (0);
         props->getUserSettings()->setValue ("beatFile", String());
         createView->refreshAll();
+        createView->clearHistory();
     };
     addChildComponent (*createView);
 
@@ -260,6 +270,10 @@ void MainComponent::resized()
     createModeBtn.setBounds (toolbar.removeFromLeft (90));
     toolbar.removeFromLeft (12);
     spectralBtn.setBounds (toolbar.removeFromLeft (90));
+    toolbar.removeFromLeft (12);
+    undoBtn.setBounds (toolbar.removeFromLeft (100));
+    toolbar.removeFromLeft (2);
+    redoBtn.setBounds (toolbar.removeFromLeft (92));
 
     status.setBounds (r.removeFromBottom (22));
     meter.setBounds (r.removeFromBottom (34).reduced (4, 2));
@@ -544,12 +558,23 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewZoomVReset:     info.setInfo ("Zoom vertical normal", "Restablecer zoom vertical", "Vista", 0); break;
 
         case cmd::editUndo:
+            if (createMode)
+            {
+                info.setInfo ("Deshacer (Crear)", "Deshacer", "Edicion", 0);
+                info.addDefaultKeypress ('z', ctrl); info.setActive (createView->canUndo()); break;
+            }
         {
             auto& um = wave ? doc.getUndoManager() : session.getUndoManager();
             info.setInfo ("Deshacer " + um.getUndoDescription(), "Deshacer", "Edicion", 0);
             info.addDefaultKeypress ('z', ctrl); info.setActive (um.canUndo()); break;
         }
         case cmd::editRedo:
+            if (createMode)
+            {
+                info.setInfo ("Rehacer (Crear)", "Rehacer", "Edicion", 0);
+                info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift);
+                info.setActive (createView->canRedo()); break;
+            }
         {
             auto& um = wave ? doc.getUndoManager() : session.getUndoManager();
             info.setInfo ("Rehacer " + um.getRedoDescription(), "Rehacer", "Edicion", 0);
@@ -655,8 +680,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewZoomVOut:      waveView.zoomVerticalOut(); return true;
         case cmd::viewZoomVReset:    waveView.zoomVerticalReset(); return true;
 
-        case cmd::editUndo: if (multitrackMode) session.getUndoManager().undo(); else { engine.stop(); doc.getUndoManager().undo(); } return true;
-        case cmd::editRedo: if (multitrackMode) session.getUndoManager().redo(); else { engine.stop(); doc.getUndoManager().redo(); } return true;
+        case cmd::editUndo: if (createMode) createView->undo(); else if (multitrackMode) session.getUndoManager().undo(); else { engine.stop(); doc.getUndoManager().undo(); } return true;
+        case cmd::editRedo: if (createMode) createView->redo(); else if (multitrackMode) session.getUndoManager().redo(); else { engine.stop(); doc.getUndoManager().redo(); } return true;
         case cmd::editCopy:
             if (multitrackMode)
             {

@@ -78,6 +78,8 @@ namespace syntri::seq
 
         // Arpegiador (teclado / piano) y correccion a escala en la entrada
         std::atomic<bool> arpOn { false }, arpLatch { false };
+        /** Desplazamiento de octava del teclado MIDI (como los botones OCT del MPK mini). */
+        std::atomic<int> keyOctave { 0 };
         std::atomic<int> arpMode { 0 }, arpOctaves { 1 }, arpDivision { (int) Division::q16 }, arpGate { 50 };
         std::atomic<bool> scaleLock { false };
         std::atomic<int> scaleRoot { 0 }, scaleIndex { 1 };       // canal que tocan los pads (0 = sampler de pads)
@@ -142,6 +144,7 @@ namespace syntri::seq
 
         std::shared_ptr<const PlayIndex> published, audioIndex;
         juce::SpinLock publishLock;
+        std::array<juce::int8, 128> keyShiftHeld {}; // octava aplicada a cada tecla pulsada (hilo de audio)
         mutable juce::SpinLock mapLock;
         ControllerMap controllerMap = ControllerMap::mpkMini();
         ControllerMap audioMap = ControllerMap::mpkMini();

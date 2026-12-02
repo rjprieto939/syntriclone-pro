@@ -65,7 +65,8 @@ namespace syntri
         std::unique_ptr<juce::ApplicationProperties> props;
 
         juce::MenuBarComponent menuBar;
-        juce::TextButton waveModeBtn { "Onda" }, multiModeBtn { "Multipista" }, createModeBtn { "Crear" }, spectralBtn { "Espectral" };
+        juce::TextButton waveModeBtn { "Onda" }, multiModeBtn { "Multipista" }, createModeBtn { "Crear" }, spectralBtn { "Espectral" },
+                         undoBtn { juce::CharPointer_UTF8 ("\xe2\x86\xb6 Deshacer") }, redoBtn { juce::CharPointer_UTF8 ("\xe2\x86\xb7 Rehacer") };
         WaveformView waveView;
         Session session;
         std::unique_ptr<MultitrackView> multiView;
