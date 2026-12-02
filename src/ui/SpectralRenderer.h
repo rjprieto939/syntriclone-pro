@@ -23,7 +23,7 @@ namespace syntri
         std::unique_ptr<juce::dsp::FFT> fft;
         std::vector<float> window, work;
         std::array<juce::Colour, 256> lut;
-        float rangeDb = 110.0f;
+        float rangeDb = 100.0f;
 
         struct Entry
         {

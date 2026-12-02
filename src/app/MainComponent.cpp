@@ -239,6 +239,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
                   cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts });
+    addEditCommands (c);
 }
 
 void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
@@ -299,7 +300,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::optAudioSettings: info.setInfo ("Dispositivos de audio...", "Configurar dispositivos (ASIO / WASAPI / DirectSound)", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
         case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
         case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
-        default: break;
+        default: getEditCommandInfo (id, info); break;
     }
 }
 
@@ -309,11 +310,7 @@ bool MainComponent::perform (const InvocationInfo& info)
     switch (info.commandID)
     {
         case cmd::fileNew:
-            confirmDiscard ([this] {
-                engine.stop();
-                doc.newDocument (44100.0, 2);
-                waveView.zoomFull();
-            });
+            confirmDiscard ([this] { showNewDialog(); });
             return true;
         case cmd::fileOpen:   confirmDiscard ([this] { doOpen(); }); return true;
         case cmd::fileSave:
@@ -396,19 +393,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             doc.replaceRange (start, doc.getSelectionLength(), clipboard, "Pegar");
             return true;
         }
-        case cmd::editMixPaste:
-        {
-            engine.stop();
-            const auto start = doc.hasSelection() ? doc.getSelectionStart() : doc.getCursor();
-            const auto len = std::min<int64> (clipboard.getNumSamples(), doc.getLength() - start);
-            if (len <= 0) return true;
-            doc.processRange ({ start, start + len }, "Mezclar al pegar", [this] (AudioBuffer<float>& b) {
-                auto clip = adaptChannels (clipboard, b.getNumChannels());
-                for (int ch = 0; ch < b.getNumChannels(); ++ch)
-                    b.addFrom (ch, 0, clip, ch, 0, b.getNumSamples());
-            });
-            return true;
-        }
+        case cmd::editMixPaste: showMixPaste(); return true;
         case cmd::editSelectAll:  doc.selectAll(); return true;
         case cmd::editSelectNone: doc.setCursor (doc.getCursor()); return true;
         case cmd::editAddMarker:
@@ -418,7 +403,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::optAudioSettings: showAudioSettings(); return true;
         case cmd::optAbout:         showAbout(); return true;
         case cmd::optShortcuts:     showShortcuts(); return true;
-        default: return false;
+        default: return performEdit (info.commandID);
     }
 }
 
@@ -458,18 +443,18 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::editCut); add (cmd::editCopy); add (cmd::editPaste); add (cmd::editMixPaste); m.addSeparator();
             add (cmd::editSelectAll); add (cmd::editSelectNone); m.addSeparator();
             add (cmd::editAddMarker);
+            addEditMenuItems (1, m);
             break;
         case 2:
             add (cmd::viewWaveform); add (cmd::viewMultitrack); add (cmd::viewToggleMode); m.addSeparator();
             add (cmd::viewSpectral); m.addSeparator();
             add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
             add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
+            addEditMenuItems (2, m);
             break;
         case 3:
-            m.addItem ("(Efectos nativos disponibles en el Hito 3)", false, false, nullptr);
-            break;
         case 4:
-            m.addItem ("(Generadores disponibles en el Hito 2)", false, false, nullptr);
+            addEditMenuItems (index, m);
             break;
         case 5:
             add (cmd::optAudioSettings);

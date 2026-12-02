@@ -91,7 +91,7 @@ Image SpectralRenderer::render (const WaveDocument& doc, int channel, double vie
                 for (int b = jlimit (0, bins - 1, b0); b < jmin (bins, b1); ++b)
                     mag = jmax (mag, work[(size_t) b]);
                 const float db = Decibels::gainToDecibels (mag * norm, -200.0f);
-                v = jlimit (0.0f, 1.0f, (db + rangeDb) / rangeDb);
+                v = std::pow (jlimit (0.0f, 1.0f, (db + rangeDb) / rangeDb), 1.6f);
             }
             bd.setPixelColour (x, y, lut[(size_t) (v * 255.0f)]);
         }

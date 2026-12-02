@@ -57,6 +57,9 @@ namespace syntri
         bool hasChanged() const noexcept { return changed; }
         juce::String getTitle() const;
         int getSourceBitDepth() const noexcept { return sourceBitDepth; }
+        void setSourceBitDepth (int b) noexcept { sourceBitDepth = b; }
+        /** Convierte el formato (frecuencia/canales). No se puede deshacer: limpia el historial. */
+        void convertFormat (juce::AudioBuffer<float>&& converted, double newSampleRate, int bitDepth);
 
         // ---- Seleccion / cursor (en muestras)
         juce::int64 getSelectionStart() const noexcept { return selStart; }

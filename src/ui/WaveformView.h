@@ -38,6 +38,7 @@ namespace syntri
 
         void setDisplayMode (DisplayMode m);
         DisplayMode getDisplayMode() const noexcept { return mode; }
+        SpectralRenderer& getSpectralRenderer() noexcept { return *spectral; }
 
         void paint (juce::Graphics&) override;
         void resized() override;

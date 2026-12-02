@@ -4,6 +4,7 @@
 #include "ui/WaveformView.h"
 #include "ui/MultitrackView.h"
 #include "ui/TransportBar.h"
+#include "core/Processing.h"
 
 namespace syntri
 {
@@ -88,6 +89,30 @@ namespace syntri
         void doStop();
         void doRecord();
         void finishRecording (const juce::Array<juce::File>&);
+
+        // ---- Edicion / efectos / generadores (MainComponentEdit.cpp)
+        BufferSource previewSource;
+        bool previewActive = false;
+        int lastEffectID = 0;
+
+        void addEditCommands (juce::Array<juce::CommandID>&);
+        bool getEditCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&);
+        bool performEdit (juce::CommandID);
+        void addEditMenuItems (int menuIndex, juce::PopupMenu&);
+
+        ParamValues loadParams (const juce::String& key);
+        void saveParams (const juce::String& key, const ParamValues&);
+        void showEffect (int commandID);
+        void applyEffect (const EffectDef&, const ParamValues&);
+        void startPreview (std::function<void (juce::AudioBuffer<float>&, double)> render, bool fromSelection);
+        void stopPreview();
+        void quickProcess (const juce::String& name, std::function<void (juce::AudioBuffer<float>&)> fn);
+        void insertGenerated (juce::AudioBuffer<float>&& data, const juce::String& name);
+        void showNewDialog();
+        void showMixPaste();
+        void showGenerator (int commandID);
+        void showConvertSampleType();
+        void jumpMarker (bool next);
 
         void showAudioSettings();
         void showAbout();

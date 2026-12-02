@@ -283,6 +283,23 @@ bool WaveDocument::saveToFile (const File& f, AudioFormatManager& fm, int bitDep
     return true;
 }
 
+void WaveDocument::convertFormat (AudioBuffer<float>&& converted, double newRate, int bitDepth)
+{
+    const double ratio = newRate / sampleRate;
+    {
+        const ScopedLock sl (lock);
+        buffer = std::move (converted);
+        sampleRate = newRate;
+    }
+    sourceBitDepth = bitDepth;
+    for (auto& m : markers)
+        m.position = (int64) ((double) m.position * ratio);
+    selStart = selEnd = cursor = 0;
+    undoManager.clearUndoHistory();
+    changed = true;
+    notifyDataChanged();
+}
+
 String WaveDocument::getTitle() const
 {
     return file == File() ? String ("(sin titulo)") : file.getFileName();

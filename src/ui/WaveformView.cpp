@@ -468,6 +468,7 @@ void WaveformView::drawSpectral (Graphics& g)
     {
         auto lane = laneArea (ch);
         auto img = spectral->render (doc, ch, viewStart, spp, lane.getWidth(), lane.getHeight());
+        g.setOpacity (1.0f);
         g.drawImageAt (img, lane.getX(), lane.getY());
 
         // Escala de frecuencias
