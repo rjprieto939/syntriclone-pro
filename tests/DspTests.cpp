@@ -5,6 +5,7 @@
 #include "dsp/BasicOps.h"
 #include "core/Processing.h"
 #include "core/Session.h"
+#include "core/LivePreview.h"
 
 using namespace juce;
 using namespace syntri;
@@ -262,6 +263,32 @@ int main()
         a.addFrom (0, 0, b, 0, 0, a.getNumSamples(), -1.0f);
         check (a.getMagnitude (0, 0, a.getNumSamples()) < 1e-5f, "Proyecto: la mezcla es identica tras recargar");
         dir.deleteRecursively();
+    }
+
+    // ---- Vista previa en vivo: render inicial, cambio en caliente, bypass y bucle
+    {
+        LivePreview lp;
+        AudioBuffer<float> src (2, 1000);
+        for (int i = 0; i < 1000; ++i) for (int ch = 0; ch < 2; ++ch) src.setSample (ch, i, 1.0f);
+        auto gainRender = [] (float g) {
+            return [g] (AudioBuffer<float>& b, double, const std::function<bool()>&) { b.applyGain (g); };
+        };
+        lp.start (std::move (src), 44100.0, 500, gainRender (0.5f));
+        AudioBuffer<float> out (2, 100);
+        lp.renderBlock (out, 100, 0);
+        check (std::abs (out.getSample (0, 10) - 0.5f) < 1e-6f, "Vista previa: render inicial procesado");
+        lp.update (gainRender (0.25f));
+        for (int i = 0; i < 100 && lp.isRendering(); ++i) Thread::sleep (10);
+        Thread::sleep (20);
+        lp.renderBlock (out, 100, 0);
+        check (std::abs (out.getSample (1, 10) - 0.25f) < 1e-6f, "Vista previa: cambio de parametros aplicado en caliente");
+        lp.setBypass (true);
+        lp.renderBlock (out, 100, 0);
+        check (std::abs (out.getSample (0, 10) - 1.0f) < 1e-6f, "Vista previa: bypass reproduce el original");
+        lp.setBypass (false);
+        lp.renderBlock (out, 100, 1950);
+        check (std::abs (out.getSample (0, 60) - 0.25f) < 1e-6f, "Vista previa: bucle continuo al pasar el final");
+        check (lp.mapToDoc (1100) == 600, "Vista previa: el cabezal se mapea a la posicion del documento");
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

@@ -63,8 +63,51 @@ ParamDialog::ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues
     addAndMakeVisible (cancelBtn);
     addAndMakeVisible (resetBtn);
     addChildComponent (previewBtn);
-    previewBtn.setVisible (showPreview && callbacks.onPreviewStart != nullptr);
-    previewBtn.setClickingTogglesState (true);
+    addChildComponent (bypassBtn);
+    const bool canPreview = showPreview && callbacks.onPreviewStart != nullptr;
+    previewBtn.setVisible (canPreview);
+    bypassBtn.setVisible (canPreview && callbacks.onBypass != nullptr);
+    previewBtn.setTooltip ("Escuchar en vivo la seleccion procesada (Espacio). Los cambios se oyen mientras suena.");
+    bypassBtn.setTooltip ("Comparar con el audio original sin procesar");
+    bypassBtn.onClick = [this] { if (callbacks.onBypass) callbacks.onBypass (bypassBtn.getToggleState()); };
+    setPreviewing (false);
+    setWantsKeyboardFocus (true);
+
+    addChildComponent (presetLabel);
+    addChildComponent (presetBox);
+    addChildComponent (savePresetBtn);
+    addChildComponent (deletePresetBtn);
+    presetLabel.setFont (theme::uiFont (13.0f, true));
+    presetBox.setTextWhenNothingSelected ("(personalizado)");
+    presetBox.onChange = [this] {
+        const int id = presetBox.getSelectedId();
+        if (id >= 1 && id <= (int) factoryPresets.size())
+            applyPreset (factoryPresets[(size_t) id - 1].values);
+        else if (id >= 1000 && id - 1000 < (int) userPresets.size())
+            applyPreset (userPresets[(size_t) id - 1000].values);
+        deletePresetBtn.setEnabled (id >= 1000);
+    };
+    savePresetBtn.onClick = [this] {
+        auto* aw = new AlertWindow ("Guardar preajuste", "Nombre del preajuste:", MessageBoxIconType::NoIcon, this);
+        aw->addTextEditor ("name", presetBox.getSelectedId() >= 1000 ? presetBox.getText() : String(), "Nombre");
+        aw->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+        aw->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+        aw->enterModalState (true, ModalCallbackFunction::create ([this, aw] (int r) {
+            const auto name = aw->getTextEditorContents ("name").trim();
+            if (r == 1 && name.isNotEmpty() && presetStore.save)
+            {
+                presetStore.save ({ name, getValues() });
+                refreshPresetBox (name);
+            }
+        }), true);
+    };
+    deletePresetBtn.onClick = [this] {
+        if (presetBox.getSelectedId() >= 1000 && presetStore.remove)
+        {
+            presetStore.remove (presetBox.getText());
+            refreshPresetBox();
+        }
+    };
 
     okBtn.onClick = [this] {
         if (previewing && callbacks.onPreviewStop)
@@ -78,12 +121,11 @@ ParamDialog::ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues
     };
     cancelBtn.onClick = [this] { close(); };
     resetBtn.onClick = [this] {
-        for (auto& r : rows)
-            setValue (r->spec.id, r->spec.def, false);
-        notifyChanged();
+        presetBox.setSelectedId (0, dontSendNotification);
+        applyPreset ({});
     };
     previewBtn.onClick = [this] {
-        previewing = previewBtn.getToggleState();
+        setPreviewing (! previewing);
         if (previewing && callbacks.onPreviewStart)
             callbacks.onPreviewStart (getValues());
         else if (! previewing && callbacks.onPreviewStop)
@@ -100,7 +142,7 @@ void ParamDialog::updateSize()
         if (! r->spec.hidden)
             ++visibleRows;
     rowH = visibleRows > 14 ? 24 : 30;
-    const int rowsH = visibleRows * rowH + 20;
+    const int rowsH = visibleRows * rowH + 20 + (hasPresets ? 38 : 0);
     if (extra != nullptr && extraLeft)
         setSize (980, jmax (rowsH, extraH) + 60);
     else
@@ -162,8 +204,78 @@ void ParamDialog::notifyChanged()
     const auto v = getValues();
     if (callbacks.onChange)
         callbacks.onChange (v);
-    if (previewing && callbacks.onPreviewStart)
-        callbacks.onPreviewStart (v); // reinicia la vista previa con los nuevos valores
+    if (previewing)
+        startTimer (50); // agrupa los cambios rapidos de un arrastre
+}
+
+void ParamDialog::timerCallback()
+{
+    stopTimer();
+    if (previewing)
+    {
+        if (callbacks.onPreviewUpdate)
+            callbacks.onPreviewUpdate (getValues());
+        else if (callbacks.onPreviewStart)
+            callbacks.onPreviewStart (getValues());
+    }
+}
+
+void ParamDialog::setPreviewing (bool p)
+{
+    previewing = p;
+    previewBtn.setButtonText (String (CharPointer_UTF8 (p ? "\xe2\x96\xa0  Detener" : "\xe2\x96\xb6  Reproducir")));
+    previewBtn.setColour (TextButton::textColourOffId, p ? theme::meterRed : theme::wave);
+}
+
+bool ParamDialog::keyPressed (const KeyPress& k)
+{
+    if (k == KeyPress::spaceKey && previewBtn.isVisible())
+    {
+        previewBtn.triggerClick();
+        return true;
+    }
+    return false;
+}
+
+void ParamDialog::setPresets (std::vector<Preset> factory, PresetStore store)
+{
+    factoryPresets = std::move (factory);
+    presetStore = std::move (store);
+    hasPresets = true;
+    for (auto* c : { (Component*) &presetLabel, (Component*) &presetBox, (Component*) &savePresetBtn, (Component*) &deletePresetBtn })
+        c->setVisible (true);
+    refreshPresetBox();
+    updateSize();
+    resized();
+}
+
+void ParamDialog::refreshPresetBox (const String& select)
+{
+    userPresets = presetStore.load ? presetStore.load() : std::vector<Preset>();
+    presetBox.clear (dontSendNotification);
+    if (! factoryPresets.empty())
+        presetBox.addSectionHeading ("De fabrica");
+    for (size_t i = 0; i < factoryPresets.size(); ++i)
+        presetBox.addItem (factoryPresets[i].name, (int) i + 1);
+    if (! userPresets.empty())
+        presetBox.addSectionHeading ("Mis preajustes");
+    for (size_t i = 0; i < userPresets.size(); ++i)
+    {
+        presetBox.addItem (userPresets[i].name, 1000 + (int) i);
+        if (userPresets[i].name == select)
+            presetBox.setSelectedId (1000 + (int) i, dontSendNotification);
+    }
+    deletePresetBtn.setEnabled (presetBox.getSelectedId() >= 1000);
+}
+
+void ParamDialog::applyPreset (const ParamValues& values)
+{
+    for (auto& r : rows)
+    {
+        auto it = values.find (r->spec.id);
+        setValue (r->spec.id, it != values.end() ? it->second : r->spec.def, false);
+    }
+    notifyChanged();
 }
 
 void ParamDialog::paint (Graphics& g)
@@ -178,10 +290,27 @@ void ParamDialog::resized()
     okBtn.setBounds (buttons.removeFromRight (100));
     buttons.removeFromRight (6);
     cancelBtn.setBounds (buttons.removeFromRight (100));
-    previewBtn.setBounds (buttons.removeFromLeft (110));
+    previewBtn.setBounds (buttons.removeFromLeft (120));
     buttons.removeFromLeft (6);
-    resetBtn.setBounds (buttons.removeFromLeft (150));
+    if (bypassBtn.isVisible())
+    {
+        bypassBtn.setBounds (buttons.removeFromLeft (140));
+        buttons.removeFromLeft (6);
+    }
+    resetBtn.setBounds (buttons.removeFromLeft (100));
     r.removeFromBottom (10);
+
+    if (hasPresets)
+    {
+        auto bar = r.removeFromTop (28);
+        presetLabel.setBounds (bar.removeFromLeft (80));
+        deletePresetBtn.setBounds (bar.removeFromRight (70));
+        bar.removeFromRight (4);
+        savePresetBtn.setBounds (bar.removeFromRight (90));
+        bar.removeFromRight (6);
+        presetBox.setBounds (bar);
+        r.removeFromTop (10);
+    }
 
     if (extra != nullptr)
     {

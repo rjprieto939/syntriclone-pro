@@ -106,6 +106,7 @@ if(SYNTRI_BUILD_TESTS)
         src/dsp/NoiseReduction.cpp
         src/core/Processing.cpp
         src/core/Session.cpp
+        src/core/LivePreview.cpp
         src/ui/ParamDialog.cpp)
     target_include_directories(SyntriDspTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(SyntriDspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)

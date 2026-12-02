@@ -7,6 +7,7 @@
 #include "core/Processing.h"
 #include "core/Session.h"
 #include "core/PluginHost.h"
+#include "core/LivePreview.h"
 
 namespace syntri
 {
@@ -99,7 +100,7 @@ namespace syntri
         void finishRecording (const juce::Array<juce::File>&);
 
         // ---- Edicion / efectos / generadores (MainComponentEdit.cpp)
-        BufferSource previewSource;
+        LivePreview livePreview;
         bool previewActive = false;
         int lastEffectID = 0;
 
@@ -112,8 +113,13 @@ namespace syntri
         void saveParams (const juce::String& key, const ParamValues&);
         void showEffect (int commandID);
         void applyEffect (const EffectDef&, const ParamValues&);
-        void startPreview (std::function<void (juce::AudioBuffer<float>&, double)> render, bool fromSelection);
+        using PreviewRender = std::function<void (juce::AudioBuffer<float>&, double, const ProgressFn&)>;
+        void startPreview (PreviewRender render, bool fromSelection);
+        void updatePreview (PreviewRender render);
         void stopPreview();
+        PresetStore makePresetStore (const juce::String& key);
+        void wirePreview (ParamDialog::Callbacks&, std::function<PreviewRender (const ParamValues&)> make, bool fromSelection,
+                          std::function<bool()> canStart = nullptr);
         void quickProcess (const juce::String& name, std::function<void (juce::AudioBuffer<float>&)> fn);
         void insertGenerated (juce::AudioBuffer<float>&& data, const juce::String& name);
         void showNewDialog();

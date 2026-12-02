@@ -245,27 +245,47 @@ void MainComponent::jumpMarker (bool next)
 }
 
 // ============================================================================
-// Vista previa
+// Vista previa en vivo
 // ============================================================================
-void MainComponent::startPreview (std::function<void (AudioBuffer<float>&, double)> render, bool fromSelection)
+namespace
+{
+    using RenderFn = std::function<void (AudioBuffer<float>&, double, const ProgressFn&)>;
+    LivePreview::Render wrapRender (RenderFn r)
+    {
+        return [r] (AudioBuffer<float>& b, double sr, const std::function<bool()>& cancelled) {
+            r (b, sr, [cancelled] (double) { return ! cancelled(); });
+        };
+    }
+}
+
+void MainComponent::startPreview (PreviewRender render, bool fromSelection)
 {
     engine.stop();
     const double sr = doc.getSampleRate();
-    AudioBuffer<float> data;
+    AudioBuffer<float> data (jmax (1, doc.getNumChannels()), 0);
+    int64 offset = doc.getCursor();
     if (fromSelection)
     {
-        auto range = doc.getWorkRange();
-        const auto maxLen = (int64) (sr * 10.0);
-        data = doc.copyRange (range.getStart(), std::min<int64> (range.getLength(), maxLen));
+        // La seleccion (o desde el cursor si no hay), hasta 30 s
+        const auto start = doc.hasSelection() ? doc.getSelectionStart() : (doc.getCursor() < doc.getLength() ? doc.getCursor() : 0);
+        const auto end = doc.hasSelection() ? doc.getSelectionEnd() : doc.getLength();
+        const auto len = std::min<int64> (end - start, (int64) (sr * 30.0));
+        data = doc.copyRange (start, len);
+        offset = start;
     }
-    render (data, sr);
-    if (data.getNumSamples() == 0)
-        return;
-    const auto len = data.getNumSamples();
-    previewSource.set (std::move (data), sr);
-    engine.setSource (&previewSource);
+    MouseCursor::showWaitCursor();
+    livePreview.start (std::move (data), sr, offset, wrapRender (std::move (render)));
+    MouseCursor::hideWaitCursor();
+    livePreview.setBypass (false);
+    engine.setSource (&livePreview);
     previewActive = true;
-    engine.play (0, len, true);
+    engine.play (0, livePreview.getSourceLength(), false);
+}
+
+void MainComponent::updatePreview (PreviewRender render)
+{
+    if (previewActive)
+        livePreview.update (wrapRender (std::move (render)));
 }
 
 void MainComponent::stopPreview()
@@ -273,8 +293,76 @@ void MainComponent::stopPreview()
     if (! previewActive)
         return;
     engine.stop();
-    engine.setSource (multitrackMode ? nullptr : &doc);
+    livePreview.stop();
+    engine.setSource (multitrackMode ? static_cast<PlaybackSource*> (&session) : static_cast<PlaybackSource*> (&doc));
     previewActive = false;
+    waveView.repaint();
+}
+
+void MainComponent::wirePreview (ParamDialog::Callbacks& cb, std::function<PreviewRender (const ParamValues&)> make,
+                                 bool fromSelection, std::function<bool()> canStart)
+{
+    cb.onPreviewStart = [this, make, fromSelection, canStart] (const ParamValues& v) {
+        if (canStart && ! canStart())
+            return;
+        startPreview (make (v), fromSelection);
+    };
+    cb.onPreviewUpdate = [this, make] (const ParamValues& v) { updatePreview (make (v)); };
+    cb.onPreviewStop = [this] { stopPreview(); };
+    cb.onBypass = [this] (bool b) { livePreview.setBypass (b); };
+}
+
+PresetStore MainComponent::makePresetStore (const String& key)
+{
+    PresetStore st;
+    auto settingKey = "presets." + key;
+    st.load = [this, settingKey] {
+        std::vector<Preset> out;
+        StringArray lines;
+        lines.addLines (props->getUserSettings()->getValue (settingKey));
+        for (auto& line : lines)
+        {
+            if (! line.contains ("|"))
+                continue;
+            Preset p;
+            p.name = line.upToFirstOccurrenceOf ("|", false, false);
+            StringArray items;
+            items.addTokens (line.fromFirstOccurrenceOf ("|", false, false), ";", {});
+            for (auto& it : items)
+                if (it.contains ("="))
+                    p.values[it.upToFirstOccurrenceOf ("=", false, false)] = it.fromFirstOccurrenceOf ("=", false, false).getDoubleValue();
+            out.push_back (p);
+        }
+        return out;
+    };
+    st.save = [this, settingKey, load = st.load] (const Preset& p) {
+        auto all = load();
+        all.erase (std::remove_if (all.begin(), all.end(), [&] (auto& x) { return x.name == p.name; }), all.end());
+        all.push_back (p);
+        StringArray lines;
+        for (auto& x : all)
+        {
+            StringArray items;
+            for (auto& [k, val] : x.values)
+                items.add (k + "=" + String (val, 6));
+            lines.add (x.name.removeCharacters ("|\n") + "|" + items.joinIntoString (";"));
+        }
+        props->getUserSettings()->setValue (settingKey, lines.joinIntoString ("\n"));
+    };
+    st.remove = [this, settingKey, load = st.load] (const String& name) {
+        auto all = load();
+        StringArray lines;
+        for (auto& x : all)
+            if (x.name != name)
+            {
+                StringArray items;
+                for (auto& [k, val] : x.values)
+                    items.add (k + "=" + String (val, 6));
+                lines.add (x.name + "|" + items.joinIntoString (";"));
+            }
+        props->getUserSettings()->setValue (settingKey, lines.joinIntoString ("\n"));
+    };
+    return st;
 }
 
 // ============================================================================
@@ -295,16 +383,14 @@ void MainComponent::showEffect (int commandID)
         applyEffect (def, v);
         commands.commandStatusChanged();
     };
-    cb.onPreviewStart = [this, &def] (const ParamValues& v) {
-        if (def.validate && def.validate().isNotEmpty())
-            return;
-        startPreview ([&def, v] (AudioBuffer<float>& b, double sr) { def.process (b, sr, v, [] (double) { return true; }); }, true);
-    };
-    cb.onPreviewStop = [this] { stopPreview(); };
+    wirePreview (cb, [&def] (const ParamValues& v) -> PreviewRender {
+        return [&def, v] (AudioBuffer<float>& b, double sr, const ProgressFn& progress) { def.process (b, sr, v, progress); };
+    }, true, [&def] { return ! (def.validate && def.validate().isNotEmpty()); });
 
     auto dlg = std::make_unique<ParamDialog> (def.params, loadParams (def.name), cb, nullptr, 0, def.preview);
     if (def.makeExtra)
         dlg->setExtra (def.makeExtra (*dlg), def.extraHeight, def.extraLeft);
+    dlg->setPresets (def.presets, makePresetStore (def.name));
     ParamDialog::launch (this, def.name, std::move (dlg));
 }
 
@@ -556,12 +642,24 @@ void MainComponent::showGenerator (int id)
         insertGenerated (generate (v, 1.0e9), title);
     };
     if (id != cmd::genSilence)
-    {
-        cb.onPreviewStart = [this, generate] (const ParamValues& v) {
-            startPreview ([generate, v] (AudioBuffer<float>& b, double) { b = generate (v, 4.0); }, false);
-        };
-        cb.onPreviewStop = [this] { stopPreview(); };
-    }
-    ParamDialog::launch (this, title, std::make_unique<ParamDialog> (specs, loadParams (key), cb, nullptr, 0, id != cmd::genSilence));
+        wirePreview (cb, [generate] (const ParamValues& v) -> PreviewRender {
+            return [generate, v] (AudioBuffer<float>& b, double, const ProgressFn&) { b = generate (v, 4.0); };
+        }, false);
+    auto dlg = std::make_unique<ParamDialog> (specs, loadParams (key), cb, nullptr, 0, id != cmd::genSilence);
+    std::vector<Preset> presets;
+    if (id == cmd::genTone)
+        presets = { { "La 440 Hz (afinacion)", { { "freq", 440.0 }, { "amp", -6.0 }, { "dur", 5.0 } } },
+                    { "Tono de prueba 1 kHz -20 dB", { { "freq", 1000.0 }, { "amp", -20.0 }, { "dur", 10.0 } } },
+                    { "Barrido 20 Hz - 20 kHz", { { "freq", 20.0 }, { "sweep", 1.0 }, { "freqEnd", 20000.0 }, { "logSweep", 1.0 }, { "amp", -12.0 }, { "dur", 20.0 } } },
+                    { "Zumbido de red 60 Hz", { { "freq", 60.0 }, { "amp", -18.0 }, { "dur", 5.0 } } },
+                    { "Pitido de censura", { { "freq", 1000.0 }, { "amp", -10.0 }, { "dur", 1.0 } } },
+                    { "Diente de sierra 110 Hz", { { "flavor", 3.0 }, { "freq", 110.0 }, { "amp", -12.0 }, { "dur", 4.0 } } },
+                    { "Prueba de fase estereo", { { "freq", 500.0 }, { "stereo", 180.0 }, { "amp", -12.0 }, { "dur", 5.0 } } } };
+    else if (id == cmd::genNoise)
+        presets = { { "Ruido blanco -12 dB", { { "colour", 0.0 }, { "amp", -12.0 } } },
+                    { "Ruido rosa de medicion -20 dB", { { "colour", 1.0 }, { "amp", -20.0 }, { "dur", 30.0 } } },
+                    { "Lluvia / viento (marron)", { { "colour", 2.0 }, { "amp", -10.0 }, { "dur", 30.0 } } } };
+    dlg->setPresets (presets, makePresetStore (key));
+    ParamDialog::launch (this, title, std::move (dlg));
 }
 }

@@ -40,15 +40,32 @@ namespace syntri
         }
     };
 
-    /** Dialogo generico de proceso con Vista previa, Aceptar y Cancelar (estilo Cool Edit). */
-    class ParamDialog : public juce::Component
+    /** Preajuste de un efecto (valores parciales: el resto toma el valor por defecto). */
+    struct Preset
+    {
+        juce::String name;
+        ParamValues values;
+    };
+
+    /** Almacen de preajustes de usuario (lo provee la ventana principal). */
+    struct PresetStore
+    {
+        std::function<std::vector<Preset>()> load;
+        std::function<void (const Preset&)> save;
+        std::function<void (const juce::String&)> remove;
+    };
+
+    /** Dialogo generico de proceso con preajustes, reproduccion en vivo, Bypass, Aceptar y Cancelar (estilo Cool Edit). */
+    class ParamDialog : public juce::Component, private juce::Timer
     {
     public:
         struct Callbacks
         {
             std::function<void (const ParamValues&)> onApply;
-            std::function<void (const ParamValues&)> onPreviewStart;
+            std::function<void (const ParamValues&)> onPreviewStart;   // empieza a sonar
+            std::function<void (const ParamValues&)> onPreviewUpdate;  // parametros cambiados mientras suena
             std::function<void()> onPreviewStop;
+            std::function<void (bool)> onBypass;
             std::function<void (const ParamValues&)> onChange;
         };
 
@@ -72,6 +89,9 @@ namespace syntri
             resized();
         }
         void updateSize();
+        void setPresets (std::vector<Preset> factory, PresetStore store);
+        void applyPreset (const ParamValues&);
+        bool keyPressed (const juce::KeyPress&) override;
 
         /** Abre el dialogo como ventana modal asincrona. */
         static void launch (juce::Component* parent, const juce::String& title, std::unique_ptr<ParamDialog> dlg);
@@ -94,11 +114,21 @@ namespace syntri
         int extraH = 0;
         bool extraLeft = false;
         Callbacks callbacks;
-        juce::TextButton okBtn { "Aceptar" }, cancelBtn { "Cancelar" }, previewBtn { "Vista previa" }, resetBtn { "Valores por defecto" };
+        juce::TextButton okBtn { "Aceptar" }, cancelBtn { "Cancelar" }, previewBtn, resetBtn { "Por defecto" };
+        juce::ToggleButton bypassBtn { "Bypass (original)" };
+        juce::Label presetLabel { {}, "Preajuste:" };
+        juce::ComboBox presetBox;
+        juce::TextButton savePresetBtn { "Guardar..." }, deletePresetBtn { "Borrar" };
+        std::vector<Preset> factoryPresets, userPresets;
+        PresetStore presetStore;
+        bool hasPresets = false;
         bool previewing = false;
         int rowH = 30;
 
         void close();
+        void timerCallback() override;
+        void refreshPresetBox (const juce::String& select = {});
+        void setPreviewing (bool);
         Row* find (const juce::String& id) const;
     };
 }

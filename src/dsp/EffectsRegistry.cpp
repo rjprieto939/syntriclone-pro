@@ -16,6 +16,9 @@ namespace
         e.name = "Amplificar";
         e.params = { ParamSpec::slider ("gain", "Ganancia", -48.0, 24.0, 0.0, "dB", 0.0, 1),
                      ParamSpec::check ("clip", "Evitar saturacion (limitar a 0 dB)", false) };
+        e.presets = { { "+3 dB", { { "gain", 3 } } }, { "+6 dB", { { "gain", 6 } } }, { "+12 dB", { { "gain", 12 } } },
+                      { "-3 dB", { { "gain", -3 } } }, { "-6 dB", { { "gain", -6 } } }, { "-12 dB", { { "gain", -12 } } },
+                      { "Silenciar casi (-40 dB)", { { "gain", -40 } } } };
         e.process = [] (AudioBuffer<float>& b, double, const ParamValues& p, const ProgressFn&) {
             ops::amplify (b, (float) p.at ("gain"));
             if (p.at ("clip") > 0.5)
@@ -30,6 +33,8 @@ namespace
         EffectDef e;
         e.name = in ? "Fundido de entrada" : "Fundido de salida";
         e.params = { ParamSpec::choice ("shape", "Curva", fadeShapes, 0) };
+        e.presets = { { "Lineal", { { "shape", 0 } } }, { "Logaritmico (rapido)", { { "shape", 1 } } },
+                      { "Exponencial (lento)", { { "shape", 2 } } }, { "Curva en S", { { "shape", 3 } } } };
         e.process = [in] (AudioBuffer<float>& b, double, const ParamValues& p, const ProgressFn&) {
             ops::fade (b, in, (int) p.at ("shape"));
         };

@@ -102,7 +102,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     addAndMakeVisible (status);
 
     waveView.isPlaying = [this] { return engine.isPlaying() && ! multitrackMode; };
-    waveView.getPlayPosition = [this] { return engine.getPosition(); };
+    waveView.getPlayPosition = [this] { return previewActive ? livePreview.mapToDoc (engine.getPosition()) : engine.getPosition(); };
     waveView.onViewChanged = [this] { updateStatus(); };
     waveView.onContextMenu = [this] (const MouseEvent&) {
         PopupMenu m;

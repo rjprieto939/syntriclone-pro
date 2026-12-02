@@ -23,6 +23,8 @@ namespace syntri
         std::function<double (const ParamValues&)> tailSeconds;
         /** Comprobacion previa: devuelve un mensaje de error o vacio. */
         std::function<juce::String()> validate;
+        /** Preajustes de fabrica (estilo Cool Edit). */
+        std::vector<Preset> presets;
     };
 
     /** Fuente de reproduccion para la Vista previa (buffer en memoria, en bucle). */
