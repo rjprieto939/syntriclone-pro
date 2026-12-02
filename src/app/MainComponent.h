@@ -5,6 +5,7 @@
 #include "ui/MultitrackView.h"
 #include "ui/TransportBar.h"
 #include "core/Processing.h"
+#include "core/Session.h"
 
 namespace syntri
 {
@@ -57,7 +58,8 @@ namespace syntri
         juce::MenuBarComponent menuBar;
         juce::TextButton waveModeBtn { "Onda" }, multiModeBtn { "Multipista" }, spectralBtn { "Espectral" };
         WaveformView waveView;
-        MultitrackView multiView;
+        Session session;
+        std::unique_ptr<MultitrackView> multiView;
         TransportBar transport;
         LevelMeter meter;
         StatusBar status;
@@ -114,6 +116,27 @@ namespace syntri
         void showConvertSampleType();
         void jumpMarker (bool next);
         void installNoiseProfileHook();
+
+        // ---- Multipista (MainComponentMulti.cpp)
+        std::optional<Clip> clipClipboard;
+        std::vector<int> recordingTracks;
+        double recordStartSec = 0.0;
+
+        void addMultiCommands (juce::Array<juce::CommandID>&);
+        bool getMultiCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&);
+        bool performMulti (juce::CommandID);
+        juce::PopupMenu getMultiMenu();
+        void showMixdown();
+        void showBusMixer();
+        void doInsertAudio();
+        void newSession();
+        void openSession();
+        void saveSession (bool saveAs);
+        void doPlayMulti (bool toEnd);
+        void doRecordMulti();
+        void finishMultiRecording (const juce::Array<juce::File>&);
+        bool writeAudioFile (const juce::File&, const juce::AudioBuffer<float>&, double sampleRate, int formatIndex, juce::String& error);
+        juce::File findLame();
 
         void showAudioSettings();
         void showAbout();

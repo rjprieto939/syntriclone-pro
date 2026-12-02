@@ -53,6 +53,7 @@ target_compile_definitions(SyntriClonePro PRIVATE
     JUCE_USE_MP3AUDIOFORMAT=1
     JUCE_USE_FLAC=1
     JUCE_USE_OGGVORBIS=1
+    JUCE_USE_LAME_AUDIO_FORMAT=1
     JUCE_WASAPI=1
     JUCE_DIRECTSOUND=1
     JUCE_PLUGINHOST_VST3=1
@@ -93,6 +94,7 @@ if(SYNTRI_BUILD_TESTS)
         src/dsp/Processors.cpp
         src/dsp/NoiseReduction.cpp
         src/core/Processing.cpp
+        src/core/Session.cpp
         src/ui/ParamDialog.cpp)
     target_include_directories(SyntriDspTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(SyntriDspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)

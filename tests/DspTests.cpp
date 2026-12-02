@@ -4,6 +4,7 @@
 #include "dsp/NoiseReduction.h"
 #include "dsp/BasicOps.h"
 #include "core/Processing.h"
+#include "core/Session.h"
 
 using namespace juce;
 using namespace syntri;
@@ -198,6 +199,69 @@ int main()
         rv.setSample (0, 100, 1.0f);
         syntri::dsp::reverb (rv, sr, 80, 40, 100, 50, 100, 10, 50, 10000);
         check (rv.getRMSLevel (0, 8000, 20000) > 1.0e-5f, "Reverb: genera cola");
+    }
+
+    // ---- Sesion multipista: ganancia, paneo, envolventes, buses, solo, proyecto
+    {
+        Session sess;
+        sess.reset (sr, 2);
+        AudioBuffer<float> dc (1, (int) sr);
+        for (int i = 0; i < dc.getNumSamples(); ++i) dc.setSample (0, i, 0.5f);
+        auto audio = sess.makeAudio (std::move (dc), sr, "dc");
+        sess.modify ("clip", [audio] (SessionState& st) {
+            Clip c; c.id = 1; c.audio = audio; c.start = 1.0; c.length = 1.0;
+            st.tracks[0].clips.push_back (c);
+        });
+        check (std::abs (sess.getLengthSeconds() - 2.0) < 1e-9, "Sesion: duracion = fin del ultimo clip");
+        auto mix = sess.renderOffline (0.0, 2.0, nullptr);
+        check (mix.getNumSamples() == (int) (2 * sr), "Mixdown: longitud correcta");
+        check (std::abs (mix.getSample (0, (int) (1.5 * sr)) - 0.5f) < 1e-4f && std::abs (mix.getSample (1, (int) (1.5 * sr)) - 0.5f) < 1e-4f,
+               "Mixdown: clip a 0 dB centrado");
+        check (std::abs (mix.getSample (0, (int) (0.5 * sr))) < 1e-6f, "Mixdown: silencio antes del clip");
+
+        sess.modify ("pan", [] (SessionState& st) { st.tracks[0].pan = -1.0f; st.tracks[0].volumeDb = -6.0f; });
+        mix = sess.renderOffline (1.4, 1.6, nullptr);
+        check (std::abs (mix.getSample (1, 100)) < 1e-6f, "Paneo a la izquierda: canal derecho en silencio");
+        check (std::abs (dbg (mix.getSample (0, 100) / 0.5f) + 6.0f) < 0.05f, "Volumen de pista -6 dB");
+
+        sess.modify ("env", [] (SessionState& st) {
+            auto& c = st.tracks[0].clips[0];
+            st.tracks[0].pan = 0.0f; st.tracks[0].volumeDb = 0.0f;
+            c.volume.points = { { 0.0, 0.0f }, { 1.0, 1.0f } };
+        });
+        mix = sess.renderOffline (1.0, 2.0, nullptr);
+        check (std::abs (mix.getSample (0, (int) (0.5 * sr)) - 0.25f) < 0.002f, "Envolvente de volumen: rampa lineal al 50 %");
+
+        sess.addBus();
+        sess.modify ("bus", [] (SessionState& st) { st.tracks[0].output = 1; st.buses[0].volumeDb = -6.0f; st.tracks[0].clips[0].volume.points.clear(); });
+        mix = sess.renderOffline (1.4, 1.6, nullptr);
+        check (std::abs (dbg (mix.getSample (0, 100) / 0.5f) + 6.0f) < 0.05f, "Ruteo a bus auxiliar con -6 dB");
+
+        sess.modify ("solo", [] (SessionState& st) { st.tracks[1].solo = true; });
+        mix = sess.renderOffline (1.4, 1.6, nullptr);
+        check (mix.getMagnitude (0, mix.getNumSamples()) < 1e-6f, "Solo en otra pista silencia esta");
+        sess.getUndoManager().undo();
+        mix = sess.renderOffline (1.4, 1.6, nullptr);
+        check (mix.getMagnitude (0, mix.getNumSamples()) > 0.1f, "Deshacer en la sesion");
+
+        auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-test-" + String (Random::getSystemRandom().nextInt()));
+        dir.createDirectory();
+        auto proj = dir.getChildFile ("prueba.sclp");
+        String err;
+        sess.modify ("env2", [] (SessionState& st) { st.tracks[0].clips[0].pan.points = { { 0.0, -0.5f }, { 1.0, 0.5f } }; });
+        check (sess.saveProject (proj, err), "Guardar proyecto " + err);
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        Session loaded;
+        check (loaded.loadProject (proj, fm, err) && err.isEmpty(), "Abrir proyecto " + err);
+        check (loaded.getState().tracks.size() == 2 && loaded.getState().tracks[0].clips.size() == 1
+                   && loaded.getState().tracks[0].clips[0].pan.points.size() == 2 && loaded.getState().buses.size() == 1,
+               "Proyecto: pistas, clips, envolventes y buses conservados");
+        auto a = sess.renderOffline (0.0, 2.0, nullptr);
+        auto b = loaded.renderOffline (0.0, 2.0, nullptr);
+        a.addFrom (0, 0, b, 0, 0, a.getNumSamples(), -1.0f);
+        check (a.getMagnitude (0, 0, a.getNumSamples()) < 1e-5f, "Proyecto: la mezcla es identica tras recargar");
+        dir.deleteRecursively();
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

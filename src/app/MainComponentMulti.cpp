@@ -1,0 +1,447 @@
+// Vista multipista: comandos, grabacion multipista, mezcla final y proyectos (Hito 4)
+#include "app/MainComponent.h"
+#include "app/CommandIDs.h"
+#include "dsp/BasicOps.h"
+
+namespace syntri
+{
+using namespace juce;
+
+namespace
+{
+    const StringArray mixdownFormats { "WAV 16 bits", "WAV 24 bits", "WAV 32 bits (coma flotante)", "FLAC 16 bits",
+                                       "FLAC 24 bits", "OGG Vorbis (320 kbps)", "MP3 320 kbps (requiere lame.exe)" };
+    const char* mixdownExt[] = { "wav", "wav", "wav", "flac", "flac", "ogg", "mp3" };
+}
+
+void MainComponent::addMultiCommands (Array<CommandID>& c)
+{
+    c.addArray ({ cmd::mtNewSession, cmd::mtOpenSession, cmd::mtSaveSession, cmd::mtSaveSessionAs, cmd::mtAddTrack,
+                  cmd::mtRemoveTrack, cmd::mtAddBus, cmd::mtBusMixer, cmd::mtInsertAudio, cmd::mtMixdown, cmd::mtSplitClip,
+                  cmd::mtDuplicateClip, cmd::mtEditClipInWave });
+}
+
+bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& info)
+{
+    const bool mt = multitrackMode;
+    const bool clipSel = session.selectedClip >= 0;
+    const auto ctrl = ModifierKeys::commandModifier;
+    switch (id)
+    {
+        case cmd::mtNewSession:    info.setInfo ("Nueva sesion multipista", "Nueva sesion", "Multipista", 0); return true;
+        case cmd::mtOpenSession:   info.setInfo ("Abrir sesion...", "Abrir sesion", "Multipista", 0); return true;
+        case cmd::mtSaveSession:   info.setInfo ("Guardar sesion", "Guardar sesion", "Multipista", 0); info.setActive (mt); return true;
+        case cmd::mtSaveSessionAs: info.setInfo ("Guardar sesion como...", "Guardar sesion como", "Multipista", 0); info.setActive (mt); return true;
+        case cmd::mtAddTrack:      info.setInfo ("Agregar pista", "Agregar pista", "Multipista", 0); info.setActive (mt && (int) session.getState().tracks.size() < Session::maxTracks); return true;
+        case cmd::mtRemoveTrack:   info.setInfo ("Eliminar pista seleccionada", "Eliminar pista", "Multipista", 0); info.setActive (mt && session.getState().tracks.size() > 1); return true;
+        case cmd::mtAddBus:        info.setInfo ("Agregar bus auxiliar", "Agregar bus", "Multipista", 0); info.setActive (mt && session.getState().buses.size() < 16); return true;
+        case cmd::mtBusMixer:      info.setInfo ("Mezclador de buses...", "Buses", "Multipista", 0); info.setActive (mt); return true;
+        case cmd::mtInsertAudio:   info.setInfo ("Insertar archivo de audio...", "Insertar audio", "Multipista", 0); info.addDefaultKeypress ('i', ctrl); info.setActive (mt); return true;
+        case cmd::mtMixdown:       info.setInfo ("Mezcla final (Mixdown)...", "Mixdown", "Multipista", 0); info.addDefaultKeypress ('m', ctrl | ModifierKeys::shiftModifier); info.setActive (mt && session.getLengthSeconds() > 0); return true;
+        case cmd::mtSplitClip:     info.setInfo ("Dividir clip en el cursor", "Dividir", "Multipista", 0); info.addDefaultKeypress ('k', ctrl); info.setActive (mt && clipSel); return true;
+        case cmd::mtDuplicateClip: info.setInfo ("Duplicar clip", "Duplicar", "Multipista", 0); info.addDefaultKeypress ('d', ctrl); info.setActive (mt && clipSel); return true;
+        case cmd::mtEditClipInWave:info.setInfo ("Editar copia del clip en la vista de onda", "Editar clip", "Multipista", 0); info.setActive (mt && clipSel); return true;
+        case cmd::editDelete:
+            if (! mt) return false;
+            info.setInfo ("Eliminar clip", "Eliminar", "Edicion", 0);
+            info.addDefaultKeypress (KeyPress::deleteKey, 0);
+            info.setActive (clipSel);
+            return true;
+        default: return false;
+    }
+}
+
+bool MainComponent::performMulti (CommandID id)
+{
+    switch (id)
+    {
+        case cmd::mtNewSession:   newSession(); return true;
+        case cmd::mtOpenSession:  openSession(); return true;
+        case cmd::mtSaveSession:  saveSession (false); return true;
+        case cmd::mtSaveSessionAs:saveSession (true); return true;
+        case cmd::mtAddTrack:     session.selectedTrack = session.addTrack(); return true;
+        case cmd::mtRemoveTrack:
+        {
+            const int t = session.selectedTrack;
+            session.setInsertProcessor (t, nullptr);
+            session.modify ("Eliminar pista", [t] (SessionState& s) {
+                if (isPositiveAndBelow (t, (int) s.tracks.size()) && s.tracks.size() > 1)
+                    s.tracks.erase (s.tracks.begin() + t);
+            });
+            session.selectedTrack = jmax (0, t - 1);
+            return true;
+        }
+        case cmd::mtAddBus:       session.addBus(); return true;
+        case cmd::mtBusMixer:     showBusMixer(); return true;
+        case cmd::mtInsertAudio:  doInsertAudio(); return true;
+        case cmd::mtMixdown:      showMixdown(); return true;
+        case cmd::mtSplitClip:    multiView->splitSelectedClip(); return true;
+        case cmd::mtDuplicateClip:multiView->duplicateSelectedClip(); return true;
+        case cmd::mtEditClipInWave:
+            for (auto& tr : session.getState().tracks)
+                for (auto& c : tr.clips)
+                    if (c.id == session.selectedClip && multiView->onEditClipInWave)
+                    {
+                        multiView->onEditClipInWave (c);
+                        return true;
+                    }
+            return true;
+        case cmd::editDelete:
+            if (! multitrackMode) return false;
+            multiView->deleteSelectedClip();
+            return true;
+        default: return false;
+    }
+}
+
+PopupMenu MainComponent::getMultiMenu()
+{
+    PopupMenu m;
+    auto add = [&] (int id) { m.addCommandItem (&commands, id); };
+    add (cmd::mtNewSession); add (cmd::mtOpenSession); add (cmd::mtSaveSession); add (cmd::mtSaveSessionAs);
+    m.addSeparator();
+    add (cmd::mtInsertAudio); add (cmd::mtAddTrack); add (cmd::mtRemoveTrack); add (cmd::mtAddBus); add (cmd::mtBusMixer);
+    m.addSeparator();
+    add (cmd::mtSplitClip); add (cmd::mtDuplicateClip); add (cmd::mtEditClipInWave);
+    m.addSeparator();
+    add (cmd::mtMixdown);
+    return m;
+}
+
+// ============================================================================
+void MainComponent::newSession()
+{
+    auto doIt = [this] {
+        engine.stop();
+        auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
+        session.reset (dev != nullptr ? dev->getCurrentSampleRate() : 44100.0, 8);
+        if (! multitrackMode)
+            setMultitrackMode (true);
+        multiView->zoomFull();
+        updateTitle();
+    };
+    if (! session.hasChanged())
+    {
+        doIt();
+        return;
+    }
+    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::QuestionIcon).withTitle ("Nueva sesion")
+                                .withMessage ("La sesion actual tiene cambios sin guardar. Descartarlos?")
+                                .withButton ("Descartar").withButton ("Cancelar").withAssociatedComponent (this),
+                            [doIt] (int r) { if (r == 1) doIt(); });
+}
+
+void MainComponent::openSession()
+{
+    chooser = std::make_unique<FileChooser> ("Abrir sesion multipista", File (props->getUserSettings()->getValue ("lastDir")), "*.sclp");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
+        const auto f = fc.getResult();
+        if (f == File())
+            return;
+        engine.stop();
+        String err;
+        MouseCursor::showWaitCursor();
+        const bool ok = session.loadProject (f, formatManager, err);
+        MouseCursor::hideWaitCursor();
+        if (! ok || err.isNotEmpty())
+            AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir sesion", err, {}, this);
+        if (ok)
+        {
+            engine.requestSampleRate (session.getSampleRate());
+            if (! multitrackMode)
+                setMultitrackMode (true);
+            multiView->zoomFull();
+            updateTitle();
+        }
+    });
+}
+
+void MainComponent::saveSession (bool saveAs)
+{
+    auto doSave = [this] (const File& f) {
+        String err;
+        if (! session.saveProject (f, err))
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar sesion", err, {}, this);
+        updateTitle();
+    };
+    if (! saveAs && session.getProjectFile() != File())
+    {
+        doSave (session.getProjectFile());
+        return;
+    }
+    chooser = std::make_unique<FileChooser> ("Guardar sesion", File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Sesion.sclp"), "*.sclp");
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [doSave] (const FileChooser& fc) {
+        auto f = fc.getResult();
+        if (f != File())
+            doSave (f.withFileExtension ("sclp"));
+    });
+}
+
+void MainComponent::doInsertAudio()
+{
+    chooser = std::make_unique<FileChooser> ("Insertar audio en la pista", File (props->getUserSettings()->getValue ("lastDir")),
+                                             "*.wav;*.wave;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
+                          [this] (const FileChooser& fc) {
+                              StringArray paths;
+                              for (auto& f : fc.getResults())
+                                  paths.add (f.getFullPathName());
+                              if (paths.isEmpty())
+                                  return;
+                              props->getUserSettings()->setValue ("lastDir", File (paths[0]).getParentDirectory().getFullPathName());
+                              MouseCursor::showWaitCursor();
+                              multiView->insertFiles (paths, session.selectedTrack, session.cursor);
+                              MouseCursor::hideWaitCursor();
+                          });
+}
+
+void MainComponent::showBusMixer()
+{
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (new BusMixer (session));
+    o.dialogTitle = "Mezclador de buses auxiliares";
+    o.dialogBackgroundColour = theme::background;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
+}
+
+// ============================================================================
+// Transporte multipista
+// ============================================================================
+void MainComponent::doPlayMulti (bool toEnd)
+{
+    const double sr = session.getSampleRate();
+    const double len = session.getLengthSeconds();
+    double from, to;
+    if (pausedAt >= 0)
+    {
+        from = (double) pausedAt / sr;
+        to = session.hasTimeSelection() && ! toEnd ? session.selEnd : len;
+    }
+    else if (session.hasTimeSelection() && ! toEnd)
+    {
+        from = session.selStart;
+        to = session.selEnd;
+    }
+    else
+    {
+        from = session.cursor;
+        to = len;
+    }
+    pausedAt = -1;
+    if (to <= from)
+    {
+        if (len <= 0.0)
+            return;
+        from = 0.0;
+        to = len;
+    }
+    engine.setLooping (loopMode);
+    engine.play ((int64) (from * sr), (int64) (to * sr), loopMode && ! toEnd);
+}
+
+void MainComponent::doRecordMulti()
+{
+    engine.stop();
+    pausedAt = -1;
+    recordingTracks.clear();
+    std::vector<std::vector<int>> map;
+    const auto& tracks = session.getState().tracks;
+    for (int i = 0; i < (int) tracks.size(); ++i)
+        if (tracks[(size_t) i].armed)
+        {
+            recordingTracks.push_back (i);
+            const int code = tracks[(size_t) i].inputPair;
+            if (code < 0)
+                map.push_back ({ -code - 1 });
+            else
+                map.push_back ({ code * 2, code * 2 + 1 });
+        }
+    if (map.empty())
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Grabacion multipista",
+                                          "Arma al menos una pista con el boton R y elige su entrada.", {}, this);
+        return;
+    }
+    if (std::abs (engine.getDeviceSampleRate() - session.getSampleRate()) > 0.5)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion multipista",
+                                          "La frecuencia del dispositivo (" + String ((int) engine.getDeviceSampleRate())
+                                              + " Hz) no coincide con la de la sesion (" + String ((int) session.getSampleRate())
+                                              + " Hz). Cambiala en Opciones > Dispositivos de audio.", {}, this);
+        return;
+    }
+    String err;
+    if (! engine.startRecording (map, err))
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion", err, {}, this);
+        return;
+    }
+    recordStartSec = session.hasTimeSelection() ? session.selStart : session.cursor;
+    // reproduce el resto de pistas mientras graba (sobregrabacion)
+    engine.play ((int64) (recordStartSec * session.getSampleRate()), session.getSourceLength(), false);
+}
+
+void MainComponent::finishMultiRecording (const Array<File>& files)
+{
+    for (int i = 0; i < files.size() && i < (int) recordingTracks.size(); ++i)
+    {
+        std::unique_ptr<AudioFormatReader> reader (formatManager.createReaderFor (files[i]));
+        if (reader != nullptr && reader->lengthInSamples > 0)
+        {
+            AudioBuffer<float> take ((int) reader->numChannels, (int) reader->lengthInSamples);
+            reader->read (&take, 0, take.getNumSamples(), 0, true, true);
+            auto audio = session.makeAudio (std::move (take), reader->sampleRate,
+                                            session.getState().tracks[(size_t) recordingTracks[(size_t) i]].name + " - toma");
+            multiView->insertAudio (audio, recordingTracks[(size_t) i], recordStartSec, "Grabar en pista");
+        }
+        reader.reset();
+        files[i].deleteFile();
+    }
+    recordingTracks.clear();
+}
+
+// ============================================================================
+// Mezcla final
+// ============================================================================
+File MainComponent::findLame()
+{
+    const auto exeDir = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory();
+    for (auto f : { exeDir.getChildFile ("lame.exe"), exeDir.getChildFile ("lame").getChildFile ("lame.exe"), exeDir.getChildFile ("lame"),
+                    File (props->getUserSettings()->getValue ("lamePath")) })
+        if (f.existsAsFile())
+            return f;
+    return {};
+}
+
+bool MainComponent::writeAudioFile (const File& f, const AudioBuffer<float>& data, double sr, int fmt, String& error)
+{
+    std::unique_ptr<AudioFormat> format;
+    int bits = 16, quality = 0;
+    switch (fmt)
+    {
+        case 0: format = std::make_unique<WavAudioFormat>(); bits = 16; break;
+        case 1: format = std::make_unique<WavAudioFormat>(); bits = 24; break;
+        case 2: format = std::make_unique<WavAudioFormat>(); bits = 32; break;
+        case 3: format = std::make_unique<FlacAudioFormat>(); bits = 16; break;
+        case 4: format = std::make_unique<FlacAudioFormat>(); bits = 24; break;
+        case 5: format = std::make_unique<OggVorbisAudioFormat>(); bits = 16; quality = 9; break;
+        default:
+        {
+            const auto lame = findLame();
+            if (! lame.existsAsFile())
+            {
+                error = "Para exportar MP3 se necesita el codificador LAME (lame.exe). Copialo junto a SyntriClone Pro.exe "
+                        "o indica su ubicacion la proxima vez que exportes.";
+                return false;
+            }
+            format = std::make_unique<LAMEEncoderAudioFormat> (lame);
+            bits = 16;
+            quality = LAMEEncoderAudioFormat (lame).getQualityOptions().size() - 1; // 320 kbps CBR
+            break;
+        }
+    }
+
+    f.deleteFile();
+    std::unique_ptr<OutputStream> out = std::make_unique<FileOutputStream> (f);
+    auto writer = format->createWriterFor (out, AudioFormatWriterOptions{}
+                                                    .withSampleRate (sr)
+                                                    .withNumChannels (data.getNumChannels())
+                                                    .withBitsPerSample (bits)
+                                                    .withQualityOptionIndex (quality)
+                                                    .withSampleFormat (bits == 32 ? AudioFormatWriterOptions::SampleFormat::floatingPoint
+                                                                                  : AudioFormatWriterOptions::SampleFormat::integral));
+    if (writer == nullptr)
+    {
+        error = "El formato " + format->getFormatName() + " no admite esta configuracion (" + String ((int) sr) + " Hz).";
+        return false;
+    }
+    if (! writer->writeFromAudioSampleBuffer (data, 0, data.getNumSamples()))
+    {
+        error = "Error al escribir " + f.getFullPathName();
+        return false;
+    }
+    return true;
+}
+
+void MainComponent::showMixdown()
+{
+    std::vector<ParamSpec> specs {
+        ParamSpec::choice ("dest", "Destino", { "Archivo de audio", "Nueva forma de onda (Vista de onda)" }, 0),
+        ParamSpec::choice ("format", "Formato", mixdownFormats, 1),
+        ParamSpec::choice ("range", "Rango", { "Toda la sesion", "Seleccion de tiempo" }, session.hasTimeSelection() ? 1 : 0),
+        ParamSpec::check ("normalize", "Normalizar a -0.3 dB", false),
+        ParamSpec::slider ("tail", "Cola adicional (reverb/eco)", 0.0, 30.0, 0.0, "s", 0.0, 1) };
+
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this] (const ParamValues& v) {
+        saveParams ("mixdown", v);
+        engine.stop();
+        const bool toWave = v.at ("dest") > 0.5;
+        const int fmt = (int) v.at ("format");
+        const bool sel = v.at ("range") > 0.5 && session.hasTimeSelection();
+        const double start = sel ? session.selStart : 0.0;
+        const double end = (sel ? session.selEnd : session.getLengthSeconds()) + v.at ("tail");
+        const bool norm = v.at ("normalize") > 0.5;
+        const double sr = session.getSampleRate();
+
+        auto render = [this, start, end, norm] (AudioBuffer<float>& b, const ProgressFn& progress) {
+            b = session.renderOffline (start, end, progress);
+            if (norm)
+                ops::normalize (b, -0.3f, false, false);
+        };
+
+        if (toWave)
+        {
+            BackgroundTask::run ("Mezcla final", AudioBuffer<float> (2, 0), render, [this, sr] (AudioBuffer<float>& b) {
+                confirmDiscard ([this, sr, buf = b] () mutable {
+                    doc.setContent (AudioBuffer<float> (2, 0), sr, {});
+                    doc.replaceRange (0, 0, buf, "Mezcla final");
+                    setMultitrackMode (false);
+                    waveView.zoomFull();
+                });
+            }, this);
+            return;
+        }
+
+        auto launchSave = [this, fmt, render, sr] {
+            const auto base = session.getProjectFile() != File() ? session.getProjectFile().getFileNameWithoutExtension() : String ("Mezcla");
+            chooser = std::make_unique<FileChooser> ("Guardar mezcla final",
+                                                     File (props->getUserSettings()->getValue ("lastDir")).getChildFile (base + "." + mixdownExt[fmt]),
+                                                     String ("*.") + mixdownExt[fmt]);
+            chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting,
+                                  [this, fmt, render, sr] (const FileChooser& fc) {
+                                      auto f = fc.getResult();
+                                      if (f == File())
+                                          return;
+                                      f = f.withFileExtension (mixdownExt[fmt]);
+                                      BackgroundTask::run ("Mezcla final", AudioBuffer<float> (2, 0), render, [this, f, fmt, sr] (AudioBuffer<float>& b) {
+                                          String err;
+                                          if (! writeAudioFile (f, b, sr, fmt, err))
+                                              AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Mezcla final", err, {}, this);
+                                          else
+                                              AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Mezcla final",
+                                                                                "Mezcla guardada en:\n" + f.getFullPathName(), {}, this);
+                                      }, this);
+                                  });
+        };
+
+        if (fmt == 6 && ! findLame().existsAsFile())
+        {
+            chooser = std::make_unique<FileChooser> ("Localiza lame.exe (codificador MP3)", File(), "lame.exe;lame");
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, launchSave] (const FileChooser& fc) {
+                if (fc.getResult().existsAsFile())
+                {
+                    props->getUserSettings()->setValue ("lamePath", fc.getResult().getFullPathName());
+                    launchSave();
+                }
+            });
+            return;
+        }
+        launchSave();
+    };
+    ParamDialog::launch (this, "Mezcla final (Mixdown)", std::make_unique<ParamDialog> (specs, loadParams ("mixdown"), cb, nullptr, 0, false));
+}
+}

@@ -66,8 +66,35 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     multiModeBtn.onClick = [this] { setMultitrackMode (true); };
     spectralBtn.onClick = [this] { commands.invokeDirectly (cmd::viewSpectral, true); };
 
+    {
+        auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
+        session.reset (dev != nullptr ? dev->getCurrentSampleRate() : 44100.0, 8);
+    }
+    multiView = std::make_unique<MultitrackView> (session, formatManager, commands);
+    multiView->isPlaying = [this] { return engine.isPlaying() && multitrackMode; };
+    multiView->getPlayPosition = [this] { return engine.getPosition(); };
+    multiView->getNumInputs = [this] {
+        auto* d = engine.getDeviceManager().getCurrentAudioDevice();
+        return d != nullptr ? d->getActiveInputChannels().countNumberOfSetBits() : 2;
+    };
+    multiView->onError = [this] (const String& e) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "SyntriClone Pro", e, {}, this); };
+    multiView->onEditClipInWave = [this] (const Clip& c) {
+        if (c.audio == nullptr) return;
+        confirmDiscard ([this, c] {
+            const auto s0 = (int) (c.offset * session.getSampleRate());
+            const auto n = (int) (c.length * session.getSampleRate());
+            AudioBuffer<float> part (c.audio->buffer.getNumChannels(), jmax (0, jmin (n, c.audio->buffer.getNumSamples() - s0)));
+            for (int ch = 0; ch < part.getNumChannels(); ++ch)
+                part.copyFrom (ch, 0, c.audio->buffer, ch, s0, part.getNumSamples());
+            doc.setContent (std::move (part), session.getSampleRate(), {});
+            setMultitrackMode (false);
+            waveView.zoomFull();
+        });
+    };
+    session.addChangeListener (this);
+
     addAndMakeVisible (waveView);
-    addChildComponent (multiView);
+    addChildComponent (*multiView);
     addAndMakeVisible (transport);
     addAndMakeVisible (meter);
     addAndMakeVisible (status);
@@ -107,6 +134,7 @@ MainComponent::~MainComponent()
     props->saveIfNeeded();
     engine.removeChangeListener (this);
     doc.removeChangeListener (this);
+    session.removeChangeListener (this);
     captureNoiseProfileFromSelection = nullptr;
     DiskAudioStore::cleanup();
 }
@@ -135,7 +163,7 @@ void MainComponent::resized()
     transport.setBounds (r.removeFromBottom (84));
     auto main = r.reduced (4, 2);
     waveView.setBounds (main);
-    multiView.setBounds (main);
+    multiView->setBounds (main);
 }
 
 void MainComponent::setMultitrackMode (bool m)
@@ -143,11 +171,13 @@ void MainComponent::setMultitrackMode (bool m)
     engine.stop();
     multitrackMode = m;
     waveView.setVisible (! m);
-    multiView.setVisible (m);
+    multiView->setVisible (m);
     waveModeBtn.setToggleState (! m, dontSendNotification);
     multiModeBtn.setToggleState (m, dontSendNotification);
     spectralBtn.setEnabled (! m);
-    engine.setSource (m ? nullptr : &doc);
+    engine.setSource (m ? static_cast<PlaybackSource*> (&session) : static_cast<PlaybackSource*> (&doc));
+    if (m)
+        engine.requestSampleRate (session.getSampleRate());
     commands.commandStatusChanged();
     updateStatus();
     updateTitle();
@@ -156,7 +186,8 @@ void MainComponent::setMultitrackMode (bool m)
 void MainComponent::updateTitle()
 {
     if (onTitleChanged)
-        onTitleChanged ("SyntriClone Pro - " + (multitrackMode ? String ("[Multipista]")
+        onTitleChanged ("SyntriClone Pro - " + (multitrackMode ? "[Multipista] " + (session.getProjectFile() == File() ? String ("(sesion sin titulo)") : session.getProjectFile().getFileName())
+                                                                     + (session.hasChanged() ? " *" : "")
                                                                : doc.getTitle() + (doc.hasChanged() ? " *" : "")));
 }
 
@@ -171,6 +202,27 @@ void MainComponent::updateStatus()
     else
         t.add (pausedAt >= 0 ? "En pausa" : "Detenido");
 
+    if (multitrackMode)
+    {
+        const double ssr = session.getSampleRate();
+        int clips = 0;
+        for (auto& tr : session.getState().tracks) clips += (int) tr.clips.size();
+        t.add ("Sesion: " + String ((int) ssr) + " Hz - 32-bit float");
+        t.add (String ((int) session.getState().tracks.size()) + " pistas, " + String (clips) + " clips");
+        t.add (WaveformView::formatTime (session.getLengthSeconds()));
+        auto dev = engine.getDeviceManager().getCurrentAudioDevice();
+        t.add (dev != nullptr ? dev->getTypeName() + ": " + String ((int) dev->getCurrentSampleRate()) + " Hz" : String ("Sin dispositivo"));
+        t.add ("CPU " + String (engine.getCpuUsage() * 100.0, 1) + "%");
+        t.add (File::descriptionOfSizeInBytes (File::getSpecialLocation (File::tempDirectory).getBytesFreeOnVolume()) + " libres");
+        status.setTexts (t);
+        auto ft = [] (double v) { return WaveformView::formatTime (v); };
+        transport.rangeDisplay.setValues (ft (session.hasTimeSelection() ? session.selStart : session.cursor),
+                                          session.hasTimeSelection() ? ft (session.selEnd) : String(),
+                                          ft (session.selEnd - session.selStart),
+                                          ft (multiView->getViewStart()), ft (multiView->getViewEnd()),
+                                          ft (multiView->getViewEnd() - multiView->getViewStart()));
+        return;
+    }
     t.add (String ((int) sr) + " Hz - " + String (doc.getSourceBitDepth()) + "-bit - "
            + (doc.getNumChannels() == 1 ? "Mono" : doc.getNumChannels() == 2 ? "Estereo" : String (doc.getNumChannels()) + " canales"));
     const double bytes = (double) doc.getLength() * doc.getNumChannels() * doc.getSourceBitDepth() / 8.0;
@@ -192,7 +244,7 @@ void MainComponent::updateStatus()
 
 void MainComponent::onTick()
 {
-    const double sr = doc.getSampleRate();
+    const double sr = multitrackMode ? session.getSampleRate() : doc.getSampleRate();
     if (engine.isRecording())
     {
         transport.timeDisplay.setText (WaveformView::formatTime ((double) engine.getRecordedSamples() / engine.getRecordingSampleRate()));
@@ -205,7 +257,8 @@ void MainComponent::onTick()
     }
     else
     {
-        transport.timeDisplay.setText (samplesToTime (pausedAt >= 0 ? pausedAt : doc.getCursor(), sr));
+        transport.timeDisplay.setText (multitrackMode ? WaveformView::formatTime (pausedAt >= 0 ? (double) pausedAt / sr : session.cursor)
+                                                      : samplesToTime (pausedAt >= 0 ? pausedAt : doc.getCursor(), sr));
         transport.timeDisplay.setState (pausedAt >= 0 ? "PAUSA" : "");
     }
     static int n = 0;
@@ -215,7 +268,7 @@ void MainComponent::onTick()
 
 void MainComponent::changeListenerCallback (ChangeBroadcaster* src)
 {
-    if (src == &doc)
+    if (src == &doc || src == &session)
     {
         updateTitle();
         updateStatus();
@@ -243,6 +296,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
                   cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts });
     addEditCommands (c);
+    addMultiCommands (c);
 }
 
 void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
@@ -282,28 +336,36 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewZoomIn:         info.setInfo ("Zoom +", "Ampliar", "Vista", 0); info.addDefaultKeypress ('=', 0); info.addDefaultKeypress (KeyPress::upKey, ctrl); break;
         case cmd::viewZoomOut:        info.setInfo ("Zoom -", "Reducir", "Vista", 0); info.addDefaultKeypress ('-', 0); info.addDefaultKeypress (KeyPress::downKey, ctrl); break;
         case cmd::viewZoomFull:       info.setInfo ("Ver todo", "Ver todo el archivo", "Vista", 0); info.addDefaultKeypress (KeyPress::homeKey, ctrl); break;
-        case cmd::viewZoomSelection:  info.setInfo ("Zoom a la seleccion", "Zoom a la seleccion", "Vista", 0); info.addDefaultKeypress ('e', ctrl); info.setActive (sel); break;
+        case cmd::viewZoomSelection:  info.setInfo ("Zoom a la seleccion", "Zoom a la seleccion", "Vista", 0); info.addDefaultKeypress ('e', ctrl); info.setActive (wave ? sel : session.hasTimeSelection()); break;
         case cmd::viewZoomVIn:        info.setInfo ("Zoom vertical +", "Zoom vertical +", "Vista", 0); info.addDefaultKeypress (KeyPress::upKey, ModifierKeys::altModifier); break;
         case cmd::viewZoomVOut:       info.setInfo ("Zoom vertical -", "Zoom vertical -", "Vista", 0); info.addDefaultKeypress (KeyPress::downKey, ModifierKeys::altModifier); break;
         case cmd::viewZoomVReset:     info.setInfo ("Zoom vertical normal", "Restablecer zoom vertical", "Vista", 0); break;
 
-        case cmd::editUndo:      info.setInfo ("Deshacer " + doc.getUndoManager().getUndoDescription(), "Deshacer", "Edicion", 0);
-                                 info.addDefaultKeypress ('z', ctrl); info.setActive (wave && doc.getUndoManager().canUndo()); break;
-        case cmd::editRedo:      info.setInfo ("Rehacer " + doc.getUndoManager().getRedoDescription(), "Rehacer", "Edicion", 0);
-                                 info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift);
-                                 info.setActive (wave && doc.getUndoManager().canRedo()); break;
-        case cmd::editCut:       info.setInfo ("Cortar", "Cortar", "Edicion", 0); info.addDefaultKeypress ('x', ctrl); info.setActive (wave && sel); break;
-        case cmd::editCopy:      info.setInfo ("Copiar", "Copiar", "Edicion", 0); info.addDefaultKeypress ('c', ctrl); info.setActive (wave && sel); break;
-        case cmd::editPaste:     info.setInfo ("Pegar", "Pegar", "Edicion", 0); info.addDefaultKeypress ('v', ctrl); info.setActive (wave && clipboard.getNumSamples() > 0); break;
+        case cmd::editUndo:
+        {
+            auto& um = wave ? doc.getUndoManager() : session.getUndoManager();
+            info.setInfo ("Deshacer " + um.getUndoDescription(), "Deshacer", "Edicion", 0);
+            info.addDefaultKeypress ('z', ctrl); info.setActive (um.canUndo()); break;
+        }
+        case cmd::editRedo:
+        {
+            auto& um = wave ? doc.getUndoManager() : session.getUndoManager();
+            info.setInfo ("Rehacer " + um.getRedoDescription(), "Rehacer", "Edicion", 0);
+            info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift);
+            info.setActive (um.canRedo()); break;
+        }
+        case cmd::editCut:       info.setInfo ("Cortar", "Cortar", "Edicion", 0); info.addDefaultKeypress ('x', ctrl); info.setActive (wave ? sel : session.selectedClip >= 0); break;
+        case cmd::editCopy:      info.setInfo ("Copiar", "Copiar", "Edicion", 0); info.addDefaultKeypress ('c', ctrl); info.setActive (wave ? sel : session.selectedClip >= 0); break;
+        case cmd::editPaste:     info.setInfo ("Pegar", "Pegar", "Edicion", 0); info.addDefaultKeypress ('v', ctrl); info.setActive (wave ? clipboard.getNumSamples() > 0 : clipClipboard.has_value()); break;
         case cmd::editMixPaste:  info.setInfo ("Mezclar al pegar (Mix Paste)...", "Mix Paste", "Edicion", 0); info.addDefaultKeypress ('v', ctrl | shift); info.setActive (wave && clipboard.getNumSamples() > 0); break;
-        case cmd::editSelectAll: info.setInfo ("Seleccionar todo", "Seleccionar todo", "Edicion", 0); info.addDefaultKeypress ('a', ctrl); info.setActive (wave && hasData); break;
+        case cmd::editSelectAll: info.setInfo ("Seleccionar todo", "Seleccionar todo", "Edicion", 0); info.addDefaultKeypress ('a', ctrl); info.setActive (wave ? hasData : session.getLengthSeconds() > 0); break;
         case cmd::editSelectNone:info.setInfo ("Quitar seleccion", "Quitar seleccion", "Edicion", 0); info.addDefaultKeypress (KeyPress::escapeKey, 0); break;
         case cmd::editAddMarker: info.setInfo ("Agregar marcador", "Agregar marcador", "Edicion", 0); info.addDefaultKeypress (KeyPress::F8Key, 0); info.setActive (wave && hasData); break;
 
         case cmd::optAudioSettings: info.setInfo ("Dispositivos de audio...", "Configurar dispositivos (ASIO / WASAPI / DirectSound)", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
         case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
         case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
-        default: getEditCommandInfo (id, info); break;
+        default: if (! getMultiCommandInfo (id, info)) getEditCommandInfo (id, info); break;
     }
 }
 
@@ -342,11 +404,28 @@ bool MainComponent::perform (const InvocationInfo& info)
             transport.setLoopState (loopMode);
             commands.commandStatusChanged();
             return true;
-        case cmd::transportGotoStart: pausedAt = -1; doc.setCursor (0); waveView.scrollToSample (0); return true;
-        case cmd::transportGotoEnd:   pausedAt = -1; doc.setCursor (doc.getLength()); waveView.scrollToSample (doc.getLength()); return true;
+        case cmd::transportGotoStart:
+            pausedAt = -1;
+            if (multitrackMode) { session.cursor = 0.0; session.sendChangeMessage(); }
+            else { doc.setCursor (0); waveView.scrollToSample (0); }
+            return true;
+        case cmd::transportGotoEnd:
+            pausedAt = -1;
+            if (multitrackMode) { session.cursor = session.getLengthSeconds(); session.sendChangeMessage(); }
+            else { doc.setCursor (doc.getLength()); waveView.scrollToSample (doc.getLength()); }
+            return true;
         case cmd::transportRewind:
         case cmd::transportForward:
         {
+            if (multitrackMode)
+            {
+                const double step = jmax (0.5, (multiView->getViewEnd() - multiView->getViewStart()) / 10.0);
+                const double base = engine.isPlaying() ? (double) engine.getPosition() / session.getSampleRate() : session.cursor;
+                session.cursor = jmax (0.0, base + (info.commandID == cmd::transportForward ? step : -step));
+                if (engine.isPlaying()) { engine.stop(); doPlay (false); }
+                session.sendChangeMessage();
+                return true;
+            }
             const auto step = (int64) jmax (sr * 0.5, (double) (waveView.getViewEnd() - waveView.getViewStart()) / 10.0);
             const auto base = engine.isPlaying() ? engine.getPosition() : doc.getCursor();
             const auto np = jlimit<int64> (0, doc.getLength(), base + (info.commandID == cmd::transportForward ? step : -step));
@@ -365,22 +444,36 @@ bool MainComponent::perform (const InvocationInfo& info)
             spectralBtn.setToggleState (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral, dontSendNotification);
             commands.commandStatusChanged();
             return true;
-        case cmd::viewZoomIn:        waveView.zoomIn(); return true;
-        case cmd::viewZoomOut:       waveView.zoomOut(); return true;
-        case cmd::viewZoomFull:      waveView.zoomFull(); return true;
-        case cmd::viewZoomSelection: waveView.zoomToSelection(); return true;
+        case cmd::viewZoomIn:        if (multitrackMode) multiView->zoomIn(); else waveView.zoomIn(); return true;
+        case cmd::viewZoomOut:       if (multitrackMode) multiView->zoomOut(); else waveView.zoomOut(); return true;
+        case cmd::viewZoomFull:      if (multitrackMode) multiView->zoomFull(); else waveView.zoomFull(); return true;
+        case cmd::viewZoomSelection: if (multitrackMode) multiView->zoomToSelection(); else waveView.zoomToSelection(); return true;
         case cmd::viewZoomVIn:       waveView.zoomVerticalIn(); return true;
         case cmd::viewZoomVOut:      waveView.zoomVerticalOut(); return true;
         case cmd::viewZoomVReset:    waveView.zoomVerticalReset(); return true;
 
-        case cmd::editUndo: engine.stop(); doc.getUndoManager().undo(); return true;
-        case cmd::editRedo: engine.stop(); doc.getUndoManager().redo(); return true;
+        case cmd::editUndo: if (multitrackMode) session.getUndoManager().undo(); else { engine.stop(); doc.getUndoManager().undo(); } return true;
+        case cmd::editRedo: if (multitrackMode) session.getUndoManager().redo(); else { engine.stop(); doc.getUndoManager().redo(); } return true;
         case cmd::editCopy:
+            if (multitrackMode)
+            {
+                for (auto& tr : session.getState().tracks)
+                    for (auto& c : tr.clips)
+                        if (c.id == session.selectedClip) clipClipboard = c;
+                commands.commandStatusChanged();
+                return true;
+            }
             clipboard = doc.copyRange (doc.getSelectionStart(), doc.getSelectionLength());
             clipboardRate = sr;
             commands.commandStatusChanged();
             return true;
         case cmd::editCut:
+            if (multitrackMode)
+            {
+                commands.invokeDirectly (cmd::editCopy, false);
+                multiView->deleteSelectedClip();
+                return true;
+            }
             engine.stop();
             clipboard = doc.copyRange (doc.getSelectionStart(), doc.getSelectionLength());
             clipboardRate = sr;
@@ -389,6 +482,17 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         case cmd::editPaste:
         {
+            if (multitrackMode)
+            {
+                if (! clipClipboard) return true;
+                auto c = *clipClipboard;
+                const int track = jlimit (0, (int) session.getState().tracks.size() - 1, session.selectedTrack);
+                const int id = session.nextClipId();
+                const double at = session.cursor;
+                session.modify ("Pegar clip", [c, track, id, at] (SessionState& st) { auto cc = c; cc.id = id; cc.start = at; st.tracks[(size_t) track].clips.push_back (cc); });
+                session.selectedClip = id;
+                return true;
+            }
             engine.stop();
             const auto start = doc.hasSelection() ? doc.getSelectionStart() : doc.getCursor();
             if (doc.isEmpty())
@@ -397,8 +501,14 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         }
         case cmd::editMixPaste: showMixPaste(); return true;
-        case cmd::editSelectAll:  doc.selectAll(); return true;
-        case cmd::editSelectNone: doc.setCursor (doc.getCursor()); return true;
+        case cmd::editSelectAll:
+            if (multitrackMode) { session.selStart = 0.0; session.selEnd = session.getLengthSeconds(); session.sendChangeMessage(); }
+            else doc.selectAll();
+            return true;
+        case cmd::editSelectNone:
+            if (multitrackMode) { session.selStart = session.selEnd = 0.0; session.selectedClip = -1; session.sendChangeMessage(); }
+            else doc.setCursor (doc.getCursor());
+            return true;
         case cmd::editAddMarker:
             doc.addMarker (engine.isPlaying() ? engine.getPosition() : doc.getCursor());
             return true;
@@ -406,7 +516,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::optAudioSettings: showAudioSettings(); return true;
         case cmd::optAbout:         showAbout(); return true;
         case cmd::optShortcuts:     showShortcuts(); return true;
-        default: return performEdit (info.commandID);
+        default: return performMulti (info.commandID) || performEdit (info.commandID);
     }
 }
 
@@ -415,7 +525,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 // ============================================================================
 StringArray MainComponent::getMenuBarNames()
 {
-    return { "Archivo", "Edicion", "Vista", "Efectos", "Generar", "Opciones", "Ayuda" };
+    return { "Archivo", "Edicion", "Vista", "Multipista", "Efectos", "Generar", "Opciones", "Ayuda" };
 }
 
 PopupMenu MainComponent::getMenuForIndex (int index, const String&)
@@ -456,14 +566,16 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             addEditMenuItems (2, m);
             break;
         case 3:
+            return getMultiMenu();
         case 4:
-            addEditMenuItems (index, m);
-            break;
         case 5:
+            addEditMenuItems (index - 1, m);
+            break;
+        case 6:
             add (cmd::optAudioSettings);
             add (cmd::transportLoop);
             break;
-        case 6:
+        case 7:
             add (cmd::optShortcuts); add (cmd::optAbout);
             break;
         default: break;
@@ -587,6 +699,11 @@ void MainComponent::doPlay (bool toEnd)
 {
     if (engine.isRecording())
         return;
+    if (multitrackMode)
+    {
+        doPlayMulti (toEnd);
+        return;
+    }
     engine.setLooping (loopMode);
     int64 from, to;
     if (pausedAt >= 0)
@@ -617,7 +734,11 @@ void MainComponent::doStop()
     pausedAt = -1;
     if (engine.isRecording())
     {
-        finishRecording (engine.stopRecording());
+        engine.stop();
+        if (multitrackMode)
+            finishMultiRecording (engine.stopRecording());
+        else
+            finishRecording (engine.stopRecording());
         return;
     }
     engine.stop();
@@ -626,7 +747,10 @@ void MainComponent::doStop()
 void MainComponent::doRecord()
 {
     if (multitrackMode)
+    {
+        doRecordMulti();
         return;
+    }
     engine.stop();
     pausedAt = -1;
     auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
