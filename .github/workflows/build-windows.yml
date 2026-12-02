@@ -31,6 +31,10 @@ jobs:
         shell: pwsh
         run: cmake --build build --config Release --parallel
 
+      - name: Pruebas del DSP
+        shell: pwsh
+        run: '& "build/SyntriDspTests_artefacts/Release/SyntriDspTests.exe"'
+
       - name: Reunir binarios
         shell: pwsh
         run: |

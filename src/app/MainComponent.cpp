@@ -1,5 +1,6 @@
 #include "app/MainComponent.h"
 #include "app/CommandIDs.h"
+#include "dsp/NoiseReduction.h"
 
 namespace syntri
 {
@@ -89,6 +90,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     };
     transport.onTick = [this] { onTick(); };
 
+    installNoiseProfileHook();
     commands.registerAllCommandsForTarget (this);
     setWantsKeyboardFocus (true);
     setMultitrackMode (false);
@@ -105,6 +107,7 @@ MainComponent::~MainComponent()
     props->saveIfNeeded();
     engine.removeChangeListener (this);
     doc.removeChangeListener (this);
+    captureNoiseProfileFromSelection = nullptr;
     DiskAudioStore::cleanup();
 }
 

@@ -14,6 +14,9 @@ namespace syntri
         juce::StringArray choices;     // si no esta vacio -> ComboBox (valor = indice)
         bool toggle = false;           // casilla de verificacion (0/1)
         int decimals = 2;
+        bool hidden = false;           // valor gestionado por un control grafico, sin fila visible
+
+        ParamSpec asHidden() const { auto c = *this; c.hidden = true; return c; }
 
         static ParamSpec slider (juce::String id, juce::String label, double mn, double mx, double def,
                                  juce::String unit = {}, double skewMid = 0.0, int decimals = 2, double step = 0.0)
@@ -93,6 +96,7 @@ namespace syntri
         Callbacks callbacks;
         juce::TextButton okBtn { "Aceptar" }, cancelBtn { "Cancelar" }, previewBtn { "Vista previa" }, resetBtn { "Valores por defecto" };
         bool previewing = false;
+        int rowH = 30;
 
         void close();
         Row* find (const juce::String& id) const;

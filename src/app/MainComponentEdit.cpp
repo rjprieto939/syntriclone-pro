@@ -4,6 +4,7 @@
 #include "dsp/BasicOps.h"
 #include "dsp/EffectsRegistry.h"
 #include "ui/SpectralRenderer.h"
+#include "dsp/NoiseReduction.h"
 
 namespace syntri
 {
@@ -201,6 +202,21 @@ void MainComponent::saveParams (const String& key, const ParamValues& v)
     props->getUserSettings()->setValue ("fx." + key, items.joinIntoString (";"));
 }
 
+void MainComponent::installNoiseProfileHook()
+{
+    captureNoiseProfileFromSelection = [this] (int order) -> String {
+        if (! doc.hasSelection())
+            return "Selecciona primero una zona que contenga solo ruido (sin voz ni musica).";
+        const int minLen = 1 << order;
+        if (doc.getSelectionLength() < minLen)
+            return "La seleccion es demasiado corta: se necesitan al menos "
+                   + String (1000.0 * minLen / doc.getSampleRate(), 0) + " ms para esta resolucion FFT.";
+        auto sel = doc.copyRange (doc.getSelectionStart(), doc.getSelectionLength());
+        getNoiseProfile() = computeNoiseProfile (sel, doc.getSampleRate(), order);
+        return {};
+    };
+}
+
 void MainComponent::quickProcess (const String& name, std::function<void (AudioBuffer<float>&)> fn)
 {
     if (doc.isEmpty())
@@ -277,6 +293,8 @@ void MainComponent::showEffect (int commandID)
         commands.commandStatusChanged();
     };
     cb.onPreviewStart = [this, &def] (const ParamValues& v) {
+        if (def.validate && def.validate().isNotEmpty())
+            return;
         startPreview ([&def, v] (AudioBuffer<float>& b, double sr) { def.process (b, sr, v, [] (double) { return true; }); }, true);
     };
     cb.onPreviewStop = [this] { stopPreview(); };
@@ -291,6 +309,12 @@ void MainComponent::applyEffect (const EffectDef& def, const ParamValues& v)
 {
     if (doc.isEmpty())
         return;
+    if (def.validate)
+        if (const auto err = def.validate(); err.isNotEmpty())
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, def.name, err, {}, this);
+            return;
+        }
     stopPreview();
     engine.stop();
     const auto range = doc.getWorkRange();

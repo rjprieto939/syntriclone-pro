@@ -113,6 +113,7 @@ namespace syntri
         void showGenerator (int commandID);
         void showConvertSampleType();
         void jumpMarker (bool next);
+        void installNoiseProfileHook();
 
         void showAudioSettings();
         void showAbout();

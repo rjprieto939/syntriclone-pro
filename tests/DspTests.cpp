@@ -1,0 +1,205 @@
+// Pruebas numericas de la suite DSP de SyntriClone Pro.
+#include <JuceHeader.h>
+#include "dsp/Processors.h"
+#include "dsp/NoiseReduction.h"
+#include "dsp/BasicOps.h"
+#include "core/Processing.h"
+
+using namespace juce;
+using namespace syntri;
+
+namespace
+{
+    int failures = 0;
+    void check (bool ok, const String& what)
+    {
+        std::cout << (ok ? "[ OK ] " : "[FAIL] ") << what << std::endl;
+        if (! ok)
+            ++failures;
+    }
+
+    AudioBuffer<float> sine (double sr, double f, double secs, float amp, int chans = 1)
+    {
+        AudioBuffer<float> b (chans, (int) (sr * secs));
+        for (int ch = 0; ch < chans; ++ch)
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (ch, i, amp * (float) std::sin (MathConstants<double>::twoPi * f * i / sr));
+        return b;
+    }
+
+    float rms (const AudioBuffer<float>& b, int ch = 0, int start = 0, int len = -1)
+    {
+        if (len < 0) len = b.getNumSamples() - start;
+        return b.getRMSLevel (ch, start, len);
+    }
+
+    /** Frecuencia dominante por cruces por cero. */
+    double zeroCrossFreq (const AudioBuffer<float>& b, double sr, int start, int len)
+    {
+        int crossings = 0;
+        const float* d = b.getReadPointer (0);
+        for (int i = start + 1; i < start + len; ++i)
+            if ((d[i - 1] < 0.0f) != (d[i] < 0.0f))
+                ++crossings;
+        return crossings * 0.5 * sr / len;
+    }
+
+    float dbg (float g) { return Decibels::gainToDecibels (g, -200.0f); }
+}
+
+int main()
+{
+    const double sr = 44100.0;
+    auto noProgress = [] (double) { return true; };
+
+    // ---- Hard limiting
+    {
+        auto b = sine (sr, 220.0, 2.0, 1.0f, 2);
+        syntri::dsp::hardLimit (b, sr, -6.0f, 6.0f, 5.0f, 100.0f, true);
+        const float pk = b.getMagnitude (0, b.getNumSamples());
+        check (pk <= Decibels::decibelsToGain (-6.0f) + 1.0e-5f, "Hard limit: pico <= -6 dB (" + String (dbg (pk), 2) + " dB)");
+        check (rms (b) > 0.3f, "Hard limit: conserva energia (rms " + String (rms (b), 3) + ")");
+    }
+
+    // ---- Ecualizador parametrico: +12 dB a 1 kHz
+    {
+        auto b = sine (sr, 1000.0, 1.0, 0.1f);
+        syntri::dsp::applyEq (b, sr, { { 0, 1000.0f, 12.0f, 1.0f, true } }, 0.0f);
+        const float gain = dbg (rms (b, 0, 22050, 11025) / (0.1f / std::sqrt (2.0f)));
+        check (std::abs (gain - 12.0f) < 0.5f, "EQ pico 1 kHz +12 dB -> " + String (gain, 2) + " dB");
+        auto c = sine (sr, 100.0, 1.0, 0.1f);
+        syntri::dsp::applyEq (c, sr, { { 0, 1000.0f, 12.0f, 4.0f, true } }, 0.0f);
+        const float off = dbg (rms (c, 0, 22050, 11025) / (0.1f / std::sqrt (2.0f)));
+        check (std::abs (off) < 0.5f, "EQ pico no afecta 100 Hz -> " + String (off, 2) + " dB");
+    }
+
+    // ---- Ecualizador grafico: Q de 10 bandas
+    check (std::abs (syntri::dsp::graphicEqQ (10) - 1.414f) < 0.01f, "EQ grafico: Q de octava = 1.414");
+    check (syntri::dsp::graphicEqFrequencies (30).size() == 30 && syntri::dsp::graphicEqFrequencies (20).size() == 20, "EQ grafico: 10/20/30 bandas");
+
+    // ---- Compresor 4:1 umbral -20 dB, entrada a -6 dB => salida ~ -16.5 dB
+    {
+        auto b = sine (sr, 500.0, 2.0, Decibels::decibelsToGain (-6.0f));
+        syntri::dsp::DynamicsSettings s;
+        s.curve.gateThresh = -100; s.curve.expThresh = -100; s.curve.expRatio = 1;
+        s.curve.compThresh = -20; s.curve.compRatio = 4; s.curve.knee = 0; s.curve.limitThresh = 0;
+        s.attackMs = 1; s.releaseMs = 50;
+        syntri::dsp::processDynamics (b, sr, s, noProgress);
+        const float outPk = b.getMagnitude (0, 44100, 22050);
+        check (std::abs (dbg (outPk) - (-16.5f)) < 1.0f, "Compresor 4:1: -6 dB -> " + String (dbg (outPk), 2) + " dB (esperado -16.5)");
+        syntri::dsp::DynamicsCurve c = s.curve;
+        check (std::abs (c.outputFor (-40.0f) + 40.0f) < 0.01f, "Curva: bajo el umbral es lineal");
+    }
+
+    // ---- Puerta de ruido
+    {
+        auto b = sine (sr, 500.0, 1.0, Decibels::decibelsToGain (-60.0f));
+        syntri::dsp::DynamicsSettings s;
+        s.curve.gateThresh = -40; s.curve.expThresh = -40; s.curve.compThresh = 0; s.curve.compRatio = 1;
+        syntri::dsp::processDynamics (b, sr, s, noProgress);
+        check (dbg (b.getMagnitude (0, 22050, 22050)) < -100.0f, "Puerta: senal de -60 dB silenciada");
+    }
+
+    // ---- Reduccion de ruido
+    {
+        Random r (42);
+        auto noise = AudioBuffer<float> (1, (int) sr * 2);
+        for (int i = 0; i < noise.getNumSamples(); ++i)
+            noise.setSample (0, i, (r.nextFloat() * 2.0f - 1.0f) * 0.05f);
+        auto profile = computeNoiseProfile (noise, sr, 12);
+
+        auto signal = sine (sr, 440.0, 3.0, 0.5f);
+        AudioBuffer<float> mixed (signal);
+        for (int i = 0; i < mixed.getNumSamples(); ++i)
+            mixed.getWritePointer (0)[i] += (r.nextFloat() * 2.0f - 1.0f) * 0.05f;
+
+        NoiseReductionSettings s;
+        s.fftOrder = 12; s.reductionDb = 40; s.sensitivity = 2.0f;
+        applyNoiseReduction (mixed, sr, profile, s, noProgress);
+
+        AudioBuffer<float> residual (mixed);
+        residual.addFrom (0, 0, signal, 0, 0, signal.getNumSamples(), -1.0f);
+        const float noiseBefore = 0.05f / std::sqrt (3.0f);
+        const float noiseAfter = rms (residual, 0, 22050, 88200);
+        check (dbg (noiseAfter / noiseBefore) < -10.0f, "Noise Reduction: ruido reducido " + String (dbg (noiseAfter / noiseBefore), 1) + " dB");
+        const float toneDb = dbg (rms (mixed, 0, 22050, 88200) / rms (signal, 0, 22050, 88200));
+        check (std::abs (toneDb) < 1.0f, "Noise Reduction: el tono se conserva (" + String (toneDb, 2) + " dB)");
+
+        auto ident = sine (sr, 440.0, 1.0, 0.5f);
+        AudioBuffer<float> identIn (ident);
+        NoiseReductionSettings zero = s;
+        zero.reductionDb = 0.0f;
+        applyNoiseReduction (ident, sr, profile, zero, noProgress);
+        identIn.addFrom (0, 0, ident, 0, 0, ident.getNumSamples(), -1.0f);
+        check (dbg (rms (identIn, 0, 4410, 30000) / 0.35f) < -60.0f, "Noise Reduction: 0 dB es transparente (error " + String (dbg (rms (identIn, 0, 4410, 30000) / 0.35f), 1) + " dB)");
+
+        AudioBuffer<float> pure (1, (int) sr);
+        for (int i = 0; i < pure.getNumSamples(); ++i)
+            pure.setSample (0, i, (r.nextFloat() * 2.0f - 1.0f) * 0.05f);
+        applyNoiseReduction (pure, sr, profile, s, noProgress);
+        check (dbg (rms (pure, 0, 4410, 30000) / noiseBefore) < -20.0f, "Noise Reduction: ruido puro atenuado " + String (dbg (rms (pure, 0, 4410, 30000) / noiseBefore), 1) + " dB");
+    }
+
+    // ---- Time stretch (x2) conserva el tono
+    {
+        auto b = sine (sr, 440.0, 2.0, 0.5f);
+        auto s = syntri::dsp::timeStretch (b, 2.0, 11, noProgress);
+        check (std::abs (s.getNumSamples() - b.getNumSamples() * 2) <= 2, "Time stretch x2: duracion doble");
+        const double f = zeroCrossFreq (s, sr, 44100, 88200);
+        check (std::abs (f - 440.0) < 5.0, "Time stretch x2: tono 440 Hz -> " + String (f, 1) + " Hz");
+        check (std::abs (dbg (rms (s, 0, 44100, 88200) / rms (b))) < 1.5f, "Time stretch: nivel conservado (" + String (dbg (rms (s, 0, 44100, 88200) / rms (b)), 2) + " dB)");
+    }
+
+    // ---- Pitch shift +12 semitonos duplica la frecuencia
+    {
+        auto b = sine (sr, 300.0, 2.0, 0.5f);
+        auto s = syntri::dsp::pitchShift (b, 12.0, 11, noProgress);
+        check (s.getNumSamples() == b.getNumSamples(), "Pitch shift: duracion conservada");
+        const double f = zeroCrossFreq (s, sr, 22050, 44100);
+        check (std::abs (f - 600.0) < 8.0, "Pitch shift +12: 300 Hz -> " + String (f, 1) + " Hz");
+    }
+
+    // ---- Remuestreo
+    {
+        auto b = sine (sr, 1000.0, 1.0, 0.5f);
+        auto r = resampleBuffer (b, 44100.0, 48000.0);
+        check (std::abs (r.getNumSamples() - 48000) <= 1, "Remuestreo 44.1k -> 48k: longitud");
+        const double f = zeroCrossFreq (r, 48000.0, 4800, 38400);
+        check (std::abs (f - 1000.0) < 3.0, "Remuestreo: frecuencia conservada (" + String (f, 1) + " Hz)");
+    }
+
+    // ---- Normalizar / invertir / reversa / fundidos
+    {
+        auto b = sine (sr, 100.0, 0.5, 0.25f);
+        ops::normalize (b, -1.0f, false, true);
+        check (std::abs (dbg (b.getMagnitude (0, b.getNumSamples())) + 1.0f) < 0.01f, "Normalizar a -1 dB");
+        auto c = sine (sr, 100.0, 0.1, 0.5f);
+        const float first = c.getSample (0, 10);
+        ops::invert (c);
+        check (std::abs (c.getSample (0, 10) + first) < 1.0e-7f, "Invertir");
+        const float last = c.getSample (0, c.getNumSamples() - 1);
+        ops::reverse (c);
+        check (c.getSample (0, 0) == last, "Reversa");
+        auto d = sine (sr, 100.0, 0.1, 0.5f);
+        ops::fade (d, true, 0);
+        check (d.getSample (0, 0) == 0.0f, "Fundido de entrada empieza en silencio");
+    }
+
+    // ---- Eco y reverb generan cola
+    {
+        AudioBuffer<float> b (2, (int) sr);
+        b.clear();
+        b.setSample (0, 0, 1.0f);
+        b.setSample (1, 0, 1.0f);
+        syntri::dsp::echo (b, sr, 100.0f, 100.0f, 50.0f, 100.0f, 20000.0f, false, 100.0f);
+        check (std::abs (b.getSample (0, 4410)) > 0.5f, "Eco: primera repeticion a 100 ms");
+        AudioBuffer<float> rv (2, (int) sr);
+        rv.clear();
+        rv.setSample (0, 100, 1.0f);
+        syntri::dsp::reverb (rv, sr, 80, 40, 100, 50, 100, 10, 50, 10000);
+        check (rv.getRMSLevel (0, 8000, 20000) > 1.0e-5f, "Reverb: genera cola");
+    }
+
+    std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
+    return failures == 0 ? 0 : 1;
+}

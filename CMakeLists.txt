@@ -80,3 +80,22 @@ target_link_libraries(SyntriClonePro
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         )
+
+# ---------------------------------------------------------------------------
+# Pruebas numericas del DSP (no forman parte del instalador)
+# ---------------------------------------------------------------------------
+option(SYNTRI_BUILD_TESTS "Compilar las pruebas del DSP" ON)
+if(SYNTRI_BUILD_TESTS)
+    juce_add_console_app(SyntriDspTests PRODUCT_NAME "SyntriDspTests")
+    juce_generate_juce_header(SyntriDspTests)
+    target_sources(SyntriDspTests PRIVATE
+        tests/DspTests.cpp
+        src/dsp/Processors.cpp
+        src/dsp/NoiseReduction.cpp
+        src/core/Processing.cpp
+        src/ui/ParamDialog.cpp)
+    target_include_directories(SyntriDspTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(SyntriDspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(SyntriDspTests PRIVATE juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics
+        PUBLIC juce::juce_recommended_config_flags)
+endif()

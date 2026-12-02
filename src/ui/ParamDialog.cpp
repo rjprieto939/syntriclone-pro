@@ -15,7 +15,7 @@ ParamDialog::ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues
         auto it = initial.find (s.id);
         const double v = it != initial.end() ? it->second : s.def;
 
-        if (! s.toggle)
+        if (! s.toggle && ! s.hidden)
         {
             row->label = std::make_unique<Label> (String(), s.label);
             row->label->setFont (theme::uiFont (13.0f));
@@ -50,7 +50,8 @@ ParamDialog::ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues
             row->slider->setValue (v, dontSendNotification);
             row->slider->setDoubleClickReturnValue (true, s.def);
             row->slider->onValueChange = [this] { notifyChanged(); };
-            addAndMakeVisible (*row->slider);
+            if (! s.hidden)
+                addAndMakeVisible (*row->slider);
         }
         rows.push_back (std::move (row));
     }
@@ -94,7 +95,12 @@ ParamDialog::ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues
 
 void ParamDialog::updateSize()
 {
-    const int rowsH = (int) rows.size() * 30 + 20;
+    int visibleRows = 0;
+    for (auto& r : rows)
+        if (! r->spec.hidden)
+            ++visibleRows;
+    rowH = visibleRows > 14 ? 24 : 30;
+    const int rowsH = visibleRows * rowH + 20;
     if (extra != nullptr && extraLeft)
         setSize (980, jmax (rowsH, extraH) + 60);
     else
@@ -188,7 +194,9 @@ void ParamDialog::resized()
 
     for (auto& row : rows)
     {
-        auto line = r.removeFromTop (30).reduced (0, 3);
+        if (row->spec.hidden)
+            continue;
+        auto line = r.removeFromTop (rowH).reduced (0, 2);
         if (row->toggle)
         {
             line.removeFromLeft (150);

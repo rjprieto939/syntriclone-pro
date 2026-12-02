@@ -21,6 +21,8 @@ namespace syntri
         bool preview = true;
         /** Cola extra (en segundos) que el efecto anade al final (reverb, eco...). */
         std::function<double (const ParamValues&)> tailSeconds;
+        /** Comprobacion previa: devuelve un mensaje de error o vacio. */
+        std::function<juce::String()> validate;
     };
 
     /** Fuente de reproduccion para la Vista previa (buffer en memoria, en bucle). */
