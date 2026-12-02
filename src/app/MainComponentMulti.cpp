@@ -18,7 +18,7 @@ void MainComponent::addMultiCommands (Array<CommandID>& c)
 {
     c.addArray ({ cmd::mtNewSession, cmd::mtOpenSession, cmd::mtSaveSession, cmd::mtSaveSessionAs, cmd::mtAddTrack,
                   cmd::mtRemoveTrack, cmd::mtAddBus, cmd::mtBusMixer, cmd::mtInsertAudio, cmd::mtMixdown, cmd::mtSplitClip,
-                  cmd::mtDuplicateClip, cmd::mtEditClipInWave });
+                  cmd::mtDuplicateClip, cmd::mtEditClipInWave, cmd::pluginScan, cmd::pluginRack, cmd::pluginApplyToWave });
 }
 
 bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& info)
@@ -41,6 +41,10 @@ bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& i
         case cmd::mtSplitClip:     info.setInfo ("Dividir clip en el cursor", "Dividir", "Multipista", 0); info.addDefaultKeypress ('k', ctrl); info.setActive (mt && clipSel); return true;
         case cmd::mtDuplicateClip: info.setInfo ("Duplicar clip", "Duplicar", "Multipista", 0); info.addDefaultKeypress ('d', ctrl); info.setActive (mt && clipSel); return true;
         case cmd::mtEditClipInWave:info.setInfo ("Editar copia del clip en la vista de onda", "Editar clip", "Multipista", 0); info.setActive (mt && clipSel); return true;
+        case cmd::pluginScan:        info.setInfo ("Gestor de plugins VST...", "Escanear plugins", "Opciones", 0); info.addDefaultKeypress (KeyPress::F10Key, 0); return true;
+        case cmd::pluginRack:        info.setInfo ("Rack VST de la vista de onda...", "Rack VST", "Efectos", 0); info.addDefaultKeypress ('r', ctrl | ModifierKeys::shiftModifier); info.setActive (! mt); return true;
+        case cmd::pluginApplyToWave: info.setInfo ("Aplicar rack VST a la seleccion", "Aplicar rack", "Efectos", 0);
+                                     info.setActive (! mt && ! doc.isEmpty() && waveRack != nullptr && ! waveRack->isEmpty()); return true;
         case cmd::editDelete:
             if (! mt) return false;
             info.setInfo ("Eliminar clip", "Eliminar", "Edicion", 0);
@@ -63,7 +67,7 @@ bool MainComponent::performMulti (CommandID id)
         case cmd::mtRemoveTrack:
         {
             const int t = session.selectedTrack;
-            session.setInsertProcessor (t, nullptr);
+            syncRackStates();
             session.modify ("Eliminar pista", [t] (SessionState& s) {
                 if (isPositiveAndBelow (t, (int) s.tracks.size()) && s.tracks.size() > 1)
                     s.tracks.erase (s.tracks.begin() + t);
@@ -90,6 +94,9 @@ bool MainComponent::performMulti (CommandID id)
             if (! multitrackMode) return false;
             multiView->deleteSelectedClip();
             return true;
+        case cmd::pluginScan:        pluginHost->showScanner (this); return true;
+        case cmd::pluginRack:        openWaveRack(); return true;
+        case cmd::pluginApplyToWave: applyWaveRack(); return true;
         default: return false;
     }
 }
@@ -115,6 +122,7 @@ void MainComponent::newSession()
         engine.stop();
         auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
         session.reset (dev != nullptr ? dev->getCurrentSampleRate() : 44100.0, 8);
+        trackRacks.clear();
         if (! multitrackMode)
             setMultitrackMode (true);
         multiView->zoomFull();
@@ -147,6 +155,8 @@ void MainComponent::openSession()
             AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir sesion", err, {}, this);
         if (ok)
         {
+            trackRacks.clear();
+            reconcileRacks();
             engine.requestSampleRate (session.getSampleRate());
             if (! multitrackMode)
                 setMultitrackMode (true);
@@ -156,9 +166,50 @@ void MainComponent::openSession()
     });
 }
 
+void MainComponent::openAny (const File& f)
+{
+    if (! f.hasFileExtension ("sclp"))
+    {
+        openFile (f);
+        return;
+    }
+    engine.stop();
+    String err;
+    const bool ok = session.loadProject (f, formatManager, err);
+    if (! ok || err.isNotEmpty())
+        AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir sesion", err, {}, this);
+    if (ok)
+    {
+        trackRacks.clear();
+        reconcileRacks();
+        engine.requestSampleRate (session.getSampleRate());
+        if (! multitrackMode)
+            setMultitrackMode (true);
+        multiView->zoomFull();
+        updateTitle();
+    }
+}
+
+bool MainComponent::isInterestedInFileDrag (const StringArray& files)
+{
+    if (multitrackMode)
+        return false;
+    for (auto& f : files)
+        if (File (f).hasFileExtension ("sclp") || formatManager.findFormatForFileExtension (File (f).getFileExtension()) != nullptr)
+            return true;
+    return false;
+}
+
+void MainComponent::filesDropped (const StringArray& files, int, int)
+{
+    const File f (files[0]);
+    confirmDiscard ([this, f] { openAny (f); });
+}
+
 void MainComponent::saveSession (bool saveAs)
 {
     auto doSave = [this] (const File& f) {
+        syncRackStates();
         String err;
         if (! session.saveProject (f, err))
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar sesion", err, {}, this);

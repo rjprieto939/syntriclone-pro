@@ -6,6 +6,7 @@
 #include "ui/TransportBar.h"
 #include "core/Processing.h"
 #include "core/Session.h"
+#include "core/PluginHost.h"
 
 namespace syntri
 {
@@ -20,6 +21,7 @@ namespace syntri
     };
 
     class MainComponent : public juce::Component,
+                          public juce::FileDragAndDropTarget,
                           public juce::ApplicationCommandTarget,
                           public juce::MenuBarModel,
                           private juce::ChangeListener
@@ -43,6 +45,10 @@ namespace syntri
         void menuItemSelected (int, int) override {}
 
         void openFile (const juce::File&);
+        /** Abre un archivo de audio o un proyecto .sclp (linea de comandos / doble clic). */
+        void openAny (const juce::File&);
+        bool isInterestedInFileDrag (const juce::StringArray&) override;
+        void filesDropped (const juce::StringArray&, int, int) override;
         /** Pregunta si hay cambios sin guardar y luego ejecuta 'then'. */
         void confirmDiscard (std::function<void()> then);
 
@@ -137,6 +143,25 @@ namespace syntri
         void finishMultiRecording (const juce::Array<juce::File>&);
         bool writeAudioFile (const juce::File&, const juce::AudioBuffer<float>&, double sampleRate, int formatIndex, juce::String& error);
         juce::File findLame();
+
+        // ---- Plugins VST3/VST2 (MainComponentPlugins.cpp)
+        std::unique_ptr<PluginHost> pluginHost;
+        std::unique_ptr<PluginRack> waveRack;
+        bool waveMonitor = true;
+        std::map<int, std::shared_ptr<PluginRack>> trackRacks; // por uid de pista
+        double preparedRate = 0.0;
+        int preparedBlock = 0;
+
+        void initPlugins();
+        void shutdownPlugins();
+        void devicePrepared();
+        void openTrackRack (int trackIndex);
+        void openWaveRack();
+        void applyWaveRack();
+        void syncRackStates();
+        void reconcileRacks();
+        void updateMidiTarget();
+        void launchWindow (juce::Component* content, const juce::String& title);
 
         void showAudioSettings();
         void showAbout();

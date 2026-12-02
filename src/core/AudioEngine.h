@@ -40,8 +40,9 @@ namespace syntri
         void resetClip();
         double getCpuUsage() const { return deviceManager.getCpuUsage(); }
 
-        /** Procesador opcional en la salida (rack de insercion global / monitorizacion). */
-        std::function<void (juce::AudioBuffer<float>&, int)> outputProcessor;
+        /** Rack de insercion en la salida (vista de onda). Puede ser nullptr. */
+        std::atomic<TrackInsertProcessor*> outputInsert { nullptr };
+        int getBlockSize() const noexcept { return blockSize.load(); }
 
         // AudioIODeviceCallback
         void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,
@@ -56,6 +57,7 @@ namespace syntri
         std::atomic<bool> playing { false }, recording { false };
         std::atomic<double> position { 0.0 };
         std::atomic<double> deviceSampleRate { 44100.0 };
+        std::atomic<int> blockSize { 512 };
         std::atomic<bool> looping { false };
         juce::int64 playStart = 0, playEnd = 0;
         juce::AudioBuffer<float> scratch, outBuffer;

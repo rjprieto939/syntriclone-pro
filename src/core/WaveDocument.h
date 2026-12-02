@@ -29,6 +29,18 @@ namespace syntri
         /** Rellena 'dest' (numSamples) leyendo desde 'startSample' a la frecuencia de la fuente.
             Se llama desde el hilo de audio: no debe bloquear. */
         virtual void renderBlock (juce::AudioBuffer<float>& dest, int numSamples, juce::int64 startSample) = 0;
+        /** Llamado cuando el transporte esta detenido (instrumentos en vivo, colas de reverb). */
+        virtual void renderIdle (juce::AudioBuffer<float>& dest, int numSamples) { dest.clear (0, numSamples); }
+    };
+
+    /** Procesador de insercion (rack VST) para una pista o para la vista de onda. */
+    class TrackInsertProcessor
+    {
+    public:
+        virtual ~TrackInsertProcessor() = default;
+        virtual void prepare (double sampleRate, int blockSize) = 0;
+        virtual void process (juce::AudioBuffer<float>& stereo, int numSamples) = 0;
+        virtual bool isEmpty() const = 0;
     };
 
     /** Documento de forma de onda (Waveform View): buffer en punto flotante de 32 bits,

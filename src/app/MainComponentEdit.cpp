@@ -175,6 +175,9 @@ void MainComponent::addEditMenuItems (int menuIndex, PopupMenu& m)
         addSub ("Tiempo / Tono", { cmd::fxTimePitch });
         m.addSeparator();
         add (cmd::fxRepeatLast);
+        m.addSeparator();
+        add (cmd::pluginRack);
+        add (cmd::pluginApplyToWave);
     }
     else if (menuIndex == 4) // Generar
     {

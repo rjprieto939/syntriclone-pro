@@ -1076,7 +1076,11 @@ void MultitrackView::insertAudio (std::shared_ptr<ClipAudio> audio, int track, d
     track = jlimit (0, jmax (0, (int) session.getState().tracks.size() - 1), track);
     session.modify (actionName, [audio, track, time, id, len] (SessionState& s) {
         if (s.tracks.empty())
-            s.tracks.push_back ({ "Pista 1" });
+        {
+            Track t;
+            t.name = "Pista 1";
+            s.tracks.push_back (t);
+        }
         Clip c;
         c.id = id;
         c.audio = audio;

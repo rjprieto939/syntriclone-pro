@@ -51,6 +51,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         Logger::writeToLog ("Audio: " + err);
     engine.setSource (&doc);
     engine.addChangeListener (this);
+    initPlugins();
     doc.addChangeListener (this);
 
     addAndMakeVisible (menuBar);
@@ -77,6 +78,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         auto* d = engine.getDeviceManager().getCurrentAudioDevice();
         return d != nullptr ? d->getActiveInputChannels().countNumberOfSetBits() : 2;
     };
+    multiView->onOpenRack = [this] (int t) { openTrackRack (t); };
     multiView->onError = [this] (const String& e) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "SyntriClone Pro", e, {}, this); };
     multiView->onEditClipInWave = [this] (const Clip& c) {
         if (c.audio == nullptr) return;
@@ -129,6 +131,7 @@ MainComponent::~MainComponent()
 {
     engine.stop();
     engine.setSource (nullptr);
+    shutdownPlugins();
     if (auto xml = engine.getDeviceManager().createStateXml())
         props->getUserSettings()->setValue ("audioDevice", xml.get());
     props->saveIfNeeded();
@@ -176,6 +179,8 @@ void MainComponent::setMultitrackMode (bool m)
     multiModeBtn.setToggleState (m, dontSendNotification);
     spectralBtn.setEnabled (! m);
     engine.setSource (m ? static_cast<PlaybackSource*> (&session) : static_cast<PlaybackSource*> (&doc));
+    engine.outputInsert = (! m && waveMonitor) ? waveRack.get() : nullptr;
+    updateMidiTarget();
     if (m)
         engine.requestSampleRate (session.getSampleRate());
     commands.commandStatusChanged();
@@ -276,7 +281,14 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* src)
     }
     else
     {
+        if (src == &engine)
+            devicePrepared();
         updateStatus();
+    }
+    if (src == &session)
+    {
+        reconcileRacks();
+        updateMidiTarget();
     }
 }
 
@@ -573,6 +585,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             break;
         case 6:
             add (cmd::optAudioSettings);
+            add (cmd::pluginScan);
             add (cmd::transportLoop);
             break;
         case 7:

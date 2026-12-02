@@ -1,0 +1,77 @@
+; ---------------------------------------------------------------------------
+; Instalador offline de SyntriClone Pro para Windows 10/11 (x64) - Inno Setup 6
+; Compilar:  ISCC.exe /DAppVersion=1.0.0 installer\installer.iss
+; Espera el ejecutable en  dist\SyntriClone Pro.exe  (lo genera el workflow de CI)
+; ---------------------------------------------------------------------------
+
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+#define AppName "SyntriClone Pro"
+#define AppExe "SyntriClone Pro.exe"
+#define AppPublisher "SyntriClone Project"
+#define AppURL "https://github.com/rjprieto939/syntriclone-pro"
+
+[Setup]
+AppId={{7D3C2B1A-5E44-4C8B-9B1E-5C1A0F5E2D11}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppPublisher}
+AppPublisherURL={#AppURL}
+AppSupportURL={#AppURL}/issues
+AppUpdatesURL={#AppURL}/releases
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\resources\icon.ico
+OutputDir=Output
+OutputBaseFilename=SyntriClonePro-Setup-{#AppVersion}-x64
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+PrivilegesRequiredOverridesAllowed=dialog
+ChangesAssociations=yes
+VersionInfoVersion={#AppVersion}
+VersionInfoDescription={#AppName} - editor de audio y DAW multipista
+
+[Languages]
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#AppName}"; GroupDescription: "Asociaciones de archivos:"
+Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 si no existe"; GroupDescription: "Plugins:"; Flags: unchecked
+
+[Dirs]
+Name: "{commoncf64}\VST3"; Tasks: vst3folder; Check: IsAdminInstallMode
+
+[Files]
+Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.md"; DestDir: "{app}"; DestName: "LEEME.md"; Flags: ignoreversion
+; Codificador MP3 opcional: si el CI deja lame.exe en dist\, se incluye
+Source: "..\dist\lame.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.sclp"; ValueType: string; ValueName: ""; ValueData: "SyntriClonePro.Session"; Flags: uninsdeletevalue; Tasks: assocsclp
+Root: HKA; Subkey: "Software\Classes\SyntriClonePro.Session"; ValueType: string; ValueName: ""; ValueData: "Sesion multipista de {#AppName}"; Flags: uninsdeletekey; Tasks: assocsclp
+Root: HKA; Subkey: "Software\Classes\SyntriClonePro.Session\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Tasks: assocsclp
+Root: HKA; Subkey: "Software\Classes\SyntriClonePro.Session\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assocsclp
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".wav"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".flac"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".ogg"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".mp3"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".aiff"; ValueData: ""
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

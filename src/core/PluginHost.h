@@ -1,0 +1,117 @@
+#pragma once
+#include "core/WaveDocument.h"
+
+namespace syntri
+{
+    class PluginRack;
+
+    /** Host de plugins: formatos (VST3 y, si se compila con el SDK, VST2), lista de plugins conocidos,
+        escaner, y MIDI en vivo hacia el rack seleccionado. */
+    class PluginHost
+    {
+    public:
+        explicit PluginHost (juce::PropertiesFile& settings);
+        ~PluginHost();
+
+        juce::AudioPluginFormatManager formats;
+        juce::KnownPluginList known;
+        juce::MidiMessageCollector midi;
+        std::atomic<PluginRack*> midiTarget { nullptr };
+
+        void saveList();
+        juce::StringArray getFormatNames() const;
+        std::unique_ptr<juce::AudioPluginInstance> create (const juce::PluginDescription&, double sampleRate, int blockSize, juce::String& error);
+        void showScanner (juce::Component* centreAround);
+        /** Menu de plugins agrupado por fabricante; llama a onChosen con la descripcion elegida. */
+        void showPluginMenu (std::function<void (const juce::PluginDescription&)> onChosen);
+        juce::PropertiesFile& getSettings() noexcept { return settings; }
+
+    private:
+        juce::PropertiesFile& settings;
+        juce::File deadMansPedal;
+    };
+
+    /** Rack de insercion: cadena de plugins (efectos o instrumentos) con bypass y editores. */
+    class PluginRack : public TrackInsertProcessor, public juce::ChangeBroadcaster
+    {
+    public:
+        PluginRack (PluginHost&, juce::String name);
+        ~PluginRack() override;
+
+        const juce::String& getName() const noexcept { return name; }
+        int size() const;
+        juce::String getSlotName (int i) const;
+        bool isBypassed (int i) const;
+        bool isInstrument (int i) const;
+        bool add (const juce::PluginDescription&, juce::String& error);
+        void remove (int i);
+        void move (int i, int delta);
+        void setBypassed (int i, bool b);
+        void showEditor (int i);
+        void closeEditors();
+
+        juce::String toString() const;
+        void fromString (const juce::String&, juce::StringArray& errors);
+
+        /** Procesa un buffer completo fuera de linea (compensando la latencia de los plugins). */
+        bool processOffline (juce::AudioBuffer<float>& data, double sampleRate, const std::function<bool (double)>& progress);
+
+        // TrackInsertProcessor
+        void prepare (double sampleRate, int blockSize) override;
+        void process (juce::AudioBuffer<float>& stereo, int numSamples) override;
+        bool isEmpty() const override { return numActive.load() == 0; }
+
+    private:
+        struct Slot
+        {
+            juce::PluginDescription desc; // descripcion original (escaneada), usada al guardar
+            std::unique_ptr<juce::AudioPluginInstance> plugin;
+            bool bypass = false;
+            std::unique_ptr<juce::DocumentWindow> window;
+        };
+        PluginHost& host;
+        juce::String name;
+        std::vector<std::unique_ptr<Slot>> slots;
+        mutable juce::CriticalSection lock;
+        double sampleRate = 44100.0;
+        int blockSize = 512;
+        juce::AudioBuffer<float> work;
+        juce::MidiBuffer midiBuf;
+        std::atomic<int> numActive { 0 };
+
+        void updateActive();
+        void processSlot (Slot&, juce::AudioBuffer<float>& io, int n, juce::MidiBuffer& m);
+        static void configureBuses (juce::AudioPluginInstance&);
+    };
+
+    /** Ventana de rack (lista de plugins con bypass, editar, mover, quitar). */
+    class PluginRackComponent : public juce::Component, private juce::ChangeListener
+    {
+    public:
+        PluginRackComponent (PluginRack&, PluginHost&);
+        ~PluginRackComponent() override;
+        void resized() override;
+        void paint (juce::Graphics&) override;
+
+        /** Botones extra opcionales (vista de onda). */
+        std::function<void()> onApplyToSelection;
+        std::function<void (bool)> onMonitorChanged;
+        void setMonitorState (bool on);
+        std::function<void()> onRackChanged;
+
+    private:
+        PluginRack& rack;
+        PluginHost& host;
+        struct Row
+        {
+            std::unique_ptr<juce::ToggleButton> enabled;
+            std::unique_ptr<juce::Label> name;
+            std::unique_ptr<juce::TextButton> edit, up, down, del;
+        };
+        std::vector<Row> rows;
+        juce::TextButton addBtn { "Agregar plugin..." }, scanBtn { "Gestor de plugins..." }, applyBtn { "Aplicar a la seleccion" };
+        juce::ToggleButton monitorBtn { "Escuchar a traves del rack" };
+        void rebuild();
+        void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    };
+}

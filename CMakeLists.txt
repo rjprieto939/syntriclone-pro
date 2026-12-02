@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SyntriClonePro VERSION 0.1.0 LANGUAGES C CXX)
+project(SyntriClonePro VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -69,6 +69,17 @@ else()
     message(STATUS "SyntriClone: ASIO deshabilitado (define SYNTRI_ASIO_SDK_DIR para activarlo)")
 endif()
 
+# VST2 opcional: Steinberg ya no distribuye el SDK de VST2. Si tienes una copia con licencia:
+#   cmake ... -DSYNTRI_VST2_SDK_DIR=C:/sdk/vst2  (carpeta que contiene pluginterfaces/vst2.x/aeffect.h)
+set(SYNTRI_VST2_SDK_DIR "" CACHE PATH "Ruta al SDK de VST2 (opcional)")
+if(SYNTRI_VST2_SDK_DIR AND EXISTS "${SYNTRI_VST2_SDK_DIR}/pluginterfaces/vst2.x/aeffect.h")
+    message(STATUS "SyntriClone: host VST2 habilitado con SDK en ${SYNTRI_VST2_SDK_DIR}")
+    target_include_directories(SyntriClonePro PRIVATE "${SYNTRI_VST2_SDK_DIR}")
+    target_compile_definitions(SyntriClonePro PRIVATE JUCE_PLUGINHOST_VST=1)
+else()
+    message(STATUS "SyntriClone: host VST2 deshabilitado (VST3 siempre disponible)")
+endif()
+
 target_link_libraries(SyntriClonePro
     PRIVATE
         juce::juce_audio_utils
@@ -100,4 +111,30 @@ if(SYNTRI_BUILD_TESTS)
     target_compile_definitions(SyntriDspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(SyntriDspTests PRIVATE juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics
         PUBLIC juce::juce_recommended_config_flags)
+endif()
+
+if(SYNTRI_BUILD_TESTS)
+    # Plugin VST3 de prueba + prueba de extremo a extremo del host
+    juce_add_plugin(SyntriTestGain
+        PRODUCT_NAME "SyntriTestGain"
+        COMPANY_NAME "SyntriClone Project"
+        PLUGIN_MANUFACTURER_CODE Sycl
+        PLUGIN_CODE Stg1
+        FORMATS VST3
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    juce_generate_juce_header(SyntriTestGain)
+    target_sources(SyntriTestGain PRIVATE tests/plugin/TestGainPlugin.cpp)
+    target_compile_definitions(SyntriTestGain PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(SyntriTestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
+    juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
+    juce_generate_juce_header(SyntriHostTests)
+    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/WaveDocument.cpp)
+    target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
+    target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
+        PUBLIC juce::juce_recommended_config_flags)
+    add_dependencies(SyntriHostTests SyntriTestGain_VST3)
 endif()

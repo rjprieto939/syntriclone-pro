@@ -43,6 +43,7 @@ namespace syntri
 
     struct Track
     {
+        int uid = 0;           // identificador estable (racks de plugins, deshacer)
         juce::String name;
         float volumeDb = 0.0f, pan = 0.0f;
         bool mute = false, solo = false, armed = false;
@@ -66,15 +67,6 @@ namespace syntri
         std::vector<Track> tracks;
         std::vector<Bus> buses;
         float masterDb = 0.0f;
-    };
-
-    /** Procesador de insercion opcional por pista (rack VST), asignado por el host de plugins. */
-    class TrackInsertProcessor
-    {
-    public:
-        virtual ~TrackInsertProcessor() = default;
-        virtual void prepare (double sampleRate, int blockSize) = 0;
-        virtual void process (juce::AudioBuffer<float>& stereo, int numSamples) = 0;
     };
 
     /** Sesion multipista: hasta 128 pistas, buses auxiliares, envolventes y mezcla. */
@@ -126,14 +118,19 @@ namespace syntri
         juce::AudioBuffer<float> renderOffline (double start, double end, const std::function<bool (double)>& progress);
 
         // ---- Racks de insercion (los asigna el host de plugins)
-        void setInsertProcessor (int track, std::shared_ptr<TrackInsertProcessor>);
-        std::shared_ptr<TrackInsertProcessor> getInsertProcessor (int track) const;
+        void setInsertProcessor (int trackUid, std::shared_ptr<TrackInsertProcessor>);
+        std::shared_ptr<TrackInsertProcessor> getInsertProcessor (int trackUid) const;
+        void clearInsertProcessors();
+        int nextTrackUid() { return ++trackUidCounter; }
 
         // PlaybackSource
         double getSourceSampleRate() const override { return sampleRate; }
         juce::int64 getSourceLength() const override;
         void renderBlock (juce::AudioBuffer<float>& dest, int numSamples, juce::int64 startSample) override;
+        void renderIdle (juce::AudioBuffer<float>& dest, int numSamples) override;
         void prepare (int maxBlockSize);
+        /** Prepara todos los racks a una nueva frecuencia del dispositivo. */
+        void prepareInserts (double deviceRate, int blockSize);
 
         // Medidores por pista (pico, actualizados en la reproduccion)
         float getTrackPeak (int track) const;
@@ -147,12 +144,13 @@ namespace syntri
         juce::File projectFile;
         bool changed = false, inGesture = false;
 
-        std::vector<std::shared_ptr<TrackInsertProcessor>> inserts;
+        std::map<int, std::shared_ptr<TrackInsertProcessor>> inserts; // por uid de pista
+        int trackUidCounter = 0;
         juce::AudioBuffer<float> trackBuf, busMix, masterMix;
         std::vector<float> gainScratch, panScratch;
         std::array<std::atomic<float>, maxTracks> trackPeaks;
 
-        void mixInto (juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample, bool realtime);
+        void mixInto (juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample, bool realtime, bool idle = false);
         void renderTrack (const Track&, juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample);
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Session)

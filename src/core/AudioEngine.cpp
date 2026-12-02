@@ -203,6 +203,7 @@ void AudioEngine::updateMeters (const float* const* data, int numChans, int numS
 void AudioEngine::audioDeviceAboutToStart (AudioIODevice* dev)
 {
     deviceSampleRate = dev->getCurrentSampleRate();
+    blockSize = dev->getCurrentBufferSizeSamples();
     const int bs = jmax (512, dev->getCurrentBufferSizeSamples());
     const int outs = jmax (2, dev->getActiveOutputChannels().countNumberOfSetBits());
     scratch.setSize (jmax (2, outs), bs * 32 + 16);
@@ -317,8 +318,18 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
         }
     }
 
-    if (outputProcessor)
-        outputProcessor (outBuffer, numSamples);
+    else if (src != nullptr && ! playing.load())
+    {
+        AudioBuffer<float> view (outBuffer.getArrayOfWritePointers(), outBuffer.getNumChannels(), numSamples);
+        src->renderIdle (view, numSamples);
+    }
+
+    if (auto* ins = outputInsert.load())
+        if (! ins->isEmpty())
+        {
+            AudioBuffer<float> view (outBuffer.getArrayOfWritePointers(), outBuffer.getNumChannels(), numSamples);
+            ins->process (view, numSamples);
+        }
 
     for (int ch = 0; ch < numOutputs; ++ch)
         if (outputs[ch] != nullptr)

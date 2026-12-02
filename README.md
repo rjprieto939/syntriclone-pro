@@ -1,26 +1,74 @@
 # SyntriClone Pro
 
-Editor de audio y DAW multipista **gratuito, 100 % offline y ligero para Windows 11**, inspirado en el flujo de trabajo y la estética del clásico Cool Edit Pro 2.1.
+Editor de audio y DAW multipista **gratuito, 100 % offline y ligero para Windows 10/11 (x64)**, inspirado en el flujo de trabajo y la estética del clásico Cool Edit Pro 2.1.
 
-- C++20 + [JUCE](https://juce.com) (descargado automáticamente con CMake `FetchContent`)
-- Motor de audio en coma flotante de 32 bits; WASAPI / DirectSound (ASIO opcional, ver abajo)
-- Vista de onda (verde sobre negro) y vista multipista, alternables con **F12**
+> Descarga: pestaña **Actions** → última ejecución de *Build Windows* → artefacto `SyntriClonePro-Setup-x64` (instalador) o `SyntriClonePro-portable-x64` (exe suelto). Al publicar una etiqueta `v*` el instalador se adjunta automáticamente a una *Release*.
+
+## Funciones
+
+**Vista de onda** (verde fosforescente sobre negro, rejilla sutil)
+- Selección precisa, zoom suave con la rueda, zoom vertical, reglas de tiempo y dB
+- Cortar, copiar, pegar, eliminar, recortar, *Mezclar al pegar* (insertar / superponer / reemplazar / modular, volumen L/R, fundido cruzado, repeticiones)
+- Silenciar, invertir, reversa, amplificar, fundidos, normalizar
+- Generar tonos (5 formas, barridos), ruido blanco/rosa/marrón y silencio
+- Marcadores (F8) guardados como *cue points* en WAV
+- Deshacer/rehacer ilimitado **almacenado en disco**
+- Vista espectral FFT (paleta negro‑azul‑rojo‑amarillo‑blanco), resolución configurable
+
+**Efectos nativos** (todos con *Vista previa*)
+- Reducción de ruido con «Obtener perfil de la selección»
+- Ecualizador paramétrico con gráfica interactiva; ecualizador gráfico de 10/20/30 bandas
+- Procesado dinámico (puerta / expansor / compresor / limitador) con curva editable y preajustes
+- Limitación dura con anticipación, Delay, Eco, Reverb, Chorus, Flanger
+- Estirar tiempo / cambiar tono (vocoder de fase) y remuestreo
+
+**Multipista** (F12 alterna)
+- Hasta 128 pistas, clips arrastrables, recorte, dividir, duplicar
+- Envolventes de volumen y paneo con nodos sobre los clips
+- Buses auxiliares, volumen maestro, medidores por pista
+- Grabación multipista simultánea con sobregrabación
+- Mezcla final a WAV 16/24/32f, FLAC, OGG y MP3 (*)
+- Proyectos `.sclp`
+
+**Plugins**
+- Host **VST3** (efectos e instrumentos): escáner, racks de inserción por pista y en la vista de onda, editores, MIDI en vivo hacia el rack seleccionado, «Aplicar rack a la selección»
+
+(*) El MP3 usa el codificador LAME: copia `lame.exe` junto a `SyntriClone Pro.exe` (o indícalo al exportar).
+
+## Atajos principales
+
+| Acción | Tecla | Acción | Tecla |
+|---|---|---|---|
+| Reproducir / detener | Espacio | Grabar | Ctrl+Espacio |
+| Onda ↔ Multipista | F12 | Vista espectral | Alt+S |
+| Marcador | F8 | Repetir último efecto | F2 |
+| Dispositivos de audio | F9 | Gestor de plugins | F10 |
+| Convertir tipo de muestra | F11 | Mix Paste | Ctrl+Shift+V |
+| Recortar | Ctrl+T | Dividir clip | Ctrl+K |
+
+La lista completa está en *Ayuda → Atajos de teclado*.
 
 ## Compilar
 
+Requisitos: CMake ≥ 3.22 y Visual Studio 2022 (o más reciente). JUCE se descarga solo con `FetchContent`.
+
 ```bash
-cmake -S . -B build -A x64            # Windows (Visual Studio)
+cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 
-En Linux (para desarrollo) también compila: `cmake -S . -B build -G Ninja && cmake --build build`.
+En Linux también compila (útil para desarrollo): `cmake -S . -B build -G Ninja && cmake --build build`.
 
-### ASIO (opcional)
-El SDK de ASIO de Steinberg no se incluye en el repositorio. Descárgalo y pasa su ruta:
-`cmake -S . -B build -DSYNTRI_ASIO_SDK_DIR=C:/sdk/asiosdk`.
+Las pruebas se compilan por defecto (`SYNTRI_BUILD_TESTS=ON`):
+- `SyntriDspTests` — comprobaciones numéricas del DSP, la mezcla multipista y los proyectos
+- `SyntriHostTests <ruta>.vst3` — prueba de extremo a extremo del host VST3 con un plugin de prueba
 
-## Integración continua
-Cada `push` a `main` compila el `.exe` en GitHub Actions (`.github/workflows/build-windows.yml`) y lo publica como artefacto descargable.
+### Opcionales
+- **ASIO**: `-DSYNTRI_ASIO_SDK_DIR=C:/sdk/asiosdk`. En CI se activa creando la variable de repositorio `ENABLE_ASIO=true`. El SDK de ASIO se licencia como GPLv3 o propietario: si lo incluyes en binarios distribuidos, revisa que la licencia del proyecto sea compatible.
+- **VST2**: Steinberg ya no distribuye el SDK de VST2. Si tienes una copia con licencia: `-DSYNTRI_VST2_SDK_DIR=C:/sdk/vst2`.
+
+## Licencias de terceros
+SyntriClone Pro usa [JUCE](https://juce.com) (AGPLv3 o licencia comercial) y el SDK de VST3 incluido en JUCE (MIT). Elige una licencia para este repositorio que sea compatible con la de JUCE que vayas a usar.
 
 ---
-SyntriClone Pro es un proyecto independiente y no está afiliado a Syntrillium ni a Adobe. "Cool Edit Pro" es una marca de sus respectivos propietarios.
+SyntriClone Pro es un proyecto independiente y no está afiliado a Syntrillium ni a Adobe. «Cool Edit Pro» es una marca de sus respectivos propietarios.

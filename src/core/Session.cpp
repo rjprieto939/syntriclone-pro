@@ -69,7 +69,6 @@ namespace
 
 Session::Session()
 {
-    inserts.resize (maxTracks);
     reset (44100.0, 8);
 }
 
@@ -81,6 +80,7 @@ void Session::reset (double sr, int numTracks)
     for (int i = 0; i < jlimit (1, maxTracks, numTracks); ++i)
     {
         Track t;
+        t.uid = nextTrackUid();
         t.name = "Pista " + String (i + 1);
         t.colour = trackColours[i % 8];
         t.inputPair = i % 2 == 0 ? -1 : -2; // por defecto: entradas mono 1 y 2 alternas
@@ -91,8 +91,7 @@ void Session::reset (double sr, int numTracks)
         state = s;
         sampleRate = sr;
     }
-    for (auto& p : inserts)
-        p.reset();
+    clearInsertProcessors();
     undo.clearUndoHistory();
     cursor = selStart = selEnd = 0.0;
     selectedTrack = 0;
@@ -166,8 +165,10 @@ int Session::addTrack()
     if ((int) state.tracks.size() >= maxTracks)
         return -1;
     const int idx = (int) state.tracks.size();
-    modify ("Agregar pista", [idx] (SessionState& s) {
+    const int uid = nextTrackUid();
+    modify ("Agregar pista", [idx, uid] (SessionState& s) {
         Track t;
+        t.uid = uid;
         t.name = "Pista " + String (idx + 1);
         t.colour = trackColours[idx % 8];
         t.inputPair = -(idx % 2) - 1;
@@ -211,19 +212,30 @@ std::shared_ptr<ClipAudio> Session::importAudio (const File& f, AudioFormatManag
     return a;
 }
 
-void Session::setInsertProcessor (int track, std::shared_ptr<TrackInsertProcessor> p)
+void Session::setInsertProcessor (int uid, std::shared_ptr<TrackInsertProcessor> p)
 {
-    if (! isPositiveAndBelow (track, maxTracks))
-        return;
     if (p != nullptr)
         p->prepare (sampleRate, 4096);
     const ScopedLock sl (lock);
-    inserts[(size_t) track] = std::move (p);
+    if (p == nullptr)
+        inserts.erase (uid);
+    else
+        inserts[uid] = std::move (p);
 }
 
-std::shared_ptr<TrackInsertProcessor> Session::getInsertProcessor (int track) const
+std::shared_ptr<TrackInsertProcessor> Session::getInsertProcessor (int uid) const
 {
-    return isPositiveAndBelow (track, maxTracks) ? inserts[(size_t) track] : nullptr;
+    auto it = inserts.find (uid);
+    return it != inserts.end() ? it->second : nullptr;
+}
+
+void Session::clearInsertProcessors()
+{
+    std::map<int, std::shared_ptr<TrackInsertProcessor>> old;
+    {
+        const ScopedLock sl (lock);
+        std::swap (old, inserts);
+    }
 }
 
 float Session::getTrackPeak (int track) const
@@ -288,7 +300,7 @@ void Session::renderTrack (const Track& t, AudioBuffer<float>& out, int n, int64
     }
 }
 
-void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realtime)
+void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realtime, bool idle)
 {
     if (trackBuf.getNumSamples() < n || busMix.getNumChannels() < 2 * (int) state.buses.size())
     {
@@ -308,9 +320,19 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
         const auto& t = state.tracks[ti];
         if (t.mute || (anySolo && ! t.solo))
             continue;
-        renderTrack (t, trackBuf, n, start);
+        auto insIt = inserts.find (t.uid);
+        TrackInsertProcessor* ins = insIt != inserts.end() && ! insIt->second->isEmpty() ? insIt->second.get() : nullptr;
+        if (idle)
+        {
+            // Detenido: solo los racks con plugins producen sonido (instrumentos, colas)
+            if (ins == nullptr)
+                continue;
+            trackBuf.clear();
+        }
+        else
+            renderTrack (t, trackBuf, n, start);
 
-        if (auto& ins = inserts[ti])
+        if (ins != nullptr)
             ins->process (trackBuf, n);
 
         const float g = Decibels::decibelsToGain (t.volumeDb, -96.0f);
@@ -366,6 +388,25 @@ void Session::renderBlock (AudioBuffer<float>& dest, int numSamples, int64 start
         return;
     }
     mixInto (dest, numSamples, startSample, true);
+}
+
+void Session::renderIdle (AudioBuffer<float>& dest, int numSamples)
+{
+    const ScopedTryLock sl (lock);
+    if (! sl.isLocked())
+    {
+        dest.clear (0, numSamples);
+        return;
+    }
+    mixInto (dest, numSamples, 0, true, true);
+}
+
+void Session::prepareInserts (double deviceRate, int blockSize)
+{
+    const ScopedLock sl (lock);
+    for (auto& [uid, p] : inserts)
+        if (p != nullptr)
+            p->prepare (deviceRate, blockSize);
 }
 
 AudioBuffer<float> Session::renderOffline (double startSec, double endSec, const std::function<bool (double)>& progress)
@@ -522,6 +563,7 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
     for (auto* x : root->getChildWithTagNameIterator ("TRACK"))
     {
         Track t;
+        t.uid = nextTrackUid();
         t.name = x->getStringAttribute ("name");
         t.volumeDb = (float) x->getDoubleAttribute ("vol");
         t.pan = (float) x->getDoubleAttribute ("pan");
@@ -561,10 +603,13 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
         s.tracks.push_back (t);
     }
     if (s.tracks.empty())
-        s.tracks.push_back ({ "Pista 1" });
-
-    for (auto& p : inserts)
-        p.reset();
+    {
+        Track t;
+        t.uid = nextTrackUid();
+        t.name = "Pista 1";
+        s.tracks.push_back (t);
+    }
+    clearInsertProcessors();
     setStateInternal (s);
     undo.clearUndoHistory();
     projectFile = f;

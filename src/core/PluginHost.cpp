@@ -1,0 +1,557 @@
+#include "core/PluginHost.h"
+#include "ui/Theme.h"
+
+namespace syntri
+{
+using namespace juce;
+
+// ============================================================================
+// PluginHost
+// ============================================================================
+PluginHost::PluginHost (PropertiesFile& s) : settings (s)
+{
+   #if JUCE_PLUGINHOST_VST3
+    formats.addFormat (std::make_unique<VST3PluginFormat>());
+   #endif
+   #if JUCE_PLUGINHOST_VST
+    formats.addFormat (std::make_unique<VSTPluginFormat>());
+   #endif
+    deadMansPedal = s.getFile().getSiblingFile ("PluginsQueFallaron.txt");
+    if (auto xml = settings.getXmlValue ("knownPlugins"))
+        known.recreateFromXml (*xml);
+    midi.reset (44100.0);
+}
+
+PluginHost::~PluginHost()
+{
+    saveList();
+}
+
+void PluginHost::saveList()
+{
+    if (auto xml = known.createXml())
+        settings.setValue ("knownPlugins", xml.get());
+    settings.saveIfNeeded();
+}
+
+StringArray PluginHost::getFormatNames() const
+{
+    StringArray s;
+    for (auto* f : formats.getFormats())
+        s.add (f->getName());
+    return s;
+}
+
+std::unique_ptr<AudioPluginInstance> PluginHost::create (const PluginDescription& d, double sr, int block, String& error)
+{
+    return formats.createPluginInstance (d, sr, block, error);
+}
+
+void PluginHost::showScanner (Component* centreAround)
+{
+    struct ScannerWindow : public Component
+    {
+        ScannerWindow (PluginHost& h)
+            : host (h), list (h.formats, h.known, h.deadMansPedal, &h.settings, true)
+        {
+            addAndMakeVisible (list);
+            addAndMakeVisible (info);
+            info.setText ("Usa \"Opciones...\" para elegir las carpetas y escanear plugins "
+                          + host.getFormatNames().joinIntoString (" / ") + ". Por defecto se buscan en las carpetas estandar de Windows "
+                          "(C:\\Program Files\\Common Files\\VST3). Los plugins que cuelguen el escaneo se omiten la proxima vez.",
+                          dontSendNotification);
+            info.setFont (theme::uiFont (12.0f));
+            info.setJustificationType (Justification::topLeft);
+            setSize (760, 520);
+        }
+        ~ScannerWindow() override { host.saveList(); }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (8);
+            info.setBounds (r.removeFromTop (40));
+            list.setBounds (r);
+        }
+        PluginHost& host;
+        PluginListComponent list;
+        Label info;
+    };
+
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (new ScannerWindow (*this));
+    o.dialogTitle = "Gestor de plugins (" + getFormatNames().joinIntoString (" / ") + ")";
+    o.dialogBackgroundColour = theme::background;
+    o.componentToCentreAround = centreAround;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
+}
+
+void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> onChosen)
+{
+    auto types = known.getTypes();
+    if (types.isEmpty())
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plugins",
+                                          "No hay plugins conocidos todavia. Abre Opciones > Gestor de plugins y escanea tus carpetas VST3.");
+        return;
+    }
+    std::sort (types.begin(), types.end(), [] (auto& a, auto& b) {
+        return a.manufacturerName.compareIgnoreCase (b.manufacturerName) < 0
+               || (a.manufacturerName.equalsIgnoreCase (b.manufacturerName) && a.name.compareIgnoreCase (b.name) < 0);
+    });
+    PopupMenu fx, inst;
+    std::map<String, PopupMenu> fxBy, instBy;
+    for (auto& t : types)
+    {
+        auto& m = t.isInstrument ? instBy[t.manufacturerName] : fxBy[t.manufacturerName];
+        m.addItem (t.name + "  (" + t.pluginFormatName + ")", [onChosen, t] { onChosen (t); });
+    }
+    for (auto& [man, m] : fxBy) fx.addSubMenu (man.isNotEmpty() ? man : String ("(desconocido)"), m);
+    for (auto& [man, m] : instBy) inst.addSubMenu (man.isNotEmpty() ? man : String ("(desconocido)"), m);
+    PopupMenu root;
+    root.addSubMenu ("Efectos", fx, ! fxBy.empty());
+    root.addSubMenu ("Instrumentos", inst, ! instBy.empty());
+    root.showMenuAsync ({});
+}
+
+// ============================================================================
+// PluginRack
+// ============================================================================
+namespace
+{
+    class PluginWindow : public DocumentWindow
+    {
+    public:
+        PluginWindow (AudioPluginInstance& p, const String& title)
+            : DocumentWindow (title, theme::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+        {
+            setUsingNativeTitleBar (true);
+            AudioProcessorEditor* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+            if (ed == nullptr)
+                ed = new GenericAudioProcessorEditor (p);
+            setContentOwned (ed, true);
+            setResizable (ed->isResizable(), false);
+            centreWithSize (getWidth(), getHeight());
+            setVisible (true);
+            setAlwaysOnTop (true);
+        }
+        void closeButtonPressed() override { setVisible (false); }
+    };
+}
+
+PluginRack::PluginRack (PluginHost& h, String n) : host (h), name (std::move (n)) {}
+
+PluginRack::~PluginRack()
+{
+    if (host.midiTarget.load() == this)
+        host.midiTarget = nullptr;
+    closeEditors();
+    const ScopedLock sl (lock);
+    slots.clear();
+}
+
+int PluginRack::size() const { const ScopedLock sl (lock); return (int) slots.size(); }
+String PluginRack::getSlotName (int i) const { const ScopedLock sl (lock); return isPositiveAndBelow (i, (int) slots.size()) ? slots[(size_t) i]->plugin->getName() : String(); }
+bool PluginRack::isBypassed (int i) const { const ScopedLock sl (lock); return isPositiveAndBelow (i, (int) slots.size()) && slots[(size_t) i]->bypass; }
+bool PluginRack::isInstrument (int i) const { const ScopedLock sl (lock); return isPositiveAndBelow (i, (int) slots.size()) && slots[(size_t) i]->desc.isInstrument; }
+
+void PluginRack::updateActive()
+{
+    int n = 0;
+    for (auto& s : slots)
+        if (! s->bypass)
+            ++n;
+    numActive = n;
+}
+
+void PluginRack::configureBuses (AudioPluginInstance& p)
+{
+    // Preferencia: estereo de entrada/salida (o solo salida estereo para instrumentos)
+    auto layout = p.getBusesLayout();
+    if (layout.inputBuses.size() > 0)
+        layout.inputBuses.getReference (0) = AudioChannelSet::stereo();
+    if (layout.outputBuses.size() > 0)
+        layout.outputBuses.getReference (0) = AudioChannelSet::stereo();
+    if (p.checkBusesLayoutSupported (layout))
+        p.setBusesLayout (layout);
+}
+
+bool PluginRack::add (const PluginDescription& d, String& error)
+{
+    auto p = host.create (d, sampleRate, blockSize, error);
+    if (p == nullptr)
+        return false;
+    configureBuses (*p);
+    p->setRateAndBufferSizeDetails (sampleRate, blockSize);
+    p->prepareToPlay (sampleRate, blockSize);
+    auto slot = std::make_unique<Slot>();
+    slot->desc = d;
+    slot->plugin = std::move (p);
+    {
+        const ScopedLock sl (lock);
+        slots.push_back (std::move (slot));
+        updateActive();
+    }
+    sendChangeMessage();
+    return true;
+}
+
+void PluginRack::remove (int i)
+{
+    std::unique_ptr<Slot> old;
+    {
+        const ScopedLock sl (lock);
+        if (! isPositiveAndBelow (i, (int) slots.size()))
+            return;
+        old = std::move (slots[(size_t) i]);
+        slots.erase (slots.begin() + i);
+        updateActive();
+    }
+    old->window.reset();
+    old->plugin->releaseResources();
+    old.reset();
+    sendChangeMessage();
+}
+
+void PluginRack::move (int i, int delta)
+{
+    {
+        const ScopedLock sl (lock);
+        const int j = i + delta;
+        if (! isPositiveAndBelow (i, (int) slots.size()) || ! isPositiveAndBelow (j, (int) slots.size()))
+            return;
+        std::swap (slots[(size_t) i], slots[(size_t) j]);
+    }
+    sendChangeMessage();
+}
+
+void PluginRack::setBypassed (int i, bool b)
+{
+    {
+        const ScopedLock sl (lock);
+        if (! isPositiveAndBelow (i, (int) slots.size()))
+            return;
+        slots[(size_t) i]->bypass = b;
+        updateActive();
+    }
+    sendChangeMessage();
+}
+
+void PluginRack::showEditor (int i)
+{
+    Slot* s = nullptr;
+    {
+        const ScopedLock sl (lock);
+        if (isPositiveAndBelow (i, (int) slots.size()))
+            s = slots[(size_t) i].get();
+    }
+    if (s == nullptr)
+        return;
+    if (s->window == nullptr)
+        s->window = std::make_unique<PluginWindow> (*s->plugin, name + " - " + s->plugin->getName());
+    s->window->setVisible (true);
+    s->window->toFront (true);
+}
+
+void PluginRack::closeEditors()
+{
+    for (auto& s : slots)
+        s->window.reset();
+}
+
+void PluginRack::prepare (double sr, int bs)
+{
+    const ScopedLock sl (lock);
+    sampleRate = sr;
+    blockSize = jmax (64, bs);
+    work.setSize (8, blockSize);
+    midiBuf.ensureSize (2048);
+    for (auto& s : slots)
+    {
+        s->plugin->releaseResources();
+        s->plugin->setRateAndBufferSizeDetails (sampleRate, blockSize);
+        s->plugin->prepareToPlay (sampleRate, blockSize);
+    }
+}
+
+void PluginRack::processSlot (Slot& s, AudioBuffer<float>& io, int n, MidiBuffer& m)
+{
+    auto& p = *s.plugin;
+    const int ins = p.getTotalNumInputChannels();
+    const int outs = p.getTotalNumOutputChannels();
+    const int chans = jmax (2, ins, outs);
+    if (work.getNumChannels() < chans || work.getNumSamples() < n)
+        work.setSize (chans, jmax (n, blockSize), false, false, true);
+
+    AudioBuffer<float> buf (work.getArrayOfWritePointers(), chans, n);
+    buf.clear();
+    const bool instrument = ins == 0;
+    if (! instrument)
+    {
+        if (ins == 1)
+        {
+            buf.copyFrom (0, 0, io, 0, 0, n);
+            buf.addFrom (0, 0, io, 1, 0, n);
+            buf.applyGain (0, 0, n, 0.5f);
+        }
+        else
+            for (int ch = 0; ch < jmin (2, ins); ++ch)
+                buf.copyFrom (ch, 0, io, ch, 0, n);
+    }
+
+    p.processBlock (buf, m);
+
+    if (outs == 0)
+        return;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        const int src = jmin (ch, outs - 1);
+        if (instrument)
+            io.addFrom (ch, 0, buf, src, 0, n);
+        else
+            io.copyFrom (ch, 0, buf, src, 0, n);
+    }
+}
+
+void PluginRack::process (AudioBuffer<float>& io, int numSamples)
+{
+    const ScopedTryLock sl (lock);
+    if (! sl.isLocked() || io.getNumChannels() < 2)
+        return;
+
+    for (int pos = 0; pos < numSamples; pos += blockSize)
+    {
+        const int n = jmin (blockSize, numSamples - pos);
+        AudioBuffer<float> sub (io.getArrayOfWritePointers(), 2, pos, n);
+        midiBuf.clear();
+        if (host.midiTarget.load() == this)
+            host.midi.removeNextBlockOfMessages (midiBuf, n);
+        for (auto& s : slots)
+        {
+            if (s->bypass)
+                continue;
+            MidiBuffer m (midiBuf);
+            processSlot (*s, sub, n, m);
+        }
+    }
+}
+
+bool PluginRack::processOffline (AudioBuffer<float>& data, double sr, const std::function<bool (double)>& progress)
+{
+    const ScopedLock sl (lock);
+    const double liveRate = sampleRate;
+    const int liveBlock = blockSize;
+    const int block = 2048;
+
+    AudioBuffer<float> stereo (2, data.getNumSamples());
+    for (int ch = 0; ch < 2; ++ch)
+        stereo.copyFrom (ch, 0, data, jmin (ch, data.getNumChannels() - 1), 0, data.getNumSamples());
+
+    int done = 0;
+    const int activeCount = jmax (1, numActive.load());
+    for (auto& s : slots)
+    {
+        if (s->bypass)
+            continue;
+        auto& p = *s->plugin;
+        p.releaseResources();
+        p.setNonRealtime (true);
+        p.setRateAndBufferSizeDetails (sr, block);
+        p.prepareToPlay (sr, block);
+        const int latency = p.getLatencySamples();
+        const int total = stereo.getNumSamples() + latency;
+        AudioBuffer<float> out (2, total);
+        out.clear();
+        AudioBuffer<float> chunk (2, block);
+        sampleRate = sr;
+        blockSize = block;
+        for (int pos = 0; pos < total; pos += block)
+        {
+            const int n = jmin (block, total - pos);
+            chunk.clear();
+            const int avail = jlimit (0, n, stereo.getNumSamples() - pos);
+            for (int ch = 0; ch < 2; ++ch)
+                if (avail > 0)
+                    chunk.copyFrom (ch, 0, stereo, ch, pos, avail);
+            MidiBuffer m;
+            AudioBuffer<float> sub (chunk.getArrayOfWritePointers(), 2, n);
+            processSlot (*s, sub, n, m);
+            for (int ch = 0; ch < 2; ++ch)
+                out.copyFrom (ch, pos, chunk, ch, 0, n);
+            if (progress && (pos / block) % 32 == 0 && ! progress ((done + (double) pos / total) / activeCount))
+            {
+                p.setNonRealtime (false);
+                prepare (liveRate, liveBlock);
+                return false;
+            }
+        }
+        // compensar la latencia del plugin
+        for (int ch = 0; ch < 2; ++ch)
+            stereo.copyFrom (ch, 0, out, ch, latency, stereo.getNumSamples());
+        p.setNonRealtime (false);
+        ++done;
+    }
+
+    data = adaptChannels (stereo, data.getNumChannels());
+    prepare (liveRate, liveBlock); // CriticalSection es reentrante
+    return true;
+}
+
+String PluginRack::toString() const
+{
+    const ScopedLock sl (lock);
+    XmlElement root ("RACK");
+    for (auto& s : slots)
+    {
+        auto* x = root.createNewChildElement ("SLOT");
+        x->setAttribute ("bypass", s->bypass);
+        x->addChildElement (s->desc.createXml().release());
+        MemoryBlock state;
+        s->plugin->getStateInformation (state);
+        x->setAttribute ("state", state.toBase64Encoding());
+    }
+    return slots.empty() ? String() : root.toString (XmlElement::TextFormat().singleLine().withoutHeader());
+}
+
+void PluginRack::fromString (const String& text, StringArray& errors)
+{
+    auto root = parseXML (text);
+    if (root == nullptr)
+        return;
+    for (auto* x : root->getChildWithTagNameIterator ("SLOT"))
+    {
+        PluginDescription d;
+        if (auto* dx = x->getChildByName ("PLUGIN"); dx == nullptr || ! d.loadFromXml (*dx))
+            continue;
+        String err;
+        if (! add (d, err))
+        {
+            errors.add (d.name + ": " + err);
+            continue;
+        }
+        MemoryBlock state;
+        if (state.fromBase64Encoding (x->getStringAttribute ("state")))
+        {
+            const ScopedLock sl (lock);
+            slots.back()->plugin->setStateInformation (state.getData(), (int) state.getSize());
+        }
+        setBypassed (size() - 1, x->getBoolAttribute ("bypass"));
+    }
+}
+
+// ============================================================================
+// PluginRackComponent
+// ============================================================================
+PluginRackComponent::PluginRackComponent (PluginRack& r, PluginHost& h) : rack (r), host (h)
+{
+    addAndMakeVisible (addBtn);
+    addAndMakeVisible (scanBtn);
+    addChildComponent (applyBtn);
+    addChildComponent (monitorBtn);
+    addBtn.onClick = [this] {
+        host.showPluginMenu ([this] (const PluginDescription& d) {
+            String err;
+            MouseCursor::showWaitCursor();
+            const bool ok = rack.add (d, err);
+            MouseCursor::hideWaitCursor();
+            if (! ok)
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Plugin", "No se pudo cargar " + d.name + ":\n" + err, {}, this);
+            else
+                rack.showEditor (rack.size() - 1);
+        });
+    };
+    scanBtn.onClick = [this] { host.showScanner (this); };
+    applyBtn.onClick = [this] { if (onApplyToSelection) onApplyToSelection(); };
+    monitorBtn.onClick = [this] { if (onMonitorChanged) onMonitorChanged (monitorBtn.getToggleState()); };
+    rack.addChangeListener (this);
+    rebuild();
+    setSize (560, 360);
+}
+
+PluginRackComponent::~PluginRackComponent() { rack.removeChangeListener (this); }
+
+void PluginRackComponent::setMonitorState (bool on)
+{
+    monitorBtn.setToggleState (on, dontSendNotification);
+}
+
+void PluginRackComponent::changeListenerCallback (ChangeBroadcaster*)
+{
+    rebuild();
+    if (onRackChanged)
+        onRackChanged();
+}
+
+void PluginRackComponent::rebuild()
+{
+    applyBtn.setVisible (onApplyToSelection != nullptr);
+    monitorBtn.setVisible (onMonitorChanged != nullptr);
+    rows.clear();
+    for (int i = 0; i < rack.size(); ++i)
+    {
+        Row r;
+        r.enabled = std::make_unique<ToggleButton>();
+        r.enabled->setToggleState (! rack.isBypassed (i), dontSendNotification);
+        r.enabled->setTooltip ("Activar / bypass");
+        r.enabled->onClick = [this, i, b = r.enabled.get()] { rack.setBypassed (i, ! b->getToggleState()); };
+        r.name = std::make_unique<Label> (String(), String (i + 1) + ". " + rack.getSlotName (i) + (rack.isInstrument (i) ? "  [instrumento]" : ""));
+        r.name->setFont (theme::uiFont (13.0f, true));
+        r.edit = std::make_unique<TextButton> ("Editar");
+        r.edit->onClick = [this, i] { rack.showEditor (i); };
+        r.up = std::make_unique<TextButton> ("Subir");
+        r.up->onClick = [this, i] { rack.move (i, -1); };
+        r.down = std::make_unique<TextButton> ("Bajar");
+        r.down->onClick = [this, i] { rack.move (i, 1); };
+        r.del = std::make_unique<TextButton> ("Quitar");
+        r.del->onClick = [this, i] { rack.remove (i); };
+        for (Component* c : { (Component*) r.enabled.get(), (Component*) r.name.get(), (Component*) r.edit.get(),
+                              (Component*) r.up.get(), (Component*) r.down.get(), (Component*) r.del.get() })
+            addAndMakeVisible (c);
+        rows.push_back (std::move (r));
+    }
+    resized();
+    repaint();
+}
+
+void PluginRackComponent::paint (Graphics& g)
+{
+    g.fillAll (theme::background);
+    auto r = getLocalBounds().reduced (8).withTrimmedTop (40).withTrimmedBottom (36);
+    g.setColour (theme::lcdBg);
+    g.fillRect (r);
+    theme::drawBevel (g, r, true);
+    if (rows.empty())
+    {
+        g.setColour (theme::textDim);
+        g.setFont (theme::uiFont (13.0f));
+        g.drawText ("Rack vacio. Pulsa \"Agregar plugin...\" (efectos o instrumentos VST3).", r, Justification::centred);
+    }
+}
+
+void PluginRackComponent::resized()
+{
+    applyBtn.setVisible (onApplyToSelection != nullptr);
+    monitorBtn.setVisible (onMonitorChanged != nullptr);
+    auto r = getLocalBounds().reduced (8);
+    auto top = r.removeFromTop (30);
+    addBtn.setBounds (top.removeFromLeft (150));
+    top.removeFromLeft (6);
+    scanBtn.setBounds (top.removeFromLeft (150));
+    auto bottom = r.removeFromBottom (28);
+    applyBtn.setBounds (bottom.removeFromRight (180));
+    monitorBtn.setBounds (bottom.removeFromLeft (240));
+    r.removeFromTop (10);
+    r.removeFromBottom (8);
+    r = r.reduced (6);
+    for (auto& row : rows)
+    {
+        auto line = r.removeFromTop (28).reduced (0, 2);
+        row.enabled->setBounds (line.removeFromLeft (26));
+        row.del->setBounds (line.removeFromRight (64));
+        row.down->setBounds (line.removeFromRight (56));
+        row.up->setBounds (line.removeFromRight (56));
+        row.edit->setBounds (line.removeFromRight (64));
+        row.name->setBounds (line);
+    }
+}
+}

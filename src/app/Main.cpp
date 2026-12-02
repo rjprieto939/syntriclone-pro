@@ -1,5 +1,6 @@
 #include "app/MainComponent.h"
 #include "ui/ClassicLookAndFeel.h"
+#include "app/Translations.h"
 
 namespace syntri
 {
@@ -39,13 +40,14 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
+        installSpanishTranslations();
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
         commandManager = std::make_unique<juce::ApplicationCommandManager>();
         mainWindow = std::make_unique<MainWindow> ("SyntriClone Pro", *commandManager);
 
         auto arg = commandLine.unquoted().trim();
         if (arg.isNotEmpty() && juce::File::isAbsolutePath (arg) && juce::File (arg).existsAsFile())
-            mainWindow->content->openFile (juce::File (arg));
+            mainWindow->content->openAny (juce::File (arg));
     }
 
     void shutdown() override
@@ -53,6 +55,7 @@ public:
         mainWindow = nullptr;
         commandManager = nullptr;
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        juce::LocalisedStrings::setCurrentMappings (nullptr);
     }
 
     void systemRequestedQuit() override

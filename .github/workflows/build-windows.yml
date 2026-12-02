@@ -3,16 +3,17 @@ name: Build Windows
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,17 +24,37 @@ jobs:
           path: build/_deps/juce-src
           key: juce-8.0.17-security-${{ runner.os }}
 
+      # ASIO es opcional: su SDK se distribuye con licencia GPLv3/propietaria.
+      # Para activarlo crea la variable de repositorio ENABLE_ASIO = true
+      # (Settings > Secrets and variables > Actions > Variables).
+      - name: Descargar ASIO SDK (opcional)
+        if: ${{ vars.ENABLE_ASIO == 'true' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path deps | Out-Null
+          Invoke-WebRequest -Uri "https://www.steinberg.net/asiosdk" -OutFile deps/asiosdk.zip -MaximumRedirection 5
+          Expand-Archive deps/asiosdk.zip -DestinationPath deps/asio -Force
+          $h = Get-ChildItem deps/asio -Recurse -Filter iasiodrv.h | Select-Object -First 1
+          if ($h) { "ASIO_DIR=$($h.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append; "ASIO SDK: $($h.FullName)" }
+
       - name: Configurar CMake (Visual Studio x64)
         shell: pwsh
-        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+        run: |
+          $asio = if ($env:ASIO_DIR) { "-DSYNTRI_ASIO_SDK_DIR=$env:ASIO_DIR" } else { "" }
+          cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release $asio
 
       - name: Compilar Release
         shell: pwsh
         run: cmake --build build --config Release --parallel
 
-      - name: Pruebas del DSP
+      - name: Pruebas del DSP y de la mezcla multipista
         shell: pwsh
         run: '& "build/SyntriDspTests_artefacts/Release/SyntriDspTests.exe"'
+
+      - name: Prueba del host VST3 (escanear, cargar, procesar, restaurar)
+        shell: pwsh
+        run: '& "build/SyntriHostTests_artefacts/Release/SyntriHostTests.exe" "build/SyntriTestGain_artefacts/Release/VST3/SyntriTestGain.vst3"'
 
       - name: Reunir binarios
         shell: pwsh
@@ -42,9 +63,42 @@ jobs:
           Copy-Item "build/SyntriClonePro_artefacts/Release/SyntriClone Pro.exe" dist/
           Get-ChildItem dist
 
-      - name: Subir artefacto (exe)
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path CMakeLists.txt -Pattern 'project\(SyntriClonePro VERSION ([0-9.]+)' | Select-Object -First 1
+          "version=$($m.Matches[0].Groups[1].Value)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Instalar Inno Setup (si falta)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+
+      - name: Crear instalador offline (Setup.exe)
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.ver.outputs.version }}" installer\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem installer\Output
+
+      - name: Subir artefacto (exe portable)
         uses: actions/upload-artifact@v4
         with:
-          name: SyntriClonePro-windows-x64
+          name: SyntriClonePro-portable-x64
           path: dist/
           if-no-files-found: error
+
+      - name: Subir artefacto (instalador)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SyntriClonePro-Setup-x64
+          path: installer/Output/*.exe
+          if-no-files-found: error
+
+      - name: Publicar release (solo con etiqueta v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: installer/Output/*.exe
