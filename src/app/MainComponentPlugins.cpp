@@ -16,6 +16,8 @@ void MainComponent::initPlugins()
     for (auto& d : MidiInput::getAvailableDevices())
         dm.setMidiInputDeviceEnabled (d.identifier, true);
     dm.addMidiInputDeviceCallback ({}, &pluginHost->midi);
+    dm.addMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
+    sequencer.setControllerMap (seq::ControllerMap::fromString (props->getUserSettings()->getValue ("controllerMap", seq::ControllerMap::mpkMini().toString())));
     devicePrepared();
     updateMidiTarget();
 }
@@ -26,6 +28,7 @@ void MainComponent::shutdownPlugins()
         return;
     engine.outputInsert = nullptr;
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHost->midi);
+    engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
     pluginHost->midiTarget = nullptr;
     session.clearInsertProcessors();
     trackRacks.clear();
@@ -46,6 +49,7 @@ void MainComponent::devicePrepared()
     if (pluginHost == nullptr)
         return;
     pluginHost->midi.reset (rate);
+    sequencer.prepare (rate, block);
     waveRack->prepare (rate, block);
     session.prepareInserts (session.getSampleRate(), block);
 }

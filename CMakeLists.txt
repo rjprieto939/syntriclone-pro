@@ -115,6 +115,14 @@ if(SYNTRI_BUILD_TESTS)
 endif()
 
 if(SYNTRI_BUILD_TESTS)
+    juce_add_console_app(SyntriSeqTests PRODUCT_NAME "SyntriSeqTests")
+    juce_generate_juce_header(SyntriSeqTests)
+    file(GLOB SYNTRI_SEQ_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/seq/*.cpp")
+    target_sources(SyntriSeqTests PRIVATE tests/SeqTests.cpp ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
+    target_include_directories(SyntriSeqTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(SyntriSeqTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(SyntriSeqTests PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
+
     # Plugin VST3 de prueba + prueba de extremo a extremo del host
     juce_add_plugin(SyntriTestGain
         PRODUCT_NAME "SyntriTestGain"

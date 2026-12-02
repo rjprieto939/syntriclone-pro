@@ -8,6 +8,7 @@
 #include "core/Session.h"
 #include "core/PluginHost.h"
 #include "core/LivePreview.h"
+#include "seq/Sequencer.h"
 
 namespace syntri
 {
@@ -149,6 +150,9 @@ namespace syntri
         void finishMultiRecording (const juce::Array<juce::File>&);
         bool writeAudioFile (const juce::File&, const juce::AudioBuffer<float>&, double sampleRate, int formatIndex, juce::String& error);
         juce::File findLame();
+
+        // ---- Secuenciador estilo MPC (Hito 7+)
+        seq::SequencerEngine sequencer;
 
         // ---- Plugins VST3/VST2 (MainComponentPlugins.cpp)
         std::unique_ptr<PluginHost> pluginHost;

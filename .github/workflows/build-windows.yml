@@ -52,6 +52,10 @@ jobs:
         shell: pwsh
         run: '& "build/SyntriDspTests_artefacts/Release/SyntriDspTests.exe"'
 
+      - name: Pruebas del secuenciador (96 PPQ, swing, note repeat, motores 60/3000)
+        shell: pwsh
+        run: '& "build/SyntriSeqTests_artefacts/Release/SyntriSeqTests.exe"'
+
       - name: Prueba del host VST3 (escanear, cargar, procesar, restaurar)
         shell: pwsh
         run: '& "build/SyntriHostTests_artefacts/Release/SyntriHostTests.exe" "build/SyntriTestGain_artefacts/Release/VST3/SyntriTestGain.vst3"'

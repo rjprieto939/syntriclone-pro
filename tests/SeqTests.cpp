@@ -1,0 +1,257 @@
+// Pruebas del secuenciador: reloj de 96 PPQ, Timing Correct, swing, note repeat, grabacion y motores.
+#include <JuceHeader.h>
+#include "seq/Sequencer.h"
+
+using namespace juce;
+using namespace syntri::seq;
+
+namespace
+{
+    int failures = 0;
+    void check (bool ok, const String& what)
+    {
+        std::cout << (ok ? "[ OK ] " : "[FAIL] ") << what << std::endl;
+        if (! ok) ++failures;
+    }
+
+    /** Instrumento de prueba: registra la muestra exacta de cada nota. */
+    struct Probe : public Instrument
+    {
+        int64 elapsed = 0;
+        std::vector<std::pair<int64, int>> onsets;
+        String getTypeName() const override { return "probe"; }
+        void prepare (double, int) override {}
+        void noteOn (int note, int, int) override { onsets.push_back ({ elapsed, note }); }
+        void noteOff (int) override {}
+        void allNotesOff() override {}
+        void render (AudioBuffer<float>&, int, int n) override { elapsed += n; }
+    };
+}
+
+int main()
+{
+    const double sr = 44100.0;
+
+    // ---- Swing (Roger Linn): la primera 1/16 del par dura swing% de una corchea (48 ticks)
+    {
+        TimingCorrect tc;
+        tc.division = Division::q16;
+        const int expected[][2] = { { 50, 0 }, { 54, 2 }, { 58, 4 }, { 62, 6 }, { 66, 8 }, { 71, 10 }, { 75, 12 } };
+        bool ok = true;
+        String got;
+        for (auto& e : expected) { tc.swing = e[0]; ok = ok && tc.swingOffsetTicks() == e[1]; got << e[0] << "%=" << tc.swingOffsetTicks() << " "; }
+        check (ok, "Swing 1/16 en ticks: " + got);
+        tc.division = Division::q8;
+        tc.swing = 66;
+        check (tc.swingOffsetTicks() == 15, "Swing 1/8 al 66 % = 15 ticks (" + String (tc.swingOffsetTicks()) + ")");
+        tc.division = Division::q16t;
+        check (tc.swingOffsetTicks() == 0, "Sin swing en tresillos (como la MPC)");
+    }
+
+    // ---- Timing Correct
+    {
+        TimingCorrect tc;
+        tc.division = Division::q16;
+        check (tc.apply (13) == 24 && tc.apply (11) == 0 && tc.apply (370) == 360, "Cuantizacion 1/16 a la rejilla mas cercana");
+        tc.swing = 66;
+        check (tc.apply (30) == 32 && tc.apply (50) == 48, "Cuantizacion 1/16 con swing 66 % (nota par +8)");
+        tc.swing = 50;
+        tc.division = Division::q16t;
+        check (tc.apply (10) == 16 && tc.apply (7) == 0, "Cuantizacion 1/16(3) = 16 ticks");
+        tc.division = Division::q8t;
+        check (tc.apply (20) == 32, "Cuantizacion 1/8(3) = 32 ticks");
+        tc.division = Division::q32t;
+        check (tc.apply (5) == 8, "Cuantizacion 1/32(3) = 8 ticks");
+        tc.division = Division::q16;
+        tc.strength = 50;
+        check (tc.apply (10) == 5, "Fuerza 50 % mueve la nota la mitad");
+        tc.strength = 100;
+        tc.shiftTicks = 3;
+        check (tc.apply (25) == 27, "Desplazamiento +3 ticks");
+        check (divisionTicks (Division::q32) == 12 && divisionTicks (Division::q64) == 6 && divisionTicks (Division::q4) == 96, "Divisiones a 96 PPQ");
+        check (formatBBT (0) == "001:01:00" && formatBBT (384 + 96 + 5) == "002:02:05", "Pantalla BAR:BEAT:TICK");
+    }
+
+    // ---- Reloj exacto a la muestra
+    {
+        Clock c;
+        c.setSampleRate (sr);
+        c.setTempo (90.0);
+        check (std::abs (c.samplesPerTick() - 306.25) < 1e-12, "90 BPM a 44,1 kHz = 306,25 muestras por tick");
+        check (c.sampleOfTick (384000) == 117600000, "Tick 384000 (1000 compases) cae en la muestra exacta (sin deriva)");
+    }
+
+    // ---- Reproduccion: cada nota en su muestra exacta, bloques irregulares, 20 vueltas de bucle
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        auto& s = eng.currentSequence();
+        s.bars = 2;
+        s.bpm = 93.0;
+        s.tracks[0].program = ch;
+        for (int i = 0; i < 32; ++i)
+        {
+            Note n; n.tick = i * 24 + ((i & 1) ? 8 : 0); n.note = 60; n.id = eng.nextNoteId();
+            s.tracks[0].notes.push_back (n);
+        }
+        eng.setTempo (93.0);
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> buf (2, 4096);
+        Random r (7);
+        const double spt = sr * 60.0 / (93.0 * 96.0);
+        int64 total = 0;
+        while (total < (int64) (spt * 768 * 20))
+        {
+            const int n = 64 + r.nextInt (900);
+            eng.renderBlock (buf, n, total);
+            total += n;
+        }
+        bool exact = ! pr->onsets.empty();
+        int64 worst = 0;
+        size_t i = 0;
+        for (auto& [smp, note] : pr->onsets)
+        {
+            const int64 loop = (int64) (i / 32), k = (int64) (i % 32);
+            const int64 tick = loop * 768 + k * 24 + ((k & 1) ? 8 : 0);
+            const int64 expected = (int64) std::floor (tick * spt + 0.5);
+            worst = std::max (worst, std::abs (smp - expected));
+            exact = exact && smp == expected;
+            ++i;
+        }
+        check (exact && pr->onsets.size() >= 32 * 19, "Reproduccion exacta a la muestra en " + String ((int) pr->onsets.size()) + " notas (error max " + String (worst) + " muestras)");
+        eng.stop();
+    }
+
+    // ---- Note Repeat 1/16 con swing 58 %: golpes en la rejilla exacta mientras se mantiene el pad
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        eng.padChannel = eng.addInstrument (std::move (probe));
+        eng.setTempo (120.0);
+        eng.timingCorrect.division = Division::q16;
+        eng.timingCorrect.swing = 58;
+        eng.repeatFollowsTC = true;
+        eng.noteRepeat = true;
+        eng.countInBars = 0;
+        eng.start (0, false);
+        AudioBuffer<float> buf (2, 512);
+        eng.padInput (0, 110);
+        const double spt = sr * 60.0 / (120.0 * 96.0);
+        for (int b = 0; b < (int) (spt * 384 / 256); ++b)
+            eng.renderBlock (buf, 256, 0);
+        bool ok = pr->onsets.size() >= 15;
+        for (size_t k = 0; k < pr->onsets.size() && k < 16; ++k)
+        {
+            const int64 tick = (int64) k * 24 + ((k & 1) ? 4 : 0);
+            ok = ok && pr->onsets[k].first == (int64) std::floor (tick * spt + 0.5);
+        }
+        check (ok, "Note Repeat 1/16 swing 58 %: " + String ((int) pr->onsets.size()) + " golpes exactos en un compas");
+        eng.stop();
+    }
+
+    // ---- Grabacion con Timing Correct en la entrada
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.countInBars = 0;
+        eng.timingCorrect.division = Division::q16;
+        eng.timingCorrect.swing = 50;
+        eng.setTempo (90.0);
+        eng.start (0, true);
+        AudioBuffer<float> buf (2, 512);
+        const double spt = sr * 60.0 / (90.0 * 96.0);
+        // avanzar hasta el tick 29 y golpear el pad (debe quedar en el tick 24)
+        int64 rendered = 0;
+        while (rendered < (int64) (spt * 29)) { eng.renderBlock (buf, 64, rendered); rendered += 64; }
+        eng.padInput (5, 90);
+        eng.renderBlock (buf, 64, rendered);
+        rendered += 64;
+        while (rendered < (int64) (spt * 60)) { eng.renderBlock (buf, 64, rendered); rendered += 64; }
+        eng.padInput (5, 0);
+        eng.renderBlock (buf, 64, rendered);
+        eng.stop();
+        const auto& notes = eng.currentSequence().tracks[0].notes;
+        check (notes.size() == 1 && notes[0].tick == 24 && notes[0].note == 41 && notes[0].velocity == 90,
+               "Grabacion: golpe en el tick ~29 cuantizado a 1/16 -> tick " + String (notes.empty() ? -1 : (int) notes[0].tick));
+        check (! notes.empty() && notes[0].length >= 30 && notes[0].length <= 40, "Grabacion: duracion de la nota segun la pulsacion");
+
+        String err;
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-seq-test.mid");
+        check (eng.exportMidi (f, err), "Exportar .mid " + err);
+        FileInputStream in (f);
+        MidiFile mf;
+        check (mf.readFrom (in) && mf.getTimeFormat() == 96, "MIDI exportado a 96 PPQ");
+        f.deleteFile();
+    }
+
+    // ---- Motores 60 / 3000
+    {
+        AudioBuffer<float> sine (1, 44100);
+        for (int i = 0; i < 44100; ++i) sine.setSample (0, i, 0.9f * (float) std::sin (MathConstants<double>::twoPi * 440.0 * i / 44100.0));
+        auto s60 = getSpec (EngineModel::model60);
+        auto c60 = convertForEngine (sine, 44100.0, s60);
+        std::set<float> lv;
+        for (int i = 0; i < c60.getNumSamples(); ++i) lv.insert (c60.getSample (0, i));
+        check (c60.getNumSamples() == 40000, "Modelo 60: remuestreo a 40 kHz (" + String (c60.getNumSamples()) + " muestras/s)");
+        check (lv.size() <= 4096, "Modelo 60: como maximo 4096 niveles (12 bits): " + String ((int) lv.size()));
+        auto s60l = getSpec (EngineModel::model60, true);
+        check (std::abs (quantizeSample (0.3001f, s60l) - std::round (0.3001f * 2048.0f) / 2048.0f) < 1e-7f, "Modelo 60 lineal: paso de 1/2048");
+        check (std::abs (quantizeSample (0.001f, s60) - 0.001f) < std::abs (quantizeSample (0.001f, s60l) - 0.001f) + 1e-9f,
+               "Modelo 60 no lineal: mas resolucion en niveles bajos que el lineal");
+        auto s3k = getSpec (EngineModel::model3000);
+        auto c3k = convertForEngine (sine, 44100.0, s3k);
+        check (c3k.getNumSamples() == 44100 && std::abs (c3k.getSample (0, 1000) * 32768.0f - std::round (c3k.getSample (0, 1000) * 32768.0f)) < 1e-3f,
+               "Modelo 3000: 44,1 kHz y 16 bits lineales");
+        check (s60.voices == 16 && s3k.voices == 32, "Polifonia 16 (60) y 32 (3000)");
+
+        // Filtro de 12 dB/oct del modelo 3000
+        auto gainAt = [&] (double f) {
+            VoiceFilter vf;
+            vf.setup (44100.0, 1000.0f, 0.0f);
+            float pk = 0;
+            for (int i = 0; i < 44100; ++i)
+            {
+                const float y = vf.process ((float) std::sin (MathConstants<double>::twoPi * f * i / 44100.0));
+                if (i > 22050) pk = jmax (pk, std::abs (y));
+            }
+            return Decibels::gainToDecibels (pk);
+        };
+        const float g4k = gainAt (4000.0), g8k = gainAt (8000.0);
+        check (std::abs ((g4k - g8k) - 12.0f) < 2.0f, "Filtro 3000: pendiente de 12 dB/octava (" + String (g4k - g8k, 1) + " dB entre 4 y 8 kHz)");
+
+        PadSampler ps;
+        ps.prepare (44100.0, 512);
+        ps.setEngine (s60);
+        ps.loadDefaultKit();
+        for (int p = 0; p < 16; ++p) ps.noteOn (36 + p, 100); // 16 pads ...
+        for (int p = 0; p < 4; ++p) ps.noteOn (36 + 6 + p, 100); // ... + 4 mas
+        AudioBuffer<float> out (2, 64);
+        out.clear();
+        ps.render (out, 0, 64);
+        check (ps.getActiveVoices() == 16, "Modelo 60: maximo 16 voces simultaneas (" + String (ps.getActiveVoices()) + ")");
+        check (out.getMagnitude (0, 0, 64) > 0.0f, "El kit por defecto suena");
+    }
+
+    // ---- Mapa MPK mini
+    {
+        auto m = ControllerMap::mpkMini();
+        auto e = m.map (MidiMessage::noteOn (10, 36, (uint8) 100), 0);
+        check (e.type == MappedEvent::pad && e.index == 0 && e.value == 100, "MPK mini: pad 1 (nota 36, canal 10) -> A01");
+        e = m.map (MidiMessage::noteOn (10, 44, (uint8) 80), 1);
+        check (e.type == MappedEvent::pad && e.index == 24, "MPK mini: banco B del controlador en el banco B del secuenciador -> B09");
+        e = m.map (MidiMessage::noteOn (1, 60, (uint8) 70), 0);
+        check (e.type == MappedEvent::key && e.index == 60, "MPK mini: teclado en el canal 1");
+        e = m.map (MidiMessage::controllerEvent (1, 74, 33), 0);
+        check (e.type == MappedEvent::knob && e.index == 4 && e.value == 33, "MPK mini: K5 = CC 74");
+        check (ControllerMap::fromString (m.toString()).toString() == m.toString(), "Mapa de controlador: guardar y cargar");
+    }
+
+    std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
+    return failures == 0 ? 0 : 1;
+}

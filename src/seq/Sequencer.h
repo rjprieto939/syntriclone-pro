@@ -1,0 +1,162 @@
+#pragma once
+#include "core/WaveDocument.h"
+#include "seq/Instruments.h"
+#include "seq/ControllerMap.h"
+
+namespace syntri::seq
+{
+    /** Motor del secuenciador estilo MPC a 96 PPQ, exacto a la muestra.
+        - Las notas se programan en la muestra exacta de su tick (sin acumulacion de error).
+        - Timing Correct en la entrada (al grabar) y posterior; swing MPC 50-75 %.
+        - Note Repeat sincronizado a la rejilla (momentaneo o enclavado).
+        - Grabacion/overdub en bucle con cuenta previa, metronomo y borrado en vivo.
+        - Entrada MIDI USB a traves de un mapa de controlador (preajuste Akai MPK mini). */
+    class SequencerEngine : public PlaybackSource, public juce::ChangeBroadcaster, private juce::Timer
+    {
+    public:
+        SequencerEngine();
+        ~SequencerEngine() override;
+
+        // ---- Configuracion (hilo de mensajes)
+        void prepare (double deviceRate, int maxBlock);
+        void setEngineModel (EngineModel, bool linear60 = false);
+        EngineSpec getEngineSpec() const { return spec; }
+        PadSampler& getDrumSampler() { return *drums; }
+        int addInstrument (std::unique_ptr<Instrument>);
+        Instrument* getInstrument (int index) const;
+        int getNumInstruments() const { return (int) channels.size(); }
+
+        // ---- Secuencias (hilo de mensajes; los cambios se publican con commit())
+        std::vector<Sequence>& edit() { return sequences; }
+        const std::vector<Sequence>& getSequences() const { return sequences; }
+        int getCurrentSequence() const { return current; }
+        void setCurrentSequence (int i);
+        Sequence& currentSequence() { return sequences[(size_t) current]; }
+        /** Publica los cambios hechos a las secuencias al hilo de audio. */
+        void commit();
+        int nextNoteId() { return ++noteCounter; }
+
+        // ---- Transporte
+        void start (juce::int64 fromTick, bool record);
+        void stop();
+        bool isPlaying() const { return playing.load(); }
+        bool isRecording() const { return recording.load(); }
+        bool isCountingIn() const { return countingIn.load(); }
+        juce::int64 getCurrentTick() const { return currentTick.load(); }
+        void setTempo (double bpm);
+        double getTempo() const { return requestedTempo.load(); }
+
+        // ---- Timing Correct / Note Repeat / grabacion
+        TimingCorrect timingCorrect;            // se lee en el hilo de audio (escrituras atomicas por campo)
+        std::atomic<int> repeatDivision { (int) Division::q16 };
+        std::atomic<bool> repeatFollowsTC { false };
+        std::atomic<bool> noteRepeat { false };   // activo mientras se mantiene (o enclavado)
+        std::atomic<bool> overdub { true };       // false = reemplazar lo grabado en el ciclo
+        std::atomic<bool> metronome { true };
+        std::atomic<int> countInBars { 1 };
+        std::atomic<bool> erase { false };        // mantener ERASE + pad borra ese pad al pasar
+        std::atomic<int> recordTrack { 0 };
+        std::atomic<int> selectedChannel { 0 };
+        std::atomic<int> padBank { 0 };           // A-D
+        enum class SixteenLevels { off = 0, velocity, tune };
+        std::atomic<int> sixteenLevels { 0 };
+        std::atomic<int> sixteenLevelsPad { 0 };
+        std::atomic<float> metronomeLevel { 0.5f };
+        std::atomic<float> masterLevel { 0.8f };
+        std::atomic<int> padChannel { 0 };       // canal que tocan los pads (0 = sampler de pads)
+
+        // ---- Entrada
+        void setControllerMap (const ControllerMap& m);
+        ControllerMap getControllerMap() const;
+        juce::MidiMessageCollector& getMidiCollector() { return midiIn; }
+        /** Pads en pantalla / raton (velocidad 0 = soltar). */
+        void padInput (int pad, int velocity);
+        /** Teclado en pantalla (velocidad 0 = soltar). */
+        void keyInput (int note, int velocity);
+        std::array<std::atomic<int>, 8> knobValues;
+        std::atomic<juce::uint32> knobChanges { 0 };
+        std::array<std::atomic<int>, 64> padActivity; // para iluminar pads (velocidad del ultimo golpe)
+        std::atomic<juce::uint32> midiActivity { 0 };
+
+        // ---- Utilidades
+        /** Aplica Timing Correct a las notas ya grabadas de una pista (todas si track < 0). */
+        void quantizeExisting (int track);
+        bool exportMidi (const juce::File&, juce::String& error) const;
+        /** Procesa la cola de grabacion (normalmente por temporizador). */
+        void mergeRecorded();
+
+        // PlaybackSource
+        double getSourceSampleRate() const override { return deviceRate; }
+        juce::int64 getSourceLength() const override { return (juce::int64) 1 << 40; }
+        void renderBlock (juce::AudioBuffer<float>& dest, int numSamples, juce::int64 startSample) override;
+        void renderIdle (juce::AudioBuffer<float>& dest, int numSamples) override;
+
+        // Mapa de pista -> programa para pruebas/UI
+        static juce::int64 barTicks (const Sequence& s) { return (juce::int64) s.beatsPerBar * PPQ; }
+
+    private:
+        struct NoteRef { int track, noteId, note, velocity, length, program, tune; };
+        struct PlayIndex
+        {
+            juce::int64 length = 384;
+            bool loop = true;
+            int beatsPerBar = 4;
+            std::vector<std::vector<NoteRef>> byTick;
+            std::vector<bool> trackAudible;
+        };
+        struct Event { int offset; int type; int channel; int note; int velocity; int tune; };
+        enum { evOn = 0, evOff = 1, evClick = 2 };
+        struct PendingOff { juce::int64 tick; int channel; int note; };
+        struct RecEvent { int type; int track; Note note; }; // 0 = agregar, 1 = borrar (note.id)
+        struct HeldNote { bool active = false; juce::int64 absTick = 0; juce::int64 pos = 0; int velocity = 0; int tune = 0; int note = 0; };
+
+        std::vector<Sequence> sequences;
+        int current = 0;
+        int noteCounter = 0;
+        std::vector<std::unique_ptr<Instrument>> channels;
+        PadSampler* drums = nullptr;
+        EngineSpec spec = getSpec (EngineModel::model60);
+        OutputStage outputStage;
+        double deviceRate = 44100.0;
+        int maxBlock = 4096;
+
+        std::shared_ptr<const PlayIndex> published, audioIndex;
+        juce::SpinLock publishLock;
+        mutable juce::SpinLock mapLock;
+        ControllerMap controllerMap = ControllerMap::mpkMini();
+        ControllerMap audioMap = ControllerMap::mpkMini();
+
+        Clock clock, idleClock;
+        std::atomic<bool> playing { false }, recording { false }, countingIn { false }, pendingStart { false }, stopRequested { false };
+        std::atomic<juce::int64> startTick { 0 }, currentTick { 0 };
+        std::atomic<double> requestedTempo { 90.0 };
+        double audioTempo = 90.0;
+
+        juce::MidiMessageCollector midiIn;
+        juce::MidiBuffer midiBlock;
+        juce::AbstractFifo uiFifo { 512 };
+        std::array<std::pair<int, int>, 512> uiEvents {}; // (codigo, velocidad): codigo >= 0 pad, < 0 tecla -(n+1)
+
+        juce::AbstractFifo recFifo { 4096 };
+        std::array<RecEvent, 4096> recEvents {};
+
+        std::vector<Event> events;
+        std::array<PendingOff, 512> offs {};
+        int numOffs = 0;
+        std::array<int, 64> heldPadVel {};
+        std::array<HeldNote, 192> heldNotes {}; // 64 pads + 128 teclas
+        juce::AudioBuffer<float> mix;
+
+        // Metronomo
+        float clickPhase = 0, clickEnv = 0, clickFreq = 1000;
+
+        void process (juce::AudioBuffer<float>& dest, int n, bool songRunning);
+        void gatherInput (int n, juce::int64 blockStartSample, bool songRunning);
+        void handleNote (bool isPad, int code, int velocity, int offset, juce::int64 blockStartSample, bool songRunning);
+        void pushRecord (const RecEvent&);
+        void scheduleOff (juce::int64 tick, int channel, int note);
+        int programForPads() const { return juce::jlimit (0, (int) channels.size() - 1, padChannel.load()); }
+        void timerCallback() override;
+        std::shared_ptr<const PlayIndex> buildIndex() const;
+    };
+}

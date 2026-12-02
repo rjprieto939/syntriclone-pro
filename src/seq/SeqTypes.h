@@ -1,0 +1,166 @@
+#pragma once
+#include <JuceHeader.h>
+
+/** Tipos del secuenciador estilo MPC: resolucion fija de 96 PPQ (pulsos por negra). */
+namespace syntri::seq
+{
+    constexpr int PPQ = 96;                 // 96 ticks por negra (MPC60 / MPC3000)
+    constexpr int ticksPerBar4_4 = PPQ * 4; // 384 ticks por compas de 4/4
+
+    /** Divisiones de Timing Correct / Note Repeat (en ticks a 96 PPQ). */
+    enum class Division { off = 0, q4, q8, q8t, q16, q16t, q32, q32t, q64 };
+
+    inline int divisionTicks (Division d)
+    {
+        switch (d)
+        {
+            case Division::q4:   return 96;
+            case Division::q8:   return 48;
+            case Division::q8t:  return 32;
+            case Division::q16:  return 24;
+            case Division::q16t: return 16;
+            case Division::q32:  return 12;
+            case Division::q32t: return 8;
+            case Division::q64:  return 6;
+            default:             return 1;
+        }
+    }
+
+    inline juce::String divisionName (Division d)
+    {
+        switch (d)
+        {
+            case Division::q4:   return "1/4";
+            case Division::q8:   return "1/8";
+            case Division::q8t:  return "1/8(3)";
+            case Division::q16:  return "1/16";
+            case Division::q16t: return "1/16(3)";
+            case Division::q32:  return "1/32";
+            case Division::q32t: return "1/32(3)";
+            case Division::q64:  return "1/64";
+            default:             return "OFF";
+        }
+    }
+
+    /** Timing Correct: cuantizacion + swing (50-75 %) + fuerza + desplazamiento. */
+    struct TimingCorrect
+    {
+        Division division = Division::q16;
+        int swing = 50;        // 50 = sin swing ... 75 = swing maximo (solo 1/8 y 1/16, como la MPC)
+        int strength = 100;    // 0-100 %
+        int shiftTicks = 0;    // desplazamiento fijo (+/-)
+
+        /** Ticks que se retrasan las notas pares de la rejilla (1/8 o 1/16). */
+        int swingOffsetTicks() const
+        {
+            if (division != Division::q8 && division != Division::q16)
+                return 0;
+            const int pair = divisionTicks (division) * 2; // duracion de 2 notas de la rejilla
+            // La primera nota del par dura swing% del par (definicion de Roger Linn)
+            return juce::roundToInt ((juce::jlimit (50, 75, swing) - 50) / 100.0 * pair);
+        }
+
+        /** Posicion corregida de un tick. */
+        juce::int64 apply (juce::int64 tick) const
+        {
+            if (division == Division::off)
+                return tick + shiftTicks;
+            const int g = divisionTicks (division);
+            juce::int64 slot = (tick + g / 2) / g;           // rejilla mas cercana (sin swing)
+            juce::int64 target = slot * g + ((slot & 1) ? swingOffsetTicks() : 0);
+            // Con swing, comprobar si la rejilla vecina (con swing) queda mas cerca
+            for (juce::int64 s : { slot - 1, slot + 1 })
+            {
+                if (s < 0) continue;
+                const juce::int64 alt = s * g + ((s & 1) ? swingOffsetTicks() : 0);
+                if (std::abs (alt - tick) < std::abs (target - tick))
+                    target = alt;
+            }
+            const juce::int64 moved = tick + (juce::int64) std::llround ((double) (target - tick) * strength / 100.0);
+            return std::max<juce::int64> (0, moved + shiftTicks);
+        }
+    };
+
+    struct Note
+    {
+        juce::int64 tick = 0;   // inicio en ticks (96 PPQ)
+        int length = 24;        // duracion en ticks
+        int note = 36;          // nota MIDI (pads: 36..99)
+        int velocity = 100;     // 1..127
+        int id = 0;
+    };
+
+    struct Track
+    {
+        juce::String name;
+        int program = 0;        // canal del Channel Rack que suena (sampler / sinte / VSTi)
+        bool mute = false, solo = false;
+        std::vector<Note> notes; // ordenadas por tick
+        void sort() { std::stable_sort (notes.begin(), notes.end(), [] (auto& a, auto& b) { return a.tick < b.tick; }); }
+    };
+
+    /** Secuencia (patron): como en la MPC, hasta 99 secuencias de hasta 64 pistas. */
+    struct Sequence
+    {
+        juce::String name { "Secuencia 01" };
+        int bars = 2;
+        int beatsPerBar = 4;    // compas x/4
+        double bpm = 90.0;
+        bool loop = true;
+        std::vector<Track> tracks;
+        juce::int64 lengthTicks() const { return (juce::int64) bars * beatsPerBar * PPQ; }
+    };
+
+    /** Formato BAR:BEAT:TICK de la pantalla de la MPC (001:01:00). */
+    inline juce::String formatBBT (juce::int64 tick, int beatsPerBar = 4)
+    {
+        const auto bar = tick / ((juce::int64) PPQ * beatsPerBar);
+        const auto beat = (tick / PPQ) % beatsPerBar;
+        const auto t = tick % PPQ;
+        return juce::String (bar + 1).paddedLeft ('0', 3) + ":" + juce::String (beat + 1).paddedLeft ('0', 2) + ":"
+               + juce::String (t).paddedLeft ('0', 2);
+    }
+
+    /** Reloj exacto a la muestra: la posicion de cada tick se calcula desde el origen (sin acumular error). */
+    class Clock
+    {
+    public:
+        void setSampleRate (double sr) { rate = sr; rebase(); }
+        void setTempo (double bpm) { rebase(); tempo = juce::jlimit (20.0, 300.0, bpm); }
+        double getTempo() const { return tempo; }
+        double samplesPerTick() const { return rate * 60.0 / (tempo * PPQ); }
+
+        /** Reinicia el reloj en un tick dado (al pulsar Play o al hacer bucle). */
+        void reset (juce::int64 tick) { originTick = tick; originSample = 0; sampleCounter = 0; }
+
+        /** Muestra (relativa al reset) en la que cae un tick. */
+        juce::int64 sampleOfTick (juce::int64 tick) const
+        {
+            return originSample + (juce::int64) std::floor ((double) (tick - originTick) * samplesPerTick() + 0.5);
+        }
+
+        /** Tick en curso en la muestra dada. */
+        juce::int64 tickAtSample (juce::int64 s) const
+        {
+            return originTick + (juce::int64) std::floor ((double) (s - originSample) / samplesPerTick());
+        }
+
+        juce::int64 now() const { return sampleCounter; }
+        void advance (int n) { sampleCounter += n; }
+
+    private:
+        double rate = 44100.0, tempo = 90.0;
+        juce::int64 originTick = 0, originSample = 0, sampleCounter = 0;
+
+        void rebase()
+        {
+            // Cambio de tempo: el nuevo origen es el tick actual (sin saltos ni deriva)
+            if (sampleCounter > 0)
+            {
+                const auto t = tickAtSample (sampleCounter);
+                originSample = sampleOfTick (t);
+                originTick = t;
+            }
+        }
+    };
+}

@@ -1,0 +1,593 @@
+#include "seq/Sequencer.h"
+
+namespace syntri::seq
+{
+using namespace juce;
+
+SequencerEngine::SequencerEngine()
+{
+    for (auto& k : knobValues) k = 64;
+    for (auto& p : padActivity) p = 0;
+    auto sampler = std::make_unique<PadSampler>();
+    drums = sampler.get();
+    channels.push_back (std::move (sampler));
+    drums->setEngine (spec);
+    drums->loadDefaultKit();
+
+    Sequence s;
+    Track t;
+    t.name = "Pista 01";
+    s.tracks.push_back (t);
+    sequences.push_back (s);
+    mix.setSize (2, 4096);
+    events.reserve (1024);
+    midiIn.reset (44100.0);
+    commit();
+    startTimerHz (30);
+}
+
+SequencerEngine::~SequencerEngine()
+{
+    stopTimer();
+}
+
+void SequencerEngine::prepare (double rate, int block)
+{
+    deviceRate = rate;
+    maxBlock = jmax (block, 64);
+    mix.setSize (2, jmax (4096, maxBlock));
+    clock.setSampleRate (rate);
+    idleClock.setSampleRate (rate);
+    midiIn.reset (rate);
+    for (auto& c : channels)
+        c->prepare (rate, maxBlock);
+    outputStage.prepare (rate, spec);
+}
+
+void SequencerEngine::setEngineModel (EngineModel m, bool linear60)
+{
+    spec = getSpec (m, linear60);
+    for (auto& c : channels)
+        c->setEngine (spec);
+    outputStage.prepare (deviceRate, spec);
+    sendChangeMessage();
+}
+
+int SequencerEngine::addInstrument (std::unique_ptr<Instrument> inst)
+{
+    inst->prepare (deviceRate, maxBlock);
+    inst->setEngine (spec);
+    channels.push_back (std::move (inst));
+    return (int) channels.size() - 1;
+}
+
+Instrument* SequencerEngine::getInstrument (int i) const
+{
+    return isPositiveAndBelow (i, (int) channels.size()) ? channels[(size_t) i].get() : nullptr;
+}
+
+void SequencerEngine::setCurrentSequence (int i)
+{
+    current = jlimit (0, (int) sequences.size() - 1, i);
+    setTempo (sequences[(size_t) current].bpm);
+    commit();
+}
+
+std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() const
+{
+    auto idx = std::make_shared<PlayIndex>();
+    const auto& s = sequences[(size_t) current];
+    idx->length = std::max<int64> (1, s.lengthTicks());
+    idx->loop = s.loop;
+    idx->beatsPerBar = s.beatsPerBar;
+    idx->byTick.resize ((size_t) idx->length);
+    bool anySolo = false;
+    for (auto& t : s.tracks) anySolo = anySolo || t.solo;
+    for (size_t ti = 0; ti < s.tracks.size(); ++ti)
+    {
+        const auto& t = s.tracks[ti];
+        idx->trackAudible.push_back (! t.mute && (! anySolo || t.solo));
+        for (auto& n : t.notes)
+            if (n.tick >= 0 && n.tick < idx->length)
+                idx->byTick[(size_t) n.tick].push_back ({ (int) ti, n.id, n.note, n.velocity, jmax (1, n.length), t.program, 0 });
+    }
+    return idx;
+}
+
+void SequencerEngine::commit()
+{
+    auto idx = buildIndex();
+    const SpinLock::ScopedLockType sl (publishLock);
+    published = std::move (idx);
+}
+
+void SequencerEngine::setTempo (double bpm)
+{
+    requestedTempo = jlimit (20.0, 300.0, bpm);
+    if (isPositiveAndBelow (current, (int) sequences.size()))
+        sequences[(size_t) current].bpm = requestedTempo.load();
+}
+
+void SequencerEngine::setControllerMap (const ControllerMap& m)
+{
+    const SpinLock::ScopedLockType sl (mapLock);
+    controllerMap = m;
+}
+
+ControllerMap SequencerEngine::getControllerMap() const
+{
+    const SpinLock::ScopedLockType sl (mapLock);
+    return controllerMap;
+}
+
+// ============================================================================
+void SequencerEngine::start (int64 fromTick, bool record)
+{
+    mergeRecorded();
+    commit();
+    startTick = std::max<int64> (0, fromTick);
+    recording = record;
+    stopRequested = false;
+    pendingStart = true;
+    playing = true;
+    sendChangeMessage();
+}
+
+void SequencerEngine::stop()
+{
+    playing = false;
+    countingIn = false;
+    // notas aun pulsadas al detener la grabacion: se cierran con su duracion hasta ahora
+    for (auto& h : heldNotes)
+        if (h.active && recording.load())
+        {
+            Note n;
+            n.tick = h.pos;
+            n.length = (int) std::max<int64> (1, currentTick.load() - h.absTick);
+            n.note = h.note;
+            n.velocity = h.velocity;
+            pushRecord ({ 0, recordTrack.load(), n });
+            h.active = false;
+        }
+    recording = false;
+    for (auto& c : channels)
+        c->allNotesOff();
+    numOffs = 0;
+    mergeRecorded();
+    sendChangeMessage();
+}
+
+void SequencerEngine::padInput (int pad, int velocity)
+{
+    int s1, n1, s2, n2;
+    uiFifo.prepareToWrite (1, s1, n1, s2, n2);
+    if (n1 > 0) uiEvents[(size_t) s1] = { jlimit (0, 63, pad), velocity };
+    uiFifo.finishedWrite (n1);
+}
+
+void SequencerEngine::keyInput (int note, int velocity)
+{
+    int s1, n1, s2, n2;
+    uiFifo.prepareToWrite (1, s1, n1, s2, n2);
+    if (n1 > 0) uiEvents[(size_t) s1] = { -(jlimit (0, 127, note) + 1), velocity };
+    uiFifo.finishedWrite (n1);
+}
+
+void SequencerEngine::pushRecord (const RecEvent& e)
+{
+    int s1, n1, s2, n2;
+    recFifo.prepareToWrite (1, s1, n1, s2, n2);
+    if (n1 > 0) recEvents[(size_t) s1] = e;
+    recFifo.finishedWrite (n1);
+}
+
+void SequencerEngine::mergeRecorded()
+{
+    int s1, n1, s2, n2;
+    const int ready = recFifo.getNumReady();
+    if (ready == 0)
+        return;
+    recFifo.prepareToRead (ready, s1, n1, s2, n2);
+    auto& seqn = sequences[(size_t) current];
+    auto apply = [&] (const RecEvent& e) {
+        if (! isPositiveAndBelow (e.track, (int) seqn.tracks.size()))
+            return;
+        auto& notes = seqn.tracks[(size_t) e.track].notes;
+        if (e.type == 0)
+        {
+            Note n = e.note;
+            n.id = ++noteCounter;
+            notes.push_back (n);
+        }
+        else
+            notes.erase (std::remove_if (notes.begin(), notes.end(), [&] (const Note& x) { return x.id == e.note.id; }), notes.end());
+    };
+    for (int i = 0; i < n1; ++i) apply (recEvents[(size_t) (s1 + i)]);
+    for (int i = 0; i < n2; ++i) apply (recEvents[(size_t) (s2 + i)]);
+    recFifo.finishedRead (n1 + n2);
+    for (auto& t : seqn.tracks)
+        t.sort();
+    commit();
+    sendChangeMessage();
+}
+
+void SequencerEngine::timerCallback()
+{
+    mergeRecorded();
+    if (stopRequested.exchange (false))
+        stop();
+}
+
+void SequencerEngine::quantizeExisting (int track)
+{
+    auto& s = sequences[(size_t) current];
+    const auto len = s.lengthTicks();
+    for (int t = 0; t < (int) s.tracks.size(); ++t)
+    {
+        if (track >= 0 && t != track)
+            continue;
+        for (auto& n : s.tracks[(size_t) t].notes)
+            n.tick = timingCorrect.apply (n.tick) % std::max<int64> (1, len);
+        s.tracks[(size_t) t].sort();
+    }
+    commit();
+    sendChangeMessage();
+}
+
+bool SequencerEngine::exportMidi (const File& f, String& error) const
+{
+    MidiFile mf;
+    mf.setTicksPerQuarterNote (PPQ);
+    const auto& s = sequences[(size_t) current];
+    MidiMessageSequence meta;
+    meta.addEvent (MidiMessage::tempoMetaEvent ((int) (60000000.0 / s.bpm)), 0);
+    meta.addEvent (MidiMessage::timeSignatureMetaEvent (s.beatsPerBar, 4), 0);
+    mf.addTrack (meta);
+    for (size_t ti = 0; ti < s.tracks.size(); ++ti)
+    {
+        MidiMessageSequence seqm;
+        const int ch = s.tracks[ti].program == 0 ? 10 : jlimit (1, 16, s.tracks[ti].program);
+        seqm.addEvent (MidiMessage::textMetaEvent (3, s.tracks[ti].name), 0);
+        for (auto& n : s.tracks[ti].notes)
+        {
+            seqm.addEvent (MidiMessage::noteOn (ch, n.note, (uint8) jlimit (1, 127, n.velocity)), (double) n.tick);
+            seqm.addEvent (MidiMessage::noteOff (ch, n.note), (double) (n.tick + jmax (1, n.length)));
+        }
+        seqm.updateMatchedPairs();
+        mf.addTrack (seqm);
+    }
+    FileOutputStream out (f);
+    if (! out.openedOk())
+    {
+        error = "No se puede escribir " + f.getFullPathName();
+        return false;
+    }
+    out.setPosition (0);
+    out.truncate();
+    if (! mf.writeTo (out, 1))
+    {
+        error = "Error al escribir el archivo MIDI";
+        return false;
+    }
+    return true;
+}
+
+// ============================================================================
+// Hilo de audio
+// ============================================================================
+void SequencerEngine::scheduleOff (int64 tick, int channel, int note)
+{
+    if (numOffs < (int) offs.size())
+        offs[(size_t) numOffs++] = { tick, channel, note };
+}
+
+void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset, int64 blockStart, bool songRunning)
+{
+    midiActivity = midiActivity.load() + 1;
+    int channel = isPad ? programForPads() : jlimit (0, (int) channels.size() - 1, selectedChannel.load());
+    int note = isPad ? PadSampler::baseNote + code : code;
+    int tune = 0;
+    const int slot = isPad ? code : 64 + code;
+
+    if (isPad)
+    {
+        // 16 Levels: los 16 pads tocan el pad elegido con 16 velocidades o 16 afinaciones
+        const int mode = sixteenLevels.load();
+        if (mode != 0)
+        {
+            const int level = code % 16;
+            note = PadSampler::baseNote + sixteenLevelsPad.load();
+            if (mode == (int) SixteenLevels::velocity && velocity > 0)
+                velocity = jlimit (1, 127, (level + 1) * 8 - 1);
+            else if (mode == (int) SixteenLevels::tune)
+                tune = level - 8;
+        }
+        heldPadVel[(size_t) code] = velocity;
+        if (velocity > 0)
+            padActivity[(size_t) code] = velocity;
+    }
+
+    const bool repeating = noteRepeat.load() && isPad;
+    if (velocity > 0)
+    {
+        if (! repeating)
+            events.push_back ({ offset, evOn, channel, note, velocity, tune });
+        if (recording.load() && songRunning && ! countingIn.load() && ! repeating)
+        {
+            const auto idx = audioIndex;
+            const int64 tick = clock.tickAtSample (blockStart + offset);
+            // Timing Correct en la entrada (como la MPC al grabar)
+            const int64 q = timingCorrect.apply (tick);
+            auto& h = heldNotes[(size_t) slot];
+            h.active = true;
+            h.absTick = q;
+            h.pos = idx != nullptr ? (idx->loop ? q % idx->length : q) : q;
+            h.velocity = velocity;
+            h.tune = tune;
+            h.note = note;
+        }
+    }
+    else
+    {
+        events.push_back ({ offset, evOff, channel, note, 0, 0 });
+        auto& h = heldNotes[(size_t) slot];
+        if (h.active)
+        {
+            const int64 tickOff = clock.tickAtSample (blockStart + offset);
+            Note n;
+            n.tick = h.pos;
+            n.length = (int) std::max<int64> (1, tickOff - h.absTick);
+            n.note = h.note;
+            n.velocity = h.velocity;
+            pushRecord ({ 0, recordTrack.load(), n });
+            h.active = false;
+        }
+    }
+}
+
+void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
+{
+    // Pads/teclas en pantalla
+    {
+        int s1, n1, s2, n2;
+        const int ready = uiFifo.getNumReady();
+        uiFifo.prepareToRead (ready, s1, n1, s2, n2);
+        auto take = [&] (int i) {
+            const auto [code, vel] = uiEvents[(size_t) i];
+            if (code >= 0) handleNote (true, code, vel, 0, blockStart, songRunning);
+            else           handleNote (false, -code - 1, vel, 0, blockStart, songRunning);
+        };
+        for (int i = 0; i < n1; ++i) take (s1 + i);
+        for (int i = 0; i < n2; ++i) take (s2 + i);
+        uiFifo.finishedRead (n1 + n2);
+    }
+    // MIDI USB (con su desplazamiento dentro del bloque)
+    midiBlock.clear();
+    midiIn.removeNextBlockOfMessages (midiBlock, n);
+    {
+        const SpinLock::ScopedTryLockType sl (mapLock);
+        if (sl.isLocked())
+            audioMap = controllerMap;
+    }
+    for (const auto meta : midiBlock)
+    {
+        const auto m = meta.getMessage();
+        const auto e = audioMap.map (m, padBank.load());
+        const int off = jlimit (0, n - 1, meta.samplePosition);
+        if (e.type == MappedEvent::pad)
+            handleNote (true, e.index, e.value, off, blockStart, songRunning);
+        else if (e.type == MappedEvent::key)
+        {
+            // si el canal seleccionado es el sampler de pads, el teclado toca los pads (C1 = A01)
+            if (selectedChannel.load() == 0 && e.index >= PadSampler::baseNote && e.index < PadSampler::baseNote + 64)
+                handleNote (true, e.index - PadSampler::baseNote, e.value, off, blockStart, songRunning);
+            else
+                handleNote (false, e.index, e.value, off, blockStart, songRunning);
+        }
+        else if (e.type == MappedEvent::knob)
+        {
+            knobValues[(size_t) e.index] = e.value;
+            knobChanges = knobChanges.load() + 1;
+        }
+    }
+}
+
+void SequencerEngine::renderBlock (AudioBuffer<float>& dest, int n, int64)
+{
+    if (pendingStart.exchange (false))
+    {
+        const auto sb = std::max<int64> (0, (int64) countInBars.load()) * (recording.load() ? 4 * PPQ : 0);
+        clock.reset (startTick.load() - sb);
+        countingIn = sb > 0;
+        numOffs = 0;
+    }
+    process (dest, n, playing.load());
+}
+
+void SequencerEngine::renderIdle (AudioBuffer<float>& dest, int n)
+{
+    process (dest, n, false);
+}
+
+void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning)
+{
+    dest.clear (0, n);
+    if (mix.getNumSamples() < n)
+        mix.setSize (2, n, false, false, true);
+    mix.clear();
+    events.clear();
+
+    // Tempo (se aplica en el hilo de audio para que el cambio sea continuo)
+    if (requestedTempo.load() != audioTempo)
+    {
+        audioTempo = requestedTempo.load();
+        clock.setTempo (audioTempo);
+        idleClock.setTempo (audioTempo);
+    }
+    {
+        const SpinLock::ScopedTryLockType sl (publishLock);
+        if (sl.isLocked() && published != audioIndex)
+            audioIndex = published;
+    }
+
+    Clock& clk = songRunning ? clock : idleClock;
+    const int64 s0 = clk.now();
+    gatherInput (n, s0, songRunning);
+
+    // Rango de ticks cuyo instante cae en esta tanda de muestras
+    int64 t0 = clk.tickAtSample (s0);
+    if (clk.sampleOfTick (t0) < s0) ++t0;
+    const int64 t1 = clk.tickAtSample (s0 + n - 1);
+    auto offsetOf = [&] (int64 t) { return (int) jlimit<int64> (0, n - 1, clk.sampleOfTick (t) - s0); };
+
+    const auto idx = audioIndex;
+    for (int64 t = t0; t <= t1; ++t)
+    {
+        const int off = offsetOf (t);
+
+        if (songRunning && idx != nullptr)
+        {
+            if (t >= 0 && countingIn.load())
+                countingIn = false;
+
+            // Metronomo (cuenta previa y grabacion)
+            if (metronome.load() && (t < 0 || recording.load()) && ((t % PPQ) + PPQ) % PPQ == 0)
+                events.push_back ({ off, evClick, 0, (((t % ((int64) idx->beatsPerBar * PPQ)) + (int64) idx->beatsPerBar * PPQ) % ((int64) idx->beatsPerBar * PPQ)) == 0 ? 1 : 0, 0, 0 });
+
+            if (t >= 0)
+            {
+                if (! idx->loop && t >= idx->length)
+                {
+                    stopRequested = true;
+                    break;
+                }
+                const auto pos = t % idx->length;
+                currentTick = t;
+                for (auto& r : idx->byTick[(size_t) pos])
+                {
+                    if (! isPositiveAndBelow (r.track, (int) idx->trackAudible.size()) || ! idx->trackAudible[(size_t) r.track])
+                        continue;
+                    // ERASE: mantener borrar + pad elimina ese pad al pasar el cabezal
+                    if (erase.load() && r.note >= PadSampler::baseNote && r.note < PadSampler::baseNote + 64
+                        && heldPadVel[(size_t) (r.note - PadSampler::baseNote)] > 0)
+                    {
+                        Note del;
+                        del.id = r.noteId;
+                        pushRecord ({ 1, r.track, del });
+                        continue;
+                    }
+                    const int ch = jlimit (0, (int) channels.size() - 1, r.program);
+                    events.push_back ({ off, evOn, ch, r.note, r.velocity, r.tune });
+                    scheduleOff (t + r.length, ch, r.note);
+                    if (r.note >= PadSampler::baseNote && r.note < PadSampler::baseNote + 64)
+                        padActivity[(size_t) (r.note - PadSampler::baseNote)] = r.velocity;
+                }
+            }
+        }
+
+        // Note Repeat: dispara los pads mantenidos en cada punto de la rejilla (con swing)
+        if (noteRepeat.load())
+        {
+            const Division d = repeatFollowsTC.load() ? (timingCorrect.division == Division::off ? Division::q16 : timingCorrect.division)
+                                                      : (Division) repeatDivision.load();
+            const int g = divisionTicks (d);
+            TimingCorrect tc = timingCorrect;
+            tc.division = d;
+            const int sw = tc.swingOffsetTicks();
+            const int64 tt = t < 0 ? 0 : t;
+            const int64 k = tt / g;
+            bool hit = false;
+            for (int64 kk : { k, k - 1 })
+                if (kk >= 0 && kk * g + ((kk & 1) ? sw : 0) == tt)
+                    hit = true;
+            if (hit && t >= 0)
+            {
+                for (int p = 0; p < 64; ++p)
+                {
+                    const int vel = heldPadVel[(size_t) p];
+                    if (vel <= 0)
+                        continue;
+                    int note = PadSampler::baseNote + p, tune = 0;
+                    const int mode = sixteenLevels.load();
+                    int v = vel;
+                    if (mode != 0)
+                    {
+                        note = PadSampler::baseNote + sixteenLevelsPad.load();
+                        if (mode == (int) SixteenLevels::velocity) v = jlimit (1, 127, (p % 16 + 1) * 8 - 1);
+                        else tune = p % 16 - 8;
+                    }
+                    events.push_back ({ off, evOn, programForPads(), note, v, tune });
+                    scheduleOff (t + jmax (1, g / 2), programForPads(), note);
+                    padActivity[(size_t) p] = v;
+                    if (songRunning && recording.load() && ! countingIn.load() && idx != nullptr)
+                    {
+                        Note rn;
+                        rn.tick = idx->loop ? t % idx->length : t;
+                        rn.length = jmax (1, g / 2);
+                        rn.note = note;
+                        rn.velocity = v;
+                        pushRecord ({ 0, recordTrack.load(), rn });
+                    }
+                }
+            }
+        }
+
+        // Fin de notas programadas
+        for (int i = 0; i < numOffs;)
+        {
+            if (offs[(size_t) i].tick <= t)
+            {
+                events.push_back ({ off, evOff, offs[(size_t) i].channel, offs[(size_t) i].note, 0, 0 });
+                offs[(size_t) i] = offs[(size_t) --numOffs];
+            }
+            else
+                ++i;
+        }
+    }
+
+    // Ejecutar eventos en su muestra exacta, renderizando los instrumentos por tramos
+    std::stable_sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.offset < b.offset; });
+    int pos = 0;
+    auto renderTo = [&] (int upTo) {
+        if (upTo <= pos) return;
+        for (auto& c : channels)
+            c->render (mix, pos, upTo - pos);
+        // metronomo
+        if (clickEnv > 1.0e-4f)
+            for (int i = pos; i < upTo; ++i)
+            {
+                clickPhase += clickFreq / (float) deviceRate;
+                const float s = std::sin (MathConstants<float>::twoPi * clickPhase) * clickEnv * metronomeLevel.load();
+                clickEnv *= 0.9985f;
+                mix.addSample (0, i, s);
+                mix.addSample (1, i, s);
+            }
+        pos = upTo;
+    };
+    for (auto& e : events)
+    {
+        renderTo (e.offset);
+        if (e.type == evClick)
+        {
+            clickFreq = e.note == 1 ? 2000.0f : 1000.0f;
+            clickEnv = 1.0f;
+            clickPhase = 0.0f;
+        }
+        else if (auto* inst = channels[(size_t) jlimit (0, (int) channels.size() - 1, e.channel)].get())
+        {
+            if (e.type == evOn) inst->noteOn (e.note, e.velocity, e.tune);
+            else                inst->noteOff (e.note);
+        }
+    }
+    renderTo (n);
+
+    outputStage.process (mix, 0, n);
+    const float g = masterLevel.load();
+    for (int ch = 0; ch < dest.getNumChannels(); ++ch)
+    {
+        dest.copyFrom (ch, 0, mix, jmin (ch, 1), 0, n);
+        dest.applyGain (ch, 0, n, g);
+    }
+    clk.advance (n);
+}
+}

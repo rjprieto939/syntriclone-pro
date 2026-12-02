@@ -1,0 +1,232 @@
+#include "seq/Instruments.h"
+#include "seq/DrumKit.h"
+
+namespace syntri::seq
+{
+using namespace juce;
+
+PadSampler::PadSampler()
+{
+    voices.resize (64);
+    for (int i = 0; i < numPads; ++i)
+        pads[(size_t) i].name = String ("ABCD"[i / 16]) + String (i % 16 + 1).paddedLeft ('0', 2);
+}
+
+void PadSampler::prepare (double rate, int)
+{
+    deviceRate = rate;
+    allNotesOff();
+}
+
+void PadSampler::setEngine (const EngineSpec& s)
+{
+    spec = s;
+    // Reconvertir todas las muestras con la cadena del nuevo motor
+    for (int i = 0; i < numPads; ++i)
+    {
+        Pad p = getPad (i);
+        if (p.original == nullptr)
+            continue;
+        auto conv = std::make_shared<AudioBuffer<float>> (convertForEngine (*p.original, p.originalRate, spec));
+        const SpinLock::ScopedLockType sl (padLock);
+        pads[(size_t) i].engineData = conv;
+        pads[(size_t) i].engineRate = spec.sampleRate > 0 ? spec.sampleRate : p.originalRate;
+    }
+    allNotesOff();
+}
+
+void PadSampler::setPadSample (int pad, AudioBuffer<float> data, double rate, const String& name)
+{
+    if (! isPositiveAndBelow (pad, numPads))
+        return;
+    auto orig = std::make_shared<AudioBuffer<float>> (std::move (data));
+    auto conv = std::make_shared<AudioBuffer<float>> (convertForEngine (*orig, rate, spec));
+    const SpinLock::ScopedLockType sl (padLock);
+    auto& p = pads[(size_t) pad];
+    p.original = orig;
+    p.originalRate = rate;
+    p.engineData = conv;
+    p.engineRate = spec.sampleRate > 0 ? spec.sampleRate : rate;
+    p.name = name;
+}
+
+Pad PadSampler::getPad (int pad) const
+{
+    const SpinLock::ScopedLockType sl (padLock);
+    return pads[(size_t) jlimit (0, numPads - 1, pad)];
+}
+
+void PadSampler::setPad (int pad, const Pad& p)
+{
+    if (! isPositiveAndBelow (pad, numPads))
+        return;
+    const SpinLock::ScopedLockType sl (padLock);
+    pads[(size_t) pad] = p;
+}
+
+void PadSampler::loadDefaultKit()
+{
+    for (auto& s : makeDefaultKit (44100.0))
+        setPadSample (s.pad, std::move (s.data), 44100.0, s.name);
+    // Charles cerrado/abierto en el mismo grupo de silencio (como en la MPC)
+    for (int p : { 2, 3 })
+    {
+        auto pd = getPad (p);
+        pd.muteGroup = 1;
+        setPad (p, pd);
+    }
+}
+
+void PadSampler::startVoice (Voice& v, int pad, int note, int velocity, int tuneSemis)
+{
+    const auto& p = pads[(size_t) pad];
+    v.active = true;
+    v.pad = pad;
+    v.note = note;
+    v.data = p.engineData;
+    v.pos = 0.0;
+    v.inc = p.engineRate / deviceRate * std::pow (2.0, (p.tune + tuneSemis) / 12.0);
+    const float vel = jlimit (1, 127, velocity) / 127.0f;
+    const float lvl = p.level * (1.0f - p.velToLevel + p.velToLevel * vel);
+    v.gainL = lvl * jmin (1.0f, 1.0f - p.pan);
+    v.gainR = lvl * jmin (1.0f, 1.0f + p.pan);
+    v.attacking = p.attackMs > 0.0f;
+    v.env = v.attacking ? 0.0f : 1.0f;
+    v.attackStep = p.attackMs > 0.0f ? 1.0f / (float) (p.attackMs * 0.001 * deviceRate) : 1.0f;
+    v.decayMul = p.decayMs > 0.0f ? (float) std::exp (-6.9 / (p.decayMs * 0.001 * deviceRate)) : 1.0f;
+    v.releasing = false;
+    v.releaseMul = (float) std::exp (-6.9 / (0.03 * deviceRate)); // 30 ms al soltar en modo NOTE ON
+    v.useFilter = spec.voiceFilter && (p.cutoff < 19000.0f || p.filterEnv != 0.0f || p.velToFilter != 0.0f);
+    if (v.useFilter)
+    {
+        const float fc = p.cutoff * std::pow (2.0f, (p.filterEnv + p.velToFilter * (vel - 0.5f)) * 4.0f);
+        for (auto& f : v.filter)
+        {
+            f.reset();
+            f.setup (deviceRate, fc, p.resonance);
+        }
+    }
+    v.age = ++counter;
+}
+
+void PadSampler::noteOn (int note, int velocity, int tuneSemis)
+{
+    const int pad = note - baseNote;
+    if (! isPositiveAndBelow (pad, numPads))
+        return;
+    const SpinLock::ScopedTryLockType sl (padLock);
+    if (! sl.isLocked() || ! pads[(size_t) pad].hasSound())
+        return;
+    const auto& p = pads[(size_t) pad];
+
+    // Grupos de silencio y modo MONO
+    for (auto& v : voices)
+        if (v.active && (v.pad == pad ? ! p.poly : (p.muteGroup > 0 && pads[(size_t) v.pad].muteGroup == p.muteGroup)))
+            v.releasing = true;
+
+    // Polifonia limitada al motor (16 voces en el 60, 32 en el 3000); se roba la voz mas antigua
+    const int maxVoices = jmin ((int) voices.size(), spec.voices);
+    Voice* target = nullptr;
+    for (int i = 0; i < maxVoices && target == nullptr; ++i)
+        if (! voices[(size_t) i].active)
+            target = &voices[(size_t) i];
+    if (target == nullptr)
+    {
+        target = &voices[0];
+        for (int i = 1; i < maxVoices; ++i)
+            if (voices[(size_t) i].age < target->age)
+                target = &voices[(size_t) i];
+    }
+    startVoice (*target, pad, note, velocity, tuneSemis);
+}
+
+void PadSampler::noteOff (int note)
+{
+    const int pad = note - baseNote;
+    if (! isPositiveAndBelow (pad, numPads) || pads[(size_t) pad].oneShot)
+        return;
+    for (auto& v : voices)
+        if (v.active && v.note == note)
+            v.releasing = true;
+}
+
+void PadSampler::allNotesOff()
+{
+    for (auto& v : voices)
+        v.active = false;
+    activeVoices = 0;
+}
+
+void PadSampler::render (AudioBuffer<float>& out, int start, int n)
+{
+    int count = 0;
+    const bool linear = spec.model != EngineModel::modern;
+    float* L = out.getWritePointer (0) + start;
+    float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
+    for (auto& v : voices)
+    {
+        if (! v.active)
+            continue;
+        ++count;
+        const auto& d = *v.data;
+        const int len = d.getNumSamples();
+        const float* s0 = d.getReadPointer (0);
+        const float* s1 = d.getReadPointer (jmin (1, d.getNumChannels() - 1));
+        for (int i = 0; i < n; ++i)
+        {
+            const int idx = (int) v.pos;
+            if (idx >= len - 1)
+            {
+                v.active = false;
+                break;
+            }
+            const float f = (float) (v.pos - idx);
+            float a, b;
+            if (linear || idx < 1 || idx >= len - 2)
+            {
+                // Interpolacion lineal (caracter de los muestreadores clasicos)
+                a = s0[idx] + f * (s0[idx + 1] - s0[idx]);
+                b = s1[idx] + f * (s1[idx + 1] - s1[idx]);
+            }
+            else
+            {
+                auto herm = [f] (const float* s, int k) {
+                    const float c0 = s[k], c1 = 0.5f * (s[k + 1] - s[k - 1]);
+                    const float c2 = s[k - 1] - 2.5f * s[k] + 2.0f * s[k + 1] - 0.5f * s[k + 2];
+                    const float c3 = 0.5f * (s[k + 2] - s[k - 1]) + 1.5f * (s[k] - s[k + 1]);
+                    return ((c3 * f + c2) * f + c1) * f + c0;
+                };
+                a = herm (s0, idx);
+                b = herm (s1, idx);
+            }
+            if (v.useFilter)
+            {
+                a = v.filter[0].process (a);
+                b = v.filter[1].process (b);
+            }
+            // Envolvente: ataque lineal, decaimiento exponencial, liberacion rapida
+            if (v.attacking && ! v.releasing)
+            {
+                v.env += v.attackStep;
+                if (v.env >= 1.0f) { v.env = 1.0f; v.attacking = false; }
+            }
+            else
+                v.env *= v.decayMul;
+            if (v.releasing)
+            {
+                v.attacking = false;
+                v.env *= v.releaseMul;
+            }
+            if (! v.attacking && v.env < 1.0e-4f && (v.releasing || v.decayMul < 1.0f))
+            {
+                v.active = false;
+                break;
+            }
+            L[i] += a * v.env * v.gainL;
+            R[i] += b * v.env * v.gainR;
+            v.pos += v.inc;
+        }
+    }
+    activeVoices = count;
+}
+}
