@@ -34,7 +34,7 @@ namespace syntri::cmd
         // Multipista
         mtAddTrack = 0x7000, mtInsertAudio, mtMixdown, mtNewSession, mtOpenSession, mtSaveSession, mtAddBus,
         mtSaveSessionAs, mtRemoveTrack, mtSplitClip, mtDuplicateClip, mtBusMixer, mtEditClipInWave,
-        mtShowVolEnv, mtShowPanEnv, mtEditEnv,
+        mtShowVolEnv, mtShowPanEnv, mtEditEnv, mtSeparateStems, fxStemsFromWave,
 
         // Plugins
         pluginScan = 0x8000, pluginRack, pluginApplyToWave,

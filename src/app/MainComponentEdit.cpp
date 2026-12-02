@@ -177,6 +177,7 @@ void MainComponent::addEditMenuItems (int menuIndex, PopupMenu& m)
         addSub ("Reduccion de ruido / Restauracion", { cmd::fxClickPop, cmd::fxClipRestore, cmd::fxHiss, cmd::fxNoiseReduction });
         addSub ("Tiempo / Tono", { cmd::fxDoppler, cmd::fxPitchBend, cmd::fxTimePitch });
         addSub ("Especiales", { cmd::fxBrainwave, cmd::fxConvolution, cmd::fxDistortion, cmd::fxVocoder });
+        add (cmd::fxStemsFromWave);
         m.addSeparator();
         add (cmd::fxRepeatLast);
         m.addSeparator();

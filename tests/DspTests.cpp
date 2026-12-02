@@ -4,6 +4,7 @@
 #include "dsp/NoiseReduction.h"
 #include "dsp/BasicOps.h"
 #include "dsp/ClassicDsp.h"
+#include "dsp/StemSeparator.h"
 #include "core/Processing.h"
 #include "core/Session.h"
 #include "core/LivePreview.h"
@@ -473,6 +474,56 @@ int main()
                "Automatizacion: carriles y modo conservados en el proyecto");
         f.deleteFile();
         f.getSiblingFile ("syntri-auto-test_audio").deleteRecursively();
+    }
+
+    // ---- Separacion de stems (Hito 16)
+    {
+        const int len = (int) (4.0 * sr);
+        AudioBuffer<float> mixb (2, len);
+        mixb.clear();
+        Random r (11);
+        for (int i = 0; i < len; ++i)
+        {
+            const double t = i / sr;
+            const float bass = 0.3f * (float) std::sin (MathConstants<double>::twoPi * 55.0 * t);
+            const float voc = 0.15f * (float) (std::sin (MathConstants<double>::twoPi * 440.0 * t) + 0.5 * std::sin (MathConstants<double>::twoPi * 880.0 * t));
+            const float other = 0.2f * (float) std::sin (MathConstants<double>::twoPi * 1250.0 * t);
+            const int ph = i % (int) (0.5 * sr);
+            const float drum = ph < (int) (0.06 * sr) ? (r.nextFloat() * 2 - 1) * 0.6f * std::exp (-ph / (0.012f * (float) sr)) : 0.0f;
+            mixb.setSample (0, i, bass + voc + other + drum);
+            mixb.setSample (1, i, bass + voc + drum);
+        }
+        auto st = syntri::dsp::separateStems (mixb, sr, {}, noProgress);
+        // la suma de los stems reconstruye la mezcla
+        double err = 0, ref = 0;
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 4096; i < len - 4096; ++i)
+            {
+                const float sum = st.vocals.getSample (ch, i) + st.drums.getSample (ch, i) + st.bass.getSample (ch, i) + st.other.getSample (ch, i);
+                err += std::pow (sum - mixb.getSample (ch, i), 2.0);
+                ref += std::pow (mixb.getSample (ch, i), 2.0);
+            }
+        check (10.0 * std::log10 (err / ref + 1e-30) < -60.0, "Stems: la suma reconstruye la mezcla (" + String (10.0 * std::log10 (err / ref + 1e-30), 1) + " dB)");
+        auto tone = [&] (const AudioBuffer<float>& b, int ch, double f) {
+            double s1 = 0, s2 = 0; const double c = 2 * std::cos (MathConstants<double>::twoPi * f / sr);
+            for (int i = (int) sr; i < (int) (3 * sr); ++i) { const double s0 = b.getSample (ch, i) + c * s1 - s2; s2 = s1; s1 = s0; }
+            return s1 * s1 + s2 * s2 - c * s1 * s2;
+        };
+        auto share = [&] (const AudioBuffer<float>& target, int ch, double f) {
+            const double tot = tone (st.vocals, ch, f) + tone (st.drums, ch, f) + tone (st.bass, ch, f) + tone (st.other, ch, f);
+            return tone (target, ch, f) / jmax (1e-12, tot);
+        };
+        check (share (st.bass, 1, 55.0) > 0.8, "Stems: el bajo (55 Hz) va al stem de bajo (" + String (share (st.bass, 1, 55.0) * 100, 0) + " %)");
+        check (share (st.vocals, 1, 440.0) > 0.6, "Stems: la voz centrada (440 Hz) va al stem de voz (" + String (share (st.vocals, 1, 440.0) * 100, 0) + " %)");
+        check (share (st.other, 0, 1250.0) > 0.6, "Stems: el instrumento lateral (1.25 kHz) va a Resto (" + String (share (st.other, 0, 1250.0) * 100, 0) + " %)");
+        // la bateria: energia de alta frecuencia justo despues del golpe
+        auto hiEnergy = [&] (const AudioBuffer<float>& b) {
+            double e = 0;
+            for (int k = 1; k < 7; ++k) { const int p0 = (int) (k * 0.5 * sr); for (int i = p0; i < p0 + (int) (0.03 * sr); ++i) { const float d = b.getSample (1, i) - b.getSample (1, i - 1); e += d * d; } }
+            return e;
+        };
+        const double dr = hiEnergy (st.drums), totHi = dr + hiEnergy (st.vocals) + hiEnergy (st.bass) + hiEnergy (st.other);
+        check (dr / totHi > 0.6, "Stems: los golpes van al stem de bateria (" + String (dr / totHi * 100, 0) + " %)");
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

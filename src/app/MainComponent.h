@@ -149,6 +149,7 @@ namespace syntri
         void showMixdown();
         void showBusMixer();
         void doInsertAudio();
+        void separateStemsToTracks (juce::AudioBuffer<float>&& data, double rate, const juce::String& name, double start);
         void newSession();
         void openSession();
         void saveSession (bool saveAs);

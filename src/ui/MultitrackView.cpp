@@ -994,6 +994,7 @@ void MultitrackView::clipMenu (int track, int ci)
     PopupMenu m;
     m.addItem ("Dividir en el cursor", c.start < session.cursor && c.end() > session.cursor, false, [this] { splitSelectedClip(); });
     m.addItem ("Duplicar", [this] { duplicateSelectedClip(); });
+    m.addItem ("Separar stems (voz, bateria, bajo, resto)...", [this] { commands.invokeDirectly (cmd::mtSeparateStems, true); });
     m.addItem (c.muted ? "Activar clip" : "Silenciar clip", [this, id] {
         session.modify ("Silenciar clip", [id] (SessionState& s) { for (auto& t : s.tracks) for (auto& cc : t.clips) if (cc.id == id) cc.muted = ! cc.muted; });
     });

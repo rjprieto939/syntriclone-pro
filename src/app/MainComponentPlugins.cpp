@@ -1,3 +1,4 @@
+#include "ui/ToolWindow.h"
 // Host VST3/VST2: racks por pista y de la vista de onda, MIDI en vivo (Hito 5)
 #include "app/MainComponent.h"
 #include "app/CommandIDs.h"
@@ -33,7 +34,8 @@ void MainComponent::shutdownPlugins()
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
     pluginHost->midiTarget = nullptr;
     session.clearInsertProcessors();
-    trackRacks.clear();
+    ToolWindow::closeAll();
+        trackRacks.clear();
     waveRack.reset();
     pluginHost->saveList();
     pluginHost.reset();
@@ -75,14 +77,8 @@ void MainComponent::updateMidiTarget()
 
 void MainComponent::launchWindow (Component* content, const String& title)
 {
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (content);
-    o.dialogTitle = title;
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = this;
-    o.useNativeTitleBar = true;
-    o.resizable = true;
-    o.launchAsync();
+    // no modal: los editores de los plugins del rack deben poder usarse a la vez
+    ToolWindow::show (title, content, this);
 }
 
 // ============================================================================

@@ -1,4 +1,5 @@
 #include "ui/SynthEditor.h"
+#include "ui/ToolWindow.h"
 
 namespace syntri
 {
@@ -147,8 +148,8 @@ void SynthEditor::timerCallback()
     if (engine.getInstrument (channel) != synth)
     {
         stopTimer();
-        if (auto* dw = findParentComponentOfClass<DialogWindow>())
-            dw->exitModalState (0), dw->setVisible (false);
+        if (auto* dw = findParentComponentOfClass<ToolWindow>())
+            MessageManager::callAsync ([sp = Component::SafePointer<ToolWindow> (dw)] { if (sp != nullptr) delete sp.getComponent(); });
     }
 }
 

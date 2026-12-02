@@ -6,6 +6,7 @@
 #include "seq/NativeSynths.h"
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
+#include "ui/ToolWindow.h"
 #include "ui/ParamDialog.h"
 
 namespace syntri
@@ -1822,14 +1823,7 @@ void CreateView::openChopEditor (int fromPad)
         if (p.original != nullptr)
             ed->setBuffer (*p.original, p.originalRate, p.name);
     }
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (ed);
-    o.dialogTitle = "Auto-chop de loops (estilo MPC)";
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = this;
-    o.useNativeTitleBar = true;
-    o.resizable = true;
-    o.launchAsync();
+    ToolWindow::show ("Auto-chop de loops (estilo MPC)", ed, this);
 }
 
 void CreateView::editPadSample (int pad)
@@ -2037,14 +2031,7 @@ void CreateView::showSynthEditor (int channel)
         if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)))
             recordAutomation (channel, "p:" + ps->getParamInfo()[(size_t) index].id, norm);
     };
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (ed);
-    o.dialogTitle = "Editar sonido - canal " + String (channel) + " (" + engine.getInstrument (channel)->getTypeName() + ")";
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = this;
-    o.useNativeTitleBar = true;
-    o.resizable = false;
-    o.launchAsync();
+    ToolWindow::show ("Editar sonido - canal " + String (channel) + " (" + engine.getInstrument (channel)->getTypeName() + ")", ed, this, false);
 }
 
 int CreateView::ensureMelodicChannel()

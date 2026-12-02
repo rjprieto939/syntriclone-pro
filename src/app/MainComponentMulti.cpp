@@ -1,6 +1,8 @@
+#include "ui/ToolWindow.h"
 #include "ui/MixerConsole.h"
 // Vista multipista: comandos, grabacion multipista, mezcla final y proyectos (Hito 4)
 #include "app/MainComponent.h"
+#include "dsp/StemSeparator.h"
 #include "app/CommandIDs.h"
 #include "dsp/BasicOps.h"
 
@@ -19,7 +21,7 @@ void MainComponent::addMultiCommands (Array<CommandID>& c)
 {
     c.addArray ({ cmd::mtNewSession, cmd::mtOpenSession, cmd::mtSaveSession, cmd::mtSaveSessionAs, cmd::mtAddTrack,
                   cmd::mtRemoveTrack, cmd::mtAddBus, cmd::mtBusMixer, cmd::mtInsertAudio, cmd::mtMixdown, cmd::mtSplitClip,
-                  cmd::mtDuplicateClip, cmd::mtEditClipInWave, cmd::pluginScan, cmd::pluginRack, cmd::pluginApplyToWave });
+                  cmd::mtDuplicateClip, cmd::mtEditClipInWave, cmd::mtSeparateStems, cmd::fxStemsFromWave, cmd::pluginScan, cmd::pluginRack, cmd::pluginApplyToWave });
 }
 
 bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& info)
@@ -41,6 +43,8 @@ bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& i
         case cmd::mtMixdown:       info.setInfo ("Mezcla final (Mixdown)...", "Mixdown", "Multipista", 0); info.addDefaultKeypress ('m', ctrl | ModifierKeys::shiftModifier); info.setActive (mt && session.getLengthSeconds() > 0); return true;
         case cmd::mtSplitClip:     info.setInfo ("Dividir clip en el cursor", "Dividir", "Multipista", 0); info.addDefaultKeypress ('k', ctrl); info.setActive (mt && clipSel); return true;
         case cmd::mtDuplicateClip: info.setInfo ("Duplicar clip", "Duplicar", "Multipista", 0); info.addDefaultKeypress ('d', ctrl); info.setActive (mt && clipSel); return true;
+        case cmd::mtSeparateStems: info.setInfo ("Separar stems del clip (voz, bateria, bajo, resto)...", "Separar stems", "Multipista", 0); info.setActive (mt && clipSel); return true;
+        case cmd::fxStemsFromWave: info.setInfo ("Separar stems a la multipista...", "Separar stems", "Efectos", 0); info.setActive (! mt && ! doc.isEmpty()); return true;
         case cmd::mtEditClipInWave:info.setInfo ("Editar copia del clip en la vista de onda", "Editar clip", "Multipista", 0); info.setActive (mt && clipSel); return true;
         case cmd::pluginScan:        info.setInfo ("Gestor de plugins VST...", "Escanear plugins", "Opciones", 0); info.addDefaultKeypress (KeyPress::F10Key, 0); return true;
         case cmd::pluginRack:        info.setInfo ("Rack VST de la vista de onda...", "Rack VST", "Efectos", 0); info.addDefaultKeypress ('r', ctrl | ModifierKeys::shiftModifier); info.setActive (! mt); return true;
@@ -82,6 +86,26 @@ bool MainComponent::performMulti (CommandID id)
         case cmd::mtMixdown:      showMixdown(); return true;
         case cmd::mtSplitClip:    multiView->splitSelectedClip(); return true;
         case cmd::mtDuplicateClip:multiView->duplicateSelectedClip(); return true;
+        case cmd::mtSeparateStems:
+            for (auto& tr : session.getState().tracks)
+                for (auto& c : tr.clips)
+                    if (c.id == session.selectedClip && c.audio != nullptr)
+                    {
+                        const double sr = session.getSampleRate();
+                        const int s0 = (int) (c.offset * sr), n = jmin (c.audio->buffer.getNumSamples() - s0, (int) (c.length * sr));
+                        AudioBuffer<float> b (c.audio->buffer.getNumChannels(), jmax (1, n));
+                        for (int ch = 0; ch < b.getNumChannels(); ++ch) b.copyFrom (ch, 0, c.audio->buffer, ch, s0, b.getNumSamples());
+                        separateStemsToTracks (std::move (b), sr, c.audio->name, c.start);
+                        return true;
+                    }
+            return true;
+        case cmd::fxStemsFromWave:
+        {
+            const auto range = doc.getWorkRange();
+            separateStemsToTracks (doc.copyRange (range.getStart(), range.getLength()), doc.getSampleRate(),
+                                   doc.getFile().existsAsFile() ? doc.getFile().getFileNameWithoutExtension() : String ("Audio"), 0.0);
+            return true;
+        }
         case cmd::mtEditClipInWave:
             for (auto& tr : session.getState().tracks)
                 for (auto& c : tr.clips)
@@ -110,19 +134,51 @@ PopupMenu MainComponent::getMultiMenu()
     m.addSeparator();
     add (cmd::mtInsertAudio); add (cmd::mtAddTrack); add (cmd::mtRemoveTrack); add (cmd::mtAddBus); add (cmd::mtBusMixer);
     m.addSeparator();
-    add (cmd::mtSplitClip); add (cmd::mtDuplicateClip); add (cmd::mtEditClipInWave);
+    add (cmd::mtSplitClip); add (cmd::mtDuplicateClip); add (cmd::mtEditClipInWave); add (cmd::mtSeparateStems);
     m.addSeparator();
     add (cmd::mtMixdown);
     return m;
 }
 
 // ============================================================================
+void MainComponent::separateStemsToTracks (AudioBuffer<float>&& data, double rate, const String& name, double start)
+{
+    engine.stop();
+    auto result = std::make_shared<dsp::Stems>();
+    // la sesion trabaja a su frecuencia: se remuestrea si hace falta
+    if (std::abs (rate - session.getSampleRate()) > 0.5)
+        data = resampleBuffer (data, rate, session.getSampleRate());
+    const double sr = session.getSampleRate();
+    BackgroundTask::run ("Separando stems (voz, bateria, bajo, resto)", std::move (data),
+        [result, sr] (AudioBuffer<float>& b, const ProgressFn& progress) { *result = dsp::separateStems (b, sr, {}, progress); },
+        [this, result, name, start, sr] (AudioBuffer<float>&) {
+            if (result->vocals.getNumSamples() == 0) return;
+            if (! multitrackMode) setMultitrackMode (true);
+            AudioBuffer<float>* parts[4] = { &result->vocals, &result->drums, &result->bass, &result->other };
+            const auto names = dsp::stemNames();
+            for (int i = 0; i < 4; ++i)
+            {
+                const int t = session.addTrack();
+                if (t < 0) break;
+                const String nm = name.substring (0, 16) + " - " + names[i];
+                session.modify ("Separar stems", [t, nm] (SessionState& s) { s.tracks[(size_t) t].name = nm; });
+                auto audio = session.makeAudio (std::move (*parts[i]), sr, nm);
+                multiView->insertAudio (audio, t, start, "Separar stems");
+            }
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Separar stems",
+                "Listo: se crearon 4 pistas (voz, bateria, bajo y resto). La suma de las cuatro es identica a la mezcla original.\n"
+                "Nota: es una separacion por DSP ligera (sin IA); funciona mejor con voz centrada y bateria marcada.", {}, this);
+        },
+        this);
+}
+
 void MainComponent::newSession()
 {
     auto doIt = [this] {
         engine.stop();
         auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
         session.reset (dev != nullptr ? dev->getCurrentSampleRate() : 44100.0, 8);
+        ToolWindow::closeAll();
         trackRacks.clear();
         if (! multitrackMode)
             setMultitrackMode (true);
@@ -156,7 +212,8 @@ void MainComponent::openSession()
             AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir sesion", err, {}, this);
         if (ok)
         {
-            trackRacks.clear();
+            ToolWindow::closeAll();
+        trackRacks.clear();
             reconcileRacks();
             engine.requestSampleRate (session.getSampleRate());
             if (! multitrackMode)
@@ -181,6 +238,7 @@ void MainComponent::openAny (const File& f)
         AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir sesion", err, {}, this);
     if (ok)
     {
+        ToolWindow::closeAll();
         trackRacks.clear();
         reconcileRacks();
         engine.requestSampleRate (session.getSampleRate());

@@ -82,7 +82,7 @@ int main (int argc, char** argv)
     // ---- Inserts nativos en tiempo real
     {
         const auto descs = fx::nativeInsertDescriptions();
-        check (descs.size() == 10, "Inserts nativos disponibles: " + String (descs.size()));
+        check (descs.size() == 12, "Inserts nativos disponibles: " + String (descs.size()));
         bool allOk = true;
         for (auto& d : descs)
         {
@@ -135,6 +135,18 @@ int main (int argc, char** argv)
         fx::InsertPreset eq { "t", { { "m1Freq", 491 }, { "m1Gain", 12 }, { "m1Q", 1 } } };
         const float eqDb = measure ("eq", &eq, 0.1f) - Decibels::gainToDecibels (0.1f);
         check (std::abs (eqDb - 12.0f) < 1.0f, "EQ de canal nativo: +12 dB a 491 Hz -> " + String (eqDb, 2) + " dB");
+        fx::InsertPreset peq { "t", { { "b1on", 1 }, { "b1type", 0 }, { "b1freq", 500 }, { "b1gain", 12 }, { "b1q", 1 } } };
+        const float peqDb = measure ("proeq", &peq, 0.1f) - Decibels::gainToDecibels (0.1f);
+        check (std::abs (peqDb - 12.0f) < 0.5f, "EQ Pro: campana +12 dB a 500 Hz -> " + String (peqDb, 2) + " dB");
+        fx::InsertPreset hpf { "t", { { "b1on", 1 }, { "b1type", 3 }, { "b1freq", 2000 }, { "b1slope", 3 }, { "b1q", 0.707f } } };
+        const float hpfDb = measure ("proeq", &hpf, 0.5f) - Decibels::gainToDecibels (0.5f);
+        check (hpfDb < -60.0f, "EQ Pro: paso alto 48 dB/oct a 2 kHz atenua 500 Hz (" + String (hpfDb, 1) + " dB)");
+        fx::InsertPreset flat { "t", { { "m1ratio", 1 }, { "m2ratio", 1 }, { "m3ratio", 1 } } };
+        const float mbDb = measure ("mbcomp", &flat, 0.3f) - Decibels::gainToDecibels (0.3f);
+        check (std::abs (mbDb) < 0.3f, "Multibanda con relacion 1:1 es transparente (" + String (mbDb, 2) + " dB)");
+        fx::InsertPreset mbc { "t", { { "x1", 150 }, { "x2", 3000 }, { "m2thr", -30 }, { "m2ratio", 10 }, { "m1ratio", 1 }, { "m3ratio", 1 } } };
+        const float mbcDb = measure ("mbcomp", &mbc, 0.5f);
+        check (mbcDb < -20.0f, "Multibanda: la banda media comprime un tono de 500 Hz (" + String (mbcDb, 1) + " dB)");
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
