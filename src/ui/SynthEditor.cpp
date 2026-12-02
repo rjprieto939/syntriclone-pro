@@ -43,7 +43,14 @@ SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : engine (e), channel
             c->knob->onValueChange = [this, i, k = c->knob.get()] {
                 synth->set (i, (float) k->getValue());
                 if (onChanged) onChanged();
+                if (onParamMoved && k->isMouseButtonDown())
+                {
+                    const auto& info = synth->getParamInfo()[(size_t) i];
+                    onParamMoved (i, (float) ((k->getValue() - info.min) / jmax (1.0e-6f, info.max - info.min)));
+                }
             };
+            c->knob->onDragStart = [this] { if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 4; };
+            c->knob->onDragEnd = [this] { if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 0; };
             addAndMakeVisible (*c->knob);
         }
         // agrupar por seccion
@@ -93,7 +100,7 @@ SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : engine (e), channel
         h = (((int) ctls.size() + perRow - 1) / perRow) * knobH + 40;
     }
     setSize (jmax (620, w + 20), h + 70);
-    startTimerHz (5);
+    startTimerHz (15);
 }
 
 int SynthEditor::slotRows (const Group& g) const
@@ -132,6 +139,10 @@ void SynthEditor::selectPreset (int idx)
 
 void SynthEditor::timerCallback()
 {
+    // los controles siguen a la automatizacion
+    for (auto& c : ctls)
+        if (c->knob && ! c->knob->isMouseButtonDown())
+            c->knob->setValue (synth->get (c->index), dontSendNotification);
     // si el canal desaparece (proyecto nuevo), cierra el editor
     if (engine.getInstrument (channel) != synth)
     {

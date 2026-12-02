@@ -74,6 +74,17 @@ namespace syntri::seq
         std::atomic<int> sixteenLevelsPad { 0 };
         std::atomic<float> metronomeLevel { 0.5f };
         std::atomic<float> masterLevel { 0.8f };
+        // ---- Mezcla por canal (volumen 0..2 lineal, paneo -1..1); la automatizacion los sobrescribe
+        static constexpr int maxChannels = 64;
+        std::array<std::atomic<float>, maxChannels> channelVolume, channelPan;
+        std::array<std::atomic<float>, maxChannels> channelPeak;
+        /** Valores aplicados en el ultimo bloque (para que la UI siga la automatizacion). */
+        float getLiveVolume (int ch) const { return liveVol[(size_t) juce::jlimit (0, maxChannels - 1, ch)].load(); }
+        float getLivePan (int ch) const { return livePan[(size_t) juce::jlimit (0, maxChannels - 1, ch)].load(); }
+        /** Mientras el usuario mueve un control, su carril no se aplica (bit por canal: 1 vol, 2 pan, 4 parametros). */
+        std::array<std::atomic<juce::uint8>, maxChannels> autoTouched;
+        static float volFromNorm (float n) { return 2.0f * n * n; }
+        static float normFromVol (float g) { return std::sqrt (juce::jlimit (0.0f, 2.0f, g) * 0.5f); }
         std::atomic<int> padChannel { 0 };
 
         // Arpegiador (teclado / piano) y correccion a escala en la entrada
@@ -122,6 +133,8 @@ namespace syntri::seq
             int beatsPerBar = 4;
             std::vector<std::vector<NoteRef>> byTick;
             std::vector<bool> trackAudible;
+            struct Auto { SeqAutomation lane; juce::int64 offset = 0, regionStart = 0, regionEnd = 0; int kind = 0, index = -1; };
+            std::vector<Auto> autos; // kind: 0 vol, 1 pan, 2 parametro nativo, 3 parametro VSTi
         };
         struct Event { int offset; int type; int channel; int note; int velocity; int tune; };
         enum { evOn = 0, evOff = 1, evClick = 2 };
@@ -144,7 +157,12 @@ namespace syntri::seq
 
         std::shared_ptr<const PlayIndex> published, audioIndex;
         juce::SpinLock publishLock;
-        std::array<juce::int8, 128> keyShiftHeld {}; // octava aplicada a cada tecla pulsada (hilo de audio)
+        std::array<juce::int8, 128> keyShiftHeld {};
+        std::array<std::atomic<float>, maxChannels> liveVol, livePan;
+        std::array<float, maxChannels> lastChanGain {};
+        juce::AudioBuffer<float> chanBuf;
+        void applyAutomation (const PlayIndex&, juce::int64 tick);
+        void addAutos (PlayIndex&, const Sequence&, juce::int64 offset, juce::int64 regionStart, juce::int64 regionEnd) const; // octava aplicada a cada tecla pulsada (hilo de audio)
         mutable juce::SpinLock mapLock;
         ControllerMap controllerMap = ControllerMap::mpkMini();
         ControllerMap audioMap = ControllerMap::mpkMini();

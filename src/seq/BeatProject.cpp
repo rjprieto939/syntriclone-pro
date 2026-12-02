@@ -65,6 +65,11 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     {
         auto* inst = eng.getInstrument (i);
         auto* x = chans->createNewChildElement ("CHANNEL");
+        if (i < SequencerEngine::maxChannels)
+        {
+            x->setAttribute ("vol", (double) eng.channelVolume[(size_t) i].load());
+            x->setAttribute ("pan", (double) eng.channelPan[(size_t) i].load());
+        }
         if (auto* s = dynamic_cast<SubSynth*> (inst))
         {
             x->setAttribute ("type", "synth");
@@ -120,6 +125,15 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             for (auto& n : t.notes)
                 notes << n.tick << "," << n.length << "," << n.note << "," << n.velocity << ";";
             tx->setAttribute ("notes", notes);
+        }
+        for (auto& a : s.automation)
+        {
+            auto* ax = x->createNewChildElement ("AUTO");
+            ax->setAttribute ("channel", a.channel);
+            ax->setAttribute ("param", a.param);
+            String pts;
+            for (auto& [t, val] : a.points) pts << t << "," << String (val, 5) << ";";
+            ax->setAttribute ("points", pts);
         }
     }
     auto* song = root.createNewChildElement ("SONG");
@@ -209,6 +223,20 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.addInstrument (std::make_unique<PluginInstrument> (std::move (inst)));
             }
         }
+    for (int i = 0; i < SequencerEngine::maxChannels; ++i) { eng.channelVolume[(size_t) i] = 1.0f; eng.channelPan[(size_t) i] = 0.0f; }
+    if (auto* chans = root->getChildByName ("CHANNELS"))
+    {
+        int ci = 1;
+        for (auto* x : chans->getChildIterator())
+        {
+            if (ci < SequencerEngine::maxChannels)
+            {
+                eng.channelVolume[(size_t) ci] = (float) x->getDoubleAttribute ("vol", 1.0);
+                eng.channelPan[(size_t) ci] = (float) x->getDoubleAttribute ("pan", 0.0);
+            }
+            ++ci;
+        }
+    }
 
     if (auto* pads = root->getChildByName ("PADS"))
         for (auto* x : pads->getChildIterator())
@@ -240,7 +268,20 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
             Sequence s;
             s.name = x->getStringAttribute ("name"); s.bars = x->getIntAttribute ("bars", 2); s.beatsPerBar = x->getIntAttribute ("bpb", 4);
             s.bpm = x->getDoubleAttribute ("bpm", 90.0); s.loop = x->getBoolAttribute ("loop", true);
-            for (auto* tx : x->getChildIterator())
+            for (auto* ax : x->getChildWithTagNameIterator ("AUTO"))
+            {
+                SeqAutomation a;
+                a.channel = ax->getIntAttribute ("channel", 1);
+                a.param = ax->getStringAttribute ("param");
+                StringArray items;
+                items.addTokens (ax->getStringAttribute ("points"), ";", {});
+                for (auto& it : items)
+                    if (it.contains (","))
+                        a.points.push_back ({ it.upToFirstOccurrenceOf (",", false, false).getLargeIntValue(),
+                                              (float) it.fromFirstOccurrenceOf (",", false, false).getDoubleValue() });
+                s.automation.push_back (a);
+            }
+            for (auto* tx : x->getChildWithTagNameIterator ("TRACK"))
             {
                 Track t;
                 t.name = tx->getStringAttribute ("name"); t.mute = tx->getBoolAttribute ("mute"); t.solo = tx->getBoolAttribute ("solo");

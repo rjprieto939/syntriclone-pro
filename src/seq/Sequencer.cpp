@@ -1,5 +1,7 @@
 #include "seq/Sequencer.h"
 #include "seq/MusicTools.h"
+#include "seq/NativeSynths.h"
+#include "seq/PluginInstrument.h"
 
 namespace syntri::seq
 {
@@ -9,6 +11,13 @@ SequencerEngine::SequencerEngine()
 {
     for (auto& k : knobValues) k = 64;
     for (auto& p : padActivity) p = 0;
+    for (int i = 0; i < maxChannels; ++i)
+    {
+        channelVolume[(size_t) i] = 1.0f; channelPan[(size_t) i] = 0.0f; channelPeak[(size_t) i] = 0.0f;
+        liveVol[(size_t) i] = 1.0f; livePan[(size_t) i] = 0.0f; autoTouched[(size_t) i] = 0;
+        lastChanGain[(size_t) i] = -1.0f;
+    }
+    chanBuf.setSize (2, 4096);
     auto sampler = std::make_unique<PadSampler>();
     drums = sampler.get();
     channels.push_back (std::move (sampler));
@@ -38,6 +47,7 @@ void SequencerEngine::prepare (double rate, int block)
     deviceRate = rate;
     maxBlock = jmax (block, 64);
     mix.setSize (2, jmax (4096, maxBlock));
+    chanBuf.setSize (2, jmax (4096, maxBlock));
     clock.setSampleRate (rate);
     idleClock.setSampleRate (rate);
     midiIn.reset (rate);
@@ -132,6 +142,8 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
                         if (t >= start && t < end && t < idx->length)
                             idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), sq.tracks[ti].program, 0 });
                     }
+            for (int64 rep = start; rep < end; rep += plen)
+                addAutos (*idx, sq, rep, rep, jmin (end, rep + plen));
         }
         return idx;
     }
@@ -152,7 +164,78 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
             if (n.tick >= 0 && n.tick < idx->length)
                 idx->byTick[(size_t) n.tick].push_back ({ (int) ti, n.id, n.note, n.velocity, jmax (1, n.length), t.program, 0 });
     }
+    addAutos (*idx, s, 0, 0, idx->length);
     return idx;
+}
+
+void SequencerEngine::addAutos (PlayIndex& idx, const Sequence& sq, int64 offset, int64 regionStart, int64 regionEnd) const
+{
+    for (auto& a : sq.automation)
+    {
+        if (a.points.empty() || ! isPositiveAndBelow (a.channel, (int) channels.size()))
+            continue;
+        PlayIndex::Auto x;
+        x.lane = a;
+        x.offset = offset;
+        x.regionStart = regionStart;
+        x.regionEnd = regionEnd;
+        if (a.param == "vol") x.kind = 0;
+        else if (a.param == "pan") x.kind = 1;
+        else if (a.param.startsWith ("p:"))
+        {
+            x.kind = 2;
+            if (auto* pi = dynamic_cast<ParamInstrument*> (channels[(size_t) a.channel].get()))
+                x.index = pi->indexOf (a.param.substring (2));
+            if (x.index < 0) continue;
+        }
+        else if (a.param.startsWith ("vst:"))
+        {
+            x.kind = 3;
+            x.index = a.param.substring (4).getIntValue();
+        }
+        else continue;
+        idx.autos.push_back (std::move (x));
+    }
+}
+
+void SequencerEngine::applyAutomation (const PlayIndex& idx, int64 tick)
+{
+    if (idx.autos.empty())
+        return;
+    const int64 pos = idx.length > 0 ? ((tick % idx.length) + idx.length) % idx.length : 0;
+    for (auto& a : idx.autos)
+    {
+        if (pos < a.regionStart || pos >= a.regionEnd)
+            continue;
+        const int ch = a.lane.channel;
+        if (! isPositiveAndBelow (ch, (int) channels.size()) || ch >= maxChannels)
+            continue;
+        const auto touchedBits = autoTouched[(size_t) ch].load();
+        const float v = a.lane.valueAt (pos - a.offset);
+        switch (a.kind)
+        {
+            case 0: if ((touchedBits & 1) == 0) channelVolume[(size_t) ch] = volFromNorm (v); break;
+            case 1: if ((touchedBits & 2) == 0) channelPan[(size_t) ch] = v * 2.0f - 1.0f; break;
+            case 2:
+                if ((touchedBits & 4) == 0)
+                    if (auto* pi = dynamic_cast<ParamInstrument*> (channels[(size_t) ch].get()))
+                    {
+                        const auto& info = pi->getParamInfo()[(size_t) a.index];
+                        pi->set (a.index, info.min + v * (info.max - info.min));
+                    }
+                break;
+            case 3:
+                if ((touchedBits & 4) == 0)
+                    if (auto* pl = dynamic_cast<PluginInstrument*> (channels[(size_t) ch].get()))
+                    {
+                        const auto& params = pl->getPlugin().getParameters();
+                        if (isPositiveAndBelow (a.index, params.size()) && std::abs (params[a.index]->getValue() - v) > 1.0e-5f)
+                            params[a.index]->setValue (v);
+                    }
+                break;
+            default: break;
+        }
+    }
 }
 
 void SequencerEngine::ensureTracks()
@@ -566,6 +649,8 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     auto offsetOf = [&] (int64 t) { return (int) jlimit<int64> (0, n - 1, clk.sampleOfTick (t) - s0); };
 
     const auto idx = audioIndex;
+    if (songRunning && idx != nullptr && t0 >= 0)
+        applyAutomation (*idx, t0);
     for (int64 t = t0; t <= t1; ++t)
     {
         const int off = offsetOf (t);
@@ -576,7 +661,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                 countingIn = false;
 
             // Metronomo (cuenta previa y grabacion)
-            if (metronome.load() && (t < 0 || recording.load()) && ((t % PPQ) + PPQ) % PPQ == 0)
+            if ((metronome.load() || t < 0) && ((t % PPQ) + PPQ) % PPQ == 0)
                 events.push_back ({ off, evClick, 0, (((t % ((int64) idx->beatsPerBar * PPQ)) + (int64) idx->beatsPerBar * PPQ) % ((int64) idx->beatsPerBar * PPQ)) == 0 ? 1 : 0, 0, 0 });
 
             if (t >= 0)
@@ -711,8 +796,26 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     int pos = 0;
     auto renderTo = [&] (int upTo) {
         if (upTo <= pos) return;
-        for (auto& c : channels)
-            c->render (mix, pos, upTo - pos);
+        const int len = upTo - pos;
+        if (chanBuf.getNumSamples() < upTo)
+            chanBuf.setSize (2, jmax (upTo, maxBlock), false, false, true);
+        for (size_t ci = 0; ci < channels.size(); ++ci)
+        {
+            const int cidx = (int) jmin (ci, (size_t) maxChannels - 1);
+            const float vol = channelVolume[(size_t) cidx].load(), pn = channelPan[(size_t) cidx].load();
+            chanBuf.clear (0, pos, len);
+            chanBuf.clear (1, pos, len);
+            channels[ci]->render (chanBuf, pos, len);
+            const float g0 = lastChanGain[(size_t) cidx] < 0.0f ? vol : lastChanGain[(size_t) cidx];
+            lastChanGain[(size_t) cidx] = vol;
+            const float pl = jmin (1.0f, 1.0f - pn), pr = jmin (1.0f, 1.0f + pn);
+            mix.addFromWithRamp (0, pos, chanBuf.getReadPointer (0, pos), len, g0 * pl, vol * pl);
+            mix.addFromWithRamp (1, pos, chanBuf.getReadPointer (1, pos), len, g0 * pr, vol * pr);
+            const float pk = jmax (chanBuf.getMagnitude (0, pos, len), chanBuf.getMagnitude (1, pos, len)) * vol;
+            if (pk > channelPeak[(size_t) cidx].load()) channelPeak[(size_t) cidx] = pk;
+            liveVol[(size_t) cidx] = vol;
+            livePan[(size_t) cidx] = pn;
+        }
         // metronomo
         if (clickEnv > 1.0e-4f)
             for (int i = pos; i < upTo; ++i)

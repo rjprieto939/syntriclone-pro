@@ -535,6 +535,56 @@ int main()
         check (inst->get ("alg") == 4.0f && inst->get ("l2") == 80.0f && inst->indexOf ("vol") >= 0, "Sintes nativos: parametros por identificador");
     }
 
+    // ---- Automatizacion del secuenciador (Hito 14b)
+    {
+        SequencerEngine e;
+        e.prepare (sr, 512);
+        auto fmi = createNativeSynth ("fm4");
+        const int ch = e.addInstrument (std::move (fmi));
+        e.ensureTracks();
+        auto& sq = e.currentSequence();
+        sq.bars = 1;
+        // nota larga y automatizacion de volumen: 1.0 -> 0 en la primera mitad, y del parametro "vol" del sinte
+        Note n; n.tick = 0; n.length = 380; n.note = 69; n.velocity = 100; n.id = e.nextNoteId();
+        sq.tracks[(size_t) ch].notes.push_back (n);
+        SeqAutomation a; a.channel = ch; a.param = "vol";
+        a.points = { { 0, SequencerEngine::normFromVol (1.0f) }, { 192, 0.0f } };
+        sq.automation.push_back (a);
+        SeqAutomation b; b.channel = ch; b.param = "p:tr";
+        b.points = { { 0, 0.5f }, { 383, 1.0f } };
+        sq.automation.push_back (b);
+        e.metronome = false;
+        e.commit();
+        e.start (0, false);
+        AudioBuffer<float> out (2, 512);
+        float early = 0, late = 0;
+        const int total = (int) (sr * 60.0 / e.getTempo()); // una negra ~ 96 ticks... medimos un compas
+        for (int pos = 0; pos < total * 4; pos += 512)
+        {
+            out.clear();
+            e.renderBlock (out, 512, pos);
+            const float m = out.getMagnitude (0, 0, 512);
+            if (pos > 2048 && pos < total / 2) early = jmax (early, m);
+            if (pos > total * 2 + 2048 && pos < total * 3) late = jmax (late, m);
+        }
+        e.stop();
+        check (early > 0.05f && late < early * 0.05f, "Automatizacion de volumen del canal: " + String (early, 3) + " -> " + String (late, 4));
+        auto* syn = dynamic_cast<ParamInstrument*> (e.getInstrument (ch));
+        check (syn != nullptr && syn->get ("tr") > 18.0f, "Automatizacion de parametro del sinte (transposicion = " + String (syn != nullptr ? syn->get ("tr") : 0.0f, 1) + ")");
+        // guardar y abrir con automatizacion
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-auto.scbeat");
+        String err;
+        e.channelPan[(size_t) ch] = -0.5f;
+        BeatProject::save (e, f, err);
+        SequencerEngine c2;
+        c2.prepare (sr, 512);
+        AudioFormatManager fm; fm.registerBasicFormats();
+        BeatProject::load (c2, f, fm, nullptr, err);
+        check (c2.getSequences()[0].automation.size() == 2 && c2.getSequences()[0].automation[1].param == "p:tr"
+                   && std::abs (c2.channelPan[(size_t) ch].load() + 0.5f) < 1e-4f, "Proyecto: automatizacion y paneo de canal guardados");
+        f.deleteFile();
+    }
+
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

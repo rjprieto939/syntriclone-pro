@@ -99,9 +99,30 @@ namespace syntri::seq
         void sort() { std::stable_sort (notes.begin(), notes.end(), [] (auto& a, auto& b) { return a.tick < b.tick; }); }
     };
 
+    /** Carril de automatizacion de un patron (clip de automatizacion estilo FL).
+        param: "vol" / "pan" del canal, "p:<id>" parametro de sinte nativo, "vst:<n>" parametro de VSTi.
+        Valores normalizados 0..1. */
+    struct SeqAutomation
+    {
+        int channel = 1;
+        juce::String param;
+        std::vector<std::pair<juce::int64, float>> points; // (tick, valor) ordenados
+        float valueAt (juce::int64 tick) const
+        {
+            if (points.empty()) return 0.0f;
+            if (tick <= points.front().first) return points.front().second;
+            if (tick >= points.back().first) return points.back().second;
+            auto it = std::upper_bound (points.begin(), points.end(), tick, [] (juce::int64 t, const std::pair<juce::int64, float>& p) { return t < p.first; });
+            const auto& b = *it;
+            const auto& a = *(it - 1);
+            return a.second + (b.second - a.second) * (float) (tick - a.first) / (float) juce::jmax ((juce::int64) 1, b.first - a.first);
+        }
+    };
+
     /** Secuencia (patron): como en la MPC, hasta 99 secuencias de hasta 64 pistas. */
     struct Sequence
     {
+        std::vector<SeqAutomation> automation;
         juce::String name { "Secuencia 01" };
         int bars = 2;
         int beatsPerBar = 4;    // compas x/4

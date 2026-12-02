@@ -400,20 +400,38 @@ void ChannelRack::paint (Graphics& g)
         g.fillRect (hdr.getX() + 3, hdr.getY() + 4, 4, hdr.getHeight() - 8);
         g.setColour (theme::text);
         g.setFont (theme::uiFont (12.0f));
-        g.drawText (row.name, hdr.reduced (12, 0), Justification::centredLeft);
+        g.drawText (row.name, hdr.reduced (12, 0).withTrimmedRight (row.isPad ? 0 : 44), Justification::centredLeft);
+        if (! row.isPad && row.channel < SequencerEngine::maxChannels)
+        {
+            drawKnob (g, knobRect (y, 0), SequencerEngine::normFromVol (engine.channelVolume[(size_t) row.channel].load()), false, Colour (0xff7dff9a));
+            drawKnob (g, knobRect (y, 1), engine.channelPan[(size_t) row.channel].load() * 0.5f + 0.5f, true, Colour (0xff6ab8ff));
+        }
 
         const Track* t = isPositiveAndBelow (row.channel, (int) sq.tracks.size()) ? &sq.tracks[(size_t) row.channel] : nullptr;
         for (int s = 0; s < ns; ++s)
         {
             bool on = false;
             int vel = 100;
+            int len = 0;
             if (t != nullptr)
                 for (auto& n : t->notes)
-                    if (n.note == row.note && n.tick >= s * 24 && n.tick < (s + 1) * 24) { on = true; vel = n.velocity; break; }
+                    if (n.note == row.note && n.tick >= s * 24 && n.tick < (s + 1) * 24) { on = true; vel = n.velocity; len = n.length; break; }
             const bool beatA = (s / 4) % 2 == 0;
             auto cell = Rectangle<float> (headerW + s * sw + 1.0f, (float) y + 2.0f, sw - 2.0f, (float) rowH - 6.0f);
             g.setColour (on ? (beatA ? stepOnA : stepOnB).withMultipliedBrightness (0.6f + 0.4f * vel / 127.0f) : (beatA ? stepOffA : stepOffB));
             g.fillRoundedRectangle (cell, 2.0f);
+            if (on && vel >= 110)
+            {
+                // acento: barra naranja arriba
+                g.setColour (Colour (0xffff7a1a));
+                g.fillRect (cell.withHeight (4.0f));
+            }
+            if (on && len > 24)
+            {
+                // slide / legato: flecha hacia el paso siguiente
+                g.setColour (Colours::white.withAlpha (0.8f));
+                g.drawLine (cell.getCentreX(), cell.getBottom() - 3, cell.getRight() + 2, cell.getBottom() - 3, 2.0f);
+            }
             if (s == playStep)
             {
                 g.setColour (Colours::white.withAlpha (0.35f));
@@ -423,14 +441,21 @@ void ChannelRack::paint (Graphics& g)
     }
 }
 
-void ChannelRack::toggleStep (const Row& row, int step, int forceMode)
+void ChannelRack::toggleStep (const Row& row, int step, int forceMode, int special)
 {
     auto& sq = engine.currentSequence();
     engine.ensureTracks();
     auto& notes = sq.tracks[(size_t) row.channel].notes;
     auto it = std::find_if (notes.begin(), notes.end(), [&] (const Note& n) { return n.note == row.note && n.tick >= step * 24 && n.tick < (step + 1) * 24; });
     const bool exists = it != notes.end();
-    const int mode = forceMode != 0 ? forceMode : (exists ? -1 : 1);
+    if (special != 0 && exists)
+    {
+        if (special == 1) it->velocity = it->velocity >= 110 ? 100 : 127;            // acento
+        else it->length = it->length > 24 ? (row.isPad ? 12 : 22) : 30;             // slide (se solapa con el siguiente)
+        owner.edited();
+        return;
+    }
+    const int mode = special != 0 ? 1 : forceMode != 0 ? forceMode : (exists ? -1 : 1);
     if (mode < 0 && exists)
         notes.erase (it);
     else if (mode > 0 && ! exists)
@@ -443,7 +468,8 @@ void ChannelRack::toggleStep (const Row& row, int step, int forceMode)
         if (step & 1) n.tick += tc.swingOffsetTicks();
         n.length = row.isPad ? 12 : 22;
         n.note = row.note;
-        n.velocity = 100;
+        n.velocity = special == 1 ? 127 : 100;
+        if (special == 2) n.length = 30;
         n.id = engine.nextNoteId();
         notes.push_back (n);
         sq.tracks[(size_t) row.channel].sort();
@@ -452,8 +478,65 @@ void ChannelRack::toggleStep (const Row& row, int step, int forceMode)
     owner.edited();
 }
 
+Rectangle<int> ChannelRack::knobRect (int y, int type) const
+{
+    return { headerW - 50 + type * 22, y + 2, 20, rowH - 6 };
+}
+
+void ChannelRack::drawKnob (Graphics& g, Rectangle<int> r, float v, bool bipolar, Colour c)
+{
+    const auto b = r.toFloat().withSizeKeepingCentre (18.0f, 18.0f);
+    g.setColour (Colour (0xff1a1f24));
+    g.fillEllipse (b);
+    const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f;
+    const float av = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, v);
+    Path arc;
+    const float from = bipolar ? (a0 + a1) * 0.5f : a0;
+    arc.addCentredArc (b.getCentreX(), b.getCentreY(), 7.5f, 7.5f, 0.0f, jmin (from, av), jmax (from, av), true);
+    g.setColour (c);
+    g.strokePath (arc, PathStrokeType (2.2f));
+    g.setColour (Colours::white);
+    g.drawLine (b.getCentreX(), b.getCentreY(), b.getCentreX() + 6.0f * std::sin (av), b.getCentreY() - 6.0f * std::cos (av), 1.5f);
+}
+
+void ChannelRack::mouseUp (const MouseEvent&)
+{
+    if (knobChannel >= 0)
+    {
+        engine.autoTouched[(size_t) knobChannel] = 0;
+        knobChannel = -1;
+    }
+}
+
 void ChannelRack::mouseDown (const MouseEvent& e)
 {
+    // Perillas de volumen y paneo del canal
+    {
+        const auto rs0 = rows();
+        const int i0 = (e.y - 24 + scroll) / rowH;
+        if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && ! rs0[(size_t) i0].isPad && rs0[(size_t) i0].channel < SequencerEngine::maxChannels)
+        {
+            const int y = 24 + i0 * rowH - scroll;
+            for (int type = 0; type < 2; ++type)
+                if (knobRect (y, type).contains (e.getPosition()))
+                {
+                    const int ch = rs0[(size_t) i0].channel;
+                    if (e.getNumberOfClicks() > 1)
+                    {
+                        if (type == 0) engine.channelVolume[(size_t) ch] = 1.0f; else engine.channelPan[(size_t) ch] = 0.0f;
+                        repaint();
+                        return;
+                    }
+                    knobChannel = ch;
+                    knobType = type;
+                    knobY0 = e.y;
+                    knobV0 = type == 0 ? SequencerEngine::normFromVol (engine.channelVolume[(size_t) ch].load())
+                                       : engine.channelPan[(size_t) ch].load() * 0.5f + 0.5f;
+                    engine.autoTouched[(size_t) ch] = (uint8) (type == 0 ? 1 : 2);
+                    return;
+                }
+        }
+    }
     const auto rs = rows();
     const int i = (e.y - 24 + scroll) / rowH;
     if (e.y < 24 || ! isPositiveAndBelow (i, (int) rs.size())) return;
@@ -474,11 +557,26 @@ void ChannelRack::mouseDown (const MouseEvent& e)
     }
     lastStep = stepAt (e.x);
     lastRow = i;
+    if (e.mods.isShiftDown() || e.mods.isAltDown())
+    {
+        toggleStep (row, lastStep, 0, e.mods.isShiftDown() ? 1 : 2);   // Shift = acento, Alt = slide
+        paintMode = 0;
+        return;
+    }
     toggleStep (row, lastStep, e.mods.isPopupMenu() ? -1 : 0);
 }
 
 void ChannelRack::mouseDrag (const MouseEvent& e)
 {
+    if (knobChannel >= 0)
+    {
+        const float v = jlimit (0.0f, 1.0f, knobV0 + (float) (knobY0 - e.y) / 120.0f);
+        if (knobType == 0) engine.channelVolume[(size_t) knobChannel] = SequencerEngine::volFromNorm (v);
+        else engine.channelPan[(size_t) knobChannel] = v * 2.0f - 1.0f;
+        owner.recordAutomation (knobChannel, knobType == 0 ? "vol" : "pan", v);
+        repaint();
+        return;
+    }
     const auto rs = rows();
     const int i = (e.y - 24 + scroll) / rowH;
     if (e.x < headerW || e.y < 24 || ! isPositiveAndBelow (i, (int) rs.size()) || paintMode == 0) return;
@@ -508,6 +606,77 @@ int PianoRoll::snapTicks() const
 {
     const auto d = engine.timingCorrect.division;
     return d == Division::off ? 1 : divisionTicks (d);
+}
+
+String PianoRoll::laneTitle() const
+{
+    if (autoParam.isEmpty()) return "VEL";
+    if (autoParam == "vol") return "VOL";
+    if (autoParam == "pan") return "PAN";
+    const int ch = engine.selectedChannel.load();
+    if (autoParam.startsWith ("p:"))
+        if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (ch)))
+        {
+            const int i = ps->indexOf (autoParam.substring (2));
+            if (i >= 0) return ps->getParamInfo()[(size_t) i].name;
+        }
+    if (autoParam.startsWith ("vst:"))
+        return "VST " + String (autoParam.substring (4).getIntValue() + 1);
+    return autoParam;
+}
+
+SeqAutomation* PianoRoll::autoLane (bool create)
+{
+    auto& sq = engine.currentSequence();
+    const int ch = engine.selectedChannel.load();
+    for (auto& a : sq.automation)
+        if (a.channel == ch && a.param == autoParam)
+            return &a;
+    if (! create) return nullptr;
+    SeqAutomation a;
+    a.channel = ch;
+    a.param = autoParam;
+    sq.automation.push_back (a);
+    return &sq.automation.back();
+}
+
+void PianoRoll::showLaneMenu()
+{
+    const int ch = engine.selectedChannel.load();
+    PopupMenu m;
+    auto pick = [this] (const String& p) { autoParam = p; repaint(); };
+    m.addItem ("Velocidad de las notas", true, autoParam.isEmpty(), [pick] { pick ({}); });
+    if (ch > 0)
+    {
+        m.addSectionHeader ("Automatizacion del canal " + String (ch));
+        m.addItem ("Volumen del canal", true, autoParam == "vol", [pick] { pick ("vol"); });
+        m.addItem ("Paneo del canal", true, autoParam == "pan", [pick] { pick ("pan"); });
+        if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (ch)))
+        {
+            PopupMenu sub;
+            for (auto& pi : ps->getParamInfo())
+                sub.addItem ((pi.group.isNotEmpty() ? pi.group + " - " : String()) + pi.name, true, autoParam == "p:" + pi.id, [pick, id = pi.id] { pick ("p:" + id); });
+            m.addSubMenu ("Parametros del sinte", sub);
+        }
+        if (auto* pl = dynamic_cast<PluginInstrument*> (engine.getInstrument (ch)))
+        {
+            PopupMenu sub;
+            const auto& params = pl->getPlugin().getParameters();
+            for (int i = 0; i < jmin (128, params.size()); ++i)
+                sub.addItem (params[i]->getName (40), true, autoParam == "vst:" + String (i), [pick, i] { pick ("vst:" + String (i)); });
+            m.addSubMenu ("Parametros del VSTi", sub);
+        }
+        m.addSeparator();
+        m.addItem ("Borrar este carril", autoParam.isNotEmpty(), false, [this, ch] {
+            auto& v = engine.currentSequence().automation;
+            v.erase (std::remove_if (v.begin(), v.end(), [&] (const SeqAutomation& a) { return a.channel == ch && a.param == autoParam; }), v.end());
+            owner.edited();
+            repaint();
+        });
+    }
+    else
+        m.addItem ("(selecciona un canal de sinte/VSTi para automatizar)", false, false, [] {});
+    m.showMenuAsync ({});
 }
 
 void PianoRoll::focusNotes()
@@ -639,23 +808,46 @@ void PianoRoll::paint (Graphics& g)
             }
         }
         g.restoreState();
-        // velocidad
+        // carril inferior: velocidad o automatizacion
         auto va = velArea();
         g.setColour (Colour (0xff0b0f0b));
         g.fillRect (va);
         g.setColour (theme::gridStrong);
         g.drawHorizontalLine (va.getY(), (float) va.getX(), (float) va.getRight());
-        for (auto& n : t->notes)
+        if (autoParam.isEmpty())
         {
-            const int x = tickToX (n.tick);
-            if (x < keysW || x > getWidth()) continue;
-            const int h = (int) (n.velocity / 127.0f * (va.getHeight() - 6));
-            g.setColour (theme::meterYellow);
-            g.fillRect (x, va.getBottom() - h, 3, h);
+            for (auto& n : t->notes)
+            {
+                const int x = tickToX (n.tick);
+                if (x < keysW || x > getWidth()) continue;
+                const int h = (int) (n.velocity / 127.0f * (va.getHeight() - 6));
+                g.setColour (n.velocity >= 110 ? Colour (0xffff7a1a) : theme::meterYellow);
+                g.fillRect (x, va.getBottom() - h, 3, h);
+            }
         }
-        g.setColour (theme::textDim);
-        g.setFont (theme::uiFont (10.0f));
-        g.drawText ("VEL", 2, va.getY(), keysW - 4, 14, Justification::centredLeft);
+        else if (auto* lane = const_cast<PianoRoll*> (this)->autoLane (false))
+        {
+            const Colour col (0xffffb347);
+            auto yOf = [&] (float v) { return (float) va.getBottom() - 3.0f - v * (float) (va.getHeight() - 6); };
+            Path p;
+            p.startNewSubPath ((float) keysW, yOf (lane->points.empty() ? 0.5f : lane->points.front().second));
+            for (auto& [tk, v] : lane->points) p.lineTo ((float) tickToX (tk), yOf (v));
+            if (! lane->points.empty()) p.lineTo ((float) getWidth(), yOf (lane->points.back().second));
+            g.setColour (col);
+            g.strokePath (p, PathStrokeType (1.6f));
+            for (auto& [tk, v] : lane->points)
+            {
+                const float x = (float) tickToX (tk), y = yOf (v);
+                g.setColour (Colours::black); g.fillEllipse (x - 3.5f, y - 3.5f, 7, 7);
+                g.setColour (col); g.drawEllipse (x - 3.5f, y - 3.5f, 7, 7, 1.4f);
+            }
+        }
+        g.setColour (Colour (0xff1d2733));
+        g.fillRect (0, va.getY(), keysW - 1, va.getHeight());
+        g.setColour (autoParam.isEmpty() ? theme::textDim : Colour (0xffffb347));
+        g.setFont (theme::uiFont (9.5f, true));
+        g.drawFittedText (laneTitle() + String (CharPointer_UTF8 (" \xe2\x96\xbe")), Rectangle<int> (2, va.getY() + 2, keysW - 4, va.getHeight() - 4),
+                          Justification::centredTop, 4);
     }
     // cabezal
     if (engine.isPlaying() && engine.getCurrentTick() >= 0)
@@ -671,6 +863,40 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     drag = Drag::none;
     auto* t = track();
     if (t == nullptr) return;
+    if (Rectangle<int> (0, velArea().getY(), keysW, velH).contains (e.getPosition()))
+    {
+        showLaneMenu();
+        return;
+    }
+    if (velArea().contains (e.getPosition()) && autoParam.isNotEmpty())
+    {
+        auto va = velArea();
+        auto yOf = [&] (float v) { return (float) va.getBottom() - 3.0f - v * (float) (va.getHeight() - 6); };
+        auto* lane = autoLane (true);
+        autoPointIdx = -1;
+        for (int i = 0; i < (int) lane->points.size(); ++i)
+            if (std::abs (tickToX (lane->points[(size_t) i].first) - e.x) < 6 && std::abs (yOf (lane->points[(size_t) i].second) - (float) e.y) < 6)
+                autoPointIdx = i;
+        if (e.mods.isPopupMenu())
+        {
+            if (autoPointIdx >= 0) { lane->points.erase (lane->points.begin() + autoPointIdx); owner.edited(); }
+            autoPointIdx = -1;
+            repaint();
+            return;
+        }
+        if (autoPointIdx < 0)
+        {
+            const int snap = e.mods.isAltDown() ? 1 : snapTicks();
+            const int64 tk = jlimit<int64> (0, engine.currentSequence().lengthTicks(), ((xToTick (e.x) + snap / 2) / snap) * snap);
+            const float v = jlimit (0.0f, 1.0f, ((float) va.getBottom() - 3.0f - (float) e.y) / (float) (va.getHeight() - 6));
+            auto it = std::lower_bound (lane->points.begin(), lane->points.end(), tk, [] (const std::pair<int64, float>& p, int64 tt) { return p.first < tt; });
+            autoPointIdx = (int) (it - lane->points.begin());
+            lane->points.insert (it, { tk, v });
+        }
+        drag = Drag::autoPoint;
+        owner.edited();
+        return;
+    }
     if (velArea().contains (e.getPosition()))
     {
         drag = Drag::velocity;
@@ -728,6 +954,21 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
 {
     auto* t = track();
     if (t == nullptr) return;
+    if (drag == Drag::autoPoint)
+    {
+        auto* lane = autoLane (false);
+        if (lane == nullptr || ! isPositiveAndBelow (autoPointIdx, (int) lane->points.size())) return;
+        auto va = velArea();
+        const int snap = e.mods.isAltDown() ? 1 : snapTicks();
+        int64 tk = jlimit<int64> (0, engine.currentSequence().lengthTicks(), ((xToTick (e.x) + snap / 2) / snap) * snap);
+        const int64 lo = autoPointIdx > 0 ? lane->points[(size_t) autoPointIdx - 1].first : 0;
+        const int64 hi = autoPointIdx + 1 < (int) lane->points.size() ? lane->points[(size_t) autoPointIdx + 1].first : engine.currentSequence().lengthTicks();
+        tk = jlimit (lo, hi, tk);
+        const float v = jlimit (0.0f, 1.0f, ((float) va.getBottom() - 3.0f - (float) e.y) / (float) (va.getHeight() - 6));
+        lane->points[(size_t) autoPointIdx] = { tk, v };
+        owner.edited();
+        return;
+    }
     if (drag == Drag::velocity)
     {
         const int64 tk = xToTick (e.x);
@@ -1563,6 +1804,34 @@ void CreateView::setBars (int bars)
     lcd.flash (String (engine.currentSequence().bars) + " COMPASES");
 }
 
+void CreateView::recordAutomation (int channel, const String& param, float v)
+{
+    if (! engine.isRecording() || ! engine.isPlaying())
+        return;
+    auto& sq = engine.currentSequence();
+    const int64 len = jmax ((int64) 1, sq.lengthTicks());
+    const int64 tick = jmax ((int64) 0, engine.getCurrentTick()) % len;
+    SeqAutomation* lane = nullptr;
+    for (auto& a : sq.automation)
+        if (a.channel == channel && a.param == param) lane = &a;
+    if (lane == nullptr)
+    {
+        sq.automation.push_back ({ channel, param, {} });
+        lane = &sq.automation.back();
+    }
+    auto& pts = lane->points;
+    // sobrescribe lo grabado desde el ultimo punto de este gesto
+    auto key = String (channel) + "/" + param;
+    const int64 from = autoLastTick.count (key) > 0 ? autoLastTick[key] : tick;
+    if (from <= tick)
+        pts.erase (std::remove_if (pts.begin(), pts.end(), [&] (const std::pair<int64, float>& p) { return p.first > from && p.first <= tick; }), pts.end());
+    auto it = std::lower_bound (pts.begin(), pts.end(), tick, [] (const std::pair<int64, float>& p, int64 t) { return p.first < t; });
+    if (it != pts.end() && it->first == tick) it->second = v;
+    else pts.insert (it, { tick, v });
+    autoLastTick[key] = tick;
+    autoDirty = true;
+}
+
 void CreateView::scrollRack (int px)
 {
     const int maxScroll = jmax (0, rack.getIdealHeight() - rack.getHeight());
@@ -1583,6 +1852,10 @@ void CreateView::showSynthEditor (int channel)
     if (dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)) == nullptr) return;
     auto* ed = new SynthEditor (engine, channel);
     ed->onChanged = [this] { rack.repaint(); };
+    ed->onParamMoved = [this, channel] (int index, float norm) {
+        if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)))
+            recordAutomation (channel, "p:" + ps->getParamInfo()[(size_t) index].id, norm);
+    };
     DialogWindow::LaunchOptions o;
     o.content.setOwned (ed);
     o.dialogTitle = "Editar sonido - canal " + String (channel) + " (" + engine.getInstrument (channel)->getTypeName() + ")";
@@ -1772,6 +2045,13 @@ void CreateView::timerCallback()
     lcd.repaint();
     // Al terminar una grabacion, lo grabado se vuelve un paso de deshacer
     const bool rec = engine.isRecording();
+    if (autoDirty)
+    {
+        autoDirty = false;
+        engine.commit();
+        roll.repaint();
+    }
+    if (! rec) autoLastTick.clear();
     if (wasRecording && ! rec && ! lastState.seqs.empty())
     {
         undoStack.push_back (lastState);

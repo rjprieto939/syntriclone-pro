@@ -13,6 +13,8 @@ namespace syntri
         void paint (juce::Graphics&) override;
         void resized() override;
         std::function<void()> onChanged;
+        /** Movimiento de un parametro por el usuario (indice, valor normalizado 0..1) para grabar automatizacion. */
+        std::function<void (int, float)> onParamMoved;
 
     private:
         seq::SequencerEngine& engine;

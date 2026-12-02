@@ -485,7 +485,7 @@ const std::vector<SynthParamInfo>& Bass303::getParamInfo() const
         P ("reso", "Resonancia", 0, 1, 0.6f, "", 0, 2),
         P ("envmod", "Env mod", 0, 1, 0.5f, "", 0, 2),
         P ("decay", "Decaimiento (decay)", 0.03f, 3, 0.3f, "s", 0.4f, 2),
-        P ("accent", "Acento (velocidad >= 100)", 0, 1, 0.6f, "", 0, 2),
+        P ("accent", "Acento (velocidad >= 110)", 0, 1, 0.6f, "", 0, 2),
         P ("slide", "Tiempo de slide (legato)", 0.01f, 0.5f, 0.06f, "s", 0.1f, 3),
         P ("drive", "Distorsion", 0, 1, 0.2f, "", 0, 2),
         P ("sub", "Sub-oscilador (octava abajo)", 0, 1, 0, "", 0, 2),
@@ -520,7 +520,7 @@ void Bass303::noteOn (int note, int velocity, int tuneSemis)
     const bool legato = ! held.empty() && gate;
     if (held.size() < 32) held.push_back (note);
     targetFreq = f;
-    accent = velocity >= 100;
+    accent = velocity >= 110;
     vel = velocity / 127.0f;
     if (! legato)
     {

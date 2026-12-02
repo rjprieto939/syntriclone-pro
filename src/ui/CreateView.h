@@ -62,11 +62,17 @@ namespace syntri
         seq::SequencerEngine& engine;
         CreateView& owner;
         int paintMode = 0; // al arrastrar: 1 = activar pasos, -1 = borrar
+        int knobChannel = -1, knobType = 0, knobY0 = 0; float knobV0 = 0;   // perillas de volumen/paneo del canal
+        juce::Rectangle<int> knobRect (int rowY, int type) const;
+        static void drawKnob (juce::Graphics&, juce::Rectangle<int>, float norm, bool bipolar, juce::Colour);
+    public:
+        void mouseUp (const juce::MouseEvent&) override;
+    private:
         int lastStep = -1, lastRow = -1;
         struct Row { int channel; int note; juce::String name; bool isPad; };
         std::vector<Row> rows() const;
         static constexpr int rowH = 24, headerW = 190;
-        void toggleStep (const Row&, int step, int forceMode);
+        void toggleStep (const Row&, int step, int forceMode, int special = 0); // special: 1 acento, 2 slide
         int stepAt (int x) const;
         int numSteps() const;
     };
@@ -109,7 +115,12 @@ namespace syntri
         double ppt = 0.5;   // pixeles por tick
         int keyH = 12, topNote = 84, scrollTicks = 0;
         static constexpr int keysW = 46, velH = 60;
-        enum class Drag { none, move, resize, velocity } drag = Drag::none;
+        enum class Drag { none, move, resize, velocity, autoPoint } drag = Drag::none;
+        juce::String autoParam;   // carril inferior: "" = velocidad; si no, automatizacion del canal
+        int autoPointIdx = -1;
+        void showLaneMenu();
+        seq::SeqAutomation* autoLane (bool create);
+        juce::String laneTitle() const;
         int dragNoteId = -1;
         juce::int64 dragTick0 = 0;
         int dragNote0 = 0, dragLen0 = 0, dragX0 = 0, dragY0 = 0;
@@ -226,6 +237,8 @@ namespace syntri
         void showChordGenerator();
         void showSynthEditor (int channel);
     public:
+        /** Graba automatizacion del canal mientras se graba (REC/OVERDUB). param: "vol", "pan", "p:<id>", "vst:<n>". */
+        void recordAutomation (int channel, const juce::String& param, float normalized);
         void scrollRack (int pixels);
         void revealChannel (int channel);
     private:
@@ -237,7 +250,8 @@ namespace syntri
                      strength { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         juce::Label swingLbl { {}, "SWING" }, tempoLbl { {}, "BPM" }, strengthLbl { {}, "FUERZA" };
         std::vector<double> taps;
-        bool wasRecording = false;
+        bool wasRecording = false, autoDirty = false;
+        std::map<juce::String, juce::int64> autoLastTick;
         std::set<int> kbdHeld;
         bool repeatHeldByKey = false;
 
