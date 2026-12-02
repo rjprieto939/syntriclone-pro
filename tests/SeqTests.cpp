@@ -3,6 +3,7 @@
 #include "seq/Sequencer.h"
 #include "seq/MusicTools.h"
 #include "seq/Chords.h"
+#include "seq/NativeSynths.h"
 #include "seq/BeatProject.h"
 #include "seq/Synth.h"
 
@@ -326,6 +327,12 @@ int main()
         syn->setParams (pr.p);
         syn->presetName = pr.name;
         a.addInstrument (std::move (syn));
+        {
+            auto fmi = createNativeSynth ("fm4");
+            fmi->applyPreset ("DX Bajo solido (Solid Bass)");
+            fmi->set ("l2", 77.0f);
+            a.addInstrument (std::move (fmi));
+        }
         a.setEngineModel (EngineModel::model3000);
         a.timingCorrect.swing = 62;
         a.ensureTracks();
@@ -347,7 +354,10 @@ int main()
         fm.registerBasicFormats();
         check (BeatProject::load (b, f, fm, nullptr, err) && err.isEmpty(), "Proyecto Crear: abrir " + err);
         auto* bs = dynamic_cast<SubSynth*> (b.getInstrument (1));
-        check (b.getNumInstruments() == 2 && bs != nullptr && bs->presetName == pr.name && std::abs (bs->getParams().cutoff - pr.p.cutoff) < 0.01f,
+        auto* bf = dynamic_cast<FMSynth*> (b.getInstrument (2));
+        check (bf != nullptr && bf->presetName == "DX Bajo solido (Solid Bass)" && bf->get ("l2") == 77.0f && bf->get ("mono") == 1.0f,
+               "Proyecto: canal FM con preajuste y parametros editados");
+        check (b.getNumInstruments() == 3 && bs != nullptr && bs->presetName == pr.name && std::abs (bs->getParams().cutoff - pr.p.cutoff) < 0.01f,
                "Proyecto: canal de sinte con su preajuste");
         check (b.getSequences().size() == 2 && b.getSequences()[1].name == "Coro" && b.getSequences()[0].tracks.size() >= 2
                    && b.getSequences()[0].tracks[1].notes.size() == 1 && b.getSequences()[0].tracks[1].notes[0].tick == 120
@@ -422,6 +432,107 @@ int main()
         auto rn = chordsInTrack (reg);
         check (! rn.empty() && rn[0].second.name().startsWith ("Lam7"), "Reggaeton i-VI-III-VII en La menor con septimas: " + (rn.empty() ? String() : rn[0].second.name()));
         ignoreUnused (closeVoices);
+    }
+
+    // ---- Sintes nativos (Hito 13)
+    {
+        auto renderNote = [] (Instrument& inst, int note, int vel, double secs, double holdSecs) {
+            const double sr = 44100.0;
+            inst.prepare (sr, 512);
+            AudioBuffer<float> out (2, (int) (sr * secs));
+            out.clear();
+            inst.noteOn (note, vel);
+            const int holdN = (int) (sr * holdSecs);
+            for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+            {
+                if (pos <= holdN && pos + 512 > holdN) inst.noteOff (note);
+                inst.render (out, pos, jmin (512, out.getNumSamples() - pos));
+            }
+            return out;
+        };
+        auto freqOf = [] (const AudioBuffer<float>& b, int start, int len) {
+            int c = 0; const float* d = b.getReadPointer (0);
+            for (int i = start + 1; i < start + len; ++i) if ((d[i - 1] < 0) != (d[i] < 0)) ++c;
+            return c * 0.5 * 44100.0 / len;
+        };
+        auto acFreq = [] (const AudioBuffer<float>& b, int start, int len) {
+            const float* d = b.getReadPointer (0) + start;
+            int bestLag = 0; double best = -1e9;
+            for (int lag = 40; lag < 1500; ++lag)
+            {
+                double c = 0;
+                for (int i = 0; i < len; ++i) c += (double) d[i] * d[i + lag];
+                if (c > best) { best = c; bestLag = lag; }
+            }
+            return 44100.0 / bestLag;
+        };
+        auto finite = [] (const AudioBuffer<float>& b) {
+            for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                for (int i = 0; i < b.getNumSamples(); ++i) if (! std::isfinite (b.getSample (ch, i))) return false;
+            return true;
+        };
+        FMSynth fm;
+        auto a = renderNote (fm, 69, 100, 2.0, 0.8);
+        check (std::abs (freqOf (a, 4410, 22050) - 440.0) < 2.0, "FM 4-OP: La4 = " + String (freqOf (a, 4410, 22050), 1) + " Hz");
+        check (a.getMagnitude (0, 80000, 4000) < 0.001f, "FM 4-OP: la nota se apaga tras soltarla");
+        bool allOk = true; String bad;
+        for (auto& pr : fm.getPresets())
+        {
+            FMSynth f2; f2.applyPreset (pr.name);
+            auto o = renderNote (f2, 40, 110, 1.5, 1.0);
+            const float pk = o.getMagnitude (0, o.getNumSamples());
+            if (! finite (o) || pk > 2.0f || pk < 0.01f) { allOk = false; bad << pr.name << " (" << String (pk, 3) << ") "; }
+        }
+        check (allOk, "FM 4-OP: los " + String ((int) fm.getPresets().size()) + " preajustes suenan y son estables " + bad);
+        {
+            FMSynth f2; f2.applyPreset ("Sub FM (seno grave)");
+            auto o = renderNote (f2, 36, 100, 1.0, 0.9);
+            check (std::abs (freqOf (o, 4410, 22050) - 32.70) < 1.5, "FM Sub: fundamental una octava abajo (" + String (freqOf (o, 4410, 22050), 1) + " Hz)");
+        }
+
+        PluckSynth pl;
+        auto p = renderNote (pl, 57, 100, 1.0, 0.9);
+        check (std::abs (acFreq (p, 2000, 4000) - 220.0) < 2.0, "Pluck: La3 = " + String (acFreq (p, 2000, 4000), 1) + " Hz");
+        check (p.getRMSLevel (0, 0, 4410) > 5.0f * p.getRMSLevel (0, 40000, 4000), "Pluck: decae como una cuerda");
+        allOk = true; bad = {};
+        for (auto& pr : pl.getPresets())
+        {
+            PluckSynth p2; p2.applyPreset (pr.name);
+            auto o = renderNote (p2, 60, 100, 1.0, 0.5);
+            const float pk = o.getMagnitude (0, o.getNumSamples());
+            if (! finite (o) || pk > 2.0f || pk < 0.01f) { allOk = false; bad << pr.name << " (" << String (pk, 3) << ") "; }
+        }
+        check (allOk, "Pluck: los " + String ((int) pl.getPresets().size()) + " preajustes suenan y son estables " + bad);
+
+        Bass303 b3;
+        b3.applyPreset ("Sub 808 (seno puro)");
+        auto s = renderNote (b3, 36, 90, 1.0, 0.8);
+        check (std::abs (freqOf (s, 4410, 22050) - 32.70) < 1.5, "Bajo 303 Sub 808: " + String (freqOf (s, 4410, 22050), 1) + " Hz");
+        allOk = true; bad = {};
+        for (auto& pr : b3.getPresets())
+        {
+            Bass303 x; x.applyPreset (pr.name);
+            auto o = renderNote (x, 36, 120, 1.0, 0.5);
+            const float pk = o.getMagnitude (0, o.getNumSamples());
+            if (! finite (o) || pk > 2.0f || pk < 0.01f) { allOk = false; bad << pr.name << " (" << String (pk, 3) << ") "; }
+        }
+        check (allOk, "Bajo 303: los " + String ((int) b3.getPresets().size()) + " preajustes suenan y son estables " + bad);
+        {
+            // Slide: segunda nota con la primera aun pulsada -> glisando sin reiniciar
+            Bass303 x; x.applyPreset ("Acid clasico");
+            x.prepare (44100.0, 512);
+            AudioBuffer<float> o (2, 44100); o.clear();
+            x.noteOn (36, 90);
+            x.render (o, 0, 11025);
+            x.noteOn (48, 90);
+            x.render (o, 11025, 22050);
+            x.noteOff (36); x.noteOff (48);
+            x.render (o, 33075, 11025);
+            check (o.getMagnitude (0, 11025, 2000) > 0.01f && x.getActiveVoices() >= 0, "Bajo 303: slide en legato sin cortes");
+        }
+        auto inst = createNativeSynth ("fm4");
+        inst->set ("alg", 4); inst->set ("l2", 80);
+        check (inst->get ("alg") == 4.0f && inst->get ("l2") == 80.0f && inst->indexOf ("vol") >= 0, "Sintes nativos: parametros por identificador");
     }
 
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

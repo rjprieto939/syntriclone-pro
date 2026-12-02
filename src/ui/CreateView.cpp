@@ -3,6 +3,8 @@
 #include "seq/PluginInstrument.h"
 #include "seq/MusicTools.h"
 #include "seq/Chords.h"
+#include "seq/NativeSynths.h"
+#include "ui/SynthEditor.h"
 #include "ui/ParamDialog.h"
 
 namespace syntri
@@ -198,9 +200,152 @@ std::vector<ChannelRack::Row> ChannelRack::rows() const
         auto* inst = engine.getInstrument (c);
         String name = inst->getTypeName();
         if (auto* s = dynamic_cast<SubSynth*> (inst)) name = "Sinte: " + s->presetName;
+        else if (auto* ps = dynamic_cast<ParamInstrument*> (inst)) name = ps->getTypeName() + ": " + ps->presetName;
         r.push_back ({ c, 60, String (c) + "  " + name, false });
     }
     return r;
+}
+
+// ============================================================================
+// Selector de patrones (FL Studio 4)
+// ============================================================================
+int PatternStrip::visibleCount() const
+{
+    return jmax (1, (getWidth() - 330) / (btnW + 2));
+}
+
+void PatternStrip::paint (Graphics& g)
+{
+    g.fillAll (theme::panel.darker (0.25f));
+    auto r = getLocalBounds().reduced (2);
+    g.setFont (theme::uiFont (11.0f, true));
+    g.setColour (theme::textDim);
+    g.drawText ("PATRON", r.removeFromLeft (52), Justification::centredLeft);
+    const auto& seqs = engine.getSequences();
+    const int cur = engine.getCurrentSequence();
+    auto btn = [&] (Rectangle<int> b, const String& t, bool on, bool hot = false) {
+        g.setColour (on ? Colour (0xff1e5c37) : hot ? theme::panelLight : theme::panel);
+        g.fillRect (b);
+        theme::drawBevel (g, b, on);
+        g.setColour (on ? Colour (0xff7dff9a) : theme::text);
+        g.drawText (t, b, Justification::centred);
+    };
+    prevArea = r.removeFromLeft (22);
+    btn (prevArea, "<", false);
+    r.removeFromLeft (2);
+    const int vis = visibleCount();
+    for (int i = first; i < jmin ((int) seqs.size(), first + vis); ++i)
+    {
+        auto b = r.removeFromLeft (btnW);
+        r.removeFromLeft (2);
+        const bool hasNotes = std::any_of (seqs[(size_t) i].tracks.begin(), seqs[(size_t) i].tracks.end(), [] (const Track& t) { return ! t.notes.empty(); });
+        btn (b, String (i + 1), i == cur, hasNotes);
+    }
+    addArea = r.removeFromLeft (26);
+    btn (addArea, "+", false);
+    r.removeFromLeft (2);
+    nextArea = r.removeFromLeft (22);
+    btn (nextArea, ">", false);
+    // derecha: compas y numero de compases
+    auto right = getLocalBounds().reduced (2).removeFromRight (230);
+    sigArea = right.removeFromRight (48);
+    const int bpb = cur < (int) seqs.size() ? seqs[(size_t) cur].beatsPerBar : 4;
+    btn (sigArea, String (bpb) + "/4", false);
+    right.removeFromRight (8);
+    barsPlus = right.removeFromRight (22);
+    btn (barsPlus, "+", false);
+    barsArea = right.removeFromRight (78);
+    g.setColour (Colours::black);
+    g.fillRect (barsArea);
+    g.setColour (Colour (0xff00ff66));
+    g.setFont (theme::monoFont (12.0f, true));
+    g.drawText (String (seqs[(size_t) cur].bars) + " COMP", barsArea, Justification::centred);
+    barsMinus = right.removeFromRight (22);
+    g.setFont (theme::uiFont (11.0f, true));
+    btn (barsMinus, "-", false);
+    g.setColour (theme::textDim);
+    g.drawText ("COMPASES", right, Justification::centredRight);
+}
+
+void PatternStrip::mouseDown (const MouseEvent& e)
+{
+    const auto p = e.getPosition();
+    const int n = (int) engine.getSequences().size();
+    if (prevArea.contains (p)) { owner.selectSequence (jmax (0, engine.getCurrentSequence() - 1)); return; }
+    if (nextArea.contains (p)) { owner.selectSequence (jmin (n - 1, engine.getCurrentSequence() + 1)); return; }
+    if (addArea.contains (p))
+    {
+        PopupMenu m;
+        m.addItem ("Patron nuevo (vacio)", [this] { owner.newSequence (false); });
+        m.addItem ("Clonar el patron actual", [this] { owner.newSequence (true); });
+        m.showMenuAsync ({});
+        return;
+    }
+    const int bars = engine.getSequences()[(size_t) engine.getCurrentSequence()].bars;
+    if (barsMinus.contains (p)) { owner.setBars (bars <= 1 ? 1 : bars - 1); return; }
+    if (barsPlus.contains (p)) { owner.setBars (jmin (256, bars + 1)); return; }
+    if (barsArea.contains (p))
+    {
+        PopupMenu m;
+        for (int b : { 1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256 })
+            m.addItem (String (b) + " compases", true, b == bars, [this, b] { owner.setBars (b); });
+        m.showMenuAsync ({});
+        return;
+    }
+    if (sigArea.contains (p))
+    {
+        PopupMenu m;
+        for (int b : { 2, 3, 4, 5, 6, 7 })
+            m.addItem (String (b) + "/4", [this, b] {
+                engine.currentSequence().beatsPerBar = b;
+                owner.edited();
+                owner.refreshAll();
+            });
+        m.showMenuAsync ({});
+        return;
+    }
+    // botones de patron
+    auto r = getLocalBounds().reduced (2);
+    r.removeFromLeft (52 + 22 + 2);
+    const int idx = (p.x - r.getX()) / (btnW + 2) + first;
+    if (p.x >= r.getX() && idx < jmin (n, first + visibleCount()))
+    {
+        if (e.mods.isPopupMenu())
+        {
+            owner.selectSequence (idx);
+            PopupMenu m;
+            m.addItem ("Clonar este patron", [this] { owner.newSequence (true); });
+            m.addItem ("Borrar notas del patron", [this] {
+                for (auto& t : engine.currentSequence().tracks) t.notes.clear();
+                owner.edited();
+                owner.refreshAll();
+            });
+            m.showMenuAsync ({});
+        }
+        else
+            owner.selectSequence (idx);
+    }
+}
+
+void PatternStrip::mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w)
+{
+    const int n = (int) engine.getSequences().size();
+    first = jlimit (0, jmax (0, n - visibleCount()), first + (w.deltaY < 0 ? 1 : -1));
+    repaint();
+}
+
+void ChannelRack::mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w)
+{
+    owner.scrollRack ((int) (-w.deltaY * 240.0f));
+}
+
+int ChannelRack::rowYOfChannel (int channel) const
+{
+    const auto r = rows();
+    for (size_t i = 0; i < r.size(); ++i)
+        if (! r[i].isPad && r[i].channel == channel)
+            return (int) i * rowH;
+    return 0;
 }
 
 int ChannelRack::numSteps() const
@@ -855,6 +1000,7 @@ CreateView::CreateView (SequencerEngine& e)
     : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this), playlist (e, *this)
 {
     addChildComponent (playlist);
+    addAndMakeVisible (patternStrip);
     for (auto* b : { &undoBtn, &redoBtn, &octDownBtn, &octUpBtn, &trDownBtn, &trUpBtn })
         addAndMakeVisible (b);
     addAndMakeVisible (octLbl);
@@ -1003,7 +1149,7 @@ CreateView::CreateView (SequencerEngine& e)
     countInBox.addItemList ({ "Sin cuenta", "Cuenta 1 comp.", "Cuenta 2 comp." }, 1);
     countInBox.setSelectedItemIndex (1, dontSendNotification);
     countInBox.onChange = [this] { engine.countInBars = countInBox.getSelectedItemIndex(); };
-    for (int b : { 1, 2, 4, 8, 16, 32 })
+    for (int b : { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256 })
         barsBox.addItem (String (b) + " compas" + (b > 1 ? "es" : ""), b);
     barsBox.onChange = [this] { engine.currentSequence().bars = barsBox.getSelectedId(); edited(); };
     seqBox.onChange = [this] {
@@ -1047,8 +1193,27 @@ CreateView::CreateView (SequencerEngine& e)
                 engine.commit();
                 selectChannel (c);
                 refreshAll();
+                revealChannel (c);
             });
-        m.addSubMenu ("Sintetizador nativo", synth);
+        m.addSubMenu ("Sintetizador sustractivo", synth);
+        for (auto& id : nativeSynthIds())
+        {
+            PopupMenu sub;
+            auto proto = createNativeSynth (id);
+            for (auto& pr : proto->getPresets())
+                sub.addItem (pr.name, [this, id, name = pr.name] {
+                    auto inst = createNativeSynth (id);
+                    inst->applyPreset (name);
+                    const int c = engine.addInstrument (std::move (inst));
+                    engine.commit();
+                    selectChannel (c);
+                    refreshAll();
+                    revealChannel (c);
+                    lcd.flash ("CANAL " + String (c) + ": " + name.toUpperCase());
+                });
+            m.addSubMenu (nativeSynthName (id), sub);
+        }
+        m.addSeparator();
         m.addItem ("Instrumento VST3 (VSTi)...", [this] { if (onAddVsti) onAddVsti(); });
         m.showMenuAsync ({});
     };
@@ -1166,8 +1331,11 @@ void CreateView::refreshAll()
         seqBox.addItem (String ((int) i + 1).paddedLeft ('0', 2) + " - " + v[i].name, (int) i + 1);
     seqBox.setSelectedItemIndex (engine.getCurrentSequence(), dontSendNotification);
     barsBox.setSelectedId (engine.getSequences()[(size_t) engine.getCurrentSequence()].bars, dontSendNotification);
+    if (barsBox.getSelectedId() == 0)
+        barsBox.setText (String (engine.getSequences()[(size_t) engine.getCurrentSequence()].bars) + " compases", dontSendNotification);
     tempo.setValue (engine.getTempo(), dontSendNotification);
     loopBtn.setToggleState (engine.getSequences()[(size_t) engine.getCurrentSequence()].loop, dontSendNotification);
+    patternStrip.repaint();
     resized();
     repaint();
 }
@@ -1274,6 +1442,14 @@ void CreateView::showChannelMenu (int channel)
             pr.addItem (p.name, true, p.name == s->presetName, [this, s, p] { s->setParams (p.p); s->presetName = p.name; rack.repaint(); });
         m.addSubMenu ("Preajuste del sintetizador", pr);
     }
+    if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
+    {
+        m.addItem ("Editar sonido (" + ps->getTypeName() + ")...", [this, channel] { showSynthEditor (channel); });
+        PopupMenu pr;
+        for (auto& p : ps->getPresets())
+            pr.addItem (p.name, true, p.name == ps->presetName, [this, ps, name = p.name] { ps->applyPreset (name); rack.repaint(); });
+        m.addSubMenu ("Preajuste", pr);
+    }
     if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
         m.addItem ("Abrir editor del VSTi", [pi] { pi->showEditor(); });
     m.addItem ("Borrar todas las notas de la pista", [this, channel] {
@@ -1343,6 +1519,78 @@ void CreateView::showPadParams (int pad)
                        { "Afinado -12 (una octava abajo)", { { "tune", -12 } } } },
                      {});
     ParamDialog::launch (this, "Parametros del pad " + padLabel (pad), std::move (dlg));
+}
+
+void CreateView::selectSequence (int i)
+{
+    const int n = (int) engine.getSequences().size();
+    i = jlimit (0, n - 1, i);
+    if (i != engine.getCurrentSequence())
+    {
+        engine.setCurrentSequence (i);
+        refreshAll();
+    }
+    // mantiene visible el boton del patron
+    if (i < patternStrip.first) patternStrip.first = i;
+    if (i >= patternStrip.first + jmax (1, (patternStrip.getWidth() - 330) / (PatternStrip::btnW + 2)))
+        patternStrip.first = i - jmax (1, (patternStrip.getWidth() - 330) / (PatternStrip::btnW + 2)) + 1;
+    lcd.flash ("PATRON " + String (i + 1).paddedLeft ('0', 2));
+    patternStrip.repaint();
+}
+
+void CreateView::newSequence (bool clone)
+{
+    auto& v = engine.edit();
+    if (v.size() >= 99) { lcd.flash ("MAXIMO 99 SECUENCIAS"); return; }
+    Sequence s = clone ? engine.currentSequence() : Sequence();
+    if (! clone)
+    {
+        s.bars = engine.currentSequence().bars;
+        s.beatsPerBar = engine.currentSequence().beatsPerBar;
+    }
+    s.name = (clone ? engine.currentSequence().name + " (copia)" : "Secuencia " + String ((int) v.size() + 1).paddedLeft ('0', 2));
+    v.push_back (s);
+    engine.ensureTracks();
+    edited();
+    selectSequence ((int) v.size() - 1);
+}
+
+void CreateView::setBars (int bars)
+{
+    engine.currentSequence().bars = jlimit (1, 256, bars);
+    edited();
+    refreshAll();
+    lcd.flash (String (engine.currentSequence().bars) + " COMPASES");
+}
+
+void CreateView::scrollRack (int px)
+{
+    const int maxScroll = jmax (0, rack.getIdealHeight() - rack.getHeight());
+    rack.scroll = jlimit (0, maxScroll, rack.scroll + px);
+    rackScroll.setCurrentRangeStart (rack.scroll, dontSendNotification);
+    rack.repaint();
+}
+
+void CreateView::revealChannel (int channel)
+{
+    const int y = rack.rowYOfChannel (channel);
+    if (y < rack.scroll || y > rack.scroll + rack.getHeight() - 60)
+        scrollRack (y - rack.getHeight() / 2 - rack.scroll);
+}
+
+void CreateView::showSynthEditor (int channel)
+{
+    if (dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)) == nullptr) return;
+    auto* ed = new SynthEditor (engine, channel);
+    ed->onChanged = [this] { rack.repaint(); };
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (ed);
+    o.dialogTitle = "Editar sonido - canal " + String (channel) + " (" + engine.getInstrument (channel)->getTypeName() + ")";
+    o.dialogBackgroundColour = theme::background;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.launchAsync();
 }
 
 int CreateView::ensureMelodicChannel()
@@ -1690,6 +1938,8 @@ void CreateView::resized()
     right.removeFromBottom (18);
     pads.setBounds (right);
     r.removeFromRight (6);
+    patternStrip.setBounds (r.removeFromTop (26));
+    r.removeFromTop (2);
     rackScroll.setBounds (r.removeFromRight (14));
     rack.setBounds (r);
     rackScroll.setRangeLimits (0, jmax (rack.getIdealHeight(), r.getHeight()));

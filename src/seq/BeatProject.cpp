@@ -1,5 +1,6 @@
 #include "seq/BeatProject.h"
 #include "seq/Synth.h"
+#include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
 
 namespace syntri::seq
@@ -71,6 +72,14 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             auto p = s->getParams();
             x->setAttribute ("wave1", p.wave1); x->setAttribute ("wave2", p.wave2); x->setAttribute ("octave2", p.octave2); x->setAttribute ("mono", p.mono);
             for (auto& fl : synthFields()) x->setAttribute (fl.name, (double) fl.ref (p));
+        }
+        else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
+        {
+            x->setAttribute ("type", "native");
+            x->setAttribute ("synth", ps->getTypeId());
+            x->setAttribute ("preset", ps->presetName);
+            for (int i = 0; i < ps->numParams(); ++i)
+                x->setAttribute ("p_" + ps->getParamInfo()[(size_t) i].id, (double) ps->get (i));
         }
         else if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
         {
@@ -162,6 +171,24 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 s->setParams (p);
                 s->presetName = x->getStringAttribute ("preset", "Init");
                 eng.addInstrument (std::move (s));
+            }
+            else if (x->getStringAttribute ("type") == "native")
+            {
+                auto ps = createNativeSynth (x->getStringAttribute ("synth"));
+                if (ps == nullptr)
+                {
+                    problems.add ("Sinte nativo desconocido: " + x->getStringAttribute ("synth"));
+                    eng.addInstrument (std::make_unique<SubSynth>());
+                    continue;
+                }
+                ps->presetName = x->getStringAttribute ("preset", "Init");
+                for (int i = 0; i < ps->numParams(); ++i)
+                {
+                    const auto& id = ps->getParamInfo()[(size_t) i].id;
+                    if (x->hasAttribute ("p_" + id))
+                        ps->set (i, (float) x->getDoubleAttribute ("p_" + id));
+                }
+                eng.addInstrument (std::move (ps));
             }
             else if (x->getStringAttribute ("type") == "vsti" && makePlugin)
             {

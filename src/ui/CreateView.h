@@ -52,7 +52,10 @@ namespace syntri
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
         int getIdealHeight() const;
+        /** Fila (en pixeles) del canal indicado, para desplazarse hasta el. */
+        int rowYOfChannel (int channel) const;
         int scroll = 0;
 
     private:
@@ -66,6 +69,24 @@ namespace syntri
         void toggleStep (const Row&, int step, int forceMode);
         int stepAt (int x) const;
         int numSteps() const;
+    };
+
+    /** Selector de patrones por botones (como FL Studio 4) con compases y compas (x/4). */
+    class PatternStrip : public juce::Component
+    {
+    public:
+        PatternStrip (seq::SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+        static constexpr int btnW = 34;
+        int first = 0;   // primer patron visible
+
+    private:
+        seq::SequencerEngine& engine;
+        CreateView& owner;
+        juce::Rectangle<int> prevArea, nextArea, addArea, barsMinus, barsPlus, barsArea, sigArea;
+        int visibleCount() const;
     };
 
     /** Piano roll de precision (96 PPQ) del canal seleccionado. */
@@ -169,6 +190,12 @@ namespace syntri
         PadGrid pads;
         ChannelRack rack;
         PianoRoll roll;
+        PatternStrip patternStrip { engine, *this };
+    public:
+        void selectSequence (int index);
+        void newSequence (bool cloneCurrent);
+        void setBars (int bars);
+    private:
         PlaylistView playlist;
         struct Snapshot { std::vector<seq::Sequence> seqs; seq::Song song; int current = 0; };
         std::vector<Snapshot> undoStack, redoStack;
@@ -197,6 +224,11 @@ namespace syntri
         void putNotes (int channel, std::vector<seq::Note> notes, bool replace);
         void showMelodyGenerator();
         void showChordGenerator();
+        void showSynthEditor (int channel);
+    public:
+        void scrollRack (int pixels);
+        void revealChannel (int channel);
+    private:
         void importMidi();
         std::unique_ptr<juce::FileChooser> chooser;
         juce::ComboBox tcBox, repeatBox, engineBox, mapBox, levelsBox, seqBox, barsBox, countInBox;
