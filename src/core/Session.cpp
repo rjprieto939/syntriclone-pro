@@ -40,6 +40,140 @@ float Envelope::valueAt (double t) const
     return (float) (a.value + (b.value - a.value) * f);
 }
 
+// ============================================================================
+// Automatizacion
+// ============================================================================
+void AutomationLane::parseTarget()
+{
+    slot = param = -1;
+    if (target == "vol") kind = vol;
+    else if (target == "pan") kind = pan;
+    else if (target == "mute") kind = mute;
+    else if (target.startsWith ("fx:"))
+    {
+        kind = fx;
+        auto rest = target.substring (3);
+        slot = rest.upToFirstOccurrenceOf (":", false, false).getIntValue();
+        param = rest.fromFirstOccurrenceOf (":", false, false).getIntValue();
+    }
+    else kind = unknown;
+}
+
+float AutomationLane::valueAt (double t) const
+{
+    if (points.empty()) return 0.0f;
+    if (t <= points.front().time) return points.front().value;
+    if (t >= points.back().time) return points.back().value;
+    auto it = std::upper_bound (points.begin(), points.end(), t, [] (double tt, const EnvelopePoint& p) { return tt < p.time; });
+    const auto& b = *it;
+    const auto& a = *(it - 1);
+    const double f = (t - a.time) / jmax (1.0e-9, b.time - a.time);
+    return (float) (a.value + (b.value - a.value) * f);
+}
+
+StringArray autoModeNames() { return { "Off", "Read", "Touch", "Latch", "Write" }; }
+
+namespace automation
+{
+    float volNormToDb (float n) { return n <= 0.001f ? -96.0f : jmap (jlimit (0.0f, 1.0f, n), -70.0f, 12.0f); }
+    float dbToVolNorm (float db) { return db <= -70.0f ? 0.0f : jlimit (0.0f, 1.0f, (db + 70.0f) / 82.0f); }
+    String targetName (const String& t)
+    {
+        if (t == "vol") return "Volumen";
+        if (t == "pan") return "Paneo";
+        if (t == "mute") return "Mute";
+        if (t.startsWith ("fx:"))
+        {
+            auto rest = t.substring (3);
+            return "Insert " + String (rest.upToFirstOccurrenceOf (":", false, false).getIntValue() + 1)
+                   + " - param " + String (rest.fromFirstOccurrenceOf (":", false, false).getIntValue() + 1);
+        }
+        return t;
+    }
+    const AutomationLane* find (const std::vector<AutomationLane>& lanes, int kind)
+    {
+        for (auto& l : lanes)
+            if (l.kind == kind && ! l.points.empty())
+                return &l;
+        return nullptr;
+    }
+    AutomationLane* findTarget (std::vector<AutomationLane>& lanes, const String& target)
+    {
+        for (auto& l : lanes)
+            if (l.target == target)
+                return &l;
+        return nullptr;
+    }
+}
+
+std::vector<AutomationLane>* Session::lanesFor (SessionState& s, int ai)
+{
+    if (ai == masterAutoIndex) return &s.masterAutomation;
+    if (ai >= maxTracks) return isPositiveAndBelow (ai - maxTracks, (int) s.buses.size()) ? &s.buses[(size_t) (ai - maxTracks)].automation : nullptr;
+    return isPositiveAndBelow (ai, (int) s.tracks.size()) ? &s.tracks[(size_t) ai].automation : nullptr;
+}
+
+const std::vector<AutomationLane>* Session::lanesFor (const SessionState& s, int ai)
+{
+    return lanesFor (const_cast<SessionState&> (s), ai);
+}
+
+AutoMode Session::modeFor (const SessionState& s, int ai)
+{
+    if (ai == masterAutoIndex) return s.masterAutoMode;
+    if (ai >= maxTracks) return isPositiveAndBelow (ai - maxTracks, (int) s.buses.size()) ? s.buses[(size_t) (ai - maxTracks)].autoMode : AutoMode::off;
+    return isPositiveAndBelow (ai, (int) s.tracks.size()) ? s.tracks[(size_t) ai].autoMode : AutoMode::off;
+}
+
+void Session::writeAutomation (int ai, const String& target, double t0, double t1, float value)
+{
+    if (t1 < t0) std::swap (t0, t1);
+    modifyLive ([&] (SessionState& st) {
+        auto* lanes = lanesFor (st, ai);
+        if (lanes == nullptr) return;
+        auto* lane = automation::findTarget (*lanes, target);
+        if (lane == nullptr)
+        {
+            AutomationLane l;
+            l.target = target;
+            l.parseTarget();
+            lanes->push_back (l);
+            lane = &lanes->back();
+        }
+        auto& pts = lane->points;
+        // valor previo justo antes del tramo, para no deformar lo anterior
+        const bool hadBefore = ! pts.empty() && pts.front().time < t0;
+        const float before = lane->valueAt (t0);
+        pts.erase (std::remove_if (pts.begin(), pts.end(), [&] (const EnvelopePoint& p) { return (p.time > t0 || (! hadBefore && p.time >= t0)) && p.time <= t1; }), pts.end());
+        auto insertPt = [&] (double t, float v) {
+            auto it = std::lower_bound (pts.begin(), pts.end(), t, [] (const EnvelopePoint& p, double tt) { return p.time < tt; });
+            pts.insert (it, { t, v });
+        };
+        // tramo constante: escalon en t0 (conservando lo anterior) y valor hasta t1
+        if (hadBefore && std::none_of (pts.begin(), pts.end(), [&] (const EnvelopePoint& p) { return std::abs (p.time - t0) < 1.0e-6; }))
+            insertPt (t0, before);
+        insertPt (hadBefore ? t0 + 0.0005 : t0, value);
+        insertPt (t1, value);
+        // Adelgaza: quita puntos intermedios colineales con el mismo valor
+        for (size_t i = 1; i + 1 < pts.size();)
+        {
+            if (std::abs (pts[i - 1].value - pts[i].value) < 1.0e-4f && std::abs (pts[i].value - pts[i + 1].value) < 1.0e-4f)
+                pts.erase (pts.begin() + (long) i);
+            else
+                ++i;
+        }
+    });
+}
+
+void Session::applyFxAutomation (TrackInsertProcessor* ins, const std::vector<AutomationLane>& lanes, AutoMode mode, uint8 tb, double t)
+{
+    if (ins == nullptr || mode == AutoMode::off || mode == AutoMode::write || (tb & touchFx) != 0)
+        return;
+    for (auto& l : lanes)
+        if (l.kind == AutomationLane::fx && ! l.points.empty())
+            ins->setAutomatedParameter (l.slot, l.param, l.valueAt (t));
+}
+
 bool Envelope::isFlat() const
 {
     for (auto& p : points)
@@ -69,6 +203,7 @@ namespace
 
 Session::Session()
 {
+    lastGain.fill (-1.0f);
     reset (44100.0, 8);
 }
 
@@ -324,12 +459,29 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
     bool anySolo = false;
     for (auto& t : state.tracks)
         anySolo = anySolo || t.solo;
+    const double tsec = (double) start / sampleRate;
 
     for (size_t ti = 0; ti < state.tracks.size(); ++ti)
     {
         const auto& t = state.tracks[ti];
-        if (t.mute || (anySolo && ! t.solo))
+        // Automatizacion (valores efectivos de este bloque)
+        const int ai = (int) ti;
+        const uint8 tb = touched[(size_t) ai].load();
+        const bool readAuto = ! idle && t.autoMode != AutoMode::off && t.autoMode != AutoMode::write;
+        float volDb = t.volumeDb, tpan = t.pan;
+        bool tmute = t.mute;
+        if (readAuto)
+        {
+            if (auto* l = (tb & touchVol) ? nullptr : automation::find (t.automation, AutomationLane::vol)) volDb = automation::volNormToDb (l->valueAt (tsec));
+            if (auto* l = (tb & touchPan) ? nullptr : automation::find (t.automation, AutomationLane::pan)) tpan = l->valueAt (tsec) * 2.0f - 1.0f;
+            if (auto* l = (tb & touchMute) ? nullptr : automation::find (t.automation, AutomationLane::mute)) tmute = l->valueAt (tsec) > 0.5f;
+        }
+        if (realtime) { liveVol[(size_t) ai] = volDb; livePan[(size_t) ai] = tpan; }
+        if (tmute || (anySolo && ! t.solo))
+        {
+            lastGain[(size_t) ai] = -1.0f;
             continue;
+        }
         auto insIt = inserts.find (t.uid);
         TrackInsertProcessor* ins = insIt != inserts.end() && ! insIt->second->isEmpty() ? insIt->second.get() : nullptr;
         if (idle)
@@ -343,12 +495,18 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
             renderTrack (t, trackBuf, n, start);
 
         if (ins != nullptr)
+        {
+            if (! idle) applyFxAutomation (ins, t.automation, t.autoMode, tb, tsec);
             ins->process (trackBuf, n);
+        }
 
-        const float g = Decibels::decibelsToGain (t.volumeDb, -96.0f);
-        const float gl = g * jmin (1.0f, 1.0f - t.pan), gr = g * jmin (1.0f, 1.0f + t.pan);
-        trackBuf.applyGain (0, 0, n, gl);
-        trackBuf.applyGain (1, 0, n, gr);
+        // Volumen en rampa (sin saltos al automatizar)
+        const float g = Decibels::decibelsToGain (volDb, -96.0f);
+        const float g0 = lastGain[(size_t) ai] < 0.0f ? g : lastGain[(size_t) ai];
+        lastGain[(size_t) ai] = g;
+        const float pl = jmin (1.0f, 1.0f - tpan), pr = jmin (1.0f, 1.0f + tpan);
+        trackBuf.applyGainRamp (0, 0, n, g0 * pl, g * pl);
+        trackBuf.applyGainRamp (1, 0, n, g0 * pr, g * pr);
 
         if (realtime)
         {
@@ -367,29 +525,51 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
     for (size_t bi = 0; bi < state.buses.size(); ++bi)
     {
         const auto& b = state.buses[bi];
-        if (b.mute)
+        const int ai = busAutoIndex ((int) bi);
+        const uint8 tb = touched[(size_t) ai].load();
+        const bool readAuto = ! idle && b.autoMode != AutoMode::off && b.autoMode != AutoMode::write;
+        float bvol = b.volumeDb, bpan = b.pan;
+        bool bmute = b.mute;
+        if (readAuto)
+        {
+            if (auto* l = (tb & touchVol) ? nullptr : automation::find (b.automation, AutomationLane::vol)) bvol = automation::volNormToDb (l->valueAt (tsec));
+            if (auto* l = (tb & touchPan) ? nullptr : automation::find (b.automation, AutomationLane::pan)) bpan = l->valueAt (tsec) * 2.0f - 1.0f;
+            if (auto* l = (tb & touchMute) ? nullptr : automation::find (b.automation, AutomationLane::mute)) bmute = l->valueAt (tsec) > 0.5f;
+        }
+        if (realtime) { liveVol[(size_t) ai] = bvol; livePan[(size_t) ai] = bpan; }
+        if (bmute)
             continue;
         // Rack de insercion del bus
         if (auto it = inserts.find (busInsertKey ((int) bi)); it != inserts.end() && ! it->second->isEmpty())
         {
             AudioBuffer<float> view (busMix.getArrayOfWritePointers() + bi * 2, 2, n);
+            if (! idle) applyFxAutomation (it->second.get(), b.automation, b.autoMode, tb, tsec);
             it->second->process (view, n);
         }
         if (realtime && bi < 16)
         {
             const float pk = jmax (busMix.getMagnitude ((int) bi * 2, 0, n), busMix.getMagnitude ((int) bi * 2 + 1, 0, n))
-                             * Decibels::decibelsToGain (b.volumeDb, -96.0f);
+                             * Decibels::decibelsToGain (bvol, -96.0f);
             if (pk > busPeaks[bi].load()) busPeaks[bi] = pk;
         }
-        const float g = Decibels::decibelsToGain (b.volumeDb, -96.0f);
-        masterMix.addFrom (0, 0, busMix, (int) bi * 2, 0, n, g * jmin (1.0f, 1.0f - b.pan));
-        masterMix.addFrom (1, 0, busMix, (int) bi * 2 + 1, 0, n, g * jmin (1.0f, 1.0f + b.pan));
+        const float g = Decibels::decibelsToGain (bvol, -96.0f);
+        masterMix.addFrom (0, 0, busMix, (int) bi * 2, 0, n, g * jmin (1.0f, 1.0f - bpan));
+        masterMix.addFrom (1, 0, busMix, (int) bi * 2 + 1, 0, n, g * jmin (1.0f, 1.0f + bpan));
     }
 
     // Rack de insercion del maestro (antes del fader, como un insert de Pro Tools)
+    const uint8 mtb = touched[(size_t) masterAutoIndex].load();
     if (auto it = inserts.find (masterInsertKey); it != inserts.end() && ! it->second->isEmpty())
+    {
+        if (! idle) applyFxAutomation (it->second.get(), state.masterAutomation, state.masterAutoMode, mtb, tsec);
         it->second->process (masterMix, n);
-    const float mg = Decibels::decibelsToGain (state.masterDb, -96.0f);
+    }
+    float masterDb = state.masterDb;
+    if (! idle && state.masterAutoMode != AutoMode::off && state.masterAutoMode != AutoMode::write && (mtb & touchVol) == 0)
+        if (auto* l = automation::find (state.masterAutomation, AutomationLane::vol))
+            masterDb = automation::volNormToDb (l->valueAt (tsec));
+    if (realtime) liveVol[(size_t) masterAutoIndex] = masterDb;
+    const float mg = Decibels::decibelsToGain (masterDb, -96.0f);
     if (realtime)
         for (int ch = 0; ch < 2; ++ch)
         {
@@ -450,6 +630,7 @@ AudioBuffer<float> Session::renderOffline (double startSec, double endSec, const
     AudioBuffer<float> tmp (2, block);
     const ScopedLock sl (lock);
     prepare (block);
+    lastGain.fill (-1.0f);
     for (int pos = 0; pos < total; pos += block)
     {
         const int n = jmin (block, total - pos);
@@ -486,6 +667,38 @@ namespace
             for (auto* pt : x->getChildIterator())
                 e.points.push_back ({ pt->getDoubleAttribute ("t"), (float) pt->getDoubleAttribute ("v") });
     }
+
+    void writeAutomationXml (XmlElement& parent, const std::vector<AutomationLane>& lanes, AutoMode mode)
+    {
+        parent.setAttribute ("autoMode", (int) mode);
+        for (auto& l : lanes)
+        {
+            if (l.points.empty()) continue;
+            auto* x = parent.createNewChildElement ("AUTO");
+            x->setAttribute ("target", l.target);
+            String pts;
+            for (auto& p : l.points) pts << String (p.time, 5) << "," << String (p.value, 5) << ";";
+            x->setAttribute ("points", pts);
+        }
+    }
+
+    void readAutomationXml (const XmlElement& parent, std::vector<AutomationLane>& lanes, AutoMode& mode)
+    {
+        mode = (AutoMode) jlimit (0, 4, parent.getIntAttribute ("autoMode", 1));
+        for (auto* x : parent.getChildWithTagNameIterator ("AUTO"))
+        {
+            AutomationLane l;
+            l.target = x->getStringAttribute ("target");
+            l.parseTarget();
+            StringArray items;
+            items.addTokens (x->getStringAttribute ("points"), ";", {});
+            for (auto& it : items)
+                if (it.contains (","))
+                    l.points.push_back ({ it.upToFirstOccurrenceOf (",", false, false).getDoubleValue(),
+                                          (float) it.fromFirstOccurrenceOf (",", false, false).getDoubleValue() });
+            lanes.push_back (l);
+        }
+    }
 }
 
 bool Session::saveProject (const File& f, String& error)
@@ -506,6 +719,11 @@ bool Session::saveProject (const File& f, String& error)
         x->setAttribute ("mute", b.mute);
         if (b.pluginState.isNotEmpty())
             x->setAttribute ("plugins", b.pluginState);
+        writeAutomationXml (*x, b.automation, b.autoMode);
+    }
+    {
+        auto* m = root.createNewChildElement ("MASTER_AUTOMATION");
+        writeAutomationXml (*m, state.masterAutomation, state.masterAutoMode);
     }
     if (state.masterPluginState.isNotEmpty())
         root.setAttribute ("masterPlugins", state.masterPluginState);
@@ -522,6 +740,7 @@ bool Session::saveProject (const File& f, String& error)
         x->setAttribute ("colour", String::toHexString ((int) t.colour));
         if (t.pluginState.isNotEmpty())
             x->setAttribute ("plugins", t.pluginState);
+        writeAutomationXml (*x, t.automation, t.autoMode);
         for (auto& c : t.clips)
         {
             if (c.audio == nullptr)
@@ -593,8 +812,19 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
     StringArray missing;
 
     for (auto* x : root->getChildWithTagNameIterator ("BUS"))
-        s.buses.push_back ({ x->getStringAttribute ("name"), (float) x->getDoubleAttribute ("vol"), (float) x->getDoubleAttribute ("pan"), x->getBoolAttribute ("mute"), x->getStringAttribute ("plugins") });
+    {
+        Bus b;
+        b.name = x->getStringAttribute ("name");
+        b.volumeDb = (float) x->getDoubleAttribute ("vol");
+        b.pan = (float) x->getDoubleAttribute ("pan");
+        b.mute = x->getBoolAttribute ("mute");
+        b.pluginState = x->getStringAttribute ("plugins");
+        readAutomationXml (*x, b.automation, b.autoMode);
+        s.buses.push_back (b);
+    }
     s.masterPluginState = root->getStringAttribute ("masterPlugins");
+    if (auto* m = root->getChildByName ("MASTER_AUTOMATION"))
+        readAutomationXml (*m, s.masterAutomation, s.masterAutoMode);
 
     for (auto* x : root->getChildWithTagNameIterator ("TRACK"))
     {
@@ -609,6 +839,7 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
         t.inputPair = x->getIntAttribute ("input", -1);
         t.colour = (uint32) x->getStringAttribute ("colour", "ff00ff66").getHexValue32();
         t.pluginState = x->getStringAttribute ("plugins");
+        readAutomationXml (*x, t.automation, t.autoMode);
         for (auto* cx : x->getChildWithTagNameIterator ("CLIP"))
         {
             const auto path = cx->getStringAttribute ("file");

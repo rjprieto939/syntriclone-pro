@@ -259,6 +259,8 @@ void MainComponent::showBusMixer()
     auto* console = new MixerConsole (session, *pluginHost);
     console->rackFor = [this] (int key, const String& name, bool create) { return rackForKey (key, name, create); };
     console->openRack = [this] (int key, const String& name) { openRackKey (key, name); };
+    console->isPlaying = [this] { return engine.isPlaying() && multitrackMode; };
+    console->playTime = [this] { return (double) engine.getPosition() / session.getSampleRate(); };
 
     struct MixerWindow : public DocumentWindow
     {

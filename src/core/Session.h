@@ -28,6 +28,31 @@ namespace syntri
         bool isFlat() const;
     };
 
+    /** Carril de automatizacion de pista/bus/maestro. Tiempo en segundos de la sesion, valor normalizado 0..1.
+        Destinos: "vol", "pan", "mute" y "fx:<ranura>:<parametro>" (parametros de los inserts). */
+    struct AutomationLane
+    {
+        juce::String target;
+        std::vector<EnvelopePoint> points;
+        enum Kind { vol = 0, pan, mute, fx, unknown };
+        int kind = unknown, slot = -1, param = -1;   // derivados de target (para el hilo de audio)
+        void parseTarget();
+        float valueAt (double t) const;
+    };
+
+    /** Modos de automatizacion (como Pro Tools). */
+    enum class AutoMode { off = 0, read, touch, latch, write };
+    juce::StringArray autoModeNames();
+
+    namespace automation
+    {
+        float volNormToDb (float n);          // 0 = -inf, 1 = +12 dB
+        float dbToVolNorm (float db);
+        juce::String targetName (const juce::String& target);
+        const AutomationLane* find (const std::vector<AutomationLane>&, int kind);
+        AutomationLane* findTarget (std::vector<AutomationLane>&, const juce::String& target);
+    }
+
     struct Clip
     {
         int id = 0;
@@ -52,6 +77,8 @@ namespace syntri
         juce::uint32 colour = 0xff00ff66;
         std::vector<Clip> clips;
         juce::String pluginState; // rack de insercion serializado (Hito 5)
+        std::vector<AutomationLane> automation;
+        AutoMode autoMode = AutoMode::read;
     };
 
     struct Bus
@@ -60,6 +87,8 @@ namespace syntri
         float volumeDb = 0.0f, pan = 0.0f;
         bool mute = false;
         juce::String pluginState; // cadena de inserts del bus
+        std::vector<AutomationLane> automation;
+        AutoMode autoMode = AutoMode::read;
     };
 
     /** Estado completo (copiable de forma barata: el audio es compartido). */
@@ -69,6 +98,8 @@ namespace syntri
         std::vector<Bus> buses;
         float masterDb = 0.0f;
         juce::String masterPluginState; // inserts del maestro
+        std::vector<AutomationLane> masterAutomation;
+        AutoMode masterAutoMode = AutoMode::read;
     };
 
     /** Sesion multipista: hasta 128 pistas, buses auxiliares, envolventes y mezcla. */
@@ -142,7 +173,29 @@ namespace syntri
         static int busInsertKey (int bus) { return -(bus + 10); }
         static constexpr int masterInsertKey = -1;
 
+        // ---- Automatizacion (Hito 14)
+        /** Indice de canal de automatizacion: pistas 0..127, buses 128..143, maestro 144. */
+        static constexpr int busAutoIndex (int bus) { return maxTracks + bus; }
+        static constexpr int masterAutoIndex = maxTracks + 16;
+        static constexpr int numAutoChannels = maxTracks + 17;
+        enum TouchBits : juce::uint8 { touchVol = 1, touchPan = 2, touchMute = 4, touchFx = 8 };
+        /** Mientras un control esta "tocado" (o en escritura), la reproduccion no aplica su carril. */
+        void setTouched (int autoIndex, juce::uint8 bits) { if (juce::isPositiveAndBelow (autoIndex, numAutoChannels)) touched[(size_t) autoIndex] = bits; }
+        juce::uint8 getTouched (int autoIndex) const { return juce::isPositiveAndBelow (autoIndex, numAutoChannels) ? touched[(size_t) autoIndex].load() : 0; }
+        /** Valores efectivos aplicados por la reproduccion (para que los faders sigan la automatizacion). */
+        float getLiveVolumeDb (int autoIndex) const { return liveVol[(size_t) jlimit (0, numAutoChannels - 1, autoIndex)].load(); }
+        float getLivePan (int autoIndex) const { return livePan[(size_t) jlimit (0, numAutoChannels - 1, autoIndex)].load(); }
+        /** Escribe un tramo de automatizacion: borra los puntos en (t0, t1] y anade el valor en t1. Sin deshacer (gesto). */
+        void writeAutomation (int autoIndex, const juce::String& target, double t0, double t1, float value);
+        static std::vector<AutomationLane>* lanesFor (SessionState&, int autoIndex);
+        static const std::vector<AutomationLane>* lanesFor (const SessionState&, int autoIndex);
+        static AutoMode modeFor (const SessionState&, int autoIndex);
+
     private:
+        std::array<std::atomic<juce::uint8>, numAutoChannels> touched {};
+        std::array<std::atomic<float>, numAutoChannels> liveVol {}, livePan {};
+        std::array<float, numAutoChannels> lastGain {};
+        void applyFxAutomation (TrackInsertProcessor*, const std::vector<AutomationLane>&, AutoMode, juce::uint8 touchedBits, double t);
         SessionState state, gestureStart;
         double sampleRate = 44100.0;
         juce::CriticalSection lock;

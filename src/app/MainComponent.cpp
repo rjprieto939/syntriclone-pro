@@ -84,6 +84,17 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     multiView = std::make_unique<MultitrackView> (session, formatManager, commands);
     multiView->isPlaying = [this] { return engine.isPlaying() && multitrackMode; };
     multiView->getPlayPosition = [this] { return engine.getPosition(); };
+    multiView->getFxTargets = [this] (int track) {
+        std::vector<std::pair<String, String>> out;
+        const auto& tracks = session.getState().tracks;
+        if (! isPositiveAndBelow (track, (int) tracks.size())) return out;
+        auto* rack = rackForKey (tracks[(size_t) track].uid, tracks[(size_t) track].name, false);
+        if (rack == nullptr) return out;
+        for (int sl = 0; sl < rack->size(); ++sl)
+            for (int p = 0; p < jmin (128, rack->getNumParameters (sl)); ++p)
+                out.push_back ({ "fx:" + String (sl) + ":" + String (p), rack->getSlotName (sl) + " - " + rack->getParameterName (sl, p) });
+        return out;
+    };
     multiView->getNumInputs = [this] {
         auto* d = engine.getDeviceManager().getCurrentAudioDevice();
         return d != nullptr ? d->getActiveInputChannels().countNumberOfSetBits() : 2;

@@ -426,6 +426,55 @@ int main()
         }
     }
 
+    // ---- Automatizacion de la sesion (Hito 14)
+    {
+        Session sess;
+        sess.reset (sr, 1);
+        AudioBuffer<float> dc (1, (int) (2 * sr));
+        for (int i = 0; i < dc.getNumSamples(); ++i) dc.setSample (0, i, 0.5f);
+        auto audio = sess.makeAudio (std::move (dc), sr, "dc");
+        sess.modify ("clip", [audio] (SessionState& st) {
+            Clip c; c.id = 1; c.audio = audio; c.start = 0.0; c.length = 2.0;
+            st.tracks[0].clips.push_back (c);
+        });
+        // Escritura: 0 dB hasta 1 s, luego -12 dB
+        const float n0 = automation::dbToVolNorm (0.0f), n12 = automation::dbToVolNorm (-12.0f);
+        sess.writeAutomation (0, "vol", 0.0, 0.99, n0);
+        sess.writeAutomation (0, "vol", 1.0, 2.0, n12);
+        sess.writeAutomation (0, "pan", 0.0, 2.0, 0.0f); // todo a la izquierda
+        auto mix = sess.renderOffline (0.0, 2.0, nullptr);
+        check (std::abs (dbg (mix.getSample (0, (int) (0.5 * sr)) / 0.5f)) < 0.1f, "Automatizacion: 0 dB en la primera mitad");
+        check (std::abs (dbg (mix.getSample (0, (int) (1.6 * sr)) / 0.5f) + 12.0f) < 0.2f, "Automatizacion: -12 dB tras el punto escrito ("
+               + String (dbg (mix.getSample (0, (int) (1.6 * sr)) / 0.5f), 2) + " dB)");
+        check (std::abs (mix.getSample (1, (int) (0.5 * sr))) < 1e-5f, "Automatizacion de paneo: derecha en silencio");
+        sess.modify ("modo", [] (SessionState& st) { st.tracks[0].autoMode = AutoMode::off; });
+        mix = sess.renderOffline (0.0, 2.0, nullptr);
+        check (std::abs (dbg (mix.getSample (0, (int) (1.6 * sr)) / 0.5f)) < 0.1f && std::abs (mix.getSample (1, (int) (0.5 * sr)) - 0.5f) < 1e-4f,
+               "Modo Off: se ignora la automatizacion");
+        sess.modify ("modo", [] (SessionState& st) { st.tracks[0].autoMode = AutoMode::touch; });
+        sess.setTouched (0, Session::touchVol | Session::touchPan);
+        mix = sess.renderOffline (0.0, 2.0, nullptr);
+        check (std::abs (dbg (mix.getSample (0, (int) (1.6 * sr)) / 0.5f)) < 0.1f, "Touch: mientras se toca el fader manda el usuario");
+        sess.setTouched (0, 0);
+        // Mute automatizado
+        sess.writeAutomation (0, "mute", 0.0, 1.0, 0.0f);
+        sess.writeAutomation (0, "mute", 1.0, 2.0, 1.0f);
+        mix = sess.renderOffline (0.0, 2.0, nullptr);
+        check (std::abs (mix.getSample (0, (int) (1.6 * sr))) < 1e-6f && std::abs (mix.getSample (0, (int) (0.5 * sr))) > 0.1f, "Automatizacion de mute");
+        // Guardar y abrir
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-auto-test.sclp");
+        String err;
+        check (sess.saveProject (f, err), "Automatizacion: guardar proyecto " + err);
+        Session b;
+        AudioFormatManager fm; fm.registerBasicFormats();
+        check (b.loadProject (f, fm, err), "Automatizacion: abrir proyecto " + err);
+        const auto* lv = automation::find (b.getState().tracks[0].automation, AutomationLane::vol);
+        check (lv != nullptr && b.getState().tracks[0].autoMode == AutoMode::touch && std::abs (lv->valueAt (1.5) - n12) < 1e-4f,
+               "Automatizacion: carriles y modo conservados en el proyecto");
+        f.deleteFile();
+        f.getSiblingFile ("syntri-auto-test_audio").deleteRecursively();
+    }
+
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

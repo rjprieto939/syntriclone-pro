@@ -24,7 +24,17 @@ namespace syntri
 
     private:
         MixerConsole& owner;
-        juce::ComboBox output;
+        juce::ComboBox output, autoMode;
+        // Escritura de automatizacion
+        double lastWriteTime = -1.0;
+        bool latchVol = false, latchPan = false, latchMute = false;
+        std::map<std::pair<int, int>, float> lastFx;      // (ranura, parametro) -> ultimo valor visto
+        std::set<std::pair<int, int>> latchedFx;
+    public:
+        int autoIndex() const;
+        /** Llamado por la consola en cada tic mientras suena: escribe la automatizacion segun el modo. */
+        void automationTick (bool playing, double now);
+    private:
         juce::Slider pan { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
         juce::Slider fader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::TextButton solo { "S" }, mute { "M" }, arm { "R" };
@@ -48,6 +58,7 @@ namespace syntri
         std::function<PluginRack* (int key, const juce::String& name, bool create)> rackFor;
         std::function<void (int key, const juce::String& name)> openRack;
         std::function<bool()> isPlaying;
+        std::function<double()> playTime;   // segundos de la sesion bajo el cabezal
 
         Session& getSession() noexcept { return session; }
         PluginHost& getHost() noexcept { return host; }
@@ -64,6 +75,10 @@ namespace syntri
         juce::Component content;
         juce::OwnedArray<ChannelStrip> strips;
         int lastTracks = -1, lastBuses = -1;
+        bool wasPlaying = false, wroteAutomation = false;
+    public:
+        void noteAutomationWritten() { if (! wroteAutomation) { wroteAutomation = true; session.beginGesture(); } }
+    private:
         void timerCallback() override;
         void changeListenerCallback (juce::ChangeBroadcaster*) override;
     };

@@ -48,6 +48,8 @@ namespace syntri
         std::function<void (int track)> onOpenRack;
         std::function<int()> getNumInputs;
         std::function<void (const juce::String&)> onError;
+        /** Parametros automatizables de los inserts de una pista: (destino "fx:r:p", nombre). */
+        std::function<std::vector<std::pair<juce::String, juce::String>> (int track)> getFxTargets;
 
         Session& getSession() noexcept { return session; }
         void zoomIn();
@@ -94,7 +96,15 @@ namespace syntri
         juce::ScrollBar hScroll { false }, vScroll { true };
         juce::TextButton volEnvBtn { "Env. volumen" }, panEnvBtn { "Env. paneo" }, editEnvBtn { "Editar envolventes" },
                          addTrackBtn { "+ Pista" }, addBusBtn { "+ Bus" }, busMixBtn { "Consola (F6)" }, insertBtn { "Insertar audio..." },
-                         mixdownBtn { "Mezcla final..." };
+                         mixdownBtn { "Mezcla final..." }, autoBtn { "Automatizacion: no" };
+        juce::String autoTarget;   // carril de automatizacion mostrado ("" = ninguno)
+        int dragAutoTrack = -1, dragAutoPoint = -1;
+        void showAutoMenu();
+        float autoValueToY (float v, juce::Rectangle<int> lane) const;
+        float yToAutoValue (float y, juce::Rectangle<int> lane) const;
+        int autoPointAt (int track, juce::Point<float>) const;
+        bool autoMouseDown (const juce::MouseEvent&);
+        void drawAutomation (juce::Graphics&, int track, juce::Rectangle<int> lane);
         juce::Slider masterVol { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         juce::Label masterLabel { {}, "Maestro" };
 

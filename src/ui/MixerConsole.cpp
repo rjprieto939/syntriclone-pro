@@ -66,12 +66,26 @@ ChannelStrip::ChannelStrip (MixerConsole& o, Kind k, int i) : kind (k), index (i
     solo.onClick = [this] { const bool v = solo.getToggleState(); const int i2 = index; owner.getSession().modify ("Solo", [i2, v] (SessionState& st) { st.tracks[(size_t) i2].solo = v; }); };
     arm.onClick = [this] { const bool v = arm.getToggleState(); const int i2 = index; owner.getSession().modify ("Armar pista", [i2, v] (SessionState& st) { st.tracks[(size_t) i2].armed = v; }); };
     mute.onClick = [this] {
+        latchMute = true;
         const bool v = mute.getToggleState();
         const int i2 = index;
         if (kind == Kind::track) owner.getSession().modify ("Mute", [i2, v] (SessionState& st) { st.tracks[(size_t) i2].mute = v; });
         else owner.getSession().modify ("Mute de bus", [i2, v] (SessionState& st) { st.buses[(size_t) i2].mute = v; });
     };
 
+    addAndMakeVisible (autoMode);
+    autoMode.addItemList (autoModeNames(), 1);
+    autoMode.setTooltip ("Automatizacion: Off / Read (lee) / Touch (escribe mientras tocas) / Latch (sigue escribiendo al soltar) / Write (escribe todo)");
+    autoMode.onChange = [this] {
+        const int m = autoMode.getSelectedItemIndex();
+        const int i2 = index;
+        const auto k = kind;
+        owner.getSession().modify ("Modo de automatizacion", [i2, m, k] (SessionState& st) {
+            if (k == Kind::track && isPositiveAndBelow (i2, (int) st.tracks.size())) st.tracks[(size_t) i2].autoMode = (AutoMode) m;
+            else if (k == Kind::bus && isPositiveAndBelow (i2, (int) st.buses.size())) st.buses[(size_t) i2].autoMode = (AutoMode) m;
+            else if (k == Kind::master) st.masterAutoMode = (AutoMode) m;
+        });
+    };
     addAndMakeVisible (output);
     output.setVisible (kind == Kind::track);
     output.onChange = [this] {
@@ -137,12 +151,91 @@ void ChannelStrip::refresh()
     solo.setToggleState (s, dontSendNotification);
     arm.setToggleState (a, dontSendNotification);
     if (! name.isBeingEdited()) name.setText (title(), dontSendNotification);
+    autoMode.setSelectedItemIndex ((int) Session::modeFor (st, autoIndex()), dontSendNotification);
+    const auto mode = Session::modeFor (st, autoIndex());
+    autoMode.setColour (ComboBox::textColourId, mode == AutoMode::off ? theme::textDim : mode == AutoMode::read ? Colour (0xff7dff9a)
+                                                : Colour (0xffff6b5a));
     repaint();
+}
+
+int ChannelStrip::autoIndex() const
+{
+    return kind == Kind::master ? Session::masterAutoIndex : kind == Kind::bus ? Session::busAutoIndex (index) : index;
+}
+
+void ChannelStrip::automationTick (bool playing, double now)
+{
+    auto& s = owner.getSession();
+    const int ai = autoIndex();
+    const auto mode = Session::modeFor (s.getState(), ai);
+    if (! playing)
+    {
+        lastWriteTime = -1.0;
+        latchVol = latchPan = latchMute = false;
+        latchedFx.clear();
+        lastFx.clear();
+        s.setTouched (ai, 0);
+        return;
+    }
+    const bool writeAll = mode == AutoMode::write;
+    const bool touchVolNow = fader.isMouseButtonDown(), touchPanNow = pan.isMouseButtonDown();
+    if (mode == AutoMode::latch) { latchVol = latchVol || touchVolNow; latchPan = latchPan || touchPanNow; }
+    const bool wVol = writeAll || ((mode == AutoMode::touch || mode == AutoMode::latch) && (touchVolNow || latchVol));
+    const bool wPan = kind != Kind::master && (writeAll || ((mode == AutoMode::touch || mode == AutoMode::latch) && (touchPanNow || latchPan)));
+    const bool wMute = kind != Kind::master && (writeAll || (mode == AutoMode::latch && latchMute));
+    const bool wFx = mode == AutoMode::write || mode == AutoMode::latch;
+    s.setTouched (ai, (juce::uint8) ((wVol ? Session::touchVol : 0) | (wPan ? Session::touchPan : 0) | (wMute ? Session::touchMute : 0)
+                                     | (wFx ? Session::touchFx : 0)));
+    const double t0 = lastWriteTime < 0.0 ? now : lastWriteTime;
+    bool wrote = false;
+    if (wVol) { s.writeAutomation (ai, "vol", t0, now, automation::dbToVolNorm ((float) fader.getValue())); wrote = true; }
+    if (wPan) { s.writeAutomation (ai, "pan", t0, now, (float) pan.getValue() / 200.0f + 0.5f); wrote = true; }
+    if (wMute) { s.writeAutomation (ai, "mute", t0, now, mute.getToggleState() ? 1.0f : 0.0f); wrote = true; }
+    // Parametros de los inserts: se graban los que el usuario mueve (y en Write siguen escribiendose)
+    if (wFx && owner.rackFor)
+        if (auto* rack = owner.rackFor (insertKey(), title(), false))
+            for (int sl = 0; sl < rack->size(); ++sl)
+                for (int p = 0; p < jmin (128, rack->getNumParameters (sl)); ++p)
+                {
+                    const float v = rack->getParameterValue (sl, p);
+                    const auto key = std::make_pair (sl, p);
+                    auto it = lastFx.find (key);
+                    if (it != lastFx.end() && std::abs (it->second - v) > 1.0e-4f)
+                        latchedFx.insert (key);
+                    lastFx[key] = v;
+                    if (latchedFx.count (key))
+                    {
+                        s.writeAutomation (ai, "fx:" + String (sl) + ":" + String (p), t0, now, v);
+                        wrote = true;
+                    }
+                }
+    if (wrote) owner.noteAutomationWritten();
+    lastWriteTime = now;
 }
 
 void ChannelStrip::updateMeter()
 {
     auto& s = owner.getSession();
+    // Los controles siguen la automatizacion en lectura
+    {
+        const int ai = autoIndex();
+        const auto mode = Session::modeFor (s.getState(), ai);
+        const auto tb = s.getTouched (ai);
+        const bool playing = owner.isPlaying && owner.isPlaying();
+        if (playing && mode != AutoMode::off)
+        {
+            if (const auto* lanes = Session::lanesFor (s.getState(), ai))
+            {
+                if ((tb & Session::touchVol) == 0 && ! fader.isMouseButtonDown() && automation::find (*lanes, AutomationLane::vol) != nullptr)
+                {
+                    fader.setValue (s.getLiveVolumeDb (ai), dontSendNotification);
+                    repaint (readoutArea);
+                }
+                if ((tb & Session::touchPan) == 0 && ! pan.isMouseButtonDown() && kind != Kind::master && automation::find (*lanes, AutomationLane::pan) != nullptr)
+                    pan.setValue (s.getLivePan (ai) * 100.0f, dontSendNotification);
+            }
+        }
+    }
     float p[2] {};
     if (kind == Kind::track) p[0] = p[1] = s.getTrackPeak (index);
     else if (kind == Kind::bus) p[0] = p[1] = s.getBusPeak (index);
@@ -192,6 +285,8 @@ void ChannelStrip::resized()
     if (kind == Kind::track) output.setBounds (r.removeFromTop (20));
     else r.removeFromTop (20);
     ignoreUnused (top);
+    r.removeFromTop (2);
+    autoMode.setBounds (r.removeFromTop (20));
     r.removeFromTop (16);
     insertArea = r.removeFromTop (5 * 15);
     r.removeFromTop (6);
@@ -357,6 +452,16 @@ void MixerConsole::resized()
 
 void MixerConsole::timerCallback()
 {
+    const bool playing = isPlaying && isPlaying();
+    const double now = playTime ? playTime() : 0.0;
+    for (auto* s : strips)
+        s->automationTick (playing, now);
+    if (wasPlaying && ! playing && wroteAutomation)
+    {
+        wroteAutomation = false;
+        session.commitGesture ("Escribir automatizacion");
+    }
+    wasPlaying = playing;
     for (auto* s : strips)
         s->updateMeter();
 }

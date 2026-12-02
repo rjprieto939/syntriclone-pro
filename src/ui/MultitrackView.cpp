@@ -187,8 +187,10 @@ MultitrackView::MultitrackView (Session& s, AudioFormatManager& fm, ApplicationC
     hScroll.setAutoHide (false);
     vScroll.setAutoHide (false);
 
-    for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn, &addTrackBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn })
+    for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn, &addTrackBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn, &autoBtn })
         addAndMakeVisible (b);
+    autoBtn.setTooltip ("Muestra y edita los carriles de automatizacion de las pistas (clic = punto, arrastrar = mover, clic derecho = borrar)");
+    autoBtn.onClick = [this] { showAutoMenu(); };
     for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn })
         b->setClickingTogglesState (true);
     volEnvBtn.setToggleState (showVolume, dontSendNotification);
@@ -361,8 +363,10 @@ void MultitrackView::resized()
         b->setBounds (tb.removeFromLeft (b == &insertBtn || b == &mixdownBtn ? 120 : 70));
         tb.removeFromLeft (2);
     }
-    masterVol.setBounds (tb.removeFromRight (220));
-    masterLabel.setBounds (tb.removeFromRight (60));
+    masterVol.setBounds (tb.removeFromRight (200));
+    masterLabel.setBounds (tb.removeFromRight (56));
+    tb.removeFromRight (6);
+    autoBtn.setBounds (tb.removeFromRight (jmin (190, jmax (120, tb.getWidth()))));
 
     hScroll.setBounds (headerW, getHeight() - scrollSize, getWidth() - headerW - scrollSize, scrollSize);
     vScroll.setBounds (getWidth() - scrollSize, toolbarH + rulerH, scrollSize, getHeight() - toolbarH - rulerH - scrollSize);
@@ -473,6 +477,8 @@ void MultitrackView::paint (Graphics& g)
                 continue;
             drawClip (g, t, c, cr);
         }
+        if (autoTarget.isNotEmpty())
+            drawAutomation (g, t, lane);
     }
 
     // Seleccion de tiempo
@@ -676,6 +682,8 @@ void MultitrackView::mouseDown (const MouseEvent& e)
     if (! lanesArea().contains (pos))
         return;
 
+    if (autoTarget.isNotEmpty() && autoMouseDown (e))
+        return;
     const int track = trackAtY (e.y);
     if (track < 0)
         return;
@@ -782,6 +790,22 @@ void MultitrackView::mouseDown (const MouseEvent& e)
 
 void MultitrackView::mouseDrag (const MouseEvent& e)
 {
+    if (dragAutoTrack >= 0 && dragAutoPoint >= 0)
+    {
+        const int track = dragAutoTrack, pt = dragAutoPoint;
+        const double t = jmax (0.0, xToTime (e.position.x));
+        const float v = yToAutoValue (e.position.y, laneRect (track));
+        const auto tgt = autoTarget;
+        session.modifyLive ([track, pt, t, v, tgt] (SessionState& st) {
+            auto* l = automation::findTarget (st.tracks[(size_t) track].automation, tgt);
+            if (l == nullptr || ! isPositiveAndBelow (pt, (int) l->points.size())) return;
+            // no cruzar a los vecinos
+            const double lo = pt > 0 ? l->points[(size_t) pt - 1].time : 0.0;
+            const double hi = pt + 1 < (int) l->points.size() ? l->points[(size_t) pt + 1].time : 1.0e9;
+            l->points[(size_t) pt] = { jlimit (lo, hi, t), v };
+        });
+        return;
+    }
     const double t = jmax (0.0, xToTime ((float) e.x));
     switch (drag)
     {
@@ -883,6 +907,12 @@ void MultitrackView::mouseDrag (const MouseEvent& e)
 
 void MultitrackView::mouseUp (const MouseEvent&)
 {
+    if (dragAutoTrack >= 0)
+    {
+        dragAutoTrack = dragAutoPoint = -1;
+        session.commitGesture ("Automatizacion");
+        return;
+    }
     switch (drag)
     {
         case Drag::moveClip:  session.commitGesture ("Mover clip"); break;
@@ -1217,5 +1247,176 @@ void BusMixer::resized()
         st.vol->setBounds (row.removeFromLeft (w).reduced (2));
         st.pan->setBounds (row.reduced (2));
     }
+}
+
+// ============================================================================
+// Carriles de automatizacion (Hito 14)
+// ============================================================================
+void MultitrackView::showAutoMenu()
+{
+    PopupMenu m;
+    auto pick = [this] (const String& t, const String& label) {
+        autoTarget = t;
+        autoBtn.setButtonText ("Automatizacion: " + label);
+        repaint();
+    };
+    m.addItem ("Ocultar automatizacion", true, autoTarget.isEmpty(), [pick] { pick ({}, "no"); });
+    m.addSeparator();
+    m.addItem ("Volumen", true, autoTarget == "vol", [pick] { pick ("vol", "Volumen"); });
+    m.addItem ("Paneo", true, autoTarget == "pan", [pick] { pick ("pan", "Paneo"); });
+    m.addItem ("Mute", true, autoTarget == "mute", [pick] { pick ("mute", "Mute"); });
+    if (getFxTargets)
+    {
+        PopupMenu fx;
+        for (auto& [id, name] : getFxTargets (session.selectedTrack))
+            fx.addItem (name, true, autoTarget == id, [pick, id = id, name = name] { pick (id, name); });
+        m.addSubMenu ("Parametro de insert (pista seleccionada)", fx, fx.getNumItems() > 0);
+    }
+    m.addSeparator();
+    {
+        PopupMenu modes;
+        const int tr = session.selectedTrack;
+        const auto& st = session.getState();
+        const int cur = isPositiveAndBelow (tr, (int) st.tracks.size()) ? (int) st.tracks[(size_t) tr].autoMode : 1;
+        for (int i = 0; i < 5; ++i)
+            modes.addItem (autoModeNames()[i], true, i == cur, [this, tr, i] {
+                session.modify ("Modo de automatizacion", [tr, i] (SessionState& s2) {
+                    if (isPositiveAndBelow (tr, (int) s2.tracks.size())) s2.tracks[(size_t) tr].autoMode = (AutoMode) i;
+                });
+            });
+        m.addSubMenu ("Modo de automatizacion de la pista seleccionada", modes);
+    }
+    m.addItem ("Borrar este carril en la pista seleccionada", autoTarget.isNotEmpty(), false, [this] {
+        const int tr = session.selectedTrack;
+        const auto tgt = autoTarget;
+        session.modify ("Borrar automatizacion", [tr, tgt] (SessionState& st) {
+            if (! isPositiveAndBelow (tr, (int) st.tracks.size())) return;
+            auto& v = st.tracks[(size_t) tr].automation;
+            v.erase (std::remove_if (v.begin(), v.end(), [&] (const AutomationLane& l) { return l.target == tgt; }), v.end());
+        });
+    });
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&autoBtn));
+}
+
+float MultitrackView::autoValueToY (float v, Rectangle<int> lane) const
+{
+    const auto r = lane.toFloat().reduced (0, 6);
+    return r.getBottom() - jlimit (0.0f, 1.0f, v) * r.getHeight();
+}
+
+float MultitrackView::yToAutoValue (float y, Rectangle<int> lane) const
+{
+    const auto r = lane.toFloat().reduced (0, 6);
+    float v = jlimit (0.0f, 1.0f, (r.getBottom() - y) / r.getHeight());
+    if (autoTarget == "mute") v = v > 0.5f ? 1.0f : 0.0f;
+    return v;
+}
+
+void MultitrackView::drawAutomation (Graphics& g, int track, Rectangle<int> lane)
+{
+    const auto& tr = session.getState().tracks[(size_t) track];
+    const AutomationLane* l = nullptr;
+    for (auto& x : tr.automation) if (x.target == autoTarget) l = &x;
+    const Colour col (0xffffb347);
+    g.setColour (Colours::black.withAlpha (0.35f));
+    g.fillRect (lane.reduced (0, 2));
+    // valor por defecto (sin carril): el valor fijo de la pista
+    float def = 0.5f;
+    if (autoTarget == "vol") def = automation::dbToVolNorm (tr.volumeDb);
+    else if (autoTarget == "pan") def = tr.pan * 0.5f + 0.5f;
+    else if (autoTarget == "mute") def = tr.mute ? 1.0f : 0.0f;
+    Path p;
+    const auto lanes = lanesArea();
+    if (l == nullptr || l->points.empty())
+    {
+        const float y = autoValueToY (def, lane);
+        g.setColour (col.withAlpha (0.4f));
+        const float dashes[] = { 4.0f, 4.0f };
+        g.drawDashedLine (Line<float> ((float) lanes.getX(), y, (float) lanes.getRight(), y), dashes, 2, 1.0f);
+    }
+    else
+    {
+        p.startNewSubPath ((float) lanes.getX(), autoValueToY (l->valueAt (xToTime ((float) lanes.getX())), lane));
+        for (auto& pt : l->points)
+            p.lineTo (timeToX (pt.time), autoValueToY (pt.value, lane));
+        p.lineTo ((float) lanes.getRight(), autoValueToY (l->points.back().value, lane));
+        g.setColour (col);
+        g.strokePath (p, PathStrokeType (1.8f));
+        for (auto& pt : l->points)
+        {
+            const float x = timeToX (pt.time), y = autoValueToY (pt.value, lane);
+            if (x < lanes.getX() - 5 || x > lanes.getRight() + 5) continue;
+            g.setColour (Colours::black);
+            g.fillEllipse (x - 4, y - 4, 8, 8);
+            g.setColour (col);
+            g.drawEllipse (x - 4, y - 4, 8, 8, 1.5f);
+        }
+    }
+    g.setColour (col);
+    g.setFont (theme::uiFont (10.0f, true));
+    g.drawText (automation::targetName (autoTarget) + "  [" + autoModeNames()[(int) tr.autoMode] + "]",
+                lane.getX() + 4, lane.getY() + 2, 260, 12, Justification::centredLeft);
+}
+
+int MultitrackView::autoPointAt (int track, Point<float> pos) const
+{
+    const auto& tr = session.getState().tracks[(size_t) track];
+    for (auto& l : tr.automation)
+        if (l.target == autoTarget)
+            for (int i = 0; i < (int) l.points.size(); ++i)
+            {
+                const float x = timeToX (l.points[(size_t) i].time), y = autoValueToY (l.points[(size_t) i].value, laneRect (track));
+                if (std::abs (x - pos.x) < 6 && std::abs (y - pos.y) < 6)
+                    return i;
+            }
+    return -1;
+}
+
+bool MultitrackView::autoMouseDown (const MouseEvent& e)
+{
+    const int track = trackAtY (e.y);
+    if (track < 0)
+        return false;
+    selectTrack (track);
+    const int pt = autoPointAt (track, e.position);
+    const auto tgt = autoTarget;
+    if (e.mods.isPopupMenu())
+    {
+        if (pt >= 0)
+            session.modify ("Borrar punto de automatizacion", [track, pt, tgt] (SessionState& st) {
+                if (auto* l = automation::findTarget (st.tracks[(size_t) track].automation, tgt))
+                    if (isPositiveAndBelow (pt, (int) l->points.size()))
+                        l->points.erase (l->points.begin() + pt);
+            });
+        return true;
+    }
+    if (pt >= 0)
+    {
+        dragAutoTrack = track;
+        dragAutoPoint = pt;
+        session.beginGesture();
+        return true;
+    }
+    // nuevo punto
+    const double t = jmax (0.0, xToTime (e.position.x));
+    const float v = yToAutoValue (e.position.y, laneRect (track));
+    session.beginGesture();
+    session.modifyLive ([track, t, v, tgt, this] (SessionState& st) {
+        auto& lanes = st.tracks[(size_t) track].automation;
+        auto* l = automation::findTarget (lanes, tgt);
+        if (l == nullptr)
+        {
+            AutomationLane nl;
+            nl.target = tgt;
+            nl.parseTarget();
+            lanes.push_back (nl);
+            l = &lanes.back();
+        }
+        auto it = std::lower_bound (l->points.begin(), l->points.end(), t, [] (const EnvelopePoint& p, double tt) { return p.time < tt; });
+        dragAutoPoint = (int) (it - l->points.begin());
+        l->points.insert (it, { t, v });
+    });
+    dragAutoTrack = track;
+    return true;
 }
 }

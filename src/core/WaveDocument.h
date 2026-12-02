@@ -41,6 +41,8 @@ namespace syntri
         virtual void prepare (double sampleRate, int blockSize) = 0;
         virtual void process (juce::AudioBuffer<float>& stereo, int numSamples) = 0;
         virtual bool isEmpty() const = 0;
+        /** Automatizacion: fija un parametro (normalizado 0..1) de un plugin de la cadena. Hilo de audio. */
+        virtual void setAutomatedParameter (int /*slot*/, int /*param*/, float /*normalized*/) {}
     };
 
     /** Documento de forma de onda (Waveform View): buffer en punto flotante de 32 bits,

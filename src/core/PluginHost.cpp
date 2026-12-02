@@ -332,6 +332,40 @@ void PluginRack::processSlot (Slot& s, AudioBuffer<float>& io, int n, MidiBuffer
     }
 }
 
+void PluginRack::setAutomatedParameter (int slot, int param, float v)
+{
+    const ScopedTryLock sl (lock);
+    if (! sl.isLocked() || ! isPositiveAndBelow (slot, (int) slots.size()) || slots[(size_t) slot]->plugin == nullptr)
+        return;
+    const auto& params = slots[(size_t) slot]->plugin->getParameters();
+    if (isPositiveAndBelow (param, params.size()))
+        if (std::abs (params[param]->getValue() - v) > 1.0e-5f)
+            params[param]->setValue (jlimit (0.0f, 1.0f, v));
+}
+
+int PluginRack::getNumParameters (int slot) const
+{
+    const ScopedLock sl (lock);
+    return isPositiveAndBelow (slot, (int) slots.size()) && slots[(size_t) slot]->plugin != nullptr
+               ? slots[(size_t) slot]->plugin->getParameters().size() : 0;
+}
+
+float PluginRack::getParameterValue (int slot, int param) const
+{
+    const ScopedLock sl (lock);
+    if (! isPositiveAndBelow (slot, (int) slots.size()) || slots[(size_t) slot]->plugin == nullptr) return 0.0f;
+    const auto& params = slots[(size_t) slot]->plugin->getParameters();
+    return isPositiveAndBelow (param, params.size()) ? params[param]->getValue() : 0.0f;
+}
+
+String PluginRack::getParameterName (int slot, int param) const
+{
+    const ScopedLock sl (lock);
+    if (! isPositiveAndBelow (slot, (int) slots.size()) || slots[(size_t) slot]->plugin == nullptr) return {};
+    const auto& params = slots[(size_t) slot]->plugin->getParameters();
+    return isPositiveAndBelow (param, params.size()) ? params[param]->getName (40) : String();
+}
+
 void PluginRack::process (AudioBuffer<float>& io, int numSamples)
 {
     const ScopedTryLock sl (lock);

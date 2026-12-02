@@ -62,6 +62,11 @@ namespace syntri
         void prepare (double sampleRate, int blockSize) override;
         void process (juce::AudioBuffer<float>& stereo, int numSamples) override;
         bool isEmpty() const override { return numActive.load() == 0; }
+        void setAutomatedParameter (int slot, int param, float normalized) override;
+        /** Valores de parametros para escribir automatizacion (hilo de mensajes). */
+        int getNumParameters (int slot) const;
+        float getParameterValue (int slot, int param) const;
+        juce::String getParameterName (int slot, int param) const;
 
     private:
         struct Slot
