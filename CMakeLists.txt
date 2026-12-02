@@ -140,10 +140,10 @@ if(SYNTRI_BUILD_TESTS)
 
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
-    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/WaveDocument.cpp)
+    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp)
     target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
-    target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra
+    target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
     add_dependencies(SyntriHostTests SyntriTestGain_VST3)
 endif()

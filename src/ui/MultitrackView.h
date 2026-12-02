@@ -93,7 +93,7 @@ namespace syntri
         juce::OwnedArray<TrackHeader> headers;
         juce::ScrollBar hScroll { false }, vScroll { true };
         juce::TextButton volEnvBtn { "Env. volumen" }, panEnvBtn { "Env. paneo" }, editEnvBtn { "Editar envolventes" },
-                         addTrackBtn { "+ Pista" }, addBusBtn { "+ Bus" }, busMixBtn { "Buses..." }, insertBtn { "Insertar audio..." },
+                         addTrackBtn { "+ Pista" }, addBusBtn { "+ Bus" }, busMixBtn { "Consola (F6)" }, insertBtn { "Insertar audio..." },
                          mixdownBtn { "Mezcla final..." };
         juce::Slider masterVol { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         juce::Label masterLabel { {}, "Maestro" };

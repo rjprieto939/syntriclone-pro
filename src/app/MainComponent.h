@@ -172,6 +172,9 @@ namespace syntri
         void shutdownPlugins();
         void devicePrepared();
         void openTrackRack (int trackIndex);
+        PluginRack* rackForKey (int key, const juce::String& name, bool create);
+        void openRackKey (int key, const juce::String& name);
+        juce::Component::SafePointer<juce::DocumentWindow> mixerWindow;
         void openWaveRack();
         void applyWaveRack();
         void syncRackStates();

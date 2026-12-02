@@ -1,6 +1,7 @@
 // Prueba de extremo a extremo del host VST3: escanear, cargar, procesar, latencia y estado.
 #include <JuceHeader.h>
 #include "core/PluginHost.h"
+#include "fx/NativeInserts.h"
 
 using namespace juce;
 using namespace syntri;
@@ -77,6 +78,64 @@ int main (int argc, char** argv)
     check (std::abs (rt2.getSample (0, 64) - 0.5f) < 1.0e-6f, "El rack restaurado procesa igual (estado del parametro conservado)");
 
     rack.closeEditors();
+
+    // ---- Inserts nativos en tiempo real
+    {
+        const auto descs = fx::nativeInsertDescriptions();
+        check (descs.size() == 10, "Inserts nativos disponibles: " + String (descs.size()));
+        bool allOk = true;
+        for (auto& d : descs)
+        {
+            PluginRack r (host, "nativo");
+            r.prepare (44100.0, 512);
+            String e;
+            if (! r.add (d, e)) { allOk = false; continue; }
+            AudioBuffer<float> b (2, 512);
+            Random rnd (3);
+            for (int blk = 0; blk < 20; ++blk)
+            {
+                for (int i = 0; i < 512; ++i) for (int ch = 0; ch < 2; ++ch) b.setSample (ch, i, (rnd.nextFloat() * 2 - 1) * 0.5f);
+                r.process (b, 512);
+            }
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 512; ++i)
+                    allOk = allOk && std::isfinite (b.getSample (ch, i)) && std::abs (b.getSample (ch, i)) < 4.0f;
+            // ida y vuelta de estado dentro de un rack
+            PluginRack r2 (host, "copia");
+            StringArray errs;
+            r2.fromString (r.toString(), errs);
+            allOk = allOk && errs.isEmpty() && r2.size() == 1;
+        }
+        check (allOk, "Todos los inserts nativos procesan audio estable y guardan su estado");
+
+        auto measure = [&] (const String& id, const fx::InsertPreset* preset, float inLevel) {
+            PluginDescription d;
+            for (auto& x : descs) if (x.fileOrIdentifier == "native:" + id) d = x;
+            PluginRack r (host, id);
+            r.prepare (44100.0, 512);
+            String e;
+            r.add (d, e);
+            if (preset != nullptr) fx::applyInsertPreset (*r.getPlugin (0), *preset);
+            AudioBuffer<float> b (2, 512);
+            float pk = 0;
+            for (int blk = 0; blk < 120; ++blk)
+            {
+                for (int i = 0; i < 512; ++i) for (int ch = 0; ch < 2; ++ch) b.setSample (ch, i, inLevel * (float) std::sin (0.0712 * (blk * 512 + i)));
+                r.process (b, 512);
+                if (blk > 80) pk = jmax (pk, b.getMagnitude (0, 0, 512));
+            }
+            return Decibels::gainToDecibels (pk);
+        };
+        fx::InsertPreset lim { "t", { { "input", 12 }, { "ceiling", -1 }, { "release", 80 } } };
+        const float limDb = measure ("limiter", &lim, 0.9f);
+        check (limDb <= -0.99f && limDb > -2.0f, "Limitador nativo: +12 dB de entrada no superan el techo de -1 dB (" + String (limDb, 2) + " dB)");
+        fx::InsertPreset comp { "t", { { "thresh", -20 }, { "ratio", 4 }, { "attack", 1 }, { "release", 50 }, { "knee", 0 }, { "makeup", 0 }, { "mix", 100 } } };
+        const float compDb = measure ("comp", &comp, Decibels::decibelsToGain (-6.0f));
+        check (std::abs (compDb + 16.5f) < 1.0f, "Compresor nativo 4:1 a -20 dB: -6 dB -> " + String (compDb, 2) + " dB (esperado -16.5)");
+        fx::InsertPreset eq { "t", { { "m1Freq", 491 }, { "m1Gain", 12 }, { "m1Q", 1 } } };
+        const float eqDb = measure ("eq", &eq, 0.1f) - Decibels::gainToDecibels (0.1f);
+        check (std::abs (eqDb - 12.0f) < 1.0f, "EQ de canal nativo: +12 dB a 491 Hz -> " + String (eqDb, 2) + " dB");
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

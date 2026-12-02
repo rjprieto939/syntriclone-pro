@@ -47,6 +47,8 @@ namespace syntri
         void remove (int i);
         void move (int i, int delta);
         void setBypassed (int i, bool b);
+        juce::AudioPluginInstance* getPlugin (int i) const;
+        juce::String getSlotIdentifier (int i) const;
         void showEditor (int i);
         void closeEditors();
 
@@ -106,7 +108,7 @@ namespace syntri
         {
             std::unique_ptr<juce::ToggleButton> enabled;
             std::unique_ptr<juce::Label> name;
-            std::unique_ptr<juce::TextButton> edit, up, down, del;
+            std::unique_ptr<juce::TextButton> edit, up, down, del, presets;
         };
         std::vector<Row> rows;
         juce::TextButton addBtn { "Agregar plugin..." }, scanBtn { "Gestor de plugins..." }, applyBtn { "Aplicar a la seleccion" };

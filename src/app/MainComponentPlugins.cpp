@@ -26,6 +26,8 @@ void MainComponent::shutdownPlugins()
 {
     if (pluginHost == nullptr)
         return;
+    if (mixerWindow != nullptr)
+        delete mixerWindow.getComponent();
     engine.outputInsert = nullptr;
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHost->midi);
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
@@ -84,25 +86,42 @@ void MainComponent::launchWindow (Component* content, const String& title)
 }
 
 // ============================================================================
+PluginRack* MainComponent::rackForKey (int key, const String& name, bool create)
+{
+    if (pluginHost == nullptr)
+        return nullptr;
+    auto it = trackRacks.find (key);
+    if (it != trackRacks.end() && it->second != nullptr)
+        return it->second.get();
+    if (! create)
+        return nullptr;
+    auto rack = std::make_shared<PluginRack> (*pluginHost, name);
+    rack->prepare (session.getSampleRate(), jmax (256, preparedBlock));
+    session.setInsertProcessor (key, rack);
+    trackRacks[key] = rack;
+    return rack.get();
+}
+
+void MainComponent::openRackKey (int key, const String& name)
+{
+    auto* rack = rackForKey (key, name, true);
+    if (rack == nullptr)
+        return;
+    const auto& tracks = session.getState().tracks;
+    for (int i = 0; i < (int) tracks.size(); ++i)
+        if (tracks[(size_t) i].uid == key)
+            session.selectedTrack = i;
+    updateMidiTarget();
+    auto* comp = new PluginRackComponent (*rack, *pluginHost);
+    comp->onRackChanged = [this] { syncRackStates(); };
+    launchWindow (comp, "Inserts - " + name);
+}
+
 void MainComponent::openTrackRack (int trackIndex)
 {
     const auto& tracks = session.getState().tracks;
-    if (! isPositiveAndBelow (trackIndex, (int) tracks.size()))
-        return;
-    const int uid = tracks[(size_t) trackIndex].uid;
-    auto& rack = trackRacks[uid];
-    if (rack == nullptr)
-    {
-        rack = std::make_shared<PluginRack> (*pluginHost, tracks[(size_t) trackIndex].name);
-        rack->prepare (session.getSampleRate(), jmax (256, preparedBlock));
-        session.setInsertProcessor (uid, rack);
-    }
-    session.selectedTrack = trackIndex;
-    updateMidiTarget();
-
-    auto* comp = new PluginRackComponent (*rack, *pluginHost);
-    comp->onRackChanged = [this] { syncRackStates(); };
-    launchWindow (comp, "Rack de efectos - " + tracks[(size_t) trackIndex].name);
+    if (isPositiveAndBelow (trackIndex, (int) tracks.size()))
+        openRackKey (tracks[(size_t) trackIndex].uid, tracks[(size_t) trackIndex].name);
 }
 
 void MainComponent::openWaveRack()
@@ -137,17 +156,25 @@ void MainComponent::applyWaveRack()
 void MainComponent::syncRackStates()
 {
     std::map<int, String> states;
-    for (auto& [uid, rack] : trackRacks)
-        states[uid] = rack->toString();
-    bool differs = false;
-    for (auto& t : session.getState().tracks)
-        if (auto it = states.find (t.uid); it != states.end() && it->second != t.pluginState)
-            differs = true;
+    for (auto& [key, rack] : trackRacks)
+        states[key] = rack->toString();
+    auto get = [&states] (int key, const String& current) {
+        auto it = states.find (key);
+        return it != states.end() ? it->second : current;
+    };
+    const auto& st = session.getState();
+    bool differs = get (Session::masterInsertKey, st.masterPluginState) != st.masterPluginState;
+    for (auto& t : st.tracks)
+        differs = differs || get (t.uid, t.pluginState) != t.pluginState;
+    for (int b = 0; b < (int) st.buses.size(); ++b)
+        differs = differs || get (Session::busInsertKey (b), st.buses[(size_t) b].pluginState) != st.buses[(size_t) b].pluginState;
     if (differs)
-        session.modifyLive ([states] (SessionState& s) {
+        session.modifyLive ([get] (SessionState& s) {
             for (auto& t : s.tracks)
-                if (auto it = states.find (t.uid); it != states.end())
-                    t.pluginState = it->second;
+                t.pluginState = get (t.uid, t.pluginState);
+            for (int b = 0; b < (int) s.buses.size(); ++b)
+                s.buses[(size_t) b].pluginState = get (Session::busInsertKey (b), s.buses[(size_t) b].pluginState);
+            s.masterPluginState = get (Session::masterInsertKey, s.masterPluginState);
         });
 }
 
@@ -156,16 +183,21 @@ void MainComponent::reconcileRacks()
     if (pluginHost == nullptr)
         return;
     StringArray errors;
-    for (auto& t : session.getState().tracks)
-    {
-        if (t.pluginState.isEmpty() || trackRacks.count (t.uid) > 0)
-            continue;
-        auto rack = std::make_shared<PluginRack> (*pluginHost, t.name);
+    auto restore = [&] (int key, const String& name, const String& state) {
+        if (state.isEmpty() || trackRacks.count (key) > 0)
+            return;
+        auto rack = std::make_shared<PluginRack> (*pluginHost, name);
         rack->prepare (session.getSampleRate(), jmax (256, preparedBlock));
-        rack->fromString (t.pluginState, errors);
-        trackRacks[t.uid] = rack;
-        session.setInsertProcessor (t.uid, rack);
-    }
+        rack->fromString (state, errors);
+        trackRacks[key] = rack;
+        session.setInsertProcessor (key, rack);
+    };
+    const auto& st = session.getState();
+    for (auto& t : st.tracks)
+        restore (t.uid, t.name, t.pluginState);
+    for (int b = 0; b < (int) st.buses.size(); ++b)
+        restore (Session::busInsertKey (b), st.buses[(size_t) b].name, st.buses[(size_t) b].pluginState);
+    restore (Session::masterInsertKey, "Maestro", st.masterPluginState);
     if (! errors.isEmpty())
         AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Plugins",
                                           "Algunos plugins no se pudieron cargar:\n" + errors.joinIntoString ("\n"), {}, this);

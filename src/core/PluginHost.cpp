@@ -1,5 +1,6 @@
 #include "core/PluginHost.h"
 #include "ui/Theme.h"
+#include "fx/NativeInserts.h"
 
 namespace syntri
 {
@@ -44,6 +45,12 @@ StringArray PluginHost::getFormatNames() const
 
 std::unique_ptr<AudioPluginInstance> PluginHost::create (const PluginDescription& d, double sr, int block, String& error)
 {
+    if (d.pluginFormatName == fx::nativeFormatName)
+    {
+        auto p = fx::createNativeInsert (d);
+        if (p == nullptr) error = "Insert nativo desconocido: " + d.fileOrIdentifier;
+        return p;
+    }
     return formats.createPluginInstance (d, sr, block, error);
 }
 
@@ -89,12 +96,6 @@ void PluginHost::showScanner (Component* centreAround)
 void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> onChosen)
 {
     auto types = known.getTypes();
-    if (types.isEmpty())
-    {
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plugins",
-                                          "No hay plugins conocidos todavia. Abre Opciones > Gestor de plugins y escanea tus carpetas VST3.");
-        return;
-    }
     std::sort (types.begin(), types.end(), [] (auto& a, auto& b) {
         return a.manufacturerName.compareIgnoreCase (b.manufacturerName) < 0
                || (a.manufacturerName.equalsIgnoreCase (b.manufacturerName) && a.name.compareIgnoreCase (b.name) < 0);
@@ -108,9 +109,15 @@ void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> 
     }
     for (auto& [man, m] : fxBy) fx.addSubMenu (man.isNotEmpty() ? man : String ("(desconocido)"), m);
     for (auto& [man, m] : instBy) inst.addSubMenu (man.isNotEmpty() ? man : String ("(desconocido)"), m);
-    PopupMenu root;
-    root.addSubMenu ("Efectos", fx, ! fxBy.empty());
-    root.addSubMenu ("Instrumentos", inst, ! instBy.empty());
+    PopupMenu root, native;
+    for (auto& d : fx::nativeInsertDescriptions())
+        native.addItem (d.name + "  [" + d.category + "]", [onChosen, d] { onChosen (d); });
+    root.addSubMenu ("Nativos de SyntriClone (tiempo real)", native);
+    root.addSeparator();
+    root.addSubMenu ("Efectos VST", fx, ! fxBy.empty());
+    root.addSubMenu ("Instrumentos VST", inst, ! instBy.empty());
+    if (types.isEmpty())
+        root.addItem ("(Escanea tus VST3 en Opciones > Gestor de plugins)", false, false, nullptr);
     root.showMenuAsync ({});
 }
 
@@ -223,6 +230,18 @@ void PluginRack::move (int i, int delta)
         std::swap (slots[(size_t) i], slots[(size_t) j]);
     }
     sendChangeMessage();
+}
+
+AudioPluginInstance* PluginRack::getPlugin (int i) const
+{
+    const ScopedLock sl (lock);
+    return isPositiveAndBelow (i, (int) slots.size()) ? slots[(size_t) i]->plugin.get() : nullptr;
+}
+
+String PluginRack::getSlotIdentifier (int i) const
+{
+    const ScopedLock sl (lock);
+    return isPositiveAndBelow (i, (int) slots.size()) ? slots[(size_t) i]->desc.fileOrIdentifier : String();
 }
 
 void PluginRack::setBypassed (int i, bool b)
@@ -504,8 +523,18 @@ void PluginRackComponent::rebuild()
         r.down->onClick = [this, i] { rack.move (i, 1); };
         r.del = std::make_unique<TextButton> ("Quitar");
         r.del->onClick = [this, i] { rack.remove (i); };
+        r.presets = std::make_unique<TextButton> ("Presets");
+        const auto ident = rack.getSlotIdentifier (i).fromFirstOccurrenceOf ("native:", false, false);
+        const auto ps = fx::insertPresets (ident);
+        r.presets->setEnabled (! ps.empty());
+        r.presets->onClick = [this, i, ps] {
+            PopupMenu m;
+            for (auto& p : ps)
+                m.addItem (p.name, [this, i, p] { if (auto* pl = rack.getPlugin (i)) fx::applyInsertPreset (*pl, p); });
+            m.showMenuAsync ({});
+        };
         for (Component* c : { (Component*) r.enabled.get(), (Component*) r.name.get(), (Component*) r.edit.get(),
-                              (Component*) r.up.get(), (Component*) r.down.get(), (Component*) r.del.get() })
+                              (Component*) r.up.get(), (Component*) r.down.get(), (Component*) r.del.get(), (Component*) r.presets.get() })
             addAndMakeVisible (c);
         rows.push_back (std::move (r));
     }
@@ -551,6 +580,7 @@ void PluginRackComponent::resized()
         row.down->setBounds (line.removeFromRight (56));
         row.up->setBounds (line.removeFromRight (56));
         row.edit->setBounds (line.removeFromRight (64));
+        row.presets->setBounds (line.removeFromRight (64));
         row.name->setBounds (line);
     }
 }

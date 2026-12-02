@@ -59,6 +59,7 @@ namespace syntri
         juce::String name;
         float volumeDb = 0.0f, pan = 0.0f;
         bool mute = false;
+        juce::String pluginState; // cadena de inserts del bus
     };
 
     /** Estado completo (copiable de forma barata: el audio es compartido). */
@@ -67,6 +68,7 @@ namespace syntri
         std::vector<Track> tracks;
         std::vector<Bus> buses;
         float masterDb = 0.0f;
+        juce::String masterPluginState; // inserts del maestro
     };
 
     /** Sesion multipista: hasta 128 pistas, buses auxiliares, envolventes y mezcla. */
@@ -134,6 +136,11 @@ namespace syntri
 
         // Medidores por pista (pico, actualizados en la reproduccion)
         float getTrackPeak (int track) const;
+        float getBusPeak (int bus) const;
+        float getMasterPeak (int channel) const;
+        /** Claves de rack para buses y maestro (las pistas usan su uid > 0). */
+        static int busInsertKey (int bus) { return -(bus + 10); }
+        static constexpr int masterInsertKey = -1;
 
     private:
         SessionState state, gestureStart;
@@ -149,6 +156,8 @@ namespace syntri
         juce::AudioBuffer<float> trackBuf, busMix, masterMix;
         std::vector<float> gainScratch, panScratch;
         std::array<std::atomic<float>, maxTracks> trackPeaks;
+        std::array<std::atomic<float>, 16> busPeaks;
+        std::array<std::atomic<float>, 2> masterPeaks;
 
         void mixInto (juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample, bool realtime, bool idle = false);
         void renderTrack (const Track&, juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample);

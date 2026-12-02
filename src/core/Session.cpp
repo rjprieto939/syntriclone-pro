@@ -238,6 +238,16 @@ void Session::clearInsertProcessors()
     }
 }
 
+float Session::getBusPeak (int bus) const
+{
+    return isPositiveAndBelow (bus, 16) ? const_cast<Session*> (this)->busPeaks[(size_t) bus].exchange (0.0f) : 0.0f;
+}
+
+float Session::getMasterPeak (int ch) const
+{
+    return const_cast<Session*> (this)->masterPeaks[(size_t) jlimit (0, 1, ch)].exchange (0.0f);
+}
+
 float Session::getTrackPeak (int track) const
 {
     return isPositiveAndBelow (track, maxTracks) ? const_cast<Session*> (this)->trackPeaks[(size_t) track].exchange (0.0f) : 0.0f;
@@ -359,12 +369,33 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
         const auto& b = state.buses[bi];
         if (b.mute)
             continue;
+        // Rack de insercion del bus
+        if (auto it = inserts.find (busInsertKey ((int) bi)); it != inserts.end() && ! it->second->isEmpty())
+        {
+            AudioBuffer<float> view (busMix.getArrayOfWritePointers() + bi * 2, 2, n);
+            it->second->process (view, n);
+        }
+        if (realtime && bi < 16)
+        {
+            const float pk = jmax (busMix.getMagnitude ((int) bi * 2, 0, n), busMix.getMagnitude ((int) bi * 2 + 1, 0, n))
+                             * Decibels::decibelsToGain (b.volumeDb, -96.0f);
+            if (pk > busPeaks[bi].load()) busPeaks[bi] = pk;
+        }
         const float g = Decibels::decibelsToGain (b.volumeDb, -96.0f);
         masterMix.addFrom (0, 0, busMix, (int) bi * 2, 0, n, g * jmin (1.0f, 1.0f - b.pan));
         masterMix.addFrom (1, 0, busMix, (int) bi * 2 + 1, 0, n, g * jmin (1.0f, 1.0f + b.pan));
     }
 
+    // Rack de insercion del maestro (antes del fader, como un insert de Pro Tools)
+    if (auto it = inserts.find (masterInsertKey); it != inserts.end() && ! it->second->isEmpty())
+        it->second->process (masterMix, n);
     const float mg = Decibels::decibelsToGain (state.masterDb, -96.0f);
+    if (realtime)
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const float pk = masterMix.getMagnitude (ch, 0, n) * mg;
+            if (pk > masterPeaks[(size_t) ch].load()) masterPeaks[(size_t) ch] = pk;
+        }
     if (dest.getNumChannels() == 1)
     {
         dest.copyFrom (0, 0, masterMix, 0, 0, n);
@@ -473,7 +504,11 @@ bool Session::saveProject (const File& f, String& error)
         x->setAttribute ("vol", (double) b.volumeDb);
         x->setAttribute ("pan", (double) b.pan);
         x->setAttribute ("mute", b.mute);
+        if (b.pluginState.isNotEmpty())
+            x->setAttribute ("plugins", b.pluginState);
     }
+    if (state.masterPluginState.isNotEmpty())
+        root.setAttribute ("masterPlugins", state.masterPluginState);
     for (auto& t : state.tracks)
     {
         auto* x = root.createNewChildElement ("TRACK");
@@ -558,7 +593,8 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
     StringArray missing;
 
     for (auto* x : root->getChildWithTagNameIterator ("BUS"))
-        s.buses.push_back ({ x->getStringAttribute ("name"), (float) x->getDoubleAttribute ("vol"), (float) x->getDoubleAttribute ("pan"), x->getBoolAttribute ("mute") });
+        s.buses.push_back ({ x->getStringAttribute ("name"), (float) x->getDoubleAttribute ("vol"), (float) x->getDoubleAttribute ("pan"), x->getBoolAttribute ("mute"), x->getStringAttribute ("plugins") });
+    s.masterPluginState = root->getStringAttribute ("masterPlugins");
 
     for (auto* x : root->getChildWithTagNameIterator ("TRACK"))
     {

@@ -1,3 +1,4 @@
+#include "ui/MixerConsole.h"
 // Vista multipista: comandos, grabacion multipista, mezcla final y proyectos (Hito 4)
 #include "app/MainComponent.h"
 #include "app/CommandIDs.h"
@@ -35,7 +36,7 @@ bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& i
         case cmd::mtAddTrack:      info.setInfo ("Agregar pista", "Agregar pista", "Multipista", 0); info.setActive (mt && (int) session.getState().tracks.size() < Session::maxTracks); return true;
         case cmd::mtRemoveTrack:   info.setInfo ("Eliminar pista seleccionada", "Eliminar pista", "Multipista", 0); info.setActive (mt && session.getState().tracks.size() > 1); return true;
         case cmd::mtAddBus:        info.setInfo ("Agregar bus auxiliar", "Agregar bus", "Multipista", 0); info.setActive (mt && session.getState().buses.size() < 16); return true;
-        case cmd::mtBusMixer:      info.setInfo ("Mezclador de buses...", "Buses", "Multipista", 0); info.setActive (mt); return true;
+        case cmd::mtBusMixer:      info.setInfo ("Consola de mezcla...", "Consola de mezcla estilo analogico (pistas, buses, maestro, inserts)", "Multipista", 0); info.addDefaultKeypress (KeyPress::F6Key, 0); return true;
         case cmd::mtInsertAudio:   info.setInfo ("Insertar archivo de audio...", "Insertar audio", "Multipista", 0); info.addDefaultKeypress ('i', ctrl); info.setActive (mt); return true;
         case cmd::mtMixdown:       info.setInfo ("Mezcla final (Mixdown)...", "Mixdown", "Multipista", 0); info.addDefaultKeypress ('m', ctrl | ModifierKeys::shiftModifier); info.setActive (mt && session.getLengthSeconds() > 0); return true;
         case cmd::mtSplitClip:     info.setInfo ("Dividir clip en el cursor", "Dividir", "Multipista", 0); info.addDefaultKeypress ('k', ctrl); info.setActive (mt && clipSel); return true;
@@ -248,14 +249,31 @@ void MainComponent::doInsertAudio()
 
 void MainComponent::showBusMixer()
 {
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (new BusMixer (session));
-    o.dialogTitle = "Mezclador de buses auxiliares";
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = this;
-    o.useNativeTitleBar = true;
-    o.resizable = true;
-    o.launchAsync();
+    if (mixerWindow != nullptr)
+    {
+        mixerWindow->toFront (true);
+        return;
+    }
+    if (! multitrackMode && ! createMode)
+        setMultitrackMode (true);
+    auto* console = new MixerConsole (session, *pluginHost);
+    console->rackFor = [this] (int key, const String& name, bool create) { return rackForKey (key, name, create); };
+    console->openRack = [this] (int key, const String& name) { openRackKey (key, name); };
+
+    struct MixerWindow : public DocumentWindow
+    {
+        MixerWindow() : DocumentWindow ("Consola de mezcla", theme::background, DocumentWindow::allButtons) {}
+        void closeButtonPressed() override { delete this; }
+    };
+    auto* w = new MixerWindow();
+    w->setUsingNativeTitleBar (true);
+    w->setContentOwned (console, true);
+    w->setResizable (true, false);
+    w->setResizeLimits (400, 460, 4000, 2000);
+    const auto area = getScreenBounds();
+    w->setBounds (area.getX() + 40, area.getY() + 60, jmin (area.getWidth() - 80, console->getWidth()), jmin (area.getHeight() - 80, 700));
+    w->setVisible (true);
+    mixerWindow = w;
 }
 
 // ============================================================================
