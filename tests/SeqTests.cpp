@@ -1,6 +1,7 @@
 // Pruebas del secuenciador: reloj de 96 PPQ, Timing Correct, swing, note repeat, grabacion y motores.
 #include <JuceHeader.h>
 #include "seq/Sequencer.h"
+#include "seq/MusicTools.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -91,11 +92,11 @@ int main()
         auto& s = eng.currentSequence();
         s.bars = 2;
         s.bpm = 93.0;
-        s.tracks[0].program = ch;
+        eng.ensureTracks(); // pista i = canal i
         for (int i = 0; i < 32; ++i)
         {
             Note n; n.tick = i * 24 + ((i & 1) ? 8 : 0); n.note = 60; n.id = eng.nextNoteId();
-            s.tracks[0].notes.push_back (n);
+            s.tracks[(size_t) ch].notes.push_back (n);
         }
         eng.setTempo (93.0);
         eng.commit();
@@ -236,6 +237,50 @@ int main()
         ps.render (out, 0, 64);
         check (ps.getActiveVoices() == 16, "Modelo 60: maximo 16 voces simultaneas (" + String (ps.getActiveVoices()) + ")");
         check (out.getMagnitude (0, 0, 64) > 0.0f, "El kit por defecto suena");
+    }
+
+    // ---- Arpegiador: Do-Mi-Sol hacia arriba en 1/16, exacto en la rejilla
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        eng.selectedChannel = eng.addInstrument (std::move (probe));
+        eng.setTempo (100.0);
+        eng.arpOn = true;
+        eng.arpMode = (int) ArpMode::up;
+        eng.arpOctaves = 2;
+        eng.timingCorrect.swing = 50;
+        eng.start (0, false);
+        AudioBuffer<float> buf (2, 512);
+        eng.keyInput (64, 100); eng.keyInput (60, 100); eng.keyInput (67, 100);
+        const double spt = sr * 60.0 / (100.0 * 96.0);
+        while (pr->elapsed < (int64) (spt * 24 * 7)) eng.renderBlock (buf, 128, 0);
+        const int expected[] = { 60, 64, 67, 72, 76, 79, 60 };
+        bool ok = pr->onsets.size() >= 7;
+        for (size_t k = 0; ok && k < 7; ++k)
+            ok = pr->onsets[k].second == expected[k] && pr->onsets[k].first == (int64) std::floor (k * 24 * spt + 0.5);
+        check (ok, "Arpegiador arriba 2 octavas: Do Mi Sol Do Mi Sol, exacto a la muestra");
+        eng.stop();
+    }
+
+    // ---- Escalas, generador y biblioteca
+    {
+        check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");
+        MelodyParams mp;
+        mp.root = 2; mp.scale = 6; mp.bars = 4;
+        bool all = true;
+        for (int st = 0; st < melodyStyles().size(); ++st)
+        {
+            mp.style = st;
+            auto notes = generateMelody (mp);
+            all = all && ! notes.empty();
+            for (auto& n : notes) all = all && inScale (n.note, 2, 6) && n.tick >= 0 && n.tick < 4 * 384;
+        }
+        check (all, "Generador de melodias: " + String (melodyStyles().size()) + " estilos, todas las notas en la escala y dentro de los compases");
+        bool libOk = patternLibrary().size() >= 10;
+        for (auto& p : patternLibrary()) libOk = libOk && ! p.make (2).empty();
+        check (libOk, "Biblioteca de patrones MIDI: " + String ((int) patternLibrary().size()) + " presets");
     }
 
     // ---- Mapa MPK mini

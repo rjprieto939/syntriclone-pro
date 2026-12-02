@@ -1,6 +1,7 @@
 #include "app/MainComponent.h"
 #include "app/CommandIDs.h"
 #include "dsp/NoiseReduction.h"
+#include "seq/PluginInstrument.h"
 
 namespace syntri
 {
@@ -55,7 +56,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     doc.addChangeListener (this);
 
     addAndMakeVisible (menuBar);
-    for (auto* b : { &waveModeBtn, &multiModeBtn, &spectralBtn })
+    for (auto* b : { &waveModeBtn, &multiModeBtn, &createModeBtn, &spectralBtn })
     {
         addAndMakeVisible (b);
         b->setClickingTogglesState (false);
@@ -65,6 +66,8 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     spectralBtn.setTooltip ("Vista espectral de frecuencias (Alt+S)");
     waveModeBtn.onClick = [this] { setMultitrackMode (false); };
     multiModeBtn.onClick = [this] { setMultitrackMode (true); };
+    createModeBtn.onClick = [this] { setCreateMode (true); };
+    createModeBtn.setTooltip ("Crear: secuenciador por pasos, pads, piano roll (F7)");
     spectralBtn.onClick = [this] { commands.invokeDirectly (cmd::viewSpectral, true); };
 
     {
@@ -94,6 +97,42 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         });
     };
     session.addChangeListener (this);
+
+    createView = std::make_unique<CreateView> (sequencer);
+    createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
+    createView->onPlay = [this] { if (! engine.isPlaying()) doPlay (false); };
+    createView->onStop = [this] { doStop(); };
+    createView->onRecord = [this] { if (! sequencer.isRecording()) doRecord(); else doStop(); };
+    createView->onAddVsti = [this] { addVstiChannel(); };
+    createView->onControllerMapChanged = [this] (const String& m) { props->getUserSettings()->setValue ("controllerMap", m); };
+    createView->onExportMidi = [this] {
+        chooser = std::make_unique<FileChooser> ("Exportar MIDI", File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Secuencia.mid"), "*.mid");
+        chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this] (const FileChooser& fc) {
+            if (fc.getResult() == File()) return;
+            String err;
+            if (! sequencer.exportMidi (fc.getResult().withFileExtension ("mid"), err))
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Exportar MIDI", err, {}, this);
+        });
+    };
+    createView->onRenderToWave = [this] {
+        auto buf = renderSequence (1);
+        const double sr = sequencer.getSourceSampleRate();
+        confirmDiscard ([this, buf, sr] () mutable {
+            doc.setContent (AudioBuffer<float> (2, 0), sr, {});
+            doc.replaceRange (0, 0, buf, "Renderizar secuencia");
+            setMultitrackMode (false);
+            waveView.zoomFull();
+        });
+    };
+    createView->onRenderToMultitrack = [this] {
+        auto buf = renderSequence (1);
+        auto audio = session.makeAudio (std::move (buf), sequencer.getSourceSampleRate(), sequencer.currentSequence().name);
+        int t = session.addTrack();
+        if (t < 0) t = session.selectedTrack;
+        setMultitrackMode (true);
+        multiView->insertAudio (audio, t, session.cursor, "Insertar secuencia");
+    };
+    addChildComponent (*createView);
 
     addAndMakeVisible (waveView);
     addChildComponent (*multiView);
@@ -158,6 +197,8 @@ void MainComponent::resized()
     waveModeBtn.setBounds (toolbar.removeFromLeft (90));
     toolbar.removeFromLeft (2);
     multiModeBtn.setBounds (toolbar.removeFromLeft (90));
+    toolbar.removeFromLeft (2);
+    createModeBtn.setBounds (toolbar.removeFromLeft (90));
     toolbar.removeFromLeft (12);
     spectralBtn.setBounds (toolbar.removeFromLeft (90));
 
@@ -167,11 +208,92 @@ void MainComponent::resized()
     auto main = r.reduced (4, 2);
     waveView.setBounds (main);
     multiView->setBounds (main);
+    createView->setBounds (main);
+}
+
+void MainComponent::setCreateMode (bool on)
+{
+    if (! on)
+    {
+        setMultitrackMode (multitrackMode);
+        return;
+    }
+    engine.stop();
+    sequencer.stop();
+    createMode = true;
+    multitrackMode = false;
+    waveView.setVisible (false);
+    multiView->setVisible (false);
+    createView->setVisible (true);
+    createView->refreshAll();
+    waveModeBtn.setToggleState (false, dontSendNotification);
+    multiModeBtn.setToggleState (false, dontSendNotification);
+    createModeBtn.setToggleState (true, dontSendNotification);
+    spectralBtn.setEnabled (false);
+    engine.setSource (&sequencer);
+    engine.outputInsert = nullptr;
+    if (pluginHost != nullptr) pluginHost->midiTarget = nullptr;
+    createView->grabKeyboardFocus();
+    commands.commandStatusChanged();
+    updateStatus();
+    if (onTitleChanged) onTitleChanged ("SyntriClone Pro - [Crear] " + sequencer.currentSequence().name);
+}
+
+juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
+{
+    engine.stop();
+    sequencer.stop();
+    auto* prev = engine.getSource();
+    engine.setSource (nullptr);
+    const double sr = sequencer.getSourceSampleRate();
+    const auto& sq = sequencer.currentSequence();
+    const double spt = sr * 60.0 / (sequencer.getTempo() * seq::PPQ);
+    const int total = (int) (sq.lengthTicks() * loops * spt + sr * 2.0); // + 2 s de cola
+    AudioBuffer<float> out (2, total), block (2, 512);
+    const int countIn = sequencer.countInBars.load();
+    sequencer.countInBars = 0;
+    sequencer.start (0, false);
+    for (int pos = 0; pos < total; pos += 512)
+    {
+        const int n = jmin (512, total - pos);
+        sequencer.renderBlock (block, n, pos);
+        for (int ch = 0; ch < 2; ++ch)
+            out.copyFrom (ch, pos, block, ch, 0, n);
+        if (pos > (int) (sq.lengthTicks() * loops * spt) && sequencer.isPlaying())
+            sequencer.stop(); // deja sonar las colas
+    }
+    sequencer.stop();
+    sequencer.countInBars = countIn;
+    engine.setSource (prev);
+    return out;
+}
+
+void MainComponent::addVstiChannel()
+{
+    pluginHost->showPluginMenu ([this] (const PluginDescription& d) {
+        String err;
+        auto inst = pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), err);
+        if (inst == nullptr)
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "VSTi", "No se pudo cargar " + d.name + ":\n" + err, {}, this);
+            return;
+        }
+        auto* raw = new seq::PluginInstrument (std::move (inst));
+        const int c = sequencer.addInstrument (std::unique_ptr<seq::Instrument> (raw));
+        sequencer.commit();
+        createView->selectChannel (c);
+        createView->refreshAll();
+        raw->showEditor();
+    });
 }
 
 void MainComponent::setMultitrackMode (bool m)
 {
     engine.stop();
+    sequencer.stop();
+    createMode = false;
+    createView->setVisible (false);
+    createModeBtn.setToggleState (false, dontSendNotification);
     multitrackMode = m;
     waveView.setVisible (! m);
     multiView->setVisible (m);
@@ -249,6 +371,13 @@ void MainComponent::updateStatus()
 
 void MainComponent::onTick()
 {
+    if (createMode)
+    {
+        const auto& sq = sequencer.currentSequence();
+        transport.timeDisplay.setText (seq::formatBBT (sequencer.isPlaying() ? std::max<int64> (0, sequencer.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks()) : 0, sq.beatsPerBar));
+        transport.timeDisplay.setState (sequencer.isCountingIn() ? "CUENTA" : sequencer.isRecording() ? "REC" : sequencer.isPlaying() ? "PLAY" : "");
+        return;
+    }
     const double sr = multitrackMode ? session.getSampleRate() : doc.getSampleRate();
     if (engine.isRecording())
     {
@@ -301,7 +430,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -340,7 +469,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::transportPlayToEnd: info.setInfo ("Reproducir hasta el final", "Reproducir hasta el final", "Transporte", 0); info.addDefaultKeypress (KeyPress::spaceKey, shift); break;
 
         case cmd::viewToggleMode:     info.setInfo ("Alternar Onda / Multipista", "Alternar vista", "Vista", 0); info.addDefaultKeypress (KeyPress::F12Key, 0); break;
-        case cmd::viewWaveform:       info.setInfo ("Vista de onda", "Vista de onda", "Vista", 0); info.setTicked (wave); break;
+        case cmd::viewWaveform:       info.setInfo ("Vista de onda", "Vista de onda", "Vista", 0); info.setTicked (wave && ! createMode); break;
+        case cmd::viewCreate:         info.setInfo ("Vista Crear (secuenciador, pads, piano roll)", "Crear", "Vista", 0); info.addDefaultKeypress (KeyPress::F7Key, 0); info.setTicked (createMode); break;
         case cmd::viewMultitrack:     info.setInfo ("Vista multipista", "Vista multipista", "Vista", 0); info.setTicked (! wave); break;
         case cmd::viewSpectral:       info.setInfo ("Vista espectral", "Vista espectral de frecuencias", "Vista", 0);
                                       info.addDefaultKeypress ('s', ModifierKeys::altModifier); info.setActive (wave);
@@ -401,7 +531,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::fileExit:   JUCEApplication::getInstance()->systemRequestedQuit(); return true;
 
         case cmd::transportPlay:
-            if (engine.isPlaying() || engine.isRecording()) doStop(); else doPlay (false);
+            if (engine.isPlaying() || engine.isRecording() || (createMode && sequencer.isPlaying())) doStop(); else doPlay (false);
             return true;
         case cmd::transportPlayToEnd: doPlay (true); return true;
         case cmd::transportStop:  doStop(); return true;
@@ -409,7 +539,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             if (engine.isPlaying()) { pausedAt = engine.getPosition(); engine.stop(); }
             else if (pausedAt >= 0) doPlay (false);
             return true;
-        case cmd::transportRecord: if (engine.isRecording()) doStop(); else doRecord(); return true;
+        case cmd::transportRecord: if (engine.isRecording() || sequencer.isRecording()) doStop(); else doRecord(); return true;
         case cmd::transportLoop:
             loopMode = ! loopMode;
             engine.setLooping (loopMode);
@@ -448,6 +578,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         }
 
         case cmd::viewToggleMode:  setMultitrackMode (! multitrackMode); return true;
+        case cmd::viewCreate:      setCreateMode (true); return true;
         case cmd::viewWaveform:    setMultitrackMode (false); return true;
         case cmd::viewMultitrack:  setMultitrackMode (true); return true;
         case cmd::viewSpectral:
@@ -571,7 +702,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             addEditMenuItems (1, m);
             break;
         case 2:
-            add (cmd::viewWaveform); add (cmd::viewMultitrack); add (cmd::viewToggleMode); m.addSeparator();
+            add (cmd::viewWaveform); add (cmd::viewMultitrack); add (cmd::viewCreate); add (cmd::viewToggleMode); m.addSeparator();
             add (cmd::viewSpectral); m.addSeparator();
             add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
             add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
@@ -710,6 +841,12 @@ void MainComponent::saveTo (const File& f, int bitDepth)
 // ============================================================================
 void MainComponent::doPlay (bool toEnd)
 {
+    if (createMode)
+    {
+        sequencer.start (0, false);
+        engine.play (0, sequencer.getSourceLength(), false);
+        return;
+    }
     if (engine.isRecording())
         return;
     if (multitrackMode)
@@ -745,6 +882,12 @@ void MainComponent::doPlay (bool toEnd)
 void MainComponent::doStop()
 {
     pausedAt = -1;
+    if (createMode)
+    {
+        engine.stop();
+        sequencer.stop();
+        return;
+    }
     if (engine.isRecording())
     {
         engine.stop();
@@ -759,6 +902,12 @@ void MainComponent::doStop()
 
 void MainComponent::doRecord()
 {
+    if (createMode)
+    {
+        sequencer.start (0, true);
+        engine.play (0, sequencer.getSourceLength(), false);
+        return;
+    }
     if (multitrackMode)
     {
         doRecordMulti();

@@ -1,4 +1,5 @@
 #include "seq/Sequencer.h"
+#include "seq/MusicTools.h"
 
 namespace syntri::seq
 {
@@ -21,6 +22,7 @@ SequencerEngine::SequencerEngine()
     sequences.push_back (s);
     mix.setSize (2, 4096);
     events.reserve (1024);
+    arpHeld.reserve (64);
     midiIn.reset (44100.0);
     commit();
     startTimerHz (30);
@@ -94,8 +96,25 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
     return idx;
 }
 
+void SequencerEngine::ensureTracks()
+{
+    for (auto& sq : sequences)
+    {
+        while (sq.tracks.size() < channels.size())
+        {
+            Track t;
+            t.program = (int) sq.tracks.size();
+            t.name = "Pista " + String ((int) sq.tracks.size() + 1).paddedLeft ('0', 2);
+            sq.tracks.push_back (t);
+        }
+        for (size_t i = 0; i < sq.tracks.size(); ++i)
+            sq.tracks[i].program = jmin ((int) i, (int) channels.size() - 1);
+    }
+}
+
 void SequencerEngine::commit()
 {
+    ensureTracks();
     auto idx = buildIndex();
     const SpinLock::ScopedLockType sl (publishLock);
     published = std::move (idx);
@@ -146,7 +165,7 @@ void SequencerEngine::stop()
             n.length = (int) std::max<int64> (1, currentTick.load() - h.absTick);
             n.note = h.note;
             n.velocity = h.velocity;
-            pushRecord ({ 0, recordTrack.load(), n });
+            pushRecord ({ 0, h.track, n });
             h.active = false;
         }
     recording = false;
@@ -307,6 +326,33 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             padActivity[(size_t) code] = velocity;
     }
 
+    if (! isPad)
+    {
+        if (scaleLock.load())
+            note = snapToScale (note, scaleRoot.load(), scaleIndex.load());
+        if (arpOn.load())
+        {
+            // El arpegiador recoge las teclas; las notas salen en la rejilla
+            if (velocity > 0)
+            {
+                if (arpLatch.load() && arpPressed == 0)
+                    arpHeld.clear();
+                ++arpPressed;
+                if (std::find (arpHeld.begin(), arpHeld.end(), note) == arpHeld.end() && arpHeld.size() < 32)
+                    arpHeld.push_back (note);
+                arpVelocity = velocity;
+            }
+            else
+            {
+                arpPressed = jmax (0, arpPressed - 1);
+                if (! arpLatch.load())
+                    arpHeld.erase (std::remove (arpHeld.begin(), arpHeld.end(), note), arpHeld.end());
+            }
+            if (arpHeld.empty()) arpCounter = 0;
+            return;
+        }
+    }
+
     const bool repeating = noteRepeat.load() && isPad;
     if (velocity > 0)
     {
@@ -319,6 +365,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             // Timing Correct en la entrada (como la MPC al grabar)
             const int64 q = timingCorrect.apply (tick);
             auto& h = heldNotes[(size_t) slot];
+            h.track = channel;
             h.active = true;
             h.absTick = q;
             h.pos = idx != nullptr ? (idx->loop ? q % idx->length : q) : q;
@@ -339,7 +386,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             n.length = (int) std::max<int64> (1, tickOff - h.absTick);
             n.note = h.note;
             n.velocity = h.velocity;
-            pushRecord ({ 0, recordTrack.load(), n });
+            pushRecord ({ 0, h.track, n });
             h.active = false;
         }
     }
@@ -526,9 +573,45 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                         rn.length = jmax (1, g / 2);
                         rn.note = note;
                         rn.velocity = v;
-                        pushRecord ({ 0, recordTrack.load(), rn });
+                        pushRecord ({ 0, programForPads(), rn });
                     }
                 }
+            }
+        }
+
+        // Arpegiador sincronizado a la rejilla
+        if (arpOn.load() && ! arpHeld.empty() && t >= 0)
+        {
+            const Division d = (Division) arpDivision.load();
+            const int g = divisionTicks (d);
+            TimingCorrect tc = timingCorrect;
+            tc.division = d;
+            const int sw = tc.swingOffsetTicks();
+            const int64 k = t / g;
+            bool hit = false;
+            for (int64 kk : { k, k - 1 })
+                if (kk >= 0 && kk * g + ((kk & 1) ? sw : 0) == t)
+                    hit = true;
+            if (hit)
+            {
+                const int ch = jlimit (0, (int) channels.size() - 1, selectedChannel.load());
+                const int len = jmax (1, g * jlimit (5, 100, arpGate.load()) / 100);
+                for (int nn : arpStep (arpHeld, (ArpMode) arpMode.load(), arpOctaves.load(), arpCounter, arpRng))
+                {
+                    if (nn > 127) continue;
+                    events.push_back ({ off, evOn, ch, nn, arpVelocity, 0 });
+                    scheduleOff (t + len, ch, nn);
+                    if (songRunning && recording.load() && ! countingIn.load() && idx != nullptr)
+                    {
+                        Note rn;
+                        rn.tick = idx->loop ? t % idx->length : t;
+                        rn.length = len;
+                        rn.note = nn;
+                        rn.velocity = arpVelocity;
+                        pushRecord ({ 0, ch, rn });
+                    }
+                }
+                ++arpCounter;
             }
         }
 

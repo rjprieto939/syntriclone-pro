@@ -1,0 +1,1144 @@
+#include "ui/CreateView.h"
+#include "seq/Synth.h"
+#include "seq/PluginInstrument.h"
+#include "seq/MusicTools.h"
+#include "ui/ParamDialog.h"
+
+namespace syntri
+{
+using namespace juce;
+using namespace syntri::seq;
+
+namespace
+{
+    const Colour lcdBg (0xff9db26b), lcdInk (0xff1f2a14), lcdDim (0xff5d6e3c);
+    const Colour stepOnA (0xffff8a3d), stepOnB (0xffffb15d), stepOffA (0xff3a4350), stepOffB (0xff4b5563);
+
+    String bankLetter (int b) { return String::charToString ((juce_wchar) ('A' + jlimit (0, 3, b))); }
+    String padLabel (int pad) { return bankLetter (jlimit (0, 63, pad) / 16) + String (pad % 16 + 1).paddedLeft ('0', 2); }
+}
+
+// ============================================================================
+// LCD
+// ============================================================================
+void MpcLcd::paint (Graphics& g)
+{
+    auto r = getLocalBounds();
+    g.setColour (theme::bevelDark);
+    g.fillRect (r);
+    auto lcd = r.reduced (4);
+    g.setColour (lcdBg);
+    g.fillRect (lcd);
+    theme::drawBevel (g, lcd, true, 2);
+
+    const auto& seqs = engine.getSequences();
+    const auto& sq = seqs[(size_t) engine.getCurrentSequence()];
+    const auto tc = engine.timingCorrect;
+    const auto spec = engine.getEngineSpec();
+    const String state = engine.isCountingIn() ? "CUENTA" : engine.isRecording() ? (engine.overdub.load() ? "OVERDUB" : "REC") : engine.isPlaying() ? "PLAY" : "STOP";
+    const Division rd = engine.repeatFollowsTC.load() ? tc.division : (Division) engine.repeatDivision.load();
+    const int lv = engine.sixteenLevels.load();
+    int voices = 0;
+    for (int i = 0; i < engine.getNumInstruments(); ++i)
+        voices += engine.getInstrument (i)->getActiveVoices();
+
+    const auto midi = engine.midiActivity.load();
+    if (midi != lastMidi) { lastMidi = midi; midiBlink = 6; }
+    else if (midiBlink > 0) --midiBlink;
+
+    StringArray lines {
+        "SEQ:" + String (engine.getCurrentSequence() + 1).paddedLeft ('0', 2) + "-" + sq.name.substring (0, 18).paddedRight (' ', 18)
+            + " BPM:" + String (engine.getTempo(), 1).paddedLeft (' ', 6) + "  " + String (sq.bars) + " COMP",
+        "NOW:" + formatBBT (engine.isPlaying() ? std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks()) : 0, sq.beatsPerBar)
+            + "   " + state.paddedRight (' ', 8) + (engine.metronome.load() ? " CLICK" : "      ") + (sq.loop ? " LOOP" : ""),
+        "TIMING CORRECT:" + divisionName (tc.division).paddedRight (' ', 8) + "SWING:" + String (tc.swing) + "%  STR:" + String (tc.strength) + "%",
+        "NOTE REPEAT:" + divisionName (rd).paddedRight (' ', 8) + (engine.noteRepeat.load() ? "[ON] " : "     ")
+            + "16 LEV:" + (lv == 0 ? String ("OFF") : lv == 1 ? String ("VEL") : String ("TUNE")) + "  BANCO:" + bankLetter (engine.padBank.load()),
+        "MOTOR:" + spec.name + "  VOCES:" + String (voices) + "/" + String (spec.voices),
+    };
+    g.setFont (theme::monoFont ((float) jmin (16, (lcd.getHeight() - 8) / 5 - 2), true));
+    auto text = lcd.reduced (10, 6);
+    const int lh = text.getHeight() / lines.size();
+    for (int i = 0; i < lines.size(); ++i)
+    {
+        g.setColour (lcdInk);
+        g.drawText (lines[i], text.getX(), text.getY() + i * lh, text.getWidth(), lh, Justification::centredLeft, false);
+    }
+    // Indicador MIDI USB
+    auto led = Rectangle<int> (lcd.getRight() - 64, lcd.getY() + 6, 56, 14);
+    g.setColour (midiBlink > 0 ? lcdInk : lcdDim.withAlpha (0.5f));
+    g.setFont (theme::monoFont (11.0f, true));
+    g.drawText (String (CharPointer_UTF8 ("MIDI \xe2\x97\x8f")), led, Justification::centredRight);
+}
+
+// ============================================================================
+// Pads
+// ============================================================================
+PadGrid::PadGrid (SequencerEngine& e, CreateView& o) : engine (e), owner (o)
+{
+    startTimerHz (30);
+    setTooltip ("Pads: clic (arriba = mas fuerte). Teclado del PC: Z X C V / A S D F / Q W E R / 1 2 3 4");
+}
+
+Rectangle<int> PadGrid::padRect (int i) const
+{
+    auto r = getLocalBounds().reduced (6);
+    const int w = r.getWidth() / 4, h = r.getHeight() / 4;
+    const int row = 3 - i / 4, col = i % 4; // pad 1 abajo a la izquierda, como la MPC
+    return Rectangle<int> (r.getX() + col * w, r.getY() + row * h, w, h).reduced (4);
+}
+
+int PadGrid::padAt (Point<int> p) const
+{
+    for (int i = 0; i < 16; ++i)
+        if (padRect (i).contains (p))
+            return i;
+    return -1;
+}
+
+void PadGrid::timerCallback()
+{
+    const int bank = engine.padBank.load();
+    bool any = false;
+    for (int i = 0; i < 64; ++i)
+    {
+        const int v = engine.padActivity[(size_t) i].exchange (0);
+        if (v > 0) glow[(size_t) i] = v / 127.0f;
+        else glow[(size_t) i] *= 0.82f;
+        if (i / 16 == bank && glow[(size_t) i] > 0.01f) any = true;
+    }
+    if (any) repaint();
+}
+
+void PadGrid::paint (Graphics& g)
+{
+    g.fillAll (theme::panel);
+    theme::drawBevel (g, getLocalBounds(), false);
+    const int bank = engine.padBank.load();
+    auto& sampler = engine.getDrumSampler();
+    for (int i = 0; i < 16; ++i)
+    {
+        const int pad = bank * 16 + i;
+        auto r = padRect (i);
+        const float gl = glow[(size_t) pad];
+        g.setColour (Colour (0xff2a2f36).interpolatedWith (Colour (0xffff9a3c), gl));
+        g.fillRoundedRectangle (r.toFloat(), 5.0f);
+        g.setColour (pad == engine.sixteenLevelsPad.load() ? theme::wave : Colour (0xff12161b));
+        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 5.0f, 2.0f);
+        g.setColour (theme::text);
+        g.setFont (theme::monoFont (12.0f, true));
+        g.drawText (padLabel (pad), r.reduced (6, 4), Justification::topLeft);
+        g.setFont (theme::uiFont (11.0f));
+        g.setColour (theme::textDim);
+        const auto name = sampler.getPad (pad).name;
+        g.drawFittedText (name, r.reduced (6, 4), Justification::bottomLeft, 2);
+        if (engine.sixteenLevels.load() != 0)
+        {
+            g.setColour (theme::meterYellow);
+            g.drawText (engine.sixteenLevels.load() == 1 ? "V" + String ((i + 1) * 8 - 1) : String (i - 8) + "st", r.reduced (6, 4), Justification::topRight);
+        }
+    }
+}
+
+void PadGrid::mouseDown (const MouseEvent& e)
+{
+    const int i = padAt (e.getPosition());
+    if (i < 0) return;
+    const int pad = engine.padBank.load() * 16 + i;
+    auto r = padRect (i);
+    const int vel = e.mods.isShiftDown() ? 127 : jlimit (20, 127, 127 - (int) ((e.y - r.getY()) * 90.0f / jmax (1, r.getHeight())));
+    mousePad = pad;
+    if (engine.sixteenLevels.load() == 0)
+        engine.sixteenLevelsPad = pad;
+    engine.padInput (pad, vel);
+    owner.selectChannel (engine.padChannel.load());
+    repaint();
+}
+
+void PadGrid::mouseUp (const MouseEvent&)
+{
+    if (mousePad >= 0)
+        engine.padInput (mousePad, 0);
+    mousePad = -1;
+}
+
+// ============================================================================
+// Channel Rack
+// ============================================================================
+std::vector<ChannelRack::Row> ChannelRack::rows() const
+{
+    std::vector<Row> r;
+    const int bank = engine.padBank.load();
+    auto& sampler = engine.getDrumSampler();
+    for (int i = 0; i < 16; ++i)
+    {
+        const int pad = bank * 16 + i;
+        r.push_back ({ 0, PadSampler::baseNote + pad, padLabel (pad) + "  " + sampler.getPad (pad).name, true });
+    }
+    for (int c = 1; c < engine.getNumInstruments(); ++c)
+    {
+        auto* inst = engine.getInstrument (c);
+        String name = inst->getTypeName();
+        if (auto* s = dynamic_cast<SubSynth*> (inst)) name = "Sinte: " + s->presetName;
+        r.push_back ({ c, 60, String (c) + "  " + name, false });
+    }
+    return r;
+}
+
+int ChannelRack::numSteps() const
+{
+    return (int) std::max<int64> (1, engine.getSequences()[(size_t) engine.getCurrentSequence()].lengthTicks() / 24);
+}
+
+int ChannelRack::getIdealHeight() const { return (int) rows().size() * rowH + 26; }
+
+int ChannelRack::stepAt (int x) const
+{
+    const int w = getWidth() - headerW - 8;
+    const int ns = numSteps();
+    const float sw = (float) w / ns;
+    const int s = (int) ((x - headerW) / sw);
+    return x < headerW ? -1 : jlimit (0, ns - 1, s);
+}
+
+void ChannelRack::paint (Graphics& g)
+{
+    g.fillAll (theme::background);
+    const auto rs = rows();
+    const auto& sq = engine.getSequences()[(size_t) engine.getCurrentSequence()];
+    const int ns = numSteps();
+    const float sw = (float) (getWidth() - headerW - 8) / ns;
+    const int playStep = engine.isPlaying() ? (int) ((std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks())) / 24) : -1;
+
+    // regla de pasos
+    g.setColour (theme::panel);
+    g.fillRect (0, 0, getWidth(), 22);
+    g.setFont (theme::monoFont (10.0f));
+    for (int s = 0; s < ns; s += 4)
+    {
+        g.setColour (theme::textDim);
+        g.drawText (String (s / 16 + 1) + "." + String ((s % 16) / 4 + 1), headerW + (int) (s * sw) + 2, 4, 40, 14, Justification::centredLeft);
+    }
+    g.setColour (theme::text);
+    g.setFont (theme::uiFont (11.0f, true));
+    g.drawText ("CHANNEL RACK  (clic: paso, arrastrar: pintar)", 6, 2, headerW, 18, Justification::centredLeft);
+
+    for (size_t i = 0; i < rs.size(); ++i)
+    {
+        const int y = 24 + (int) i * rowH - scroll;
+        if (y + rowH < 22 || y > getHeight()) continue;
+        const auto& row = rs[i];
+        const bool sel = engine.selectedChannel.load() == row.channel && (! row.isPad || engine.sixteenLevelsPad.load() == row.note - PadSampler::baseNote);
+        Rectangle<int> hdr (2, y, headerW - 6, rowH - 2);
+        g.setColour (sel ? theme::panelLight : theme::panel);
+        g.fillRect (hdr);
+        theme::drawBevel (g, hdr, false);
+        g.setColour (row.isPad ? Colour (0xffff9a3c) : theme::wave);
+        g.fillRect (hdr.getX() + 3, hdr.getY() + 4, 4, hdr.getHeight() - 8);
+        g.setColour (theme::text);
+        g.setFont (theme::uiFont (12.0f));
+        g.drawText (row.name, hdr.reduced (12, 0), Justification::centredLeft);
+
+        const Track* t = isPositiveAndBelow (row.channel, (int) sq.tracks.size()) ? &sq.tracks[(size_t) row.channel] : nullptr;
+        for (int s = 0; s < ns; ++s)
+        {
+            bool on = false;
+            int vel = 100;
+            if (t != nullptr)
+                for (auto& n : t->notes)
+                    if (n.note == row.note && n.tick >= s * 24 && n.tick < (s + 1) * 24) { on = true; vel = n.velocity; break; }
+            const bool beatA = (s / 4) % 2 == 0;
+            auto cell = Rectangle<float> (headerW + s * sw + 1.0f, (float) y + 2.0f, sw - 2.0f, (float) rowH - 6.0f);
+            g.setColour (on ? (beatA ? stepOnA : stepOnB).withMultipliedBrightness (0.6f + 0.4f * vel / 127.0f) : (beatA ? stepOffA : stepOffB));
+            g.fillRoundedRectangle (cell, 2.0f);
+            if (s == playStep)
+            {
+                g.setColour (Colours::white.withAlpha (0.35f));
+                g.fillRoundedRectangle (cell, 2.0f);
+            }
+        }
+    }
+}
+
+void ChannelRack::toggleStep (const Row& row, int step, int forceMode)
+{
+    auto& sq = engine.currentSequence();
+    engine.ensureTracks();
+    auto& notes = sq.tracks[(size_t) row.channel].notes;
+    auto it = std::find_if (notes.begin(), notes.end(), [&] (const Note& n) { return n.note == row.note && n.tick >= step * 24 && n.tick < (step + 1) * 24; });
+    const bool exists = it != notes.end();
+    const int mode = forceMode != 0 ? forceMode : (exists ? -1 : 1);
+    if (mode < 0 && exists)
+        notes.erase (it);
+    else if (mode > 0 && ! exists)
+    {
+        Note n;
+        n.tick = step * 24;
+        // los pasos impares siguen el swing activo (como el secuenciador por pasos de la MPC)
+        TimingCorrect tc = engine.timingCorrect;
+        tc.division = Division::q16;
+        if (step & 1) n.tick += tc.swingOffsetTicks();
+        n.length = row.isPad ? 12 : 22;
+        n.note = row.note;
+        n.velocity = 100;
+        n.id = engine.nextNoteId();
+        notes.push_back (n);
+        sq.tracks[(size_t) row.channel].sort();
+    }
+    paintMode = mode;
+    owner.edited();
+}
+
+void ChannelRack::mouseDown (const MouseEvent& e)
+{
+    const auto rs = rows();
+    const int i = (e.y - 24 + scroll) / rowH;
+    if (e.y < 24 || ! isPositiveAndBelow (i, (int) rs.size())) return;
+    const auto& row = rs[(size_t) i];
+    if (e.x < headerW)
+    {
+        owner.selectChannel (row.channel);
+        if (row.isPad)
+        {
+            engine.sixteenLevelsPad = row.note - PadSampler::baseNote;
+            if (! e.mods.isPopupMenu())
+                engine.padInput (row.note - PadSampler::baseNote, 100), engine.padInput (row.note - PadSampler::baseNote, 0);
+        }
+        else if (e.mods.isPopupMenu() || e.getNumberOfClicks() > 1)
+            owner.showChannelMenu (row.channel);
+        repaint();
+        return;
+    }
+    lastStep = stepAt (e.x);
+    lastRow = i;
+    toggleStep (row, lastStep, e.mods.isPopupMenu() ? -1 : 0);
+}
+
+void ChannelRack::mouseDrag (const MouseEvent& e)
+{
+    const auto rs = rows();
+    const int i = (e.y - 24 + scroll) / rowH;
+    if (e.x < headerW || e.y < 24 || ! isPositiveAndBelow (i, (int) rs.size()) || paintMode == 0) return;
+    // rellenar los pasos intermedios si el raton salta varias celdas
+    const int st = stepAt (e.x);
+    if (i == lastRow && st == lastStep) return;
+    const int from = i == lastRow ? lastStep : st;
+    for (int k = jmin (from, st); k <= jmax (from, st); ++k)
+        toggleStep (rs[(size_t) i], k, paintMode);
+    lastStep = st;
+    lastRow = i;
+}
+
+// ============================================================================
+// Piano roll
+// ============================================================================
+PianoRoll::PianoRoll (SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
+
+Rectangle<int> PianoRoll::gridArea() const { return { keysW, 18, getWidth() - keysW, getHeight() - 18 - velH }; }
+Rectangle<int> PianoRoll::velArea() const  { return { keysW, getHeight() - velH, getWidth() - keysW, velH }; }
+int64 PianoRoll::xToTick (int x) const     { return std::max<int64> (0, (int64) ((x - keysW) / ppt) + scrollTicks); }
+int PianoRoll::tickToX (int64 t) const     { return keysW + (int) ((t - scrollTicks) * ppt); }
+int PianoRoll::yToNote (int y) const       { return jlimit (0, 127, topNote - (y - gridArea().getY()) / keyH); }
+int PianoRoll::noteToY (int n) const       { return gridArea().getY() + (topNote - n) * keyH; }
+
+int PianoRoll::snapTicks() const
+{
+    const auto d = engine.timingCorrect.division;
+    return d == Division::off ? 1 : divisionTicks (d);
+}
+
+Track* PianoRoll::track()
+{
+    auto& sq = engine.currentSequence();
+    engine.ensureTracks();
+    const int c = engine.selectedChannel.load();
+    return isPositiveAndBelow (c, (int) sq.tracks.size()) ? &sq.tracks[(size_t) c] : nullptr;
+}
+
+Note* PianoRoll::noteAt (Point<int> p, bool& onEdge)
+{
+    auto* t = track();
+    if (t == nullptr) return nullptr;
+    for (auto it = t->notes.rbegin(); it != t->notes.rend(); ++it)
+    {
+        Rectangle<int> r (tickToX (it->tick), noteToY (it->note), jmax (4, (int) (it->length * ppt)), keyH);
+        if (r.contains (p))
+        {
+            onEdge = p.x > r.getRight() - 6;
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
+void PianoRoll::paint (Graphics& g)
+{
+    g.fillAll (theme::waveBg);
+    auto grid = gridArea();
+    const auto& sq = engine.getSequences()[(size_t) engine.getCurrentSequence()];
+    const int64 len = sq.lengthTicks();
+    const int snap = snapTicks();
+    const TimingCorrect tc = engine.timingCorrect;
+
+    // filas (teclas negras mas oscuras)
+    for (int n = topNote; n >= 0; --n)
+    {
+        const int y = noteToY (n);
+        if (y > grid.getBottom()) break;
+        const bool black = MidiMessage::isMidiNoteBlack (n);
+        const bool scaleRow = engine.scaleLock.load() && inScale (n, engine.scaleRoot.load(), engine.scaleIndex.load());
+        g.setColour (scaleRow ? Colour (0xff10261a) : black ? Colour (0xff070a07) : Colour (0xff0c120c));
+        g.fillRect (grid.getX(), y, grid.getWidth(), keyH);
+        g.setColour (theme::grid);
+        g.drawHorizontalLine (y, (float) grid.getX(), (float) grid.getRight());
+        // teclado
+        g.setColour (black ? Colour (0xff222222) : Colour (0xffe8e8e8));
+        g.fillRect (0, y, keysW - 2, keyH - 1);
+        if (n % 12 == 0)
+        {
+            g.setColour (Colours::black);
+            g.setFont (theme::uiFont (9.0f));
+            g.drawText ("C" + String (n / 12 - 1), 2, y, keysW - 6, keyH, Justification::centredRight);
+        }
+    }
+    // rejilla de tiempo (incluye el desplazamiento del swing en las posiciones pares)
+    for (int64 t = (scrollTicks / snap) * snap; t < len; t += snap)
+    {
+        const int64 k = t / snap;
+        int64 tt = t;
+        if ((tc.division == Division::q16 || tc.division == Division::q8) && (k & 1)) tt += tc.swingOffsetTicks();
+        const int x = tickToX (tt);
+        if (x > getWidth()) break;
+        g.setColour (t % (PPQ * sq.beatsPerBar) == 0 ? theme::wave.withAlpha (0.5f) : t % PPQ == 0 ? theme::gridStrong : theme::grid);
+        g.drawVerticalLine (x, (float) grid.getY(), (float) grid.getBottom());
+    }
+    // fin de secuencia
+    g.setColour (theme::meterRed.withAlpha (0.6f));
+    g.drawVerticalLine (tickToX (len), (float) grid.getY(), (float) getHeight());
+
+    // regla
+    g.setColour (theme::panel);
+    g.fillRect (keysW, 0, getWidth() - keysW, 18);
+    g.setFont (theme::monoFont (10.0f));
+    const int step = ppt * PPQ >= 40 ? PPQ : PPQ * sq.beatsPerBar;
+    for (int64 t = 0; t < len; t += step)
+    {
+        const int x = tickToX (t);
+        if (x < keysW) continue;
+        g.setColour (theme::text);
+        g.drawText (String (t / (PPQ * sq.beatsPerBar) + 1) + (step == PPQ ? "." + String ((t / PPQ) % sq.beatsPerBar + 1) : String()),
+                    x + 2, 2, 40, 14, Justification::centredLeft);
+    }
+    g.setColour (theme::panel);
+    g.fillRect (0, 0, keysW, 18);
+    g.setColour (theme::text);
+    g.drawText ("PIANO", 2, 2, keysW - 4, 14, Justification::centred);
+
+    // notas
+    if (auto* t = const_cast<PianoRoll*> (this)->track())
+    {
+        g.saveState();
+        g.reduceClipRegion (grid);
+        for (auto& n : t->notes)
+        {
+            Rectangle<int> r (tickToX (n.tick), noteToY (n.note), jmax (4, (int) (n.length * ppt)), keyH);
+            g.setColour (Colour (0xff00ff66).withMultipliedBrightness (0.45f + 0.55f * n.velocity / 127.0f));
+            g.fillRect (r.reduced (0, 1));
+            g.setColour (Colours::black.withAlpha (0.6f));
+            g.drawRect (r.reduced (0, 1));
+        }
+        g.restoreState();
+        // velocidad
+        auto va = velArea();
+        g.setColour (Colour (0xff0b0f0b));
+        g.fillRect (va);
+        g.setColour (theme::gridStrong);
+        g.drawHorizontalLine (va.getY(), (float) va.getX(), (float) va.getRight());
+        for (auto& n : t->notes)
+        {
+            const int x = tickToX (n.tick);
+            if (x < keysW || x > getWidth()) continue;
+            const int h = (int) (n.velocity / 127.0f * (va.getHeight() - 6));
+            g.setColour (theme::meterYellow);
+            g.fillRect (x, va.getBottom() - h, 3, h);
+        }
+        g.setColour (theme::textDim);
+        g.setFont (theme::uiFont (10.0f));
+        g.drawText ("VEL", 2, va.getY(), keysW - 4, 14, Justification::centredLeft);
+    }
+    // cabezal
+    if (engine.isPlaying() && engine.getCurrentTick() >= 0)
+    {
+        const int x = tickToX (engine.getCurrentTick() % std::max<int64> (1, len));
+        g.setColour (theme::playhead);
+        g.drawVerticalLine (x, 0.0f, (float) getHeight());
+    }
+}
+
+void PianoRoll::mouseDown (const MouseEvent& e)
+{
+    drag = Drag::none;
+    auto* t = track();
+    if (t == nullptr) return;
+    if (velArea().contains (e.getPosition()))
+    {
+        drag = Drag::velocity;
+        mouseDrag (e);
+        return;
+    }
+    if (! gridArea().contains (e.getPosition())) return;
+    bool edge = false;
+    auto* n = noteAt (e.getPosition(), edge);
+    if (e.mods.isPopupMenu())
+    {
+        if (n != nullptr)
+        {
+            const int id = n->id;
+            t->notes.erase (std::remove_if (t->notes.begin(), t->notes.end(), [id] (const Note& x) { return x.id == id; }), t->notes.end());
+            owner.edited();
+        }
+        return;
+    }
+    if (n == nullptr)
+    {
+        // nueva nota en la rejilla (con swing)
+        Note nn;
+        const int snap = e.mods.isAltDown() ? 1 : snapTicks();
+        TimingCorrect tc = engine.timingCorrect;
+        int64 tk = (xToTick (e.x) / snap) * snap;
+        if (! e.mods.isAltDown() && (tc.division == Division::q16 || tc.division == Division::q8) && ((tk / snap) & 1))
+            tk += tc.swingOffsetTicks();
+        nn.tick = std::min<int64> (tk, engine.currentSequence().lengthTicks() - 1);
+        nn.length = jmax (snap, 6);
+        nn.note = yToNote (e.y);
+        nn.velocity = 100;
+        nn.id = engine.nextNoteId();
+        t->notes.push_back (nn);
+        t->sort();
+        engine.keyInput (nn.note, 100);
+        engine.keyInput (nn.note, 0);
+        dragNoteId = nn.id;
+        drag = Drag::resize;
+        dragLen0 = nn.length;
+        dragX0 = e.x;
+        owner.edited();
+        return;
+    }
+    dragNoteId = n->id;
+    dragTick0 = n->tick;
+    dragNote0 = n->note;
+    dragLen0 = n->length;
+    dragX0 = e.x;
+    dragY0 = e.y;
+    drag = edge ? Drag::resize : Drag::move;
+}
+
+void PianoRoll::mouseDrag (const MouseEvent& e)
+{
+    auto* t = track();
+    if (t == nullptr) return;
+    if (drag == Drag::velocity)
+    {
+        const int64 tk = xToTick (e.x);
+        Note* best = nullptr;
+        for (auto& n : t->notes)
+            if (best == nullptr || std::abs (n.tick - tk) < std::abs (best->tick - tk)) best = &n;
+        if (best != nullptr && std::abs (tickToX (best->tick) - e.x) < 12)
+        {
+            auto va = velArea();
+            best->velocity = jlimit (1, 127, (int) ((va.getBottom() - e.y) * 127.0f / (va.getHeight() - 6)));
+            owner.edited();
+        }
+        return;
+    }
+    auto it = std::find_if (t->notes.begin(), t->notes.end(), [this] (const Note& n) { return n.id == dragNoteId; });
+    if (it == t->notes.end()) return;
+    const int snap = e.mods.isAltDown() ? 1 : snapTicks();
+    const int64 dt = (int64) std::round ((e.x - dragX0) / ppt / snap) * snap;
+    if (drag == Drag::move)
+    {
+        it->tick = jlimit<int64> (0, engine.currentSequence().lengthTicks() - 1, dragTick0 + dt);
+        it->note = jlimit (0, 127, dragNote0 + (dragY0 - e.y) / keyH);
+    }
+    else if (drag == Drag::resize)
+        it->length = (int) std::max<int64> (1, dragLen0 + dt);
+    owner.edited();
+}
+
+void PianoRoll::mouseUp (const MouseEvent&)
+{
+    if (drag == Drag::move || drag == Drag::resize)
+        if (auto* t = track()) t->sort();
+    drag = Drag::none;
+    owner.edited();
+}
+
+void PianoRoll::mouseMove (const MouseEvent& e)
+{
+    bool edge = false;
+    auto* n = gridArea().contains (e.getPosition()) ? noteAt (e.getPosition(), edge) : nullptr;
+    setMouseCursor (n == nullptr ? MouseCursor::CrosshairCursor : edge ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor);
+}
+
+void PianoRoll::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
+{
+    if (e.mods.isCtrlDown())
+        ppt = jlimit (0.02, 4.0, ppt * (w.deltaY > 0 ? 1.25 : 0.8));
+    else if (e.mods.isShiftDown())
+        scrollTicks = jmax (0, scrollTicks - (int) (w.deltaY * 400 / ppt * 0.1));
+    else
+        topNote = jlimit (12, 127, topNote + (w.deltaY > 0 ? 3 : -3));
+    repaint();
+}
+
+// ============================================================================
+// Vista Crear
+// ============================================================================
+CreateView::CreateView (SequencerEngine& e)
+    : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this)
+{
+    for (Component* c : { (Component*) &lcd, (Component*) &pads, (Component*) &rack, (Component*) &roll, (Component*) &rackScroll })
+        addAndMakeVisible (c);
+    rackScroll.setAutoHide (false);
+    rackScroll.addListener (this);
+
+    for (auto* b : { &playStartBtn, &playBtn, &stopBtn, &recBtn, &overdubBtn, &eraseBtn, &repeatBtn, &latchBtn, &tapBtn, &metroBtn,
+                     &loopBtn, &followBtn, &addChannelBtn, &renderBtn, &newSeqBtn, &quantizeBtn })
+        addAndMakeVisible (b);
+    for (auto* b : { &overdubBtn, &latchBtn, &metroBtn, &loopBtn, &followBtn })
+        b->setClickingTogglesState (true);
+    recBtn.setColour (TextButton::textColourOffId, theme::meterRed);
+    playBtn.setColour (TextButton::textColourOffId, theme::wave);
+    playStartBtn.setColour (TextButton::textColourOffId, theme::wave);
+
+    playStartBtn.onClick = [this] { if (onPlayStart) onPlayStart(); };
+    playBtn.onClick = [this] { if (onPlay) onPlay(); };
+    stopBtn.onClick = [this] { if (onStop) onStop(); };
+    recBtn.onClick = [this] { if (onRecord) onRecord(); };
+    overdubBtn.setToggleState (engine.overdub.load(), dontSendNotification);
+    overdubBtn.onClick = [this] { engine.overdub = overdubBtn.getToggleState(); };
+    eraseBtn.setTooltip ("Mantener pulsado + pad: borra ese pad mientras gira el bucle");
+    eraseBtn.onStateChange = [this] { engine.erase = eraseBtn.getState() == Button::buttonDown; };
+    repeatBtn.setTooltip ("Mantener pulsado (o activar LATCH) y tocar pads");
+    repeatBtn.onStateChange = [this] {
+        if (! latchBtn.getToggleState())
+            engine.noteRepeat = repeatBtn.getState() == Button::buttonDown;
+    };
+    repeatBtn.onClick = [this] { if (latchBtn.getToggleState()) engine.noteRepeat = ! engine.noteRepeat.load(); };
+    latchBtn.onClick = [this] { if (! latchBtn.getToggleState()) engine.noteRepeat = false; };
+    followBtn.setTooltip ("Note Repeat usa la division de Timing Correct");
+    followBtn.onClick = [this] { engine.repeatFollowsTC = followBtn.getToggleState(); repeatBox.setEnabled (! followBtn.getToggleState()); };
+    metroBtn.setToggleState (engine.metronome.load(), dontSendNotification);
+    metroBtn.onClick = [this] { engine.metronome = metroBtn.getToggleState(); };
+    loopBtn.setToggleState (true, dontSendNotification);
+    loopBtn.onClick = [this] { engine.currentSequence().loop = loopBtn.getToggleState(); edited(); };
+    tapBtn.onClick = [this] {
+        const double now = Time::getMillisecondCounterHiRes();
+        if (! taps.empty() && now - taps.back() > 2000.0) taps.clear();
+        taps.push_back (now);
+        if (taps.size() > 5) taps.erase (taps.begin());
+        if (taps.size() >= 2)
+        {
+            const double avg = (taps.back() - taps.front()) / (double) (taps.size() - 1);
+            tempo.setValue (std::round (600000.0 / avg) / 10.0);
+        }
+    };
+    quantizeBtn.onClick = [this] { engine.quantizeExisting (engine.selectedChannel.load()); edited(); };
+    quantizeBtn.setTooltip ("Aplica Timing Correct (division, swing, fuerza) a las notas de la pista del canal seleccionado");
+
+    const StringArray divs { "OFF", "1/4", "1/8", "1/8(3)", "1/16", "1/16(3)", "1/32", "1/32(3)" };
+    tcBox.addItemList (divs, 1);
+    tcBox.setSelectedItemIndex ((int) engine.timingCorrect.division, dontSendNotification);
+    tcBox.onChange = [this] { engine.timingCorrect.division = (Division) tcBox.getSelectedItemIndex(); roll.repaint(); };
+    repeatBox.addItemList ({ "1/4", "1/8", "1/8(3)", "1/16", "1/16(3)", "1/32", "1/32(3)", "1/64" }, 1);
+    repeatBox.setSelectedItemIndex (3, dontSendNotification);
+    repeatBox.onChange = [this] { engine.repeatDivision = repeatBox.getSelectedItemIndex() + 1; };
+
+    swing.setRange (50, 75, 1);
+    swing.setValue (engine.timingCorrect.swing, dontSendNotification);
+    swing.setTextValueSuffix (" %");
+    swing.onValueChange = [this] { engine.timingCorrect.swing = (int) swing.getValue(); roll.repaint(); };
+    strength.setRange (0, 100, 1);
+    strength.setValue (100, dontSendNotification);
+    strength.setTextValueSuffix (" %");
+    strength.onValueChange = [this] { engine.timingCorrect.strength = (int) strength.getValue(); };
+    tempo.setRange (30.0, 300.0, 0.1);
+    tempo.setValue (engine.getTempo(), dontSendNotification);
+    tempo.onValueChange = [this] { engine.setTempo (tempo.getValue()); };
+    for (auto* s : { &swing, &strength })
+        s->setTextBoxStyle (Slider::TextBoxRight, false, 52, 18);
+    for (auto* s : { &swing, &strength, &tempo })
+        addAndMakeVisible (s);
+    tempo.setTextBoxStyle (Slider::TextBoxLeft, false, 60, 20);
+    for (auto* l : { &swingLbl, &tempoLbl, &strengthLbl })
+    {
+        l->setFont (theme::uiFont (11.0f, true));
+        addAndMakeVisible (l);
+    }
+
+    engineBox.addItemList ({ "60 - 12 bits no lineal / 40 kHz", "60 - 12 bits lineal / 40 kHz", "3000 - 16 bits / 44,1 kHz", "Moderno - 32 bits float" }, 1);
+    engineBox.setSelectedItemIndex (0, dontSendNotification);
+    engineBox.onChange = [this] {
+        const int i = engineBox.getSelectedItemIndex();
+        MouseCursor::showWaitCursor();
+        engine.setEngineModel (i <= 1 ? EngineModel::model60 : i == 2 ? EngineModel::model3000 : EngineModel::modern, i == 1);
+        MouseCursor::hideWaitCursor();
+    };
+    engineBox.setTooltip ("Motor de sonido: frecuencia, resolucion, polifonia y filtros del modelo");
+    for (auto& m : ControllerMap::presets())
+        mapBox.addItem (m.name, mapBox.getNumItems() + 1);
+    mapBox.onChange = [this] {
+        auto m = ControllerMap::presets()[(size_t) jmax (0, mapBox.getSelectedItemIndex())];
+        engine.setControllerMap (m);
+        if (onControllerMapChanged) onControllerMapChanged (m.toString());
+    };
+    {
+        const auto cur = engine.getControllerMap().name;
+        auto ps = ControllerMap::presets();
+        for (size_t i = 0; i < ps.size(); ++i)
+            if (ps[i].name == cur) mapBox.setSelectedItemIndex ((int) i, dontSendNotification);
+    }
+    mapBox.setTooltip ("Controlador MIDI USB (Akai MPK mini: pads canal 10 desde la nota 36, mandos CC 70-77)");
+    levelsBox.addItemList ({ "16 LEVELS: OFF", "16 LEVELS: velocidad", "16 LEVELS: afinacion" }, 1);
+    levelsBox.setSelectedItemIndex (0, dontSendNotification);
+    levelsBox.onChange = [this] { engine.sixteenLevels = levelsBox.getSelectedItemIndex(); pads.repaint(); };
+    countInBox.addItemList ({ "Sin cuenta", "Cuenta 1 comp.", "Cuenta 2 comp." }, 1);
+    countInBox.setSelectedItemIndex (1, dontSendNotification);
+    countInBox.onChange = [this] { engine.countInBars = countInBox.getSelectedItemIndex(); };
+    for (int b : { 1, 2, 4, 8, 16, 32 })
+        barsBox.addItem (String (b) + " compas" + (b > 1 ? "es" : ""), b);
+    barsBox.onChange = [this] { engine.currentSequence().bars = barsBox.getSelectedId(); edited(); };
+    seqBox.onChange = [this] {
+        const int i = seqBox.getSelectedItemIndex();
+        if (i >= 0 && i != engine.getCurrentSequence()) { engine.setCurrentSequence (i); refreshAll(); }
+    };
+    newSeqBtn.setTooltip ("Nueva secuencia (hasta 99)");
+    newSeqBtn.onClick = [this] {
+        auto& v = engine.edit();
+        if (v.size() >= 99) return;
+        Sequence s;
+        s.name = "Secuencia " + String ((int) v.size() + 1).paddedLeft ('0', 2);
+        s.bars = engine.currentSequence().bars;
+        s.bpm = engine.getTempo();
+        v.push_back (s);
+        engine.setCurrentSequence ((int) v.size() - 1);
+        refreshAll();
+    };
+    for (auto* c : { &tcBox, &repeatBox, &engineBox, &mapBox, &levelsBox, &seqBox, &barsBox, &countInBox })
+        addAndMakeVisible (c);
+
+    for (int b = 0; b < 4; ++b)
+    {
+        auto& btn = bankBtns[(size_t) b];
+        btn.setButtonText ("BANK " + bankLetter (b));
+        btn.setRadioGroupId (77);
+        btn.setClickingTogglesState (true);
+        btn.onClick = [this, b] { engine.padBank = b; pads.repaint(); rack.repaint(); };
+        addAndMakeVisible (btn);
+    }
+    bankBtns[0].setToggleState (true, dontSendNotification);
+
+    addChannelBtn.onClick = [this] {
+        PopupMenu m, synth;
+        for (auto& p : synthPresets())
+            synth.addItem (p.name, [this, p] {
+                auto s = std::make_unique<SubSynth>();
+                s->setParams (p.p);
+                s->presetName = p.name;
+                const int c = engine.addInstrument (std::move (s));
+                engine.commit();
+                selectChannel (c);
+                refreshAll();
+            });
+        m.addSubMenu ("Sintetizador nativo", synth);
+        m.addItem ("Instrumento VST3 (VSTi)...", [this] { if (onAddVsti) onAddVsti(); });
+        m.showMenuAsync ({});
+    };
+    renderBtn.onClick = [this] {
+        PopupMenu m;
+        m.addItem ("Renderizar secuencia a la vista de onda", [this] { if (onRenderToWave) onRenderToWave(); });
+        m.addItem ("Renderizar secuencia a una pista multipista", [this] { if (onRenderToMultitrack) onRenderToMultitrack(); });
+        m.addItem ("Exportar MIDI (.mid, 96 PPQ)...", [this] { if (onExportMidi) onExportMidi(); });
+        m.showMenuAsync ({});
+    };
+
+    // ---- Arpegiador / escala / generador
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &melodyBtn, &patternsBtn, &importMidiBtn })
+        addAndMakeVisible (b);
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
+        b->setClickingTogglesState (true);
+    arpBtn.setTooltip ("Arpegiador: las teclas del teclado MIDI/piano roll se arpegian en la rejilla");
+    arpBtn.onClick = [this] { engine.arpOn = arpBtn.getToggleState(); };
+    arpLatchBtn.onClick = [this] { engine.arpLatch = arpLatchBtn.getToggleState(); };
+    arpModeBox.addItemList (arpModeNames(), 1);
+    arpModeBox.setSelectedItemIndex (0, dontSendNotification);
+    arpModeBox.onChange = [this] { engine.arpMode = arpModeBox.getSelectedItemIndex(); };
+    arpOctBox.addItemList ({ "1 oct", "2 oct", "3 oct", "4 oct" }, 1);
+    arpOctBox.setSelectedItemIndex (0, dontSendNotification);
+    arpOctBox.onChange = [this] { engine.arpOctaves = arpOctBox.getSelectedItemIndex() + 1; };
+    arpDivBox.addItemList ({ "1/4", "1/8", "1/8(3)", "1/16", "1/16(3)", "1/32", "1/32(3)", "1/64" }, 1);
+    arpDivBox.setSelectedItemIndex (3, dontSendNotification);
+    arpDivBox.onChange = [this] { engine.arpDivision = arpDivBox.getSelectedItemIndex() + 1; };
+    arpGate.setRange (5, 100, 1);
+    arpGate.setValue (50, dontSendNotification);
+    arpGate.setTextValueSuffix ("% gate");
+    arpGate.setTextBoxStyle (Slider::TextBoxRight, false, 64, 18);
+    arpGate.onValueChange = [this] { engine.arpGate = (int) arpGate.getValue(); };
+    scaleBtn.setTooltip ("Corrige a la escala las notas que entran por el teclado");
+    scaleBtn.onClick = [this] { engine.scaleLock = scaleBtn.getToggleState(); roll.repaint(); };
+    rootBox.addItemList (noteNames(), 1);
+    rootBox.setSelectedItemIndex (0, dontSendNotification);
+    rootBox.onChange = [this] { engine.scaleRoot = rootBox.getSelectedItemIndex(); roll.repaint(); };
+    for (auto& sc : scales()) scaleBox.addItem (sc.name, scaleBox.getNumItems() + 1);
+    scaleBox.setSelectedItemIndex (1, dontSendNotification);
+    scaleBox.onChange = [this] { engine.scaleIndex = scaleBox.getSelectedItemIndex(); roll.repaint(); };
+    fixScaleBtn.onClick = [this] {
+        engine.ensureTracks();
+        for (auto& n : engine.currentSequence().tracks[(size_t) engine.selectedChannel.load()].notes)
+            if (engine.selectedChannel.load() != 0)
+                n.note = snapToScale (n.note, engine.scaleRoot.load(), engine.scaleIndex.load());
+        edited();
+    };
+    melodyBtn.onClick = [this] { showMelodyGenerator(); };
+    patternsBtn.onClick = [this] {
+        PopupMenu drums, mel;
+        const auto& lib = patternLibrary();
+        for (size_t i = 0; i < lib.size(); ++i)
+            (lib[i].drums ? drums : mel).addItem (lib[i].name, [this, i] {
+                const auto& p = patternLibrary()[i];
+                const int bars = engine.currentSequence().bars;
+                putNotes (p.drums ? 0 : ensureMelodicChannel(), p.make (bars), true);
+            });
+        PopupMenu m;
+        m.addSubMenu ("Bateria (pads)", drums);
+        m.addSubMenu ("Acordes / bajos / arpegios", mel);
+        m.showMenuAsync ({});
+    };
+    importMidiBtn.onClick = [this] { importMidi(); };
+    for (auto* c : { (Component*) &arpModeBox, (Component*) &arpOctBox, (Component*) &arpDivBox, (Component*) &rootBox,
+                     (Component*) &scaleBox, (Component*) &arpGate })
+        addAndMakeVisible (c);
+
+    engine.addChangeListener (this);
+    setWantsKeyboardFocus (true);
+    refreshAll();
+    startTimerHz (30);
+}
+
+CreateView::~CreateView() { engine.removeChangeListener (this); }
+
+void CreateView::refreshAll()
+{
+    seqBox.clear (dontSendNotification);
+    const auto& v = engine.getSequences();
+    for (size_t i = 0; i < v.size(); ++i)
+        seqBox.addItem (String ((int) i + 1).paddedLeft ('0', 2) + " - " + v[i].name, (int) i + 1);
+    seqBox.setSelectedItemIndex (engine.getCurrentSequence(), dontSendNotification);
+    barsBox.setSelectedId (engine.getSequences()[(size_t) engine.getCurrentSequence()].bars, dontSendNotification);
+    tempo.setValue (engine.getTempo(), dontSendNotification);
+    loopBtn.setToggleState (engine.getSequences()[(size_t) engine.getCurrentSequence()].loop, dontSendNotification);
+    resized();
+    repaint();
+}
+
+void CreateView::edited()
+{
+    engine.commit();
+    rack.repaint();
+    roll.repaint();
+    lcd.repaint();
+}
+
+void CreateView::selectChannel (int c)
+{
+    engine.selectedChannel = jlimit (0, engine.getNumInstruments() - 1, c);
+    engine.recordTrack = engine.selectedChannel.load();
+    rack.repaint();
+    roll.repaint();
+}
+
+void CreateView::showChannelMenu (int channel)
+{
+    auto* inst = engine.getInstrument (channel);
+    PopupMenu m;
+    if (auto* s = dynamic_cast<SubSynth*> (inst))
+    {
+        PopupMenu pr;
+        for (auto& p : synthPresets())
+            pr.addItem (p.name, true, p.name == s->presetName, [this, s, p] { s->setParams (p.p); s->presetName = p.name; rack.repaint(); });
+        m.addSubMenu ("Preajuste del sintetizador", pr);
+    }
+    if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
+        m.addItem ("Abrir editor del VSTi", [pi] { pi->showEditor(); });
+    m.addItem ("Borrar todas las notas de la pista", [this, channel] {
+        engine.ensureTracks();
+        engine.currentSequence().tracks[(size_t) channel].notes.clear();
+        edited();
+    });
+    m.showMenuAsync ({});
+}
+
+int CreateView::ensureMelodicChannel()
+{
+    int c = engine.selectedChannel.load();
+    if (c > 0) return c;
+    for (int i = 1; i < engine.getNumInstruments(); ++i)
+        return i;
+    auto s = std::make_unique<SubSynth>();
+    auto pr = synthPresets()[6]; // Pluck
+    s->setParams (pr.p);
+    s->presetName = pr.name;
+    c = engine.addInstrument (std::move (s));
+    engine.commit();
+    return c;
+}
+
+void CreateView::putNotes (int channel, std::vector<Note> notes, bool replace)
+{
+    engine.ensureTracks();
+    auto& sq = engine.currentSequence();
+    auto& t = sq.tracks[(size_t) jlimit (0, (int) sq.tracks.size() - 1, channel)];
+    if (replace) t.notes.clear();
+    for (auto& n : notes)
+        if (n.tick < sq.lengthTicks())
+        {
+            n.id = engine.nextNoteId();
+            t.notes.push_back (n);
+        }
+    t.sort();
+    selectChannel (channel);
+    edited();
+    refreshAll();
+}
+
+void CreateView::showMelodyGenerator()
+{
+    StringArray roots = noteNames(), scs, bars { "1", "2", "4", "8" };
+    for (auto& s : scales()) scs.add (s.name);
+    std::vector<ParamSpec> specs {
+        ParamSpec::choice ("style", "Estilo", melodyStyles(), 0),
+        ParamSpec::choice ("root", "Tonica", roots, engine.scaleRoot.load()),
+        ParamSpec::choice ("scale", "Escala", scs, engine.scaleIndex.load()),
+        ParamSpec::slider ("octave", "Octava", 1, 7, 4, "", 0, 0, 1),
+        ParamSpec::choice ("bars", "Compases", bars, 1),
+        ParamSpec::slider ("density", "Densidad", 0, 100, 60, "%", 0, 0, 1),
+        ParamSpec::slider ("range", "Amplitud melodica", 0, 100, 50, "%", 0, 0, 1),
+        ParamSpec::slider ("seed", "Variacion (semilla)", 1, 999, 1, "", 0, 0, 1),
+        ParamSpec::check ("replace", "Reemplazar las notas de la pista", true) };
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this] (const ParamValues& v) {
+        MelodyParams p;
+        p.style = (int) v.at ("style");
+        p.root = (int) v.at ("root");
+        p.scale = (int) v.at ("scale");
+        p.octave = (int) v.at ("octave");
+        p.bars = jmin (engine.currentSequence().bars, (int) std::pow (2, (int) v.at ("bars")));
+        p.density = (float) v.at ("density") / 100.0f;
+        p.range = (float) v.at ("range") / 100.0f;
+        p.seed = (int) v.at ("seed");
+        putNotes (ensureMelodicChannel(), generateMelody (p, engine.currentSequence().beatsPerBar), v.at ("replace") > 0.5);
+    };
+    auto dlg = std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, false);
+    auto P = [] (int style, int root, int scale, int oct, double dens, double rng) {
+        return ParamValues { { "style", style }, { "root", root }, { "scale", scale }, { "octave", oct }, { "bars", 1 },
+                             { "density", dens }, { "range", rng }, { "seed", 1 }, { "replace", 1 } };
+    };
+    dlg->setPresets ({ { "Pop en Do mayor", P (0, 0, 1, 5, 60, 50) },
+                       { "Trap oscuro en La menor (808)", P (4, 9, 2, 3, 70, 30) },
+                       { "Reggaeton en Re menor", P (5, 2, 2, 4, 80, 40) },
+                       { "Lo-fi en Fa mayor (dorica)", P (6, 5, 8, 4, 55, 60) },
+                       { "Trance en Mi menor", P (7, 4, 2, 4, 90, 50) },
+                       { "House en Sol menor", P (3, 7, 2, 3, 80, 30) },
+                       { "Arpegio en Si menor armonica", P (1, 11, 3, 4, 90, 50) },
+                       { "Acordes I-V-vi-IV en Sol", P (8, 7, 1, 4, 50, 50) },
+                       { "Blues en Mi", P (0, 4, 7, 4, 65, 70) } },
+                     {});
+    ParamDialog::launch (this, "Generador de melodias", std::move (dlg));
+}
+
+void CreateView::importMidi()
+{
+    chooser = std::make_unique<FileChooser> ("Importar MIDI a la secuencia", File(), "*.mid;*.midi");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
+        const auto f = fc.getResult();
+        if (! f.existsAsFile()) return;
+        FileInputStream in (f);
+        MidiFile mf;
+        if (! mf.readFrom (in) || mf.getTimeFormat() <= 0)
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Importar MIDI", "Archivo MIDI no valido o con tiempo SMPTE.", {}, this);
+            return;
+        }
+        const double scale = (double) PPQ / mf.getTimeFormat(); // convertir a 96 PPQ
+        std::vector<Note> drums, mel;
+        for (int t = 0; t < mf.getNumTracks(); ++t)
+        {
+            MidiMessageSequence sq (*mf.getTrack (t));
+            sq.updateMatchedPairs();
+            for (auto* ev : sq)
+                if (ev->message.isNoteOn())
+                {
+                    Note n;
+                    n.tick = (int64) std::llround (ev->message.getTimeStamp() * scale);
+                    n.length = ev->noteOffObject != nullptr ? jmax (1, (int) std::llround ((ev->noteOffObject->message.getTimeStamp() - ev->message.getTimeStamp()) * scale)) : 24;
+                    n.note = ev->message.getNoteNumber();
+                    n.velocity = ev->message.getVelocity();
+                    (ev->message.getChannel() == 10 ? drums : mel).push_back (n);
+                }
+        }
+        if (! drums.empty()) putNotes (0, drums, true);
+        if (! mel.empty()) putNotes (ensureMelodicChannel(), mel, true);
+    });
+}
+
+void CreateView::timerCallback()
+{
+    lcd.repaint();
+    if (engine.isPlaying())
+    {
+        rack.repaint();
+        roll.repaint();
+    }
+    playBtn.setToggleState (engine.isPlaying() && ! engine.isRecording(), dontSendNotification);
+    recBtn.setToggleState (engine.isRecording(), dontSendNotification);
+    repeatBtn.setToggleState (engine.noteRepeat.load(), dontSendNotification);
+    applyKnobs();
+}
+
+void CreateView::changeListenerCallback (ChangeBroadcaster*)
+{
+    rack.repaint();
+    roll.repaint();
+    pads.repaint();
+}
+
+void CreateView::applyKnobs()
+{
+    const auto c = engine.knobChanges.load();
+    if (c == lastKnobChanges) return;
+    lastKnobChanges = c;
+    // Mandos (K1-K8, como los Q-Link): pad seleccionado y parametros globales
+    const int pad = engine.sixteenLevelsPad.load();
+    auto& sampler = engine.getDrumSampler();
+    auto p = sampler.getPad (pad);
+    auto k = [this] (int i) { return engine.knobValues[(size_t) i].load() / 127.0f; };
+    p.level = k (0);
+    p.pan = k (1) * 2.0f - 1.0f;
+    p.tune = std::round ((k (2) - 0.5f) * 48.0f);
+    p.cutoff = 200.0f * std::pow (100.0f, k (3));
+    sampler.setPad (pad, p);
+    swing.setValue (50 + std::round (k (4) * 25.0f));
+    repeatBox.setSelectedItemIndex (jlimit (0, 7, (int) (k (5) * 8.0f)));
+    tempo.setValue (std::round ((60.0 + k (6) * 120.0) * 10.0) / 10.0);
+    engine.masterLevel = k (7);
+}
+
+int CreateView::keyToPad (int keyCode)
+{
+    // Disposicion 4x4 como los pads: fila inferior Z X C V = pads 1-4
+    static const char* layout = "ZXCVASDFQWER1234";
+    for (int i = 0; i < 16; ++i)
+        if (CharacterFunctions::toUpperCase ((juce_wchar) keyCode) == (juce_wchar) layout[i])
+            return i;
+    return -1;
+}
+
+bool CreateView::keyPressed (const KeyPress& k)
+{
+    if (k.getModifiers().isCommandDown() || k.getModifiers().isAltDown())
+        return false;
+    return keyToPad (k.getKeyCode()) >= 0;
+}
+
+bool CreateView::keyStateChanged (bool)
+{
+    bool handled = false;
+    static const char* layout = "ZXCVASDFQWER1234";
+    for (int i = 0; i < 16; ++i)
+    {
+        const bool down = KeyPress::isKeyCurrentlyDown (layout[i]) || KeyPress::isKeyCurrentlyDown (CharacterFunctions::toLowerCase ((juce_wchar) layout[i]));
+        const int pad = engine.padBank.load() * 16 + i;
+        if (down && ! kbdHeld.count (i))
+        {
+            kbdHeld.insert (i);
+            if (engine.sixteenLevels.load() == 0) engine.sixteenLevelsPad = pad;
+            engine.padInput (pad, ModifierKeys::getCurrentModifiers().isShiftDown() ? 127 : 100);
+            handled = true;
+        }
+        else if (! down && kbdHeld.count (i))
+        {
+            kbdHeld.erase (i);
+            engine.padInput (pad, 0);
+            handled = true;
+        }
+    }
+    return handled;
+}
+
+void CreateView::paint (Graphics& g)
+{
+    g.fillAll (theme::background);
+    g.setColour (theme::textDim);
+    g.setFont (theme::uiFont (11.0f));
+    g.drawText ("Pads: clic o teclado (Z X C V / A S D F / Q W E R / 1 2 3 4). Espacio = Play/Stop. Ctrl+Espacio = Grabar.",
+                pads.getBounds().withY (pads.getBottom()).withHeight (16), Justification::centredLeft);
+}
+
+void CreateView::resized()
+{
+    auto r = getLocalBounds().reduced (4);
+    auto top = r.removeFromTop (150);
+    lcd.setBounds (top.removeFromLeft (jmin (560, top.getWidth() / 2)));
+    top.removeFromLeft (6);
+    const int rowH = 26;
+    auto row1 = top.removeFromTop (rowH);
+    top.removeFromTop (4);
+    auto row2 = top.removeFromTop (rowH);
+    top.removeFromTop (4);
+    auto row3 = top.removeFromTop (rowH);
+    top.removeFromTop (4);
+    auto row4 = top.removeFromTop (rowH);
+    auto place = [] (Rectangle<int>& row, Component& c, int w) { c.setBounds (row.removeFromLeft (w).reduced (1, 0)); row.removeFromLeft (2); };
+
+    place (row1, playStartBtn, 84); place (row1, playBtn, 56); place (row1, stopBtn, 56); place (row1, recBtn, 50);
+    place (row1, overdubBtn, 76); place (row1, eraseBtn, 60); place (row1, metroBtn, 86); place (row1, loopBtn, 60);
+    place (row1, countInBox, row1.getWidth());
+
+    place (row2, tcBox, 90); place (row2, swingLbl, 46); place (row2, swing, 150); place (row2, strengthLbl, 52);
+    place (row2, strength, 140); place (row2, quantizeBtn, row2.getWidth());
+
+    place (row3, repeatBtn, 104); place (row3, latchBtn, 56); place (row3, followBtn, 46); place (row3, repeatBox, 80);
+    place (row3, levelsBox, 170); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
+
+    place (row4, seqBox, 170); place (row4, newSeqBtn, 26); place (row4, barsBox, 104); place (row4, engineBox, 210);
+    place (row4, mapBox, row4.getWidth());
+
+    r.removeFromTop (6);
+    auto bottom = r.removeFromBottom (jmax (200, r.getHeight() * 2 / 5));
+    auto tools = bottom.removeFromTop (28);
+    bottom.removeFromTop (4);
+    roll.setBounds (bottom);
+    place (tools, arpBtn, 46); place (tools, arpLatchBtn, 54); place (tools, arpModeBox, 118); place (tools, arpOctBox, 64);
+    place (tools, arpDivBox, 74); place (tools, arpGate, 150); tools.removeFromLeft (8);
+    place (tools, scaleBtn, 64); place (tools, rootBox, 64); place (tools, scaleBox, 170); place (tools, fixScaleBtn, 130);
+    tools.removeFromLeft (8);
+    place (tools, melodyBtn, 140); place (tools, patternsBtn, 126); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    r.removeFromBottom (6);
+    auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
+    auto bankRow = right.removeFromTop (26);
+    const int bw = bankRow.getWidth() / 4;
+    for (auto& b : bankBtns)
+        b.setBounds (bankRow.removeFromLeft (bw).reduced (1, 0));
+    right.removeFromTop (4);
+    auto extra = right.removeFromBottom (28);
+    addChannelBtn.setBounds (extra.removeFromLeft (extra.getWidth() / 2).reduced (1, 0));
+    renderBtn.setBounds (extra.reduced (1, 0));
+    right.removeFromBottom (18);
+    pads.setBounds (right);
+    r.removeFromRight (6);
+    rackScroll.setBounds (r.removeFromRight (14));
+    rack.setBounds (r);
+    rackScroll.setRangeLimits (0, jmax (rack.getIdealHeight(), r.getHeight()));
+    rackScroll.setCurrentRange (rack.scroll, r.getHeight());
+}
+}

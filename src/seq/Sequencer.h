@@ -34,6 +34,8 @@ namespace syntri::seq
         Sequence& currentSequence() { return sequences[(size_t) current]; }
         /** Publica los cambios hechos a las secuencias al hilo de audio. */
         void commit();
+        /** Garantiza una pista por canal (pista i = canal i, como el Channel Rack). */
+        void ensureTracks();
         int nextNoteId() { return ++noteCounter; }
 
         // ---- Transporte
@@ -63,7 +65,13 @@ namespace syntri::seq
         std::atomic<int> sixteenLevelsPad { 0 };
         std::atomic<float> metronomeLevel { 0.5f };
         std::atomic<float> masterLevel { 0.8f };
-        std::atomic<int> padChannel { 0 };       // canal que tocan los pads (0 = sampler de pads)
+        std::atomic<int> padChannel { 0 };
+
+        // Arpegiador (teclado / piano) y correccion a escala en la entrada
+        std::atomic<bool> arpOn { false }, arpLatch { false };
+        std::atomic<int> arpMode { 0 }, arpOctaves { 1 }, arpDivision { (int) Division::q16 }, arpGate { 50 };
+        std::atomic<bool> scaleLock { false };
+        std::atomic<int> scaleRoot { 0 }, scaleIndex { 1 };       // canal que tocan los pads (0 = sampler de pads)
 
         // ---- Entrada
         void setControllerMap (const ControllerMap& m);
@@ -108,7 +116,7 @@ namespace syntri::seq
         enum { evOn = 0, evOff = 1, evClick = 2 };
         struct PendingOff { juce::int64 tick; int channel; int note; };
         struct RecEvent { int type; int track; Note note; }; // 0 = agregar, 1 = borrar (note.id)
-        struct HeldNote { bool active = false; juce::int64 absTick = 0; juce::int64 pos = 0; int velocity = 0; int tune = 0; int note = 0; };
+        struct HeldNote { int track = 0; bool active = false; juce::int64 absTick = 0; juce::int64 pos = 0; int velocity = 0; int tune = 0; int note = 0; };
 
         std::vector<Sequence> sequences;
         int current = 0;
@@ -146,6 +154,11 @@ namespace syntri::seq
         std::array<int, 64> heldPadVel {};
         std::array<HeldNote, 192> heldNotes {}; // 64 pads + 128 teclas
         juce::AudioBuffer<float> mix;
+
+        // Arpegiador (hilo de audio)
+        std::vector<int> arpHeld;
+        int arpPressed = 0, arpCounter = 0, arpVelocity = 100;
+        juce::Random arpRng;
 
         // Metronomo
         float clickPhase = 0, clickEnv = 0, clickFreq = 1000;

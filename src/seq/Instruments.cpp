@@ -9,7 +9,7 @@ PadSampler::PadSampler()
 {
     voices.resize (64);
     for (int i = 0; i < numPads; ++i)
-        pads[(size_t) i].name = String ("ABCD"[i / 16]) + String (i % 16 + 1).paddedLeft ('0', 2);
+        pads[(size_t) i].name = String::charToString ((juce_wchar) ('A' + i / 16)) + String (i % 16 + 1).paddedLeft ('0', 2);
 }
 
 void PadSampler::prepare (double rate, int)

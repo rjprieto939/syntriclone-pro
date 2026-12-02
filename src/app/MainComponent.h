@@ -4,6 +4,7 @@
 #include "ui/WaveformView.h"
 #include "ui/MultitrackView.h"
 #include "ui/TransportBar.h"
+#include "ui/CreateView.h"
 #include "core/Processing.h"
 #include "core/Session.h"
 #include "core/PluginHost.h"
@@ -64,7 +65,7 @@ namespace syntri
         std::unique_ptr<juce::ApplicationProperties> props;
 
         juce::MenuBarComponent menuBar;
-        juce::TextButton waveModeBtn { "Onda" }, multiModeBtn { "Multipista" }, spectralBtn { "Espectral" };
+        juce::TextButton waveModeBtn { "Onda" }, multiModeBtn { "Multipista" }, createModeBtn { "Crear" }, spectralBtn { "Espectral" };
         WaveformView waveView;
         Session session;
         std::unique_ptr<MultitrackView> multiView;
@@ -83,6 +84,11 @@ namespace syntri
         double clipboardRate = 44100.0;
 
         void setMultitrackMode (bool);
+        void setCreateMode (bool);
+        bool createMode = false;
+        std::unique_ptr<CreateView> createView;
+        juce::AudioBuffer<float> renderSequence (int loops);
+        void addVstiChannel();
         void updateTitle();
         void updateStatus();
         void onTick();

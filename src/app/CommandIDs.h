@@ -13,7 +13,7 @@ namespace syntri::cmd
 
         // Vista
         viewToggleMode = 0x3000, viewWaveform, viewMultitrack, viewSpectral, viewZoomIn, viewZoomOut,
-        viewZoomFull, viewZoomSelection, viewZoomVIn, viewZoomVOut, viewZoomVReset,
+        viewZoomFull, viewZoomSelection, viewZoomVIn, viewZoomVOut, viewZoomVReset, viewCreate,
 
         // Edicion
         editUndo = 0x4000, editRedo, editCut, editCopy, editPaste, editMixPaste, editPasteNew, editDelete,

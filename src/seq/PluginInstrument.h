@@ -1,0 +1,73 @@
+#pragma once
+#include "seq/Instruments.h"
+
+namespace syntri::seq
+{
+    /** Instrumento VST3 (VSTi) como canal del secuenciador. Los eventos llegan entre tramos de render,
+        asi que se entregan en la muestra 0 del siguiente tramo: exactos a la muestra. */
+    class PluginInstrument : public Instrument
+    {
+    public:
+        explicit PluginInstrument (std::unique_ptr<juce::AudioPluginInstance> p) : plugin (std::move (p)) {}
+        ~PluginInstrument() override { editor.reset(); }
+
+        juce::String getTypeName() const override { return "VSTi: " + plugin->getName(); }
+        void prepare (double rate, int maxBlock) override
+        {
+            const juce::ScopedLock sl (lock);
+            plugin->releaseResources();
+            plugin->setRateAndBufferSizeDetails (rate, maxBlock);
+            plugin->prepareToPlay (rate, maxBlock);
+            work.setSize (juce::jmax (2, plugin->getTotalNumOutputChannels(), plugin->getTotalNumInputChannels()), maxBlock);
+            blockSize = maxBlock;
+        }
+        void noteOn (int note, int velocity, int) override { pending.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) juce::jlimit (1, 127, velocity)), 0); }
+        void noteOff (int note) override { pending.addEvent (juce::MidiMessage::noteOff (1, note), 0); }
+        void allNotesOff() override { pending.addEvent (juce::MidiMessage::allNotesOff (1), 0); }
+        void render (juce::AudioBuffer<float>& out, int start, int n) override
+        {
+            const juce::ScopedTryLock sl (lock);
+            if (! sl.isLocked()) { pending.clear(); return; }
+            for (int pos = 0; pos < n; pos += blockSize)
+            {
+                const int len = juce::jmin (blockSize, n - pos);
+                juce::AudioBuffer<float> buf (work.getArrayOfWritePointers(), work.getNumChannels(), len);
+                buf.clear();
+                plugin->processBlock (buf, pending);
+                pending.clear();
+                const int outs = plugin->getTotalNumOutputChannels();
+                for (int ch = 0; ch < 2 && outs > 0; ++ch)
+                    out.addFrom (juce::jmin (ch, out.getNumChannels() - 1), start + pos, buf, juce::jmin (ch, outs - 1), 0, len);
+            }
+        }
+        juce::AudioPluginInstance& getPlugin() { return *plugin; }
+        void showEditor()
+        {
+            if (editor == nullptr)
+            {
+                struct W : juce::DocumentWindow
+                {
+                    W (juce::AudioPluginInstance& p) : DocumentWindow (p.getName(), juce::Colours::darkgrey, DocumentWindow::closeButton)
+                    {
+                        setUsingNativeTitleBar (true);
+                        auto* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+                        setContentOwned (ed != nullptr ? ed : new juce::GenericAudioProcessorEditor (p), true);
+                        centreWithSize (getWidth(), getHeight());
+                    }
+                    void closeButtonPressed() override { setVisible (false); }
+                };
+                editor = std::make_unique<W> (*plugin);
+            }
+            editor->setVisible (true);
+            editor->toFront (true);
+        }
+
+    private:
+        std::unique_ptr<juce::AudioPluginInstance> plugin;
+        std::unique_ptr<juce::DocumentWindow> editor;
+        juce::AudioBuffer<float> work;
+        juce::MidiBuffer pending;
+        juce::CriticalSection lock;
+        int blockSize = 512;
+    };
+}
