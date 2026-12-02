@@ -54,7 +54,11 @@ jobs:
 
       - name: Pruebas del secuenciador (96 PPQ, swing, note repeat, motores 60/3000)
         shell: pwsh
-        run: '& "build/SyntriSeqTests_artefacts/Release/SyntriSeqTests.exe"'
+        run: |
+          & "build/SyntriSeqTests_artefacts/Release/SyntriSeqTests.exe"
+          $code = $LASTEXITCODE
+          Write-Host ("Codigo de salida: 0x{0:X8}" -f $code)
+          exit $code
 
       - name: Prueba del host VST3 (escanear, cargar, procesar, restaurar)
         shell: pwsh
