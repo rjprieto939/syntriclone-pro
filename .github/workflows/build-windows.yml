@@ -1,0 +1,46 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-8.0.17-security-${{ runner.os }}
+
+      - name: Configurar CMake (Visual Studio x64)
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar Release
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Reunir binarios
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "build/SyntriClonePro_artefacts/Release/SyntriClone Pro.exe" dist/
+          Get-ChildItem dist
+
+      - name: Subir artefacto (exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SyntriClonePro-windows-x64
+          path: dist/
+          if-no-files-found: error

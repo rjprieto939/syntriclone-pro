@@ -1,0 +1,742 @@
+#include "app/MainComponent.h"
+#include "app/CommandIDs.h"
+
+namespace syntri
+{
+using namespace juce;
+
+namespace
+{
+    const char* audioWildcard = "*.wav;*.wave;*.aif;*.aiff;*.flac;*.ogg;*.mp3";
+
+    String samplesToTime (int64 s, double sr) { return WaveformView::formatTime ((double) s / jmax (1.0, sr)); }
+}
+
+// ============================================================================
+void StatusBar::paint (Graphics& g)
+{
+    auto r = getLocalBounds();
+    g.fillAll (theme::panel);
+    g.setFont (theme::uiFont (12.0f));
+    const int n = jmax (1, texts.size());
+    const int w = r.getWidth() / n;
+    for (int i = 0; i < texts.size(); ++i)
+    {
+        auto cell = Rectangle<int> (i * w, 0, i == n - 1 ? r.getWidth() - i * w : w, r.getHeight()).reduced (1);
+        theme::drawBevel (g, cell, true);
+        g.setColour (theme::text);
+        g.drawText (texts[i], cell.reduced (6, 0), i == 0 ? Justification::centredLeft : Justification::centred);
+    }
+}
+
+// ============================================================================
+MainComponent::MainComponent (ApplicationCommandManager& cm)
+    : commands (cm), menuBar (this), waveView (doc), transport (cm, engine), meter (engine)
+{
+    formatManager.registerBasicFormats();
+
+    PropertiesFile::Options opts;
+    opts.applicationName = "SyntriClonePro";
+    opts.filenameSuffix = ".settings";
+    opts.folderName = "SyntriClonePro";
+    opts.osxLibrarySubFolder = "Application Support";
+    props = std::make_unique<ApplicationProperties>();
+    props->setStorageParameters (opts);
+
+    // Dispositivo de audio (WASAPI / DirectSound / ASIO) con estado guardado
+    auto saved = props->getUserSettings()->getXmlValue ("audioDevice");
+    auto err = engine.getDeviceManager().initialise (2, 2, saved.get(), true);
+    if (err.isNotEmpty())
+        Logger::writeToLog ("Audio: " + err);
+    engine.setSource (&doc);
+    engine.addChangeListener (this);
+    doc.addChangeListener (this);
+
+    addAndMakeVisible (menuBar);
+    for (auto* b : { &waveModeBtn, &multiModeBtn, &spectralBtn })
+    {
+        addAndMakeVisible (b);
+        b->setClickingTogglesState (false);
+    }
+    waveModeBtn.setTooltip ("Vista de onda (F12 alterna)");
+    multiModeBtn.setTooltip ("Vista multipista (F12 alterna)");
+    spectralBtn.setTooltip ("Vista espectral de frecuencias (Alt+S)");
+    waveModeBtn.onClick = [this] { setMultitrackMode (false); };
+    multiModeBtn.onClick = [this] { setMultitrackMode (true); };
+    spectralBtn.onClick = [this] { commands.invokeDirectly (cmd::viewSpectral, true); };
+
+    addAndMakeVisible (waveView);
+    addChildComponent (multiView);
+    addAndMakeVisible (transport);
+    addAndMakeVisible (meter);
+    addAndMakeVisible (status);
+
+    waveView.isPlaying = [this] { return engine.isPlaying() && ! multitrackMode; };
+    waveView.getPlayPosition = [this] { return engine.getPosition(); };
+    waveView.onViewChanged = [this] { updateStatus(); };
+    waveView.onContextMenu = [this] (const MouseEvent&) {
+        PopupMenu m;
+        m.addCommandItem (&commands, cmd::editCut);
+        m.addCommandItem (&commands, cmd::editCopy);
+        m.addCommandItem (&commands, cmd::editPaste);
+        m.addCommandItem (&commands, cmd::editMixPaste);
+        m.addSeparator();
+        m.addCommandItem (&commands, cmd::editSelectAll);
+        m.addCommandItem (&commands, cmd::editAddMarker);
+        m.addSeparator();
+        m.addCommandItem (&commands, cmd::viewZoomSelection);
+        m.showMenuAsync ({});
+    };
+    transport.onTick = [this] { onTick(); };
+
+    commands.registerAllCommandsForTarget (this);
+    setWantsKeyboardFocus (true);
+    setMultitrackMode (false);
+    setSize (1280, 800);
+    updateTitle();
+}
+
+MainComponent::~MainComponent()
+{
+    engine.stop();
+    engine.setSource (nullptr);
+    if (auto xml = engine.getDeviceManager().createStateXml())
+        props->getUserSettings()->setValue ("audioDevice", xml.get());
+    props->saveIfNeeded();
+    engine.removeChangeListener (this);
+    doc.removeChangeListener (this);
+    DiskAudioStore::cleanup();
+}
+
+// ============================================================================
+void MainComponent::paint (Graphics& g)
+{
+    g.fillAll (theme::background);
+    auto tb = getLocalBounds().withTrimmedTop (24).removeFromTop (34);
+    theme::drawBevel (g, tb, false);
+}
+
+void MainComponent::resized()
+{
+    auto r = getLocalBounds();
+    menuBar.setBounds (r.removeFromTop (24));
+    auto toolbar = r.removeFromTop (34).reduced (4, 4);
+    waveModeBtn.setBounds (toolbar.removeFromLeft (90));
+    toolbar.removeFromLeft (2);
+    multiModeBtn.setBounds (toolbar.removeFromLeft (90));
+    toolbar.removeFromLeft (12);
+    spectralBtn.setBounds (toolbar.removeFromLeft (90));
+
+    status.setBounds (r.removeFromBottom (22));
+    meter.setBounds (r.removeFromBottom (34).reduced (4, 2));
+    transport.setBounds (r.removeFromBottom (84));
+    auto main = r.reduced (4, 2);
+    waveView.setBounds (main);
+    multiView.setBounds (main);
+}
+
+void MainComponent::setMultitrackMode (bool m)
+{
+    engine.stop();
+    multitrackMode = m;
+    waveView.setVisible (! m);
+    multiView.setVisible (m);
+    waveModeBtn.setToggleState (! m, dontSendNotification);
+    multiModeBtn.setToggleState (m, dontSendNotification);
+    spectralBtn.setEnabled (! m);
+    engine.setSource (m ? nullptr : &doc);
+    commands.commandStatusChanged();
+    updateStatus();
+    updateTitle();
+}
+
+void MainComponent::updateTitle()
+{
+    if (onTitleChanged)
+        onTitleChanged ("SyntriClone Pro - " + (multitrackMode ? String ("[Multipista]")
+                                                               : doc.getTitle() + (doc.hasChanged() ? " *" : "")));
+}
+
+void MainComponent::updateStatus()
+{
+    const double sr = doc.getSampleRate();
+    StringArray t;
+    if (engine.isRecording())
+        t.add ("Grabando...");
+    else if (engine.isPlaying())
+        t.add ("Reproduciendo");
+    else
+        t.add (pausedAt >= 0 ? "En pausa" : "Detenido");
+
+    t.add (String ((int) sr) + " Hz - " + String (doc.getSourceBitDepth()) + "-bit - "
+           + (doc.getNumChannels() == 1 ? "Mono" : doc.getNumChannels() == 2 ? "Estereo" : String (doc.getNumChannels()) + " canales"));
+    const double bytes = (double) doc.getLength() * doc.getNumChannels() * doc.getSourceBitDepth() / 8.0;
+    t.add (File::descriptionOfSizeInBytes ((int64) bytes));
+    t.add (samplesToTime (doc.getLength(), sr));
+    auto dev = engine.getDeviceManager().getCurrentAudioDevice();
+    t.add (dev != nullptr ? dev->getTypeName() + ": " + String ((int) dev->getCurrentSampleRate()) + " Hz" : String ("Sin dispositivo"));
+    t.add ("CPU " + String (engine.getCpuUsage() * 100.0, 1) + "%");
+    t.add (File::descriptionOfSizeInBytes (File::getSpecialLocation (File::tempDirectory).getBytesFreeOnVolume()) + " libres");
+    status.setTexts (t);
+
+    transport.rangeDisplay.setValues (
+        doc.hasSelection() ? samplesToTime (doc.getSelectionStart(), sr) : samplesToTime (doc.getCursor(), sr),
+        doc.hasSelection() ? samplesToTime (doc.getSelectionEnd(), sr) : String(),
+        doc.hasSelection() ? samplesToTime (doc.getSelectionLength(), sr) : String ("0:00.000"),
+        samplesToTime (waveView.getViewStart(), sr), samplesToTime (waveView.getViewEnd(), sr),
+        samplesToTime (waveView.getViewEnd() - waveView.getViewStart(), sr));
+}
+
+void MainComponent::onTick()
+{
+    const double sr = doc.getSampleRate();
+    if (engine.isRecording())
+    {
+        transport.timeDisplay.setText (WaveformView::formatTime ((double) engine.getRecordedSamples() / engine.getRecordingSampleRate()));
+        transport.timeDisplay.setState ("REC");
+    }
+    else if (engine.isPlaying())
+    {
+        transport.timeDisplay.setText (samplesToTime (engine.getPosition(), sr));
+        transport.timeDisplay.setState (loopMode ? "PLAY  LOOP" : "PLAY");
+    }
+    else
+    {
+        transport.timeDisplay.setText (samplesToTime (pausedAt >= 0 ? pausedAt : doc.getCursor(), sr));
+        transport.timeDisplay.setState (pausedAt >= 0 ? "PAUSA" : "");
+    }
+    static int n = 0;
+    if (++n % 10 == 0)
+        updateStatus();
+}
+
+void MainComponent::changeListenerCallback (ChangeBroadcaster* src)
+{
+    if (src == &doc)
+    {
+        updateTitle();
+        updateStatus();
+        commands.commandStatusChanged();
+    }
+    else
+    {
+        updateStatus();
+    }
+}
+
+// ============================================================================
+// Comandos
+// ============================================================================
+void MainComponent::getAllCommands (Array<CommandID>& c)
+{
+    c.addArray ({ cmd::fileNew, cmd::fileOpen, cmd::fileSave, cmd::fileSaveAs, cmd::fileRevert, cmd::fileExit,
+                  cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
+                  cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
+                  cmd::transportPlayToEnd,
+                  cmd::viewToggleMode, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
+                  cmd::viewZoomVReset,
+                  cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
+                  cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
+                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts });
+}
+
+void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
+{
+    const bool wave = ! multitrackMode;
+    const bool hasData = ! doc.isEmpty();
+    const bool sel = doc.hasSelection();
+    const auto ctrl = ModifierKeys::commandModifier;
+    const auto shift = ModifierKeys::shiftModifier;
+
+    switch (id)
+    {
+        case cmd::fileNew:      info.setInfo ("Nuevo", "Nuevo archivo de audio", "Archivo", 0); info.addDefaultKeypress ('n', ctrl); break;
+        case cmd::fileOpen:     info.setInfo ("Abrir...", "Abrir archivo de audio", "Archivo", 0); info.addDefaultKeypress ('o', ctrl); break;
+        case cmd::fileSave:     info.setInfo ("Guardar", "Guardar", "Archivo", 0); info.addDefaultKeypress ('s', ctrl); info.setActive (wave && hasData); break;
+        case cmd::fileSaveAs:   info.setInfo ("Guardar como...", "Guardar como", "Archivo", 0); info.addDefaultKeypress ('s', ctrl | shift); info.setActive (wave && hasData); break;
+        case cmd::fileRevert:   info.setInfo ("Revertir a guardado", "Recargar desde disco", "Archivo", 0); info.setActive (wave && doc.getFile().existsAsFile()); break;
+        case cmd::fileExit:     info.setInfo ("Salir", "Salir de SyntriClone Pro", "Archivo", 0); info.addDefaultKeypress (KeyPress::F4Key, ModifierKeys::altModifier); break;
+
+        case cmd::transportPlay:      info.setInfo ("Reproducir / Detener", "Reproducir", "Transporte", 0); info.addDefaultKeypress (KeyPress::spaceKey, 0); break;
+        case cmd::transportStop:      info.setInfo ("Detener", "Detener", "Transporte", 0); break;
+        case cmd::transportPause:     info.setInfo ("Pausa", "Pausa", "Transporte", 0); info.addDefaultKeypress ('p', ctrl); break;
+        case cmd::transportRecord:    info.setInfo ("Grabar", "Grabar", "Transporte", 0); info.addDefaultKeypress (KeyPress::spaceKey, ctrl); break;
+        case cmd::transportLoop:      info.setInfo ("Bucle", "Reproduccion en bucle", "Transporte", 0); info.addDefaultKeypress ('l', 0); info.setTicked (loopMode); break;
+        case cmd::transportGotoStart: info.setInfo ("Ir al inicio", "Ir al inicio", "Transporte", 0); info.addDefaultKeypress (KeyPress::homeKey, 0); break;
+        case cmd::transportGotoEnd:   info.setInfo ("Ir al final", "Ir al final", "Transporte", 0); info.addDefaultKeypress (KeyPress::endKey, 0); break;
+        case cmd::transportRewind:    info.setInfo ("Retroceder", "Retroceder", "Transporte", 0); info.addDefaultKeypress (KeyPress::leftKey, ctrl); break;
+        case cmd::transportForward:   info.setInfo ("Avanzar", "Avanzar", "Transporte", 0); info.addDefaultKeypress (KeyPress::rightKey, ctrl); break;
+        case cmd::transportPlayToEnd: info.setInfo ("Reproducir hasta el final", "Reproducir hasta el final", "Transporte", 0); info.addDefaultKeypress (KeyPress::spaceKey, shift); break;
+
+        case cmd::viewToggleMode:     info.setInfo ("Alternar Onda / Multipista", "Alternar vista", "Vista", 0); info.addDefaultKeypress (KeyPress::F12Key, 0); break;
+        case cmd::viewWaveform:       info.setInfo ("Vista de onda", "Vista de onda", "Vista", 0); info.setTicked (wave); break;
+        case cmd::viewMultitrack:     info.setInfo ("Vista multipista", "Vista multipista", "Vista", 0); info.setTicked (! wave); break;
+        case cmd::viewSpectral:       info.setInfo ("Vista espectral", "Vista espectral de frecuencias", "Vista", 0);
+                                      info.addDefaultKeypress ('s', ModifierKeys::altModifier); info.setActive (wave);
+                                      info.setTicked (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral); break;
+        case cmd::viewZoomIn:         info.setInfo ("Zoom +", "Ampliar", "Vista", 0); info.addDefaultKeypress ('=', 0); info.addDefaultKeypress (KeyPress::upKey, ctrl); break;
+        case cmd::viewZoomOut:        info.setInfo ("Zoom -", "Reducir", "Vista", 0); info.addDefaultKeypress ('-', 0); info.addDefaultKeypress (KeyPress::downKey, ctrl); break;
+        case cmd::viewZoomFull:       info.setInfo ("Ver todo", "Ver todo el archivo", "Vista", 0); info.addDefaultKeypress (KeyPress::homeKey, ctrl); break;
+        case cmd::viewZoomSelection:  info.setInfo ("Zoom a la seleccion", "Zoom a la seleccion", "Vista", 0); info.addDefaultKeypress ('e', ctrl); info.setActive (sel); break;
+        case cmd::viewZoomVIn:        info.setInfo ("Zoom vertical +", "Zoom vertical +", "Vista", 0); info.addDefaultKeypress (KeyPress::upKey, ModifierKeys::altModifier); break;
+        case cmd::viewZoomVOut:       info.setInfo ("Zoom vertical -", "Zoom vertical -", "Vista", 0); info.addDefaultKeypress (KeyPress::downKey, ModifierKeys::altModifier); break;
+        case cmd::viewZoomVReset:     info.setInfo ("Zoom vertical normal", "Restablecer zoom vertical", "Vista", 0); break;
+
+        case cmd::editUndo:      info.setInfo ("Deshacer " + doc.getUndoManager().getUndoDescription(), "Deshacer", "Edicion", 0);
+                                 info.addDefaultKeypress ('z', ctrl); info.setActive (wave && doc.getUndoManager().canUndo()); break;
+        case cmd::editRedo:      info.setInfo ("Rehacer " + doc.getUndoManager().getRedoDescription(), "Rehacer", "Edicion", 0);
+                                 info.addDefaultKeypress ('y', ctrl); info.addDefaultKeypress ('z', ctrl | shift);
+                                 info.setActive (wave && doc.getUndoManager().canRedo()); break;
+        case cmd::editCut:       info.setInfo ("Cortar", "Cortar", "Edicion", 0); info.addDefaultKeypress ('x', ctrl); info.setActive (wave && sel); break;
+        case cmd::editCopy:      info.setInfo ("Copiar", "Copiar", "Edicion", 0); info.addDefaultKeypress ('c', ctrl); info.setActive (wave && sel); break;
+        case cmd::editPaste:     info.setInfo ("Pegar", "Pegar", "Edicion", 0); info.addDefaultKeypress ('v', ctrl); info.setActive (wave && clipboard.getNumSamples() > 0); break;
+        case cmd::editMixPaste:  info.setInfo ("Mezclar al pegar (Mix Paste)...", "Mix Paste", "Edicion", 0); info.addDefaultKeypress ('v', ctrl | shift); info.setActive (wave && clipboard.getNumSamples() > 0); break;
+        case cmd::editSelectAll: info.setInfo ("Seleccionar todo", "Seleccionar todo", "Edicion", 0); info.addDefaultKeypress ('a', ctrl); info.setActive (wave && hasData); break;
+        case cmd::editSelectNone:info.setInfo ("Quitar seleccion", "Quitar seleccion", "Edicion", 0); info.addDefaultKeypress (KeyPress::escapeKey, 0); break;
+        case cmd::editAddMarker: info.setInfo ("Agregar marcador", "Agregar marcador", "Edicion", 0); info.addDefaultKeypress (KeyPress::F8Key, 0); info.setActive (wave && hasData); break;
+
+        case cmd::optAudioSettings: info.setInfo ("Dispositivos de audio...", "Configurar dispositivos (ASIO / WASAPI / DirectSound)", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
+        case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
+        case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
+        default: break;
+    }
+}
+
+bool MainComponent::perform (const InvocationInfo& info)
+{
+    const double sr = doc.getSampleRate();
+    switch (info.commandID)
+    {
+        case cmd::fileNew:
+            confirmDiscard ([this] {
+                engine.stop();
+                doc.newDocument (44100.0, 2);
+                waveView.zoomFull();
+            });
+            return true;
+        case cmd::fileOpen:   confirmDiscard ([this] { doOpen(); }); return true;
+        case cmd::fileSave:
+            if (doc.getFile() == File() || ! formatManager.findFormatForFileExtension (doc.getFile().getFileExtension()))
+                doSaveAs();
+            else
+                saveTo (doc.getFile(), doc.getSourceBitDepth());
+            return true;
+        case cmd::fileSaveAs: doSaveAs(); return true;
+        case cmd::fileRevert: { auto f = doc.getFile(); engine.stop(); openFile (f); return true; }
+        case cmd::fileExit:   JUCEApplication::getInstance()->systemRequestedQuit(); return true;
+
+        case cmd::transportPlay:
+            if (engine.isPlaying() || engine.isRecording()) doStop(); else doPlay (false);
+            return true;
+        case cmd::transportPlayToEnd: doPlay (true); return true;
+        case cmd::transportStop:  doStop(); return true;
+        case cmd::transportPause:
+            if (engine.isPlaying()) { pausedAt = engine.getPosition(); engine.stop(); }
+            else if (pausedAt >= 0) doPlay (false);
+            return true;
+        case cmd::transportRecord: if (engine.isRecording()) doStop(); else doRecord(); return true;
+        case cmd::transportLoop:
+            loopMode = ! loopMode;
+            engine.setLooping (loopMode);
+            transport.setLoopState (loopMode);
+            commands.commandStatusChanged();
+            return true;
+        case cmd::transportGotoStart: pausedAt = -1; doc.setCursor (0); waveView.scrollToSample (0); return true;
+        case cmd::transportGotoEnd:   pausedAt = -1; doc.setCursor (doc.getLength()); waveView.scrollToSample (doc.getLength()); return true;
+        case cmd::transportRewind:
+        case cmd::transportForward:
+        {
+            const auto step = (int64) jmax (sr * 0.5, (double) (waveView.getViewEnd() - waveView.getViewStart()) / 10.0);
+            const auto base = engine.isPlaying() ? engine.getPosition() : doc.getCursor();
+            const auto np = jlimit<int64> (0, doc.getLength(), base + (info.commandID == cmd::transportForward ? step : -step));
+            if (engine.isPlaying()) { engine.stop(); doc.setCursor (np); doPlay (false); }
+            else doc.setCursor (np);
+            waveView.scrollToSample (np);
+            return true;
+        }
+
+        case cmd::viewToggleMode:  setMultitrackMode (! multitrackMode); return true;
+        case cmd::viewWaveform:    setMultitrackMode (false); return true;
+        case cmd::viewMultitrack:  setMultitrackMode (true); return true;
+        case cmd::viewSpectral:
+            waveView.setDisplayMode (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral
+                                         ? WaveformView::DisplayMode::waveform : WaveformView::DisplayMode::spectral);
+            spectralBtn.setToggleState (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral, dontSendNotification);
+            commands.commandStatusChanged();
+            return true;
+        case cmd::viewZoomIn:        waveView.zoomIn(); return true;
+        case cmd::viewZoomOut:       waveView.zoomOut(); return true;
+        case cmd::viewZoomFull:      waveView.zoomFull(); return true;
+        case cmd::viewZoomSelection: waveView.zoomToSelection(); return true;
+        case cmd::viewZoomVIn:       waveView.zoomVerticalIn(); return true;
+        case cmd::viewZoomVOut:      waveView.zoomVerticalOut(); return true;
+        case cmd::viewZoomVReset:    waveView.zoomVerticalReset(); return true;
+
+        case cmd::editUndo: engine.stop(); doc.getUndoManager().undo(); return true;
+        case cmd::editRedo: engine.stop(); doc.getUndoManager().redo(); return true;
+        case cmd::editCopy:
+            clipboard = doc.copyRange (doc.getSelectionStart(), doc.getSelectionLength());
+            clipboardRate = sr;
+            commands.commandStatusChanged();
+            return true;
+        case cmd::editCut:
+            engine.stop();
+            clipboard = doc.copyRange (doc.getSelectionStart(), doc.getSelectionLength());
+            clipboardRate = sr;
+            doc.replaceRange (doc.getSelectionStart(), doc.getSelectionLength(), AudioBuffer<float> (doc.getNumChannels(), 0), "Cortar");
+            doc.setCursor (doc.getSelectionStart());
+            return true;
+        case cmd::editPaste:
+        {
+            engine.stop();
+            const auto start = doc.hasSelection() ? doc.getSelectionStart() : doc.getCursor();
+            if (doc.isEmpty())
+                doc.setContent (AudioBuffer<float> (clipboard.getNumChannels(), 0), clipboardRate, {});
+            doc.replaceRange (start, doc.getSelectionLength(), clipboard, "Pegar");
+            return true;
+        }
+        case cmd::editMixPaste:
+        {
+            engine.stop();
+            const auto start = doc.hasSelection() ? doc.getSelectionStart() : doc.getCursor();
+            const auto len = std::min<int64> (clipboard.getNumSamples(), doc.getLength() - start);
+            if (len <= 0) return true;
+            doc.processRange ({ start, start + len }, "Mezclar al pegar", [this] (AudioBuffer<float>& b) {
+                auto clip = adaptChannels (clipboard, b.getNumChannels());
+                for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                    b.addFrom (ch, 0, clip, ch, 0, b.getNumSamples());
+            });
+            return true;
+        }
+        case cmd::editSelectAll:  doc.selectAll(); return true;
+        case cmd::editSelectNone: doc.setCursor (doc.getCursor()); return true;
+        case cmd::editAddMarker:
+            doc.addMarker (engine.isPlaying() ? engine.getPosition() : doc.getCursor());
+            return true;
+
+        case cmd::optAudioSettings: showAudioSettings(); return true;
+        case cmd::optAbout:         showAbout(); return true;
+        case cmd::optShortcuts:     showShortcuts(); return true;
+        default: return false;
+    }
+}
+
+// ============================================================================
+// Menus
+// ============================================================================
+StringArray MainComponent::getMenuBarNames()
+{
+    return { "Archivo", "Edicion", "Vista", "Efectos", "Generar", "Opciones", "Ayuda" };
+}
+
+PopupMenu MainComponent::getMenuForIndex (int index, const String&)
+{
+    PopupMenu m;
+    auto add = [&] (int id) { m.addCommandItem (&commands, id); };
+    switch (index)
+    {
+        case 0:
+        {
+            add (cmd::fileNew); add (cmd::fileOpen); add (cmd::fileRevert); m.addSeparator();
+            add (cmd::fileSave); add (cmd::fileSaveAs); m.addSeparator();
+            PopupMenu recent;
+            RecentlyOpenedFilesList rl;
+            rl.restoreFromString (props->getUserSettings()->getValue ("recentFiles"));
+            for (int i = 0; i < rl.getNumFiles(); ++i)
+            {
+                auto f = rl.getFile (i);
+                recent.addItem (f.getFileName(), [this, f] { confirmDiscard ([this, f] { openFile (f); }); });
+            }
+            m.addSubMenu ("Archivos recientes", recent, rl.getNumFiles() > 0);
+            m.addSeparator();
+            add (cmd::fileExit);
+            break;
+        }
+        case 1:
+            add (cmd::editUndo); add (cmd::editRedo); m.addSeparator();
+            add (cmd::editCut); add (cmd::editCopy); add (cmd::editPaste); add (cmd::editMixPaste); m.addSeparator();
+            add (cmd::editSelectAll); add (cmd::editSelectNone); m.addSeparator();
+            add (cmd::editAddMarker);
+            break;
+        case 2:
+            add (cmd::viewWaveform); add (cmd::viewMultitrack); add (cmd::viewToggleMode); m.addSeparator();
+            add (cmd::viewSpectral); m.addSeparator();
+            add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
+            add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
+            break;
+        case 3:
+            m.addItem ("(Efectos nativos disponibles en el Hito 3)", false, false, nullptr);
+            break;
+        case 4:
+            m.addItem ("(Generadores disponibles en el Hito 2)", false, false, nullptr);
+            break;
+        case 5:
+            add (cmd::optAudioSettings);
+            add (cmd::transportLoop);
+            break;
+        case 6:
+            add (cmd::optShortcuts); add (cmd::optAbout);
+            break;
+        default: break;
+    }
+    return m;
+}
+
+// ============================================================================
+// Archivo
+// ============================================================================
+void MainComponent::confirmDiscard (std::function<void()> then)
+{
+    if (! doc.hasChanged())
+    {
+        then();
+        return;
+    }
+    auto opts = MessageBoxOptions()
+                    .withIconType (MessageBoxIconType::QuestionIcon)
+                    .withTitle ("SyntriClone Pro")
+                    .withMessage ("El archivo \"" + doc.getTitle() + "\" tiene cambios sin guardar.\nDescartar los cambios?")
+                    .withButton ("Descartar")
+                    .withButton ("Cancelar")
+                    .withAssociatedComponent (this);
+    AlertWindow::showAsync (opts, [then] (int result) {
+        if (result == 1)
+            then();
+    });
+}
+
+void MainComponent::doOpen()
+{
+    chooser = std::make_unique<FileChooser> ("Abrir archivo de audio",
+                                             File (props->getUserSettings()->getValue ("lastDir")), audioWildcard);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                          [this] (const FileChooser& fc) {
+                              if (fc.getResult() != File())
+                                  openFile (fc.getResult());
+                          });
+}
+
+void MainComponent::openFile (const File& f)
+{
+    engine.stop();
+    pausedAt = -1;
+    String err;
+    MouseCursor::showWaitCursor();
+    const bool ok = doc.loadFromFile (f, formatManager, err);
+    MouseCursor::hideWaitCursor();
+    if (! ok)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Error al abrir", err, {}, this);
+        return;
+    }
+    props->getUserSettings()->setValue ("lastDir", f.getParentDirectory().getFullPathName());
+    addRecentFile (f);
+    engine.requestSampleRate (doc.getSampleRate());
+    if (multitrackMode)
+        setMultitrackMode (false);
+    waveView.zoomFull();
+    updateTitle();
+}
+
+void MainComponent::addRecentFile (const File& f)
+{
+    RecentlyOpenedFilesList rl;
+    rl.setMaxNumberOfItems (10);
+    rl.restoreFromString (props->getUserSettings()->getValue ("recentFiles"));
+    rl.addFile (f);
+    props->getUserSettings()->setValue ("recentFiles", rl.toString());
+}
+
+void MainComponent::doSaveAs()
+{
+    auto start = doc.getFile() != File() ? doc.getFile().withFileExtension ("wav")
+                                         : File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Sin titulo.wav");
+    chooser = std::make_unique<FileChooser> ("Guardar como", start, "*.wav;*.flac;*.ogg;*.aiff");
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles
+                              | FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const FileChooser& fc) {
+                              auto f = fc.getResult();
+                              if (f == File())
+                                  return;
+                              if (f.getFileExtension().isEmpty())
+                                  f = f.withFileExtension ("wav");
+
+                              auto* aw = new AlertWindow ("Formato de muestra", "Resolucion del archivo " + f.getFileName(),
+                                                          MessageBoxIconType::NoIcon, this);
+                              aw->addComboBox ("depth", { "16 bits (entero)", "24 bits (entero)", "32 bits (coma flotante)" }, "Resolucion");
+                              const int current = doc.getSourceBitDepth() >= 32 ? 2 : doc.getSourceBitDepth() >= 24 ? 1 : 0;
+                              aw->getComboBoxComponent ("depth")->setSelectedItemIndex (current);
+                              aw->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+                              aw->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+                              aw->enterModalState (true, ModalCallbackFunction::create ([this, f, aw] (int r) {
+                                  if (r == 1)
+                                  {
+                                      const int idx = aw->getComboBoxComponent ("depth")->getSelectedItemIndex();
+                                      saveTo (f, idx == 0 ? 16 : idx == 1 ? 24 : 32);
+                                  }
+                              }), true);
+                          });
+}
+
+void MainComponent::saveTo (const File& f, int bitDepth)
+{
+    String err;
+    if (! doc.saveToFile (f, formatManager, bitDepth, err))
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Error al guardar", err, {}, this);
+    else
+    {
+        props->getUserSettings()->setValue ("lastDir", f.getParentDirectory().getFullPathName());
+        addRecentFile (f);
+    }
+    updateTitle();
+}
+
+// ============================================================================
+// Transporte
+// ============================================================================
+void MainComponent::doPlay (bool toEnd)
+{
+    if (engine.isRecording())
+        return;
+    engine.setLooping (loopMode);
+    int64 from, to;
+    if (pausedAt >= 0)
+    {
+        from = pausedAt;
+        to = doc.hasSelection() && ! toEnd ? doc.getSelectionEnd() : doc.getLength();
+        if (from >= to)
+            from = doc.getWorkRange().getStart();
+    }
+    else if (doc.hasSelection() && ! toEnd)
+    {
+        from = doc.getSelectionStart();
+        to = doc.getSelectionEnd();
+    }
+    else
+    {
+        from = doc.hasSelection() ? doc.getSelectionStart() : doc.getCursor();
+        to = doc.getLength();
+        if (from >= to)
+            from = 0;
+    }
+    pausedAt = -1;
+    engine.play (from, to, loopMode && ! toEnd);
+}
+
+void MainComponent::doStop()
+{
+    pausedAt = -1;
+    if (engine.isRecording())
+    {
+        finishRecording (engine.stopRecording());
+        return;
+    }
+    engine.stop();
+}
+
+void MainComponent::doRecord()
+{
+    if (multitrackMode)
+        return;
+    engine.stop();
+    pausedAt = -1;
+    auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
+    const int numIns = dev != nullptr ? dev->getActiveInputChannels().countNumberOfSetBits() : 0;
+    std::vector<int> chans;
+    const int wanted = doc.isEmpty() ? jmin (2, numIns) : doc.getNumChannels();
+    for (int i = 0; i < jmax (1, wanted); ++i)
+        chans.push_back (jmin (i, jmax (0, numIns - 1)));
+    String err;
+    if (! engine.startRecording ({ chans }, err))
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion", err, {}, this);
+}
+
+void MainComponent::finishRecording (const Array<File>& files)
+{
+    if (files.isEmpty())
+        return;
+    std::unique_ptr<AudioFormatReader> reader (formatManager.createReaderFor (files[0]));
+    if (reader == nullptr || reader->lengthInSamples == 0)
+        return;
+    AudioBuffer<float> take ((int) reader->numChannels, (int) reader->lengthInSamples);
+    reader->read (&take, 0, take.getNumSamples(), 0, true, true);
+    const double rate = reader->sampleRate;
+    reader.reset();
+    for (auto& f : files)
+        f.deleteFile();
+
+    if (doc.isEmpty() || std::abs (rate - doc.getSampleRate()) > 0.5)
+    {
+        doc.setContent (AudioBuffer<float> (take.getNumChannels(), 0), rate, {});
+        doc.replaceRange (0, 0, take, "Grabar");
+    }
+    else
+    {
+        const auto start = doc.hasSelection() ? doc.getSelectionStart() : doc.getCursor();
+        doc.replaceRange (start, doc.getSelectionLength(), take, "Grabar");
+    }
+    waveView.zoomFull();
+}
+
+// ============================================================================
+void MainComponent::showAudioSettings()
+{
+    auto* sel = new AudioDeviceSelectorComponent (engine.getDeviceManager(), 0, 32, 0, 32, false, false, true, false);
+    sel->setSize (560, 480);
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (sel);
+    o.dialogTitle = "Dispositivos de audio (ASIO / WASAPI / DirectSound)";
+    o.dialogBackgroundColour = theme::background;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
+}
+
+void MainComponent::showAbout()
+{
+    AlertWindow::showMessageBoxAsync (
+        MessageBoxIconType::InfoIcon, "Acerca de SyntriClone Pro",
+        "SyntriClone Pro " + JUCEApplication::getInstance()->getApplicationVersion()
+            + "\n\nEditor de audio y DAW multipista gratuito, offline y ligero para Windows,"
+              "\ninspirado en el flujo de trabajo clasico de Cool Edit Pro 2.1."
+              "\n\nMotor de 32 bits en coma flotante - WASAPI / DirectSound / ASIO - VST3"
+              "\nConstruido con JUCE.",
+        {}, this);
+}
+
+void MainComponent::showShortcuts()
+{
+    String text;
+    for (auto& cat : commands.getCommandCategories())
+    {
+        text << "== " << cat << " ==\n";
+        for (auto id : commands.getCommandsInCategory (cat))
+        {
+            auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
+            if (keys.isEmpty())
+                continue;
+            StringArray ks;
+            for (auto& k : keys)
+                ks.add (k.getTextDescriptionWithIcons());
+            text << commands.getNameOfCommand (id).paddedRight (' ', 34) << ks.joinIntoString (", ") << "\n";
+        }
+        text << "\n";
+    }
+    auto* ed = new TextEditor();
+    ed->setMultiLine (true);
+    ed->setReadOnly (true);
+    ed->setFont (theme::monoFont (13.0f));
+    ed->setText (text);
+    ed->setSize (620, 520);
+    DialogWindow::LaunchOptions o;
+    o.content.setOwned (ed);
+    o.dialogTitle = "Atajos de teclado";
+    o.dialogBackgroundColour = theme::background;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.launchAsync();
+}
+}

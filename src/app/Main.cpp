@@ -1,0 +1,75 @@
+#include "app/MainComponent.h"
+#include "ui/ClassicLookAndFeel.h"
+
+namespace syntri
+{
+class MainWindow : public juce::DocumentWindow
+{
+public:
+    MainWindow (const juce::String& name, juce::ApplicationCommandManager& cm)
+        : DocumentWindow (name, theme::background, DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar (true);
+        auto* mc = new MainComponent (cm);
+        content = mc;
+        mc->onTitleChanged = [this] (const juce::String& t) { setName (t); };
+        setContentOwned (mc, true);
+        setResizable (true, true);
+        setResizeLimits (900, 600, 10000, 10000);
+        centreWithSize (juce::jmin (1400, getParentMonitorArea().getWidth() - 80),
+                        juce::jmin (900, getParentMonitorArea().getHeight() - 80));
+        addKeyListener (cm.getKeyMappings());
+        setVisible (true);
+    }
+
+    void closeButtonPressed() override
+    {
+        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+
+    MainComponent* content = nullptr;
+};
+
+class SyntriCloneApplication : public juce::JUCEApplication
+{
+public:
+    const juce::String getApplicationName() override    { return JUCE_APPLICATION_NAME_STRING; }
+    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
+    bool moreThanOneInstanceAllowed() override          { return true; }
+
+    void initialise (const juce::String& commandLine) override
+    {
+        juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
+        commandManager = std::make_unique<juce::ApplicationCommandManager>();
+        mainWindow = std::make_unique<MainWindow> ("SyntriClone Pro", *commandManager);
+
+        auto arg = commandLine.unquoted().trim();
+        if (arg.isNotEmpty() && juce::File::isAbsolutePath (arg) && juce::File (arg).existsAsFile())
+            mainWindow->content->openFile (juce::File (arg));
+    }
+
+    void shutdown() override
+    {
+        mainWindow = nullptr;
+        commandManager = nullptr;
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    }
+
+    void systemRequestedQuit() override
+    {
+        if (mainWindow != nullptr && mainWindow->content != nullptr)
+            mainWindow->content->confirmDiscard ([] { juce::JUCEApplication::quit(); });
+        else
+            quit();
+    }
+
+    void anotherInstanceStarted (const juce::String&) override {}
+
+private:
+    ClassicLookAndFeel lnf;
+    std::unique_ptr<juce::ApplicationCommandManager> commandManager;
+    std::unique_ptr<MainWindow> mainWindow;
+};
+}
+
+START_JUCE_APPLICATION (syntri::SyntriCloneApplication)

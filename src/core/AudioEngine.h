@@ -1,0 +1,85 @@
+#pragma once
+#include "core/WaveDocument.h"
+
+namespace syntri
+{
+    /** Motor de audio: dispositivo (WASAPI/DirectSound/ASIO), transporte, grabacion a disco y medidores. */
+    class AudioEngine : public juce::AudioIODeviceCallback, public juce::ChangeBroadcaster
+    {
+    public:
+        AudioEngine();
+        ~AudioEngine() override;
+
+        juce::AudioDeviceManager& getDeviceManager() noexcept { return deviceManager; }
+        double getDeviceSampleRate() const noexcept { return deviceSampleRate.load(); }
+        void requestSampleRate (double sr);
+
+        // ---- Transporte
+        void setSource (PlaybackSource* src);
+        PlaybackSource* getSource() const noexcept { return source.load(); }
+        void play (juce::int64 from, juce::int64 to, bool loop);
+        void stop();
+        bool isPlaying() const noexcept { return playing.load(); }
+        juce::int64 getPosition() const noexcept { return (juce::int64) position.load(); }
+        juce::int64 getPlayStart() const noexcept { return playStart; }
+        void setLooping (bool l) noexcept { looping = l; }
+
+        // ---- Grabacion
+        /** Inicia la grabacion de 'numInputs' entradas a archivos temporales.
+            channelMap: por cada archivo, los indices de entradas del dispositivo que contiene. */
+        bool startRecording (const std::vector<std::vector<int>>& channelMap, juce::String& error);
+        /** Detiene la grabacion y devuelve los archivos grabados. */
+        juce::Array<juce::File> stopRecording();
+        bool isRecording() const noexcept { return recording.load(); }
+        juce::int64 getRecordedSamples() const noexcept { return recordedSamples.load(); }
+        double getRecordingSampleRate() const noexcept { return recordSampleRate; }
+
+        // ---- Medidores
+        struct MeterValues { float peak[2] {}; float rms[2] {}; bool clipped[2] {}; };
+        MeterValues getMeters() const;
+        void resetClip();
+        double getCpuUsage() const { return deviceManager.getCpuUsage(); }
+
+        /** Procesador opcional en la salida (rack de insercion global / monitorizacion). */
+        std::function<void (juce::AudioBuffer<float>&, int)> outputProcessor;
+
+        // AudioIODeviceCallback
+        void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,
+                                               int numOutputs, int numSamples,
+                                               const juce::AudioIODeviceCallbackContext&) override;
+        void audioDeviceAboutToStart (juce::AudioIODevice*) override;
+        void audioDeviceStopped() override;
+
+    private:
+        juce::AudioDeviceManager deviceManager;
+        std::atomic<PlaybackSource*> source { nullptr };
+        std::atomic<bool> playing { false }, recording { false };
+        std::atomic<double> position { 0.0 };
+        std::atomic<double> deviceSampleRate { 44100.0 };
+        std::atomic<bool> looping { false };
+        juce::int64 playStart = 0, playEnd = 0;
+        juce::AudioBuffer<float> scratch, outBuffer;
+        juce::CriticalSection transportLock;
+
+        // Grabacion
+        juce::TimeSliceThread writerThread { "SyntriClone Disk Writer" };
+        struct RecTarget
+        {
+            juce::File file;
+            std::vector<int> inputs;
+            std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
+        };
+        std::vector<std::unique_ptr<RecTarget>> recTargets;
+        juce::CriticalSection writerLock;
+        std::atomic<juce::int64> recordedSamples { 0 };
+        double recordSampleRate = 44100.0;
+        juce::HeapBlock<const float*> recPtrs;
+
+        // Medidores
+        std::atomic<float> peak[2], rms[2];
+        std::atomic<bool> clip[2];
+
+        void updateMeters (const float* const* data, int numChans, int numSamples);
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioEngine)
+    };
+}

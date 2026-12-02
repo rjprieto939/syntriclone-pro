@@ -1,0 +1,41 @@
+#pragma once
+
+namespace syntri::cmd
+{
+    enum : int
+    {
+        // Archivo
+        fileNew = 0x1000, fileOpen, fileSave, fileSaveAs, fileClose, fileExit, fileOpenAppend, fileRevert,
+
+        // Transporte
+        transportPlay = 0x2000, transportStop, transportPause, transportRecord, transportLoop,
+        transportGotoStart, transportGotoEnd, transportRewind, transportForward, transportPlayToEnd,
+
+        // Vista
+        viewToggleMode = 0x3000, viewWaveform, viewMultitrack, viewSpectral, viewZoomIn, viewZoomOut,
+        viewZoomFull, viewZoomSelection, viewZoomVIn, viewZoomVOut, viewZoomVReset,
+
+        // Edicion
+        editUndo = 0x4000, editRedo, editCut, editCopy, editPaste, editMixPaste, editPasteNew, editDelete,
+        editTrim, editSelectAll, editSelectNone, editSelectVisible, editAddMarker, editClearMarkers,
+        editNextMarker, editPrevMarker, editConvertSampleType,
+
+        // Transformaciones basicas
+        fxSilence = 0x5000, fxInvert, fxReverse, fxNormalize, fxFadeIn, fxFadeOut, fxAmplify,
+        fxNoiseReduction, fxParametricEQ, fxGraphicEQ, fxDynamics, fxHardLimit, fxDelay, fxEcho, fxReverb,
+        fxChorus, fxFlanger, fxTimePitch, fxRepeatLast,
+
+        // Generar
+        genTone = 0x6000, genNoise, genSilence,
+
+        // Multipista
+        mtAddTrack = 0x7000, mtInsertAudio, mtMixdown, mtNewSession, mtOpenSession, mtSaveSession, mtAddBus,
+        mtSaveSessionAs, mtRemoveTrack,
+
+        // Plugins
+        pluginScan = 0x8000, pluginRack, pluginApplyToWave,
+
+        // Opciones / ayuda
+        optAudioSettings = 0x9000, optAbout, optShortcuts
+    };
+}

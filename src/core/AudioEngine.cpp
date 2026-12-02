@@ -1,0 +1,330 @@
+#include "core/AudioEngine.h"
+
+namespace syntri
+{
+using namespace juce;
+
+AudioEngine::AudioEngine()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        peak[i] = 0.0f;
+        rms[i] = 0.0f;
+        clip[i] = false;
+    }
+    recPtrs.allocate (64, true);
+    writerThread.startThread (Thread::Priority::high);
+    deviceManager.addAudioCallback (this);
+}
+
+AudioEngine::~AudioEngine()
+{
+    stopRecording();
+    deviceManager.removeAudioCallback (this);
+    deviceManager.closeAudioDevice();
+    writerThread.stopThread (2000);
+}
+
+void AudioEngine::requestSampleRate (double sr)
+{
+    auto* dev = deviceManager.getCurrentAudioDevice();
+    if (dev == nullptr || std::abs (dev->getCurrentSampleRate() - sr) < 0.5 || isRecording())
+        return;
+    if (! dev->getAvailableSampleRates().contains (sr))
+        return; // el motor remuestrea en tiempo real
+
+    auto setup = deviceManager.getAudioDeviceSetup();
+    setup.sampleRate = sr;
+    deviceManager.setAudioDeviceSetup (setup, true);
+}
+
+// ============================================================================
+void AudioEngine::setSource (PlaybackSource* src)
+{
+    if (source.load() != src)
+    {
+        stop();
+        source = src;
+    }
+}
+
+void AudioEngine::play (int64 from, int64 to, bool loop)
+{
+    auto* src = source.load();
+    if (src == nullptr)
+        return;
+    const auto len = src->getSourceLength();
+    if (to <= from || to > len)
+        to = len;
+    if (from >= to)
+        return;
+    {
+        const ScopedLock sl (transportLock);
+        playStart = from;
+        playEnd = to;
+        position = (double) from;
+        looping = loop;
+    }
+    playing = true;
+    sendChangeMessage();
+}
+
+void AudioEngine::stop()
+{
+    if (playing.exchange (false))
+        sendChangeMessage();
+}
+
+// ============================================================================
+bool AudioEngine::startRecording (const std::vector<std::vector<int>>& channelMap, String& error)
+{
+    if (isRecording())
+        return true;
+    auto* dev = deviceManager.getCurrentAudioDevice();
+    if (dev == nullptr)
+    {
+        error = "No hay dispositivo de audio abierto.";
+        return false;
+    }
+    const int numIns = dev->getActiveInputChannels().countNumberOfSetBits();
+    if (numIns == 0)
+    {
+        error = "El dispositivo no tiene entradas activas. Revisa Opciones > Dispositivos de audio.";
+        return false;
+    }
+
+    recordSampleRate = dev->getCurrentSampleRate();
+    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("SyntriClonePro").getChildFile ("rec");
+    dir.createDirectory();
+
+    std::vector<std::unique_ptr<RecTarget>> targets;
+    for (auto& inputs : channelMap)
+    {
+        auto t = std::make_unique<RecTarget>();
+        for (int in : inputs)
+            t->inputs.push_back (jlimit (0, numIns - 1, in));
+        if (t->inputs.empty())
+            t->inputs.push_back (0);
+        t->file = dir.getNonexistentChildFile ("take", ".wav", false);
+
+        std::unique_ptr<OutputStream> out = std::make_unique<FileOutputStream> (t->file);
+        WavAudioFormat wav;
+        auto writer = wav.createWriterFor (out, AudioFormatWriterOptions{}
+                                                    .withSampleRate (recordSampleRate)
+                                                    .withNumChannels ((int) t->inputs.size())
+                                                    .withBitsPerSample (32)
+                                                    .withSampleFormat (AudioFormatWriterOptions::SampleFormat::floatingPoint));
+        if (writer == nullptr)
+        {
+            error = "No se pudo crear el archivo de grabacion.";
+            return false;
+        }
+        t->writer = std::make_unique<AudioFormatWriter::ThreadedWriter> (writer.release(), writerThread, 1 << 17);
+        targets.push_back (std::move (t));
+    }
+
+    {
+        const ScopedLock sl (writerLock);
+        recTargets = std::move (targets);
+        recordedSamples = 0;
+    }
+    recording = true;
+    sendChangeMessage();
+    return true;
+}
+
+Array<File> AudioEngine::stopRecording()
+{
+    Array<File> files;
+    if (! recording.exchange (false))
+        return files;
+
+    std::vector<std::unique_ptr<RecTarget>> old;
+    {
+        const ScopedLock sl (writerLock);
+        old = std::move (recTargets);
+        recTargets.clear();
+    }
+    for (auto& t : old)
+    {
+        t->writer.reset(); // vacia el FIFO y cierra el archivo
+        files.add (t->file);
+    }
+    sendChangeMessage();
+    return files;
+}
+
+// ============================================================================
+AudioEngine::MeterValues AudioEngine::getMeters() const
+{
+    MeterValues v;
+    auto& self = const_cast<AudioEngine&> (*this);
+    for (int i = 0; i < 2; ++i)
+    {
+        v.peak[i] = self.peak[i].exchange (0.0f);
+        v.rms[i] = self.rms[i].exchange (0.0f);
+        v.clipped[i] = clip[i].load();
+    }
+    return v;
+}
+
+void AudioEngine::resetClip()
+{
+    clip[0] = clip[1] = false;
+}
+
+void AudioEngine::updateMeters (const float* const* data, int numChans, int numSamples)
+{
+    if (numChans <= 0 || numSamples <= 0)
+        return;
+    for (int i = 0; i < 2; ++i)
+    {
+        const float* d = data[jmin (i, numChans - 1)];
+        if (d == nullptr)
+            continue;
+        float pk = 0.0f;
+        double sum = 0.0;
+        for (int n = 0; n < numSamples; ++n)
+        {
+            const float a = std::abs (d[n]);
+            pk = jmax (pk, a);
+            sum += (double) d[n] * d[n];
+        }
+        const float r = (float) std::sqrt (sum / numSamples);
+        if (pk > peak[i].load())
+            peak[i] = pk;
+        if (r > rms[i].load())
+            rms[i] = r;
+        if (pk >= 0.9999f)
+            clip[i] = true;
+    }
+}
+
+void AudioEngine::audioDeviceAboutToStart (AudioIODevice* dev)
+{
+    deviceSampleRate = dev->getCurrentSampleRate();
+    const int bs = jmax (512, dev->getCurrentBufferSizeSamples());
+    const int outs = jmax (2, dev->getActiveOutputChannels().countNumberOfSetBits());
+    scratch.setSize (jmax (2, outs), bs * 32 + 16);
+    outBuffer.setSize (outs, bs * 2);
+    sendChangeMessage();
+}
+
+void AudioEngine::audioDeviceStopped() {}
+
+void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,
+                                                    int numOutputs, int numSamples,
+                                                    const AudioIODeviceCallbackContext&)
+{
+    // ---------------- Grabacion
+    if (recording.load())
+    {
+        const ScopedTryLock sl (writerLock);
+        if (sl.isLocked())
+        {
+            for (auto& t : recTargets)
+            {
+                const int n = jmin ((int) t->inputs.size(), 64);
+                for (int c = 0; c < n; ++c)
+                {
+                    const int in = t->inputs[(size_t) c];
+                    recPtrs[c] = in < numInputs ? inputs[in] : nullptr;
+                }
+                bool ok = true;
+                for (int c = 0; c < n; ++c)
+                    ok = ok && recPtrs[c] != nullptr;
+                if (ok)
+                    t->writer->write (recPtrs.get(), numSamples);
+            }
+            recordedSamples += numSamples;
+        }
+        updateMeters (inputs, numInputs, numSamples);
+    }
+
+    // ---------------- Reproduccion
+    if (outBuffer.getNumChannels() < jmax (2, numOutputs) || outBuffer.getNumSamples() < numSamples)
+        outBuffer.setSize (jmax (2, numOutputs), numSamples, false, false, true);
+    outBuffer.clear();
+
+    auto* src = source.load();
+    if (playing.load() && src != nullptr)
+    {
+        const ScopedTryLock tl (transportLock);
+        if (tl.isLocked())
+        {
+            const double ratio = src->getSourceSampleRate() / jmax (1.0, deviceSampleRate.load());
+            double pos = position.load();
+            const int nch = jmin (outBuffer.getNumChannels(), scratch.getNumChannels());
+
+            if (std::abs (ratio - 1.0) < 1.0e-9)
+            {
+                auto p = (int64) pos;
+                int done = 0;
+                while (done < numSamples)
+                {
+                    auto avail = playEnd - p;
+                    if (avail <= 0)
+                    {
+                        if (looping.load())
+                        {
+                            p = playStart;
+                            continue;
+                        }
+                        playing = false;
+                        break;
+                    }
+                    const int chunk = (int) std::min<int64> (avail, numSamples - done);
+                    AudioBuffer<float> view (scratch.getArrayOfWritePointers(), nch, chunk);
+                    src->renderBlock (view, chunk, p);
+                    for (int ch = 0; ch < nch; ++ch)
+                        outBuffer.copyFrom (ch, done, view, ch, 0, chunk);
+                    done += chunk;
+                    p += chunk;
+                }
+                position = (double) p;
+            }
+            else
+            {
+                const int needed = (int) std::ceil (numSamples * ratio) + 3;
+                if (needed <= scratch.getNumSamples())
+                {
+                    const auto base = (int64) std::floor (pos);
+                    AudioBuffer<float> view (scratch.getArrayOfWritePointers(), nch, needed);
+                    src->renderBlock (view, needed, base);
+                    for (int ch = 0; ch < nch; ++ch)
+                    {
+                        const float* s = view.getReadPointer (ch);
+                        float* d = outBuffer.getWritePointer (ch);
+                        for (int i = 0; i < numSamples; ++i)
+                        {
+                            const double sp = pos - (double) base + i * ratio;
+                            const int idx = (int) sp;
+                            const float frac = (float) (sp - idx);
+                            d[i] = s[idx] + frac * (s[idx + 1] - s[idx]);
+                        }
+                    }
+                }
+                pos += numSamples * ratio;
+                if (pos >= (double) playEnd)
+                {
+                    if (looping.load())
+                        pos = (double) playStart + std::fmod (pos - (double) playEnd, (double) std::max<int64> (1, playEnd - playStart));
+                    else
+                        playing = false;
+                }
+                position = pos;
+            }
+        }
+    }
+
+    if (outputProcessor)
+        outputProcessor (outBuffer, numSamples);
+
+    for (int ch = 0; ch < numOutputs; ++ch)
+        if (outputs[ch] != nullptr)
+            FloatVectorOperations::copy (outputs[ch], outBuffer.getReadPointer (jmin (ch, outBuffer.getNumChannels() - 1)), numSamples);
+
+    if (! recording.load())
+        updateMeters (outBuffer.getArrayOfReadPointers(), outBuffer.getNumChannels(), numSamples);
+}
+}
