@@ -11,6 +11,7 @@
 #include "seq/NativeSynths2.h"
 #include "seq/Groove.h"
 #include "seq/SampleChannel.h"
+#include "seq/Fills.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -982,6 +983,49 @@ int main()
         check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
         e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- Fills y redobles
+    {
+        const auto fac = factoryFills();
+        bool valid = fac.size() >= 15;
+        for (auto& f : fac)
+        {
+            valid = valid && ! f.hits.empty() && PPQ % f.stepsPerBeat == 0;
+            for (auto& h : f.hits) valid = valid && h.step >= 0 && h.step < f.numSteps();
+        }
+        check (valid, "Fills: " + String ((int) fac.size()) + " presets de fabrica validos");
+        FillPattern roll;
+        for (auto& f : fac) if (f.name.startsWith ("Redoble 1/16 - 2")) roll = f;
+        FillOptions o;
+        o.crescendo = 1.0f;
+        o.humanize = 0.0f;
+        auto notes = renderFill (roll, o, 384, DrumMap::mpcPads, 576);
+        bool ticksOk = notes.size() == 10;
+        for (int i = 0; i < 8 && ticksOk; ++i) ticksOk = notes[(size_t) i].tick == 384 + i * 24 && notes[(size_t) i].note == 37;
+        check (ticksOk && notes[0].velocity < notes[5].velocity, "Fills: redoble 1/16 en su sitio, en la caja (A02) y con crescendo");
+        check (notes.back().tick == 576 && (notes.back().note == 45 || notes.back().note == 36), "Fills: plato y bombo al terminar");
+        auto native = renderFill (roll, o, 0, DrumMap::nativeDrumMachine);
+        check (native[0].note == 38 && roleForNote (38, DrumMap::nativeDrumMachine) == (int) DrumRole::snare, "Fills: mapa de caja de ritmos nativa");
+        auto cap = captureFill (notes, 384, 2, 4, DrumMap::mpcPads, "cap");
+        check (cap.hits.size() == 8, "Fills: capturar del patron recupera los golpes");
+        auto back = FillPattern::fromString (cap.toString());
+        check (back.hits.size() == 8 && back.stepsPerBeat == 4 && back.beats == 2, "Fills: guardar / cargar como texto");
+        auto gen = generateFill (2, 4, 4, 0.7f, 1234);
+        bool genOk = ! gen.hits.empty();
+        for (auto& h : gen.hits) genOk = genOk && h.step < gen.numSteps();
+        check (genOk && generateFill (2, 4, 4, 0.7f, 1234).hits.size() == gen.hits.size(), "Fills: generador aleatorio determinista por semilla");
+        fillRootOverride() = File::getSpecialLocation (File::tempDirectory).getChildFile ("fills_" + String (Random::getSystemRandom().nextInt()));
+        cap.name = "Mi fill de prueba";
+        const bool sv = saveUserFill (cap);
+        int found = 0;
+        for (auto& f : allFills()) if (f.name == "Mi fill de prueba" && ! f.factory) ++found;
+        deleteUserFill ("Mi fill de prueba");
+        int after = 0;
+        for (auto& f : allFills()) if (f.name == "Mi fill de prueba") ++after;
+        check (sv && found == 1 && after == 0, "Fills: presets propios guardar / listar / borrar");
+        fillRootOverride().deleteRecursively();
+        fillRootOverride() = File();
     }
 
     // ---- Canal Sampler (muestra propia por canal, como FL)

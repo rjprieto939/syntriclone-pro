@@ -1,5 +1,6 @@
 #include "ui/CreateView.h"
 #include "seq/SampleChannel.h"
+#include "ui/FillGenerator.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
 #include "seq/Synth.h"
@@ -1469,7 +1470,7 @@ CreateView::CreateView (SequencerEngine& e)
     };
 
     // ---- Arpegiador / escala / generador
-    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &fillsBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
         addAndMakeVisible (b);
     for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
         b->setClickingTogglesState (true);
@@ -1506,6 +1507,8 @@ CreateView::CreateView (SequencerEngine& e)
         edited();
     };
     melodyBtn.onClick = [this] { showMelodyGenerator(); };
+    fillsBtn.setTooltip ("Generador de fills y redobles: presets por estilo, crea los tuyos y guardalos");
+    fillsBtn.onClick = [this] { ToolWindow::show ("Fills y redobles", new FillGenerator (engine, *this), this); };
     chordGenBtn.onClick = [this] { showChordGenerator(); };
     chordFixBtn.setTooltip ("Corrige los acordes de la pista del piano roll (notas que empiezan juntas)");
     chordFixBtn.onClick = [this] {
@@ -2373,7 +2376,7 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);
