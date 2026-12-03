@@ -22,7 +22,6 @@ namespace
     const Colour stepOnA (0xffff8a3d), stepOnB (0xffffb15d), stepOffA (0xff3a4350), stepOffB (0xff4b5563);
 
     String bankLetter (int b) { return String::charToString ((juce_wchar) ('A' + jlimit (0, 3, b))); }
-    String padLabel (int pad) { return bankLetter (jlimit (0, 63, pad) / 16) + String (pad % 16 + 1).paddedLeft ('0', 2); }
 }
 
 // ============================================================================
@@ -193,6 +192,10 @@ void PadGrid::mouseUp (const MouseEvent&)
 std::vector<ChannelRack::Row> ChannelRack::rows() const
 {
     std::vector<Row> r;
+    // primero los instrumentos (Bajo 303, FM, Pluck, VSTi...), luego una fila para anadir y los 16 pads del banco
+    for (int c = 1; c < engine.getNumInstruments(); ++c)
+        r.push_back ({ c, 60, owner.channelName (c), false });
+    r.push_back ({ -2, 0, juce::CharPointer_UTF8 ("+  A\xc3\xb1" "adir instrumento al rack: Bajo 303, FM DX100, Pluck, sinte o VST3"), false });
     const int bank = engine.padBank.load();
     auto& sampler = engine.getDrumSampler();
     for (int i = 0; i < 16; ++i)
@@ -200,15 +203,14 @@ std::vector<ChannelRack::Row> ChannelRack::rows() const
         const int pad = bank * 16 + i;
         r.push_back ({ 0, PadSampler::baseNote + pad, padLabel (pad) + "  " + sampler.getPad (pad).name, true });
     }
-    for (int c = 1; c < engine.getNumInstruments(); ++c)
-    {
-        auto* inst = engine.getInstrument (c);
-        String name = inst->getTypeName();
-        if (auto* s = dynamic_cast<SubSynth*> (inst)) name = "Sinte: " + s->presetName;
-        else if (auto* ps = dynamic_cast<ParamInstrument*> (inst)) name = ps->getTypeName() + ": " + ps->presetName;
-        r.push_back ({ c, 60, String (c) + "  " + name, false });
-    }
     return r;
+}
+
+Rectangle<int> ChannelRack::btnRect (int y, int which) const
+{
+    static const int xs[] = { headerW - 150, headerW - 132, headerW - 113, headerW - 74 };
+    static const int ws[] = { 16, 16, 37, 20 };
+    return { xs[which], y + 3, ws[which], rowH - 8 };
 }
 
 // ============================================================================
@@ -396,6 +398,17 @@ void ChannelRack::paint (Graphics& g)
         const int y = 24 + (int) i * rowH - scroll;
         if (y + rowH < 22 || y > getHeight()) continue;
         const auto& row = rs[i];
+        if (row.channel == -2)
+        {
+            auto addR = Rectangle<int> (2, y, getWidth() - 10, rowH - 2);
+            g.setColour (Colour (0xff1f3a2a));
+            g.fillRect (addR);
+            g.setColour (theme::wave.withAlpha (0.7f));
+            g.drawRect (addR);
+            g.setFont (theme::uiFont (12.0f, true));
+            g.drawText (row.name, addR.reduced (10, 0), Justification::centredLeft);
+            continue;
+        }
         const bool sel = engine.selectedChannel.load() == row.channel && (! row.isPad || engine.sixteenLevelsPad.load() == row.note - PadSampler::baseNote);
         Rectangle<int> hdr (2, y, headerW - 6, rowH - 2);
         g.setColour (sel ? theme::panelLight : theme::panel);
@@ -405,7 +418,22 @@ void ChannelRack::paint (Graphics& g)
         g.fillRect (hdr.getX() + 3, hdr.getY() + 4, 4, hdr.getHeight() - 8);
         g.setColour (theme::text);
         g.setFont (theme::uiFont (12.0f));
-        g.drawText (row.name, hdr.reduced (12, 0).withTrimmedRight (row.isPad ? 0 : 44), Justification::centredLeft);
+        g.drawText (row.name, hdr.reduced (12, 0).withTrimmedRight (row.isPad ? 0 : 150), Justification::centredLeft, true);
+        if (! row.isPad)
+        {
+            // botones del canal: preset anterior / siguiente, editar sonido, cambiar instrumento
+            const char* labels[] = { "<", ">", "EDIT", "\xe2\x96\xbe" };
+            for (int b = 0; b < 4; ++b)
+            {
+                const auto br = btnRect (y, b);
+                g.setColour (b == 2 ? Colour (0xff2c5a3a) : theme::panelLight);
+                g.fillRect (br);
+                theme::drawBevel (g, br, false);
+                g.setColour (theme::text);
+                g.setFont (theme::uiFont (b == 2 ? 10.0f : 11.0f, true));
+                g.drawText (String (CharPointer_UTF8 (labels[b])), br, Justification::centred);
+            }
+        }
         if (! row.isPad && row.channel < SequencerEngine::maxChannels)
         {
             drawKnob (g, knobRect (y, 0), SequencerEngine::normFromVol (engine.channelVolume[(size_t) row.channel].load()), false, Colour (0xff7dff9a));
@@ -448,6 +476,7 @@ void ChannelRack::paint (Graphics& g)
 
 void ChannelRack::toggleStep (const Row& row, int step, int forceMode, int special)
 {
+    if (row.channel < 0) return;
     auto& sq = engine.currentSequence();
     engine.ensureTracks();
     auto& notes = sq.tracks[(size_t) row.channel].notes;
@@ -519,7 +548,28 @@ void ChannelRack::mouseDown (const MouseEvent& e)
     {
         const auto rs0 = rows();
         const int i0 = (e.y - 24 + scroll) / rowH;
-        if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && ! rs0[(size_t) i0].isPad && rs0[(size_t) i0].channel < SequencerEngine::maxChannels)
+        if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && rs0[(size_t) i0].channel == -2)
+        {
+            owner.showInstrumentPicker (-1);
+            return;
+        }
+        if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && ! rs0[(size_t) i0].isPad && rs0[(size_t) i0].channel >= 1)
+        {
+            const int y = 24 + i0 * rowH - scroll;
+            const int ch = rs0[(size_t) i0].channel;
+            for (int b = 0; b < 4; ++b)
+                if (btnRect (y, b).contains (e.getPosition()))
+                {
+                    owner.selectChannel (ch);
+                    if (b == 0) owner.stepPreset (ch, -1);
+                    else if (b == 1) owner.stepPreset (ch, 1);
+                    else if (b == 2) owner.openChannelEditor (ch);
+                    else owner.showInstrumentPicker (ch);
+                    repaint();
+                    return;
+                }
+        }
+        if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && ! rs0[(size_t) i0].isPad && rs0[(size_t) i0].channel >= 1 && rs0[(size_t) i0].channel < SequencerEngine::maxChannels)
         {
             const int y = 24 + i0 * rowH - scroll;
             for (int type = 0; type < 2; ++type)
@@ -553,10 +603,17 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         {
             engine.sixteenLevelsPad = row.note - PadSampler::baseNote;
             if (! e.mods.isPopupMenu())
+            {
                 engine.padInput (row.note - PadSampler::baseNote, 100), engine.padInput (row.note - PadSampler::baseNote, 0);
+                owner.openInPianoRoll (0);
+            }
         }
-        else if (e.mods.isPopupMenu() || e.getNumberOfClicks() > 1)
+        else if (e.mods.isPopupMenu())
             owner.showChannelMenu (row.channel);
+        else if (e.getNumberOfClicks() > 1)
+            owner.openChannelEditor (row.channel);   // doble clic: ventana del instrumento (como FL Studio)
+        else
+            owner.openInPianoRoll (row.channel);     // clic: el canal se abre en el piano roll
         repaint();
         return;
     }
@@ -781,6 +838,17 @@ void PianoRoll::paint (Graphics& g)
     g.fillRect (0, 0, keysW, 18);
     g.setColour (theme::text);
     g.drawText ("PIANO", 2, 2, keysW - 4, 14, Justification::centred);
+    {
+        // canal que se esta editando
+        const String nm = "Editando: " + owner.channelName (engine.selectedChannel.load()) + "   (clic en un canal del rack para abrirlo aqui)";
+        g.setFont (theme::uiFont (11.0f, true));
+        const int w = jmin (getWidth() / 2, GlyphArrangement::getStringWidthInt (g.getCurrentFont(), nm) + 16);
+        auto r = Rectangle<int> (getWidth() - w - 4, 1, w, 16);
+        g.setColour (Colour (0xff1e5a34));
+        g.fillRect (r);
+        g.setColour (Colours::white);
+        g.drawText (nm, r.reduced (6, 0), Justification::centredLeft, true);
+    }
 
     // notas
     if (auto* t = const_cast<PianoRoll*> (this)->track())
@@ -1029,217 +1097,6 @@ void PianoRoll::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 }
 
 // ============================================================================
-// Playlist
-// ============================================================================
-PlaylistClip* PlaylistView::clipAt (Point<int> p, bool& edge)
-{
-    auto& clips = engine.editSong().clips;
-    for (auto it = clips.rbegin(); it != clips.rend(); ++it)
-    {
-        Rectangle<int> r (headerW + (it->startBar - scrollBar) * barW, rulerH + (it->track - scrollTrack) * trackH, it->lengthBars * barW, trackH);
-        if (r.contains (p))
-        {
-            edge = p.x > r.getRight() - 7;
-            return &*it;
-        }
-    }
-    return nullptr;
-}
-
-void PlaylistView::paint (Graphics& g)
-{
-    g.fillAll (Colour (0xff1e242b));
-    const auto& song = engine.getSong();
-    const auto& seqs = engine.getSequences();
-    // regla de compases
-    g.setColour (theme::panel);
-    g.fillRect (0, 0, getWidth(), rulerH);
-    g.setFont (theme::monoFont (10.0f));
-    for (int b = scrollBar; headerW + (b - scrollBar) * barW < getWidth(); ++b)
-    {
-        const int x = headerW + (b - scrollBar) * barW;
-        g.setColour (b % 4 == 0 ? theme::text : theme::textDim);
-        g.drawText (String (b + 1), x + 2, 2, 30, 16, Justification::centredLeft);
-        g.setColour (b % 4 == 0 ? Colour (0xff3a4552) : Colour (0xff2a323b));
-        g.drawVerticalLine (x, (float) rulerH, (float) getHeight());
-    }
-    // pistas
-    for (int t = scrollTrack; rulerH + (t - scrollTrack) * trackH < getHeight() && t < song.numTracks; ++t)
-    {
-        const int y = rulerH + (t - scrollTrack) * trackH;
-        Rectangle<int> hdr (0, y, headerW - 2, trackH - 1);
-        const bool muted = isPositiveAndBelow (t, (int) song.trackMute.size()) && song.trackMute[(size_t) t];
-        g.setColour (theme::panel);
-        g.fillRect (hdr);
-        theme::drawBevel (g, hdr, false);
-        g.setColour (muted ? theme::textDim : theme::text);
-        g.setFont (theme::uiFont (11.0f));
-        g.drawText ("Pista " + String (t + 1), hdr.reduced (6, 0), Justification::centredLeft);
-        auto mb = Rectangle<int> (hdr.getRight() - 22, hdr.getY() + 4, 18, hdr.getHeight() - 8);
-        g.setColour (muted ? theme::meterYellow : theme::panelLight);
-        g.fillRect (mb);
-        g.setColour (Colours::black);
-        g.drawText ("M", mb, Justification::centred);
-        g.setColour (Colour (0xff2a323b));
-        g.drawHorizontalLine (y + trackH - 1, (float) headerW, (float) getWidth());
-    }
-    // bloques de patrones
-    for (auto& c : song.clips)
-    {
-        Rectangle<int> r (headerW + (c.startBar - scrollBar) * barW, rulerH + (c.track - scrollTrack) * trackH, c.lengthBars * barW, trackH);
-        if (r.getRight() < headerW || r.getY() < rulerH - trackH) continue;
-        const bool muted = isPositiveAndBelow (c.track, (int) song.trackMute.size()) && song.trackMute[(size_t) c.track];
-        auto col = colourFor (c.sequence).withAlpha (muted ? 0.3f : 1.0f);
-        g.setColour (col.darker (0.5f));
-        g.fillRect (r.reduced (1));
-        g.setColour (col);
-        g.fillRect (r.reduced (1).removeFromTop (12));
-        // miniatura de notas
-        if (isPositiveAndBelow (c.sequence, (int) seqs.size()))
-        {
-            const auto& sq = seqs[(size_t) c.sequence];
-            const double tpp = (double) barW / (4 * PPQ);
-            const int64 plen = std::max<int64> (1, sq.lengthTicks());
-            g.setColour (col.brighter (0.4f));
-            for (int64 rep = 0; rep < (int64) c.lengthBars * 4 * PPQ; rep += plen)
-                for (auto& t : sq.tracks)
-                    for (auto& n : t.notes)
-                    {
-                        const int64 tt = rep + n.tick;
-                        if (tt >= (int64) c.lengthBars * 4 * PPQ) continue;
-                        const int x = r.getX() + (int) (tt * tpp);
-                        const int y = r.getY() + 13 + (127 - n.note) * (trackH - 15) / 127;
-                        g.fillRect (x, y, jmax (1, (int) (n.length * tpp)), 2);
-                    }
-            g.setColour (Colours::black);
-            g.setFont (theme::uiFont (10.0f, true));
-            g.drawText (String (c.sequence + 1).paddedLeft ('0', 2) + " " + sq.name, r.reduced (3, 0).removeFromTop (12), Justification::centredLeft);
-        }
-    }
-    // cabezal (modo cancion)
-    if (engine.isPlaying() && engine.songMode.load() && engine.getCurrentTick() >= 0)
-    {
-        const int64 len = std::max<int64> (1, engine.getPlayLength());
-        const double bars = (double) (engine.getCurrentTick() % len) / (4 * PPQ);
-        const int x = headerW + (int) ((bars - scrollBar) * barW);
-        g.setColour (theme::playhead);
-        g.drawVerticalLine (x, 0.0f, (float) getHeight());
-    }
-    if (song.clips.empty())
-    {
-        g.setColour (theme::textDim);
-        g.setFont (theme::uiFont (13.0f));
-        g.drawText ("Clic: pinta la secuencia seleccionada - arrastrar: mover - borde: alargar (repite) - clic derecho: borrar - doble clic: editar patron",
-                    getLocalBounds().withTrimmedLeft (headerW).withTrimmedTop (rulerH), Justification::centred);
-    }
-}
-
-void PlaylistView::mouseDown (const MouseEvent& e)
-{
-    dragId = -1;
-    auto& song = engine.editSong();
-    if (e.x < headerW && e.y >= rulerH)
-    {
-        const int t = trackAt (e.y);
-        if (isPositiveAndBelow (t, (int) song.trackMute.size()))
-        {
-            song.trackMute[(size_t) t] = ! song.trackMute[(size_t) t];
-            owner.edited();
-        }
-        return;
-    }
-    if (e.y < rulerH) return;
-    bool edge = false;
-    auto* c = clipAt (e.getPosition(), edge);
-    if (e.mods.isPopupMenu())
-    {
-        if (c != nullptr)
-        {
-            const int id = c->id;
-            song.clips.erase (std::remove_if (song.clips.begin(), song.clips.end(), [id] (auto& x) { return x.id == id; }), song.clips.end());
-            owner.edited();
-        }
-        return;
-    }
-    if (c == nullptr || e.mods.isShiftDown())
-    {
-        PlaylistClip nc;
-        if (c != nullptr) nc = *c; // Mayus + arrastrar = copiar
-        else
-        {
-            nc.sequence = engine.getCurrentSequence();
-            nc.track = jlimit (0, song.numTracks - 1, trackAt (e.y));
-            nc.startBar = barAt (e.x);
-            nc.lengthBars = engine.getSequences()[(size_t) nc.sequence].bars;
-        }
-        nc.id = engine.nextClipId();
-        song.clips.push_back (nc);
-        c = &song.clips.back();
-        edge = false;
-        owner.edited();
-    }
-    dragId = c->id;
-    dragBar0 = c->startBar;
-    dragTrack0 = c->track;
-    dragLen0 = c->lengthBars;
-    dragX0 = e.x;
-    dragY0 = e.y;
-    resizing = edge;
-}
-
-void PlaylistView::mouseDrag (const MouseEvent& e)
-{
-    if (dragId < 0) return;
-    auto& clips = engine.editSong().clips;
-    auto it = std::find_if (clips.begin(), clips.end(), [this] (auto& x) { return x.id == dragId; });
-    if (it == clips.end()) return;
-    const int db = (int) std::round ((e.x - dragX0) / (double) barW);
-    if (resizing)
-        it->lengthBars = jmax (1, dragLen0 + db);
-    else
-    {
-        it->startBar = jmax (0, dragBar0 + db);
-        it->track = jlimit (0, engine.getSong().numTracks - 1, dragTrack0 + (int) std::round ((e.y - dragY0) / (double) trackH));
-    }
-    repaint();
-}
-
-void PlaylistView::mouseUp (const MouseEvent&)
-{
-    if (dragId >= 0)
-        owner.edited();
-    dragId = -1;
-}
-
-void PlaylistView::mouseDoubleClick (const MouseEvent& e)
-{
-    bool edge = false;
-    if (auto* c = clipAt (e.getPosition(), edge))
-    {
-        engine.setCurrentSequence (c->sequence);
-        owner.refreshAll();
-    }
-}
-
-void PlaylistView::mouseMove (const MouseEvent& e)
-{
-    bool edge = false;
-    auto* c = e.x > headerW && e.y > rulerH ? clipAt (e.getPosition(), edge) : nullptr;
-    setMouseCursor (c == nullptr ? MouseCursor::NormalCursor : edge ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor);
-}
-
-void PlaylistView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
-{
-    if (e.mods.isCtrlDown())
-        barW = jlimit (12, 240, barW + (w.deltaY > 0 ? 8 : -8));
-    else if (e.mods.isShiftDown())
-        scrollBar = jmax (0, scrollBar - (w.deltaY > 0 ? 2 : -2));
-    else
-        scrollTrack = jlimit (0, jmax (0, engine.getSong().numTracks - 4), scrollTrack - (w.deltaY > 0 ? 1 : -1));
-    repaint();
-}
-
-// ============================================================================
 // Vista Crear
 // ============================================================================
 CreateView::CreateView (SequencerEngine& e)
@@ -1325,12 +1182,7 @@ CreateView::CreateView (SequencerEngine& e)
     addAndMakeVisible (songBtn);
     songBtn.setClickingTogglesState (true);
     songBtn.setTooltip ("PAT = reproduce la secuencia actual en bucle; SONG = reproduce la Playlist");
-    songBtn.onClick = [this] {
-        engine.songMode = songBtn.getToggleState();
-        songBtn.setButtonText (engine.songMode.load() ? "SONG" : "PAT");
-        if (engine.songMode.load()) playlistTab.triggerClick();
-        edited();
-    };
+    songBtn.onClick = [this] { setSongMode (songBtn.getToggleState()); };
     songBtn.setButtonText ("PAT");
     for (Component* c : { (Component*) &lcd, (Component*) &pads, (Component*) &rack, (Component*) &roll, (Component*) &rackScroll })
         addAndMakeVisible (c);
@@ -1531,41 +1383,7 @@ CreateView::CreateView (SequencerEngine& e)
     }
     bankBtns[0].setToggleState (true, dontSendNotification);
 
-    addChannelBtn.onClick = [this] {
-        PopupMenu m, synth;
-        for (auto& p : synthPresets())
-            synth.addItem (p.name, [this, p] {
-                auto s = std::make_unique<SubSynth>();
-                s->setParams (p.p);
-                s->presetName = p.name;
-                const int c = engine.addInstrument (std::move (s));
-                engine.commit();
-                selectChannel (c);
-                refreshAll();
-                revealChannel (c);
-            });
-        m.addSubMenu ("Sintetizador sustractivo", synth);
-        for (auto& id : nativeSynthIds())
-        {
-            PopupMenu sub;
-            auto proto = createNativeSynth (id);
-            for (auto& pr : proto->getPresets())
-                sub.addItem (pr.name, [this, id, name = pr.name] {
-                    auto inst = createNativeSynth (id);
-                    inst->applyPreset (name);
-                    const int c = engine.addInstrument (std::move (inst));
-                    engine.commit();
-                    selectChannel (c);
-                    refreshAll();
-                    revealChannel (c);
-                    lcd.flash ("CANAL " + String (c) + ": " + name.toUpperCase());
-                });
-            m.addSubMenu (nativeSynthName (id), sub);
-        }
-        m.addSeparator();
-        m.addItem ("Instrumento VST3 (VSTi)...", [this] { if (onAddVsti) onAddVsti(); });
-        m.showMenuAsync ({});
-    };
+    addChannelBtn.onClick = [this] { showInstrumentPicker (-1); };
     addAndMakeVisible (projectBtn);
     projectBtn.onClick = [this] {
         PopupMenu m;
@@ -1685,6 +1503,9 @@ void CreateView::refreshAll()
         barsBox.setText (String (engine.getSequences()[(size_t) engine.getCurrentSequence()].bars) + " compases", dontSendNotification);
     tempo.setValue (engine.getTempo(), dontSendNotification);
     loopBtn.setToggleState (engine.getSequences()[(size_t) engine.getCurrentSequence()].loop, dontSendNotification);
+    songBtn.setToggleState (engine.songMode.load(), dontSendNotification);
+    songBtn.setButtonText (engine.songMode.load() ? "SONG" : "PAT");
+    playlist.syncSongButton();
     patternStrip.repaint();
     resized();
     repaint();
@@ -1785,6 +1606,10 @@ void CreateView::showChannelMenu (int channel)
 {
     auto* inst = engine.getInstrument (channel);
     PopupMenu m;
+    m.addSectionHeader (channelName (channel));
+    m.addItem ("Abrir en el piano roll", [this, channel] { openInPianoRoll (channel); });
+    m.addItem ("Editar sonido / parametros...", [this, channel] { openChannelEditor (channel); });
+    m.addItem ("Cambiar instrumento...", [this, channel] { showInstrumentPicker (channel); });
     if (auto* s = dynamic_cast<SubSynth*> (inst))
     {
         PopupMenu pr;
@@ -1997,16 +1822,18 @@ void CreateView::recordAutomation (int channel, const String& param, float v)
 {
     if (! engine.isRecording() || ! engine.isPlaying())
         return;
-    auto& sq = engine.currentSequence();
-    const int64 len = jmax ((int64) 1, sq.lengthTicks());
+    // En modo cancion se graba en la automatizacion de la cancion (Playlist); si no, en la del patron
+    const bool songRec = engine.songMode.load();
+    auto& lanes = songRec ? engine.editSong().automation : engine.currentSequence().automation;
+    const int64 len = jmax ((int64) 1, songRec ? engine.getPlayLength() : engine.currentSequence().lengthTicks());
     const int64 tick = jmax ((int64) 0, engine.getCurrentTick()) % len;
     SeqAutomation* lane = nullptr;
-    for (auto& a : sq.automation)
+    for (auto& a : lanes)
         if (a.channel == channel && a.param == param) lane = &a;
     if (lane == nullptr)
     {
-        sq.automation.push_back ({ channel, param, {} });
-        lane = &sq.automation.back();
+        lanes.push_back ({ channel, param, {} });
+        lane = &lanes.back();
     }
     auto& pts = lane->points;
     // sobrescribe lo grabado desde el ultimo punto de este gesto
@@ -2232,6 +2059,7 @@ void CreateView::timerCallback()
         autoDirty = false;
         engine.commit();
         roll.repaint();
+        playlist.repaint();
     }
     if (! rec) autoLastTick.clear();
     if (wasRecording && ! rec && ! lastState.seqs.empty())
@@ -2424,5 +2252,131 @@ void CreateView::selectCurrentMap()
         if (ps[i].name == cur) { mapBox.setSelectedId ((int) i + 1, dontSendNotification); return; }
     customMap = engine.getControllerMap();
     mapBox.setSelectedId (100, dontSendNotification);
+}
+
+// ============================================================================
+// Modo cancion y canales del rack
+// ============================================================================
+void CreateView::setSongMode (bool song)
+{
+    engine.songMode = song;
+    songBtn.setToggleState (song, dontSendNotification);
+    songBtn.setButtonText (song ? "SONG" : "PAT");
+    if (song && ! playlist.isVisible()) playlistTab.triggerClick();
+    playlist.syncSongButton();
+    engine.commit();
+    lcd.repaint();
+    playlist.repaint();
+}
+
+String CreateView::channelName (int channel) const
+{
+    if (channel == 0) return "Bateria (pads)";
+    auto* inst = engine.getInstrument (channel);
+    if (inst == nullptr) return "Canal " + String (channel);
+    String name = inst->getTypeName();
+    if (auto* sub = dynamic_cast<SubSynth*> (inst)) name = "Sinte: " + sub->presetName;
+    else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
+    {
+        const auto id = ps->getTypeId();
+        name = (id == "bass303" ? String ("303") : id == "fm4" ? String ("DX") : id == "pluck" ? String ("Pluck") : id) + ": " + ps->presetName;
+    }
+    else if (name.startsWith ("VSTi: ")) name = name.substring (6) + " (VST3)";
+    return String (channel) + " " + name;
+}
+
+void CreateView::openChannelEditor (int channel)
+{
+    auto* inst = engine.getInstrument (channel);
+    if (dynamic_cast<ParamInstrument*> (inst) != nullptr) showSynthEditor (channel);
+    else if (auto* pi = dynamic_cast<PluginInstrument*> (inst)) pi->showEditor();
+    else showChannelMenu (channel);
+}
+
+void CreateView::stepPreset (int channel, int delta)
+{
+    auto* inst = engine.getInstrument (channel);
+    if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
+    {
+        const auto pr = ps->getPresets();
+        if (pr.empty()) return;
+        int cur = 0;
+        for (int i = 0; i < (int) pr.size(); ++i)
+            if (pr[(size_t) i].name == ps->presetName) cur = i;
+        const int n = (cur + delta + (int) pr.size()) % (int) pr.size();
+        ps->applyPreset (pr[(size_t) n].name);
+        lcd.flash ("CANAL " + String (channel) + ": " + pr[(size_t) n].name.toUpperCase());
+    }
+    else if (auto* sub = dynamic_cast<SubSynth*> (inst))
+    {
+        const auto& pr = synthPresets();
+        if (pr.empty()) return;
+        int cur = 0;
+        for (int i = 0; i < (int) pr.size(); ++i)
+            if (pr[(size_t) i].name == sub->presetName) cur = i;
+        const int n = (cur + delta + (int) pr.size()) % (int) pr.size();
+        sub->setParams (pr[(size_t) n].p);
+        sub->presetName = pr[(size_t) n].name;
+        lcd.flash ("CANAL " + String (channel) + ": " + pr[(size_t) n].name.toUpperCase());
+    }
+    rack.repaint();
+    playlist.repaint();
+}
+
+void CreateView::showInstrumentPicker (int channel)
+{
+    // channel < 1: canal nuevo; si no, se cambia el instrumento de ese canal (conserva sus notas)
+    auto place = [this, channel] (std::unique_ptr<Instrument> inst, const String& label) {
+        int c = channel;
+        if (c >= 1) engine.replaceInstrument (c, std::move (inst));
+        else { c = engine.addInstrument (std::move (inst)); engine.ensureTracks(); engine.commit(); }
+        selectChannel (c);
+        refreshAll();
+        revealChannel (c);
+        lcd.flash ("CANAL " + String (c) + ": " + label.toUpperCase());
+    };
+    PopupMenu m;
+    m.addSectionHeader (channel >= 1 ? "Cambiar el instrumento del canal " + String (channel) : "Nuevo canal");
+    m.addSectionHeader ("Instrumentos nativos de SyntriClone");
+    for (auto& id : nativeSynthIds())
+    {
+        PopupMenu sub;
+        auto proto = createNativeSynth (id);
+        for (auto& pr : proto->getPresets())
+            sub.addItem (pr.name, [place, id, name = pr.name] {
+                auto inst = createNativeSynth (id);
+                inst->applyPreset (name);
+                place (std::move (inst), name);
+            });
+        m.addSubMenu (nativeSynthName (id), sub);
+    }
+    {
+        PopupMenu synth;
+        for (auto& p : synthPresets())
+            synth.addItem (p.name, [place, p] {
+                auto s = std::make_unique<SubSynth>();
+                s->setParams (p.p);
+                s->presetName = p.name;
+                place (std::move (s), p.name);
+            });
+        m.addSubMenu ("Sintetizador sustractivo", synth);
+    }
+    m.addSeparator();
+    m.addSectionHeader ("Plugins");
+    m.addItem ("Instrumento VST3 (VSTi)...", [this, channel] {
+        if (channel >= 1) { if (onReplaceWithVsti) onReplaceWithVsti (channel); }
+        else if (onAddVsti) onAddVsti();
+    });
+    m.showMenuAsync ({});
+}
+
+void CreateView::openInPianoRoll (int channel)
+{
+    selectChannel (channel);
+    if (! roll.isVisible()) rollTab.triggerClick();
+    rollTab.setToggleState (true, dontSendNotification);
+    playlistTab.setToggleState (false, dontSendNotification);
+    roll.focusNotes();
+    roll.repaint();
 }
 }

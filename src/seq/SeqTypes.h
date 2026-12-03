@@ -133,30 +133,39 @@ namespace syntri::seq
         juce::int64 lengthTicks() const { return (juce::int64) bars * beatsPerBar * PPQ; }
     };
 
-    /** Bloque de patron en la Playlist (modo cancion). */
+    /** Bloque de patron en la Playlist (modo cancion). Posiciones en ticks (compas de 4/4 = 384). */
     struct PlaylistClip
     {
         int sequence = 0;
         int track = 0;
-        int startBar = 0;
-        int lengthBars = 2;
+        int start = 0;          // inicio en la cancion (ticks)
+        int length = 2 * ticksPerBar4_4; // duracion (ticks); el patron se repite dentro del bloque
+        int offset = 0;         // desde que tick del patron empieza (recorte por la izquierda)
+        int channel = -1;       // -1 = todos los canales del patron; >= 0 = solo ese canal (arreglo por canales)
+        int note = -1;          // -1 = todas las notas; >= 0 = solo esa nota (un pad de la bateria)
         int id = 0;
-        int endBar() const { return startBar + lengthBars; }
+        int end() const { return start + length; }
     };
 
-    /** Cancion: pistas de la Playlist con bloques de patrones (estilo FL Studio). */
+    /** Cancion: pistas de la Playlist con bloques de patrones y automatizacion propia (estilo FL Studio). */
     struct Song
     {
         std::vector<PlaylistClip> clips;
+        /** Automatizacion de la cancion (ticks absolutos): manda sobre la de los patrones. */
+        std::vector<SeqAutomation> automation;
         int numTracks = 16;
         std::vector<bool> trackMute = std::vector<bool> (64, false);
+        std::vector<juce::String> trackNames = std::vector<juce::String> (64);
         bool loop = false;
-        int lengthBars() const
+        int lengthTicks() const
         {
             int e = 0;
-            for (auto& c : clips) e = juce::jmax (e, c.endBar());
+            for (auto& c : clips) e = juce::jmax (e, c.end());
+            for (auto& a : automation)
+                if (! a.points.empty()) e = juce::jmax (e, (int) a.points.back().first);
             return e;
         }
+        int lengthBars() const { return (lengthTicks() + ticksPerBar4_4 - 1) / ticksPerBar4_4; }
     };
 
     /** Formato BAR:BEAT:TICK de la pantalla de la MPC (001:01:00). */

@@ -138,14 +138,29 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     }
     auto* song = root.createNewChildElement ("SONG");
     song->setAttribute ("loop", eng.getSong().loop);
+    song->setAttribute ("tracks", eng.getSong().numTracks);
     for (auto& c : eng.getSong().clips)
     {
         auto* x = song->createNewChildElement ("CLIP");
-        x->setAttribute ("seq", c.sequence); x->setAttribute ("track", c.track); x->setAttribute ("start", c.startBar); x->setAttribute ("len", c.lengthBars);
+        x->setAttribute ("seq", c.sequence); x->setAttribute ("track", c.track);
+        x->setAttribute ("startT", c.start); x->setAttribute ("lenT", c.length); x->setAttribute ("offT", c.offset);
+        x->setAttribute ("channel", c.channel); x->setAttribute ("note", c.note);
+    }
+    for (auto& a : eng.getSong().automation)
+    {
+        auto* ax = song->createNewChildElement ("AUTO");
+        ax->setAttribute ("channel", a.channel);
+        ax->setAttribute ("param", a.param);
+        String pts;
+        for (auto& [t, val] : a.points) pts << t << "," << String (val, 5) << ";";
+        ax->setAttribute ("points", pts);
     }
     String mutes;
     for (bool m : eng.getSong().trackMute) mutes << (m ? "1" : "0");
     song->setAttribute ("mutes", mutes);
+    StringArray names;
+    for (auto& n : eng.getSong().trackNames) names.add (n.replace ("|", "/"));
+    song->setAttribute ("names", names.joinIntoString ("|"));
 
     if (! root.writeTo (f))
     {
@@ -305,14 +320,50 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
     if (v.empty()) v.push_back (Sequence());
 
     auto& song = eng.editSong();
-    song.clips.clear();
+    song = Song();
     if (auto* sx = root->getChildByName ("SONG"))
     {
         song.loop = sx->getBoolAttribute ("loop");
-        for (auto* x : sx->getChildIterator())
-            song.clips.push_back ({ x->getIntAttribute ("seq"), x->getIntAttribute ("track"), x->getIntAttribute ("start"), x->getIntAttribute ("len", 1), eng.nextClipId() });
+        song.numTracks = jlimit (1, 64, sx->getIntAttribute ("tracks", 16));
+        for (auto* x : sx->getChildWithTagNameIterator ("CLIP"))
+        {
+            PlaylistClip c;
+            c.sequence = x->getIntAttribute ("seq");
+            c.track = x->getIntAttribute ("track");
+            if (x->hasAttribute ("startT"))
+            {
+                c.start = x->getIntAttribute ("startT");
+                c.length = jmax (1, x->getIntAttribute ("lenT", ticksPerBar4_4));
+                c.offset = x->getIntAttribute ("offT");
+            }
+            else // proyectos antiguos: en compases
+            {
+                c.start = x->getIntAttribute ("start") * ticksPerBar4_4;
+                c.length = jmax (1, x->getIntAttribute ("len", 1)) * ticksPerBar4_4;
+            }
+            c.channel = x->getIntAttribute ("channel", -1);
+            c.note = x->getIntAttribute ("note", -1);
+            c.id = eng.nextClipId();
+            song.clips.push_back (c);
+        }
+        for (auto* ax : sx->getChildWithTagNameIterator ("AUTO"))
+        {
+            SeqAutomation a;
+            a.channel = ax->getIntAttribute ("channel", 1);
+            a.param = ax->getStringAttribute ("param");
+            StringArray items;
+            items.addTokens (ax->getStringAttribute ("points"), ";", {});
+            for (auto& it : items)
+                if (it.contains (","))
+                    a.points.push_back ({ it.upToFirstOccurrenceOf (",", false, false).getLargeIntValue(),
+                                          (float) it.fromFirstOccurrenceOf (",", false, false).getDoubleValue() });
+            song.automation.push_back (a);
+        }
         const auto m = sx->getStringAttribute ("mutes");
         for (int i = 0; i < m.length() && i < (int) song.trackMute.size(); ++i) song.trackMute[(size_t) i] = m[i] == '1';
+        StringArray names;
+        names.addTokens (sx->getStringAttribute ("names"), "|", {});
+        for (int i = 0; i < names.size() && i < (int) song.trackNames.size(); ++i) song.trackNames[(size_t) i] = names[i];
     }
     eng.songMode = root->getBoolAttribute ("songMode");
     eng.setCurrentSequence (jlimit (0, (int) v.size() - 1, root->getIntAttribute ("current")));

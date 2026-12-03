@@ -1,10 +1,18 @@
 #pragma once
 #include "seq/Sequencer.h"
 #include "ui/Theme.h"
+#include "ui/PlaylistView.h"
 
 namespace syntri
 {
     class CreateView;
+
+    /** Etiqueta de pad estilo MPC (A01..D16). */
+    inline juce::String padLabel (int pad)
+    {
+        pad = juce::jlimit (0, 63, pad);
+        return juce::String::charToString ((juce::juce_wchar) ('A' + pad / 16)) + juce::String (pad % 16 + 1).paddedLeft ('0', 2);
+    }
 
     /** Pantalla LCD estilo MPC: SEQ, BPM, BAR:BEAT:TICK, TIMING CORRECT, SWING, NOTE REPEAT, motor y MIDI. */
     class MpcLcd : public juce::Component
@@ -71,7 +79,8 @@ namespace syntri
         int lastStep = -1, lastRow = -1;
         struct Row { int channel; int note; juce::String name; bool isPad; };
         std::vector<Row> rows() const;
-        static constexpr int rowH = 24, headerW = 190;
+        static constexpr int rowH = 24, headerW = 290;
+        juce::Rectangle<int> btnRect (int rowY, int which) const; // 0 preset <, 1 preset >, 2 EDIT, 3 cambiar instrumento
         void toggleStep (const Row&, int step, int forceMode, int special = 0); // special: 1 acento, 2 slide
         int stepAt (int x) const;
         int numSteps() const;
@@ -135,32 +144,6 @@ namespace syntri
         seq::Note* noteAt (juce::Point<int>, bool& onEdge);
     };
 
-    /** Playlist (modo cancion, estilo FL Studio): bloques de patrones en pistas. */
-    class PlaylistView : public juce::Component
-    {
-    public:
-        PlaylistView (seq::SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
-        void paint (juce::Graphics&) override;
-        void mouseDown (const juce::MouseEvent&) override;
-        void mouseDrag (const juce::MouseEvent&) override;
-        void mouseUp (const juce::MouseEvent&) override;
-        void mouseDoubleClick (const juce::MouseEvent&) override;
-        void mouseMove (const juce::MouseEvent&) override;
-        void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
-
-    private:
-        seq::SequencerEngine& engine;
-        CreateView& owner;
-        int barW = 48, trackH = 26, scrollBar = 0, scrollTrack = 0;
-        static constexpr int headerW = 110, rulerH = 20;
-        int dragId = -1, dragBar0 = 0, dragTrack0 = 0, dragLen0 = 0, dragX0 = 0, dragY0 = 0;
-        bool resizing = false;
-        int barAt (int x) const { return juce::jmax (0, (x - headerW) / barW + scrollBar); }
-        int trackAt (int y) const { return (y - rulerH) / trackH + scrollTrack; }
-        seq::PlaylistClip* clipAt (juce::Point<int>, bool& edge);
-        static juce::Colour colourFor (int seq) { return juce::Colour::fromHSV ((float) ((seq * 0.13) - std::floor (seq * 0.13)), 0.55f, 0.85f, 1.0f); }
-    };
-
     /** Vista Crear: consola MPC + Channel Rack + pads + piano roll. */
     class CreateView : public juce::Component, private juce::Timer, private juce::ChangeListener, private juce::ScrollBar::Listener
     {
@@ -198,6 +181,19 @@ namespace syntri
         void selectChannel (int c);
         void showChannelMenu (int channel);
         void refreshAll();
+        /** Nombre corto del canal del rack (instrumento y preset). */
+        juce::String channelName (int channel) const;
+        /** PAT / SONG: el PLAY reproduce el patron o la cancion (Playlist). */
+        void setSongMode (bool song);
+        /** Renderiza cada canal (y cada pad si splitPads) al multipista. */
+        std::function<void (bool splitPads)> onExportChannelsToMultitrack;
+        /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */
+        std::function<void (int channel)> onReplaceWithVsti;
+        void showInstrumentPicker (int channel);   // channel = -1: canal nuevo
+        void openChannelEditor (int channel);
+        /** Abre el canal en el piano roll para editar sus notas. */
+        void openInPianoRoll (int channel);
+        void stepPreset (int channel, int delta);
 
     private:
         seq::SequencerEngine& engine;

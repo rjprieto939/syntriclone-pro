@@ -91,7 +91,8 @@ namespace syntri
         bool createMode = false;
         std::unique_ptr<CreateView> createView;
         juce::AudioBuffer<float> renderSequence (int loops);
-        void addVstiChannel();
+        void addVstiChannel (int replaceChannel = -1);
+        void exportChannelsToMultitrack (bool splitPads);
         void updateTitle();
         void updateStatus();
         void onTick();

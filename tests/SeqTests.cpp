@@ -7,6 +7,7 @@
 #include "seq/Chop.h"
 #include "seq/BeatProject.h"
 #include "seq/Synth.h"
+#include "seq/SongTools.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -32,6 +33,13 @@ namespace
         void allNotesOff() override {}
         void render (AudioBuffer<float>&, int, int n) override { elapsed += n; }
     };
+}
+
+static PlaylistClip mkClip (int sequence, int track, int startBar, int lenBars, int id)
+{
+    PlaylistClip c;
+    c.sequence = sequence; c.track = track; c.start = startBar * ticksPerBar4_4; c.length = lenBars * ticksPerBar4_4; c.id = id;
+    return c;
 }
 
 int main()
@@ -282,7 +290,7 @@ int main()
         eng.ensureTracks();
         Note a; a.tick = 0; a.note = 60; a.id = eng.nextNoteId(); v[0].tracks[(size_t) ch].notes.push_back (a);
         Note b; b.tick = 48; b.note = 62; b.id = eng.nextNoteId(); v[1].tracks[(size_t) ch].notes.push_back (b);
-        eng.editSong().clips = { { 0, 0, 0, 2, 1 }, { 1, 1, 2, 1, 2 } };
+        eng.editSong().clips = { mkClip (0, 0, 0, 2, 1), mkClip (1, 1, 2, 1, 2) };
         eng.songMode = true;
         eng.setTempo (120.0);
         eng.commit();
@@ -298,6 +306,75 @@ int main()
             ok = pr->onsets[k].second == notes[k] && pr->onsets[k].first == (int64) std::floor (ticks[k] * spt + 0.5);
         check (ok, "Cancion: patron 1 repetido en su bloque y patron 2 encadenado, exactos a la muestra (" + String ((int) pr->onsets.size()) + " notas)");
         eng.stop();
+    }
+
+    // ---- Playlist avanzada (Hito 20): bloques por canal, posicion fina, automatizacion de cancion, dividir, cuantizar
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false;
+        auto pa = std::make_unique<Probe>(); auto* pra = pa.get();
+        auto pb = std::make_unique<Probe>(); auto* prb = pb.get();
+        const int ca = eng.addInstrument (std::move (pa)), cb = eng.addInstrument (std::move (pb));
+        auto& v = eng.edit();
+        v[0].bars = 1;
+        eng.ensureTracks();
+        Note n1; n1.tick = 0; n1.note = 60; n1.id = eng.nextNoteId(); v[0].tracks[(size_t) ca].notes.push_back (n1);
+        Note n2; n2.tick = 0; n2.note = 48; n2.id = eng.nextNoteId(); v[0].tracks[(size_t) cb].notes.push_back (n2);
+        // canal A en el compas 1; canal B solo, empezando en la negra 2 (posicion fina)
+        auto c1 = mkClip (0, 0, 0, 1, 1); c1.channel = ca;
+        auto c2 = mkClip (0, 1, 0, 1, 2); c2.channel = cb; c2.start = PPQ;
+        eng.editSong().clips = { c1, c2 };
+        // automatizacion de la cancion: volumen del canal B a 0 en todo el tema
+        SeqAutomation au; au.channel = cb; au.param = "vol"; au.points = { { 0, 0.0f } };
+        eng.editSong().automation = { au };
+        eng.songMode = true;
+        eng.setTempo (120.0);
+        eng.commit();
+        check (eng.getPlayLength() == 2 * 384, "Cancion: el bloque que empieza en la negra 2 alarga el tema a 2 compases");
+        eng.start (0, false);
+        AudioBuffer<float> buf (2, 512);
+        const double spt = sr * 60.0 / (120.0 * 96.0);
+        while (pra->elapsed < (int64) (spt * 2 * 384)) eng.renderBlock (buf, 256, 0);
+        eng.stop();
+        check (pra->onsets.size() == 1 && pra->onsets[0].second == 60, "Bloque por canal: el canal A solo suena en su bloque (" + String ((int) pra->onsets.size()) + ")");
+        check (prb->onsets.size() == 1 && prb->onsets[0].second == 48 && std::abs ((double) prb->onsets[0].first - std::floor (PPQ * spt + 0.5)) <= 1.0,
+               "Bloque por canal en posicion fina (negra 2), exacto a la muestra");
+        check (eng.channelVolume[(size_t) cb].load() < 0.01f, "Automatizacion de la cancion aplicada al volumen del canal");
+
+        // dividir un bloque completo por canales
+        eng.editSong().clips = { mkClip (0, 3, 0, 1, 10) };
+        eng.editSong().clips[0].id = 10;
+        const int made = splitClipByChannels (eng, 10, false);
+        bool chansOk = made == 2;
+        for (auto& c : eng.getSong().clips) chansOk = chansOk && (c.channel == ca || c.channel == cb);
+        check (chansOk && eng.getSong().clips[0].track != eng.getSong().clips[1].track, "Dividir por canales: un bloque por canal en pistas distintas");
+
+        // cuantizar
+        Song sg;
+        PlaylistClip q; q.start = 400; q.length = 350; sg.clips = { q };
+        SeqAutomation qa; qa.points = { { 100, 0.2f }, { 380, 0.7f } }; sg.automation = { qa };
+        quantizeSong (sg, 384);
+        check (sg.clips[0].start == 384 && sg.clips[0].length == 384 && sg.automation[0].points.size() == 2 && sg.automation[0].points[1].first == 384,
+               "Cuantizar la Playlist a la rejilla de compas");
+
+        // en modo cancion REC no graba notas (graba automatizacion)
+        eng.start (0, true);
+        check (eng.isRecording() && ! eng.recordingNotes() && eng.songMode.load(), "Modo cancion: REC graba automatizacion sin salir del modo cancion");
+        eng.stop();
+
+        // cambiar el instrumento de un canal conserva sus notas
+        eng.replaceInstrument (ca, createNativeSynth ("bass303"));
+        check (dynamic_cast<ParamInstrument*> (eng.getInstrument (ca)) != nullptr && eng.getSequences()[0].tracks[(size_t) ca].notes.size() == 1,
+               "Cambiar el instrumento del canal desde el rack conserva las notas");
+    }
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.addDefaultInstruments();
+        bool ok = eng.getNumInstruments() == 4;
+        for (int c = 1; ok && c < 4; ++c) ok = dynamic_cast<ParamInstrument*> (eng.getInstrument (c)) != nullptr;
+        check (ok, "Proyecto nuevo: Bajo 303, FM DX100 y Pluck en el Channel Rack");
     }
 
     // ---- Escalas, generador y biblioteca
@@ -340,7 +417,10 @@ int main()
         Note n; n.tick = 120; n.length = 30; n.note = 64; n.velocity = 77; n.id = a.nextNoteId();
         a.currentSequence().tracks[1].notes.push_back (n);
         Sequence s2; s2.name = "Coro"; s2.bars = 4; a.edit().push_back (s2);
-        a.editSong().clips = { { 0, 0, 0, 2, 1 }, { 1, 2, 2, 4, 2 } };
+        a.editSong().clips = { mkClip (0, 0, 0, 2, 1), mkClip (1, 2, 2, 4, 2) };
+        a.editSong().clips[1].channel = 2; a.editSong().clips[1].start = 2 * 384 + 96; a.editSong().clips[1].offset = 48;
+        a.editSong().trackNames[2] = "Bajo FM";
+        { SeqAutomation sa; sa.channel = 2; sa.param = "pan"; sa.points = { { 0, 0.25f }, { 768, 0.75f } }; a.editSong().automation = { sa }; }
         auto pad = a.getDrumSampler().getPad (3);
         pad.tune = -3.0f; pad.muteGroup = 5;
         a.getDrumSampler().setPad (3, pad);
@@ -363,7 +443,10 @@ int main()
         check (b.getSequences().size() == 2 && b.getSequences()[1].name == "Coro" && b.getSequences()[0].tracks.size() >= 2
                    && b.getSequences()[0].tracks[1].notes.size() == 1 && b.getSequences()[0].tracks[1].notes[0].tick == 120
                    && b.getSequences()[0].tracks[1].notes[0].velocity == 77, "Proyecto: secuencias y notas");
-        check (b.getSong().clips.size() == 2 && b.getSong().clips[1].lengthBars == 4, "Proyecto: Playlist");
+        check (b.getSong().clips.size() == 2 && b.getSong().clips[1].length == 4 * 384, "Proyecto: Playlist");
+        check (b.getSong().clips[1].channel == 2 && b.getSong().clips[1].start == 2 * 384 + 96 && b.getSong().clips[1].offset == 48
+                   && b.getSong().trackNames[2] == "Bajo FM" && b.getSong().automation.size() == 1 && b.getSong().automation[0].points.size() == 2,
+               "Proyecto: bloques por canal, posicion fina, nombres de pista y automatizacion de la cancion");
         check (b.getDrumSampler().getPad (3).muteGroup == 5 && std::abs (b.getDrumSampler().getPad (3).tune + 3.0f) < 0.01f, "Proyecto: parametros de pad");
         check (b.getEngineSpec().model == EngineModel::model3000 && b.timingCorrect.swing == 62 && std::abs (b.getTempo() - 97.5) < 0.01, "Proyecto: motor, swing y tempo");
         f.deleteFile();

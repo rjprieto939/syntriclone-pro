@@ -23,6 +23,10 @@ namespace syntri::seq
         EngineSpec getEngineSpec() const { return spec; }
         PadSampler& getDrumSampler() { return *drums; }
         int addInstrument (std::unique_ptr<Instrument>);
+        /** Cambia el instrumento de un canal (1..n) conservando sus notas, volumen y paneo. */
+        void replaceInstrument (int channel, std::unique_ptr<Instrument>);
+        /** Anade al rack los instrumentos nativos (Bajo 303, FM DX100, Pluck) con un preset. */
+        void addDefaultInstruments();
         /** Quita todos los canales salvo el sampler de pads y restaura el kit por defecto. */
         void resetInstruments();
         Instrument* getInstrument (int index) const;
@@ -52,6 +56,8 @@ namespace syntri::seq
         void stop();
         bool isPlaying() const { return playing.load(); }
         bool isRecording() const { return recording.load(); }
+        /** Se graban notas (en modo cancion REC solo graba automatizacion). */
+        bool recordingNotes() const { return recording.load() && ! songMode.load(); }
         bool isCountingIn() const { return countingIn.load(); }
         juce::int64 getCurrentTick() const { return currentTick.load(); }
         void setTempo (double bpm);
@@ -202,7 +208,7 @@ namespace syntri::seq
         juce::MidiBuffer clockBuf;
         bool clockRunning = false;
         void applyAutomation (const PlayIndex&, juce::int64 tick);
-        void addAutos (PlayIndex&, const Sequence&, juce::int64 offset, juce::int64 regionStart, juce::int64 regionEnd) const; // octava aplicada a cada tecla pulsada (hilo de audio)
+        void addAutos (PlayIndex&, const std::vector<SeqAutomation>&, int channelFilter, juce::int64 offset, juce::int64 regionStart, juce::int64 regionEnd) const; // octava aplicada a cada tecla pulsada (hilo de audio)
         mutable juce::SpinLock mapLock;
         ControllerMap controllerMap = ControllerMap::mpkMini();
         ControllerMap audioMap = ControllerMap::mpkMini();

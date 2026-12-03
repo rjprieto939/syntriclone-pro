@@ -74,6 +74,53 @@ int SequencerEngine::addInstrument (std::unique_ptr<Instrument> inst)
     return (int) channels.size() - 1;
 }
 
+void SequencerEngine::replaceInstrument (int channel, std::unique_ptr<Instrument> inst)
+{
+    if (channel <= 0 || channel >= (int) channels.size() || inst == nullptr) return; // el canal 0 es siempre el sampler de pads
+    inst->prepare (deviceRate, maxBlock);
+    inst->setEngine (spec);
+    std::unique_ptr<Instrument> old;
+    {
+        const ScopedLock sl (channelsLock);
+        old = std::move (channels[(size_t) channel]);
+        channels[(size_t) channel] = std::move (inst);
+    }
+    if (old != nullptr) old->allNotesOff();
+    old.reset(); // fuera del candado
+    // la automatizacion de parametros del sinte anterior ya no sirve
+    for (auto& sq : sequences)
+        sq.automation.erase (std::remove_if (sq.automation.begin(), sq.automation.end(), [channel] (const SeqAutomation& a) {
+            return a.channel == channel && (a.param.startsWith ("p:") || a.param.startsWith ("vst:")); }), sq.automation.end());
+    song.automation.erase (std::remove_if (song.automation.begin(), song.automation.end(), [channel] (const SeqAutomation& a) {
+        return a.channel == channel && (a.param.startsWith ("p:") || a.param.startsWith ("vst:")); }), song.automation.end());
+    commit();
+}
+
+void SequencerEngine::addDefaultInstruments()
+{
+    // Instrumentos nativos listos en el Channel Rack de un proyecto nuevo
+    auto add = [this] (const String& id, const StringArray& wanted) {
+        auto inst = createNativeSynth (id);
+        if (inst == nullptr) return;
+        const auto presets = inst->getPresets();
+        String chosen = presets.empty() ? String() : presets.front().name;
+        for (auto& w : wanted)
+        {
+            bool found = false;
+            for (auto& p : presets)
+                if (p.name.containsIgnoreCase (w)) { chosen = p.name; found = true; break; }
+            if (found) break;
+        }
+        if (chosen.isNotEmpty()) inst->applyPreset (chosen);
+        addInstrument (std::move (inst));
+    };
+    add ("bass303", { "Acid clasico" });
+    add ("fm4", { "Bajo", "DX", "Piano" });
+    add ("pluck", { "Pluck clasico" });
+    ensureTracks();
+    commit();
+}
+
 void SequencerEngine::resetInstruments()
 {
     std::vector<std::unique_ptr<Instrument>> old;
@@ -106,19 +153,19 @@ void SequencerEngine::setCurrentSequence (int i)
 
 int64 SequencerEngine::getPlayLength() const
 {
-    if (songMode.load() && ! song.clips.empty())
-        return (int64) song.lengthBars() * 4 * PPQ;
+    if (songMode.load() && song.lengthTicks() > 0)
+        return (int64) song.lengthBars() * ticksPerBar4_4;
     return sequences[(size_t) current].lengthTicks();
 }
 
 std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() const
 {
-    if (songMode.load() && ! song.clips.empty())
+    if (songMode.load() && song.lengthTicks() > 0)
     {
-        // Modo cancion: se aplanan los bloques de la Playlist (cada patron se repite dentro de su bloque)
+        // Modo cancion: se aplanan los bloques de la Playlist (cada patron se repite dentro de su bloque;
+        // un bloque puede llevar solo un canal o solo un pad del patron)
         auto idx = std::make_shared<PlayIndex>();
-        const int64 bar = 4 * PPQ;
-        idx->length = std::max<int64> (bar, (int64) song.lengthBars() * bar);
+        idx->length = std::max<int64> (ticksPerBar4_4, (int64) song.lengthBars() * ticksPerBar4_4);
         idx->loop = song.loop;
         idx->beatsPerBar = 4;
         idx->byTick.resize ((size_t) idx->length);
@@ -133,18 +180,26 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
                 continue;
             const auto& sq = sequences[(size_t) c.sequence];
             const int64 plen = std::max<int64> (1, sq.lengthTicks());
-            const int64 start = (int64) c.startBar * bar, end = (int64) c.endBar() * bar;
-            for (int64 rep = start; rep < end; rep += plen)
+            const int64 start = c.start, end = jmin ((int64) c.end(), idx->length);
+            const int64 firstRep = start - ((int64) jmax (0, c.offset) % plen);
+            for (int64 rep = firstRep; rep < end; rep += plen)
+            {
                 for (size_t ti = 0; ti < sq.tracks.size(); ++ti)
-                    for (auto& n : sq.tracks[ti].notes)
+                {
+                    const auto& tr = sq.tracks[ti];
+                    if (c.channel >= 0 && tr.program != c.channel) continue;
+                    for (auto& n : tr.notes)
                     {
+                        if (c.note >= 0 && n.note != c.note) continue;
                         const int64 t = rep + n.tick;
-                        if (t >= start && t < end && t < idx->length)
-                            idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), sq.tracks[ti].program, n.tune });
+                        if (t >= start && t < end)
+                            idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), tr.program, n.tune });
                     }
-            for (int64 rep = start; rep < end; rep += plen)
-                addAutos (*idx, sq, rep, rep, jmin (end, rep + plen));
+                }
+                addAutos (*idx, sq.automation, c.channel, rep, jmax (rep, start), jmin (end, rep + plen));
+            }
         }
+        addAutos (*idx, song.automation, -1, 0, 0, idx->length); // la de la cancion manda (se aplica despues)
         return idx;
     }
 
@@ -164,15 +219,15 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
             if (n.tick >= 0 && n.tick < idx->length)
                 idx->byTick[(size_t) n.tick].push_back ({ (int) ti, n.id, n.note, n.velocity, jmax (1, n.length), t.program, n.tune });
     }
-    addAutos (*idx, s, 0, 0, idx->length);
+    addAutos (*idx, s.automation, -1, 0, 0, idx->length);
     return idx;
 }
 
-void SequencerEngine::addAutos (PlayIndex& idx, const Sequence& sq, int64 offset, int64 regionStart, int64 regionEnd) const
+void SequencerEngine::addAutos (PlayIndex& idx, const std::vector<SeqAutomation>& lanes, int channelFilter, int64 offset, int64 regionStart, int64 regionEnd) const
 {
-    for (auto& a : sq.automation)
+    for (auto& a : lanes)
     {
-        if (a.points.empty() || ! isPositiveAndBelow (a.channel, (int) channels.size()))
+        if (a.points.empty() || ! isPositiveAndBelow (a.channel, (int) channels.size()) || (channelFilter >= 0 && a.channel != channelFilter))
             continue;
         PlayIndex::Auto x;
         x.lane = a;
@@ -288,11 +343,7 @@ void SequencerEngine::start (int64 fromTick, bool record)
     commit();
     startTick = std::max<int64> (0, fromTick);
     recording = record;
-    if (record && songMode.load())
-    {
-        songMode = false; // se graba sobre el patron actual (como en FL Studio)
-        commit();
-    }
+    // En modo cancion, REC graba la automatizacion de la cancion (las notas se graban en modo patron)
     stopRequested = false;
     pendingStart = true;
     playing = true;
@@ -305,7 +356,7 @@ void SequencerEngine::stop()
     countingIn = false;
     // notas aun pulsadas al detener la grabacion: se cierran con su duracion hasta ahora
     for (auto& h : heldNotes)
-        if (h.active && recording.load())
+        if (h.active && recordingNotes())
         {
             Note n;
             n.tick = h.pos;
@@ -536,7 +587,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
     {
         if (! repeating)
             events.push_back ({ offset, evOn, channel, note, velocity, tune });
-        if (recording.load() && songRunning && ! countingIn.load() && ! repeating)
+        if (recordingNotes() && songRunning && ! countingIn.load() && ! repeating)
         {
             const auto idx = audioIndex;
             const int64 tick = clock.tickAtSample (blockStart + offset);
@@ -732,7 +783,7 @@ void SequencerEngine::renderBlock (AudioBuffer<float>& dest, int n, int64)
 {
     if (pendingStart.exchange (false))
     {
-        const auto sb = std::max<int64> (0, (int64) countInBars.load()) * (recording.load() ? 4 * PPQ : 0);
+        const auto sb = std::max<int64> (0, (int64) countInBars.load()) * (recordingNotes() ? 4 * PPQ : 0);
         clock.reset (startTick.load() - sb);
         countingIn = sb > 0;
         numOffs = 0;
@@ -900,7 +951,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                     events.push_back ({ off, evOn, programForPads(), note, v, tune });
                     scheduleOff (t + jmax (1, g / 2), programForPads(), note);
                     padActivity[(size_t) p] = v;
-                    if (songRunning && recording.load() && ! countingIn.load() && idx != nullptr)
+                    if (songRunning && recordingNotes() && ! countingIn.load() && idx != nullptr)
                     {
                         Note rn;
                         rn.tick = idx->loop ? t % idx->length : t;
@@ -936,7 +987,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                     if (nn > 127) continue;
                     events.push_back ({ off, evOn, ch, nn, arpVelocity, 0 });
                     scheduleOff (t + len, ch, nn);
-                    if (songRunning && recording.load() && ! countingIn.load() && idx != nullptr)
+                    if (songRunning && recordingNotes() && ! countingIn.load() && idx != nullptr)
                     {
                         Note rn;
                         rn.tick = idx->loop ? t % idx->length : t;

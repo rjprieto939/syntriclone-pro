@@ -124,12 +124,16 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     };
     session.addChangeListener (this);
 
+    if (sequencer.getNumInstruments() <= 1)
+        sequencer.addDefaultInstruments(); // Bajo 303, FM DX100 y Pluck listos en el rack
     createView = std::make_unique<CreateView> (sequencer);
     createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
     createView->onPlay = [this] { if (! engine.isPlaying()) doPlay (false); };
     createView->onStop = [this] { doStop(); };
     createView->onRecord = [this] { if (! sequencer.isRecording()) doRecord(); else doStop(); };
     createView->onAddVsti = [this] { addVstiChannel(); };
+    createView->onReplaceWithVsti = [this] (int ch) { addVstiChannel (ch); };
+    createView->onExportChannelsToMultitrack = [this] (bool splitPads) { exportChannelsToMultitrack (splitPads); };
     createView->onControllerMapChanged = [this] (const String& m) { props->getUserSettings()->setValue ("controllerMap", m); };
     createView->onExportMidi = [this] {
         chooser = std::make_unique<FileChooser> ("Exportar MIDI", File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Secuencia.mid"), "*.mid");
@@ -216,8 +220,10 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         auto& v = sequencer.edit();
         v.clear();
         v.push_back (seq::Sequence());
-        sequencer.editSong().clips.clear();
+        sequencer.editSong() = seq::Song();
+        sequencer.songMode = false;
         sequencer.setCurrentSequence (0);
+        sequencer.addDefaultInstruments();
         props->getUserSettings()->setValue ("beatFile", String());
         createView->refreshAll();
         createView->clearHistory();
@@ -415,6 +421,67 @@ void MainComponent::exportCreateStems()
     ParamDialog::launch (this, "Exportar canales y pads (stems)", std::make_unique<ParamDialog> (specs, loadParams ("createStems"), cb, nullptr, 0, false));
 }
 
+void MainComponent::exportChannelsToMultitrack (bool splitPads)
+{
+    // Canales (y pads) que suenan en la cancion (modo SONG) o en el patron actual (modo PAT)
+    std::set<std::pair<int, int>> parts; // (canal, nota o -1)
+    auto collect = [&] (const seq::Sequence& sq, int onlyChannel, int onlyNote) {
+        for (auto& t : sq.tracks)
+        {
+            if (t.notes.empty() || (onlyChannel >= 0 && t.program != onlyChannel)) continue;
+            for (auto& n : t.notes)
+            {
+                if (onlyNote >= 0 && n.note != onlyNote) continue;
+                parts.insert ({ t.program, (t.program == 0 && splitPads) ? n.note : -1 });
+            }
+        }
+    };
+    const auto& seqs = sequencer.getSequences();
+    if (sequencer.songMode.load() && sequencer.getSong().lengthTicks() > 0)
+    {
+        for (auto& c : sequencer.getSong().clips)
+            if (isPositiveAndBelow (c.sequence, (int) seqs.size())
+                && ! (isPositiveAndBelow (c.track, (int) sequencer.getSong().trackMute.size()) && sequencer.getSong().trackMute[(size_t) c.track]))
+                collect (seqs[(size_t) c.sequence], c.channel, c.note);
+    }
+    else
+        collect (sequencer.currentSequence(), -1, -1);
+    if (parts.empty())
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Canales al multipista", "No hay notas que renderizar.", {}, this);
+        return;
+    }
+    MouseCursor::showWaitCursor();
+    const double at = session.cursor;
+    std::vector<std::pair<std::shared_ptr<ClipAudio>, String>> rendered;
+    for (auto& [ch, note] : parts)
+    {
+        sequencer.renderOnlyChannel = ch;
+        sequencer.renderOnlyNote = note;
+        String name = ch == 0 ? String ("Bateria") : createView->channelName (ch);
+        if (note >= 0)
+            name = "Pad " + padLabel (note - seq::PadSampler::baseNote) + " " + sequencer.getDrumSampler().getPad (note - seq::PadSampler::baseNote).name;
+        auto buf = renderSequence (1);
+        rendered.push_back ({ session.makeAudio (std::move (buf), sequencer.getSourceSampleRate(), name), name });
+    }
+    sequencer.renderOnlyChannel = -1;
+    sequencer.renderOnlyNote = -1;
+    setMultitrackMode (true);
+    int placed = 0;
+    for (auto& [audio, name] : rendered)
+    {
+        const int t = session.addTrack();
+        if (t < 0) break;
+        session.modify ("Nombre de pista", [t, name] (SessionState& s) { s.tracks[(size_t) t].name = name; });
+        multiView->insertAudio (audio, t, at, "Canal al multipista: " + name);
+        ++placed;
+    }
+    MouseCursor::hideWaitCursor();
+    if (placed < (int) rendered.size())
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Canales al multipista",
+                                          "Solo se colocaron " + String (placed) + " de " + String ((int) rendered.size()) + " canales: no hay mas pistas libres.", {}, this);
+}
+
 juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
 {
     engine.stop();
@@ -448,9 +515,9 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
     return out;
 }
 
-void MainComponent::addVstiChannel()
+void MainComponent::addVstiChannel (int replaceChannel)
 {
-    pluginHost->showPluginMenu ([this] (const PluginDescription& d) {
+    pluginHost->showPluginMenu ([this, replaceChannel] (const PluginDescription& d) {
         String err;
         auto inst = pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), err);
         if (inst == nullptr)
@@ -459,8 +526,15 @@ void MainComponent::addVstiChannel()
             return;
         }
         auto* raw = new seq::PluginInstrument (std::move (inst));
-        const int c = sequencer.addInstrument (std::unique_ptr<seq::Instrument> (raw));
-        sequencer.commit();
+        int c = replaceChannel;
+        if (c >= 1 && c < sequencer.getNumInstruments())
+            sequencer.replaceInstrument (c, std::unique_ptr<seq::Instrument> (raw));
+        else
+        {
+            c = sequencer.addInstrument (std::unique_ptr<seq::Instrument> (raw));
+            sequencer.ensureTracks();
+            sequencer.commit();
+        }
         createView->selectChannel (c);
         createView->refreshAll();
         raw->showEditor();
