@@ -37,7 +37,11 @@ namespace syntri
         juce::ComboBox snapBox;
         juce::TextButton songBtn { "MODO CANCION" }, playSongBtn { "PLAY CANCION" }, stopSongBtn { "STOP" }, recSongBtn { "REC" }, quantBtn { "Cuantizar" }, autoBtn { "+ Automatizacion" },
                          splitBtn { "Dividir por canales" }, exportBtn { "Canales -> Multipista" },
-                         grooveBtn { "Groove" };
+                         grooveBtn { "Groove" }, structBtn { "Estructura" };
+        static constexpr int sectionH = 18;
+        int sectionsH() const { const auto& s = engine.getSong(); return s.showSections && ! s.sections.empty() ? sectionH : 0; }
+        void showStructureMenu();
+        void showSectionMenu (int section, int bar);
 
         double barW = 48.0;              // pixeles por compas
         int trackH = 26, scrollTick = 0, scrollTrack = 0, selectedId = -1;
@@ -53,7 +57,7 @@ namespace syntri
         int xToTick (int x) const { return juce::jmax (0, (int) std::floor ((x - headerW) / pxPerTick()) + scrollTick); }
         int snap (int tick) const { const int g = snapTicks(); return (int) (std::floor ((double) tick / g + 0.5) * g); }
         int snapDown (int tick) const { const int g = snapTicks(); return (tick / g) * g; }
-        int tracksTop() const { return toolH + rulerH; }
+        int tracksTop() const { return toolH + rulerH + sectionsH(); }
         int visibleTracks() const;
         int tracksBottom() const { return tracksTop() + visibleTracks() * trackH; }
         int trackAt (int y) const { return (y - tracksTop()) / trackH + scrollTrack; }

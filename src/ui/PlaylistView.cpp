@@ -3,6 +3,7 @@
 #include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
 #include "seq/SongTools.h"
+#include "seq/SongStructures.h"
 
 namespace syntri
 {
@@ -77,6 +78,8 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
     };
     grooveBtn.setTooltip ("Aplica un groove (swing, SP-1200, MPC 3000, analizado de un loop...) al bloque seleccionado o a toda la cancion");
     grooveBtn.setColour (TextButton::buttonColourId, Colour (0xff3a2c5a));
+    structBtn.setTooltip ("Guia de estructura por genero (intro, verso, coro, puente...). Opcional: se puede ocultar o quitar");
+    structBtn.onClick = [this] { showStructureMenu(); };
     grooveBtn.onClick = [this] {
         auto apply = [this] (bool all, int g, float amount) {
             for (auto& c : engine.editSong().clips)
@@ -108,7 +111,7 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
     };
     for (Component* c : { (Component*) &playSongBtn, (Component*) &stopSongBtn, (Component*) &recSongBtn })
         addAndMakeVisible (c);
-    for (Component* c : { (Component*) &grooveBtn, (Component*) &snapBox, (Component*) &songBtn, (Component*) &quantBtn, (Component*) &autoBtn, (Component*) &splitBtn, (Component*) &exportBtn })
+    for (Component* c : { (Component*) &grooveBtn, (Component*) &snapBox, (Component*) &songBtn, (Component*) &quantBtn, (Component*) &autoBtn, (Component*) &splitBtn, (Component*) &exportBtn, (Component*) &structBtn })
         addAndMakeVisible (c);
     syncSongButton();
     startTimerHz (25);
@@ -198,6 +201,114 @@ String PlaylistView::laneTitle (const SeqAutomation& a) const
 }
 
 // ============================================================================
+void PlaylistView::showStructureMenu()
+{
+    auto& song = engine.editSong();
+    PopupMenu m, gen;
+    for (auto& p : allStructures())
+        gen.addItem (p.name + "  (" + String (p.totalBars()) + " compases)" + (p.factory ? String() : String ("  [propia]")), true, p.name == song.structure, [this, p] {
+            applyStructure (engine.editSong(), p);
+            owner.edited();
+            repaint();
+        });
+    m.addSubMenu ("Plantilla por genero", gen);
+    m.addItem ("Mostrar la guia de estructura", ! song.sections.empty(), song.showSections && ! song.sections.empty(), [this] {
+        auto& s = engine.editSong();
+        s.showSections = ! s.showSections;
+        owner.edited();
+        repaint();
+    });
+    m.addItem ("Quitar la estructura", ! song.sections.empty(), false, [this] {
+        auto& s = engine.editSong();
+        s.sections.clear();
+        s.structure = {};
+        owner.edited();
+        repaint();
+    });
+    m.addSeparator();
+    m.addItem ("Guardar esta estructura como plantilla...", ! song.sections.empty(), false, [this] {
+        auto* w = new AlertWindow ("Guardar estructura", "Nombre de la plantilla:", MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", engine.getSong().structure.isNotEmpty() ? engine.getSong().structure + " (mia)" : String ("Mi estructura"));
+        w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+        w->enterModalState (true, ModalCallbackFunction::create ([this, w] (int r) {
+            if (r != 1) return;
+            const auto name = w->getTextEditorContents ("name").trim();
+            if (name.isNotEmpty() && saveUserStructure (name, engine.getSong().sections)) { engine.editSong().structure = name; repaint(); }
+        }), true);
+    });
+    PopupMenu del;
+    for (auto& p : allStructures())
+        if (! p.factory) del.addItem (p.name, [n = p.name] { deleteUserStructure (n); });
+    m.addSubMenu ("Borrar plantilla propia", del, del.getNumItems() > 0);
+    m.addSeparator();
+    m.addItem ("Clic en la banda de estructura = editar seccion (nombre, compases, insertar, borrar). Es solo una guia: no cambia lo que suena.", false, false, nullptr);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&structBtn));
+}
+
+void PlaylistView::showSectionMenu (int index, int bar)
+{
+    auto& song = engine.editSong();
+    PopupMenu m;
+    auto commit = [this] { relayoutSections (engine.editSong()); owner.edited(); repaint(); };
+    if (isPositiveAndBelow (index, (int) song.sections.size()))
+    {
+        const auto sec = song.sections[(size_t) index];
+        m.addSectionHeader (sec.name + " - compases " + String (sec.startBar + 1) + "-" + String (sec.startBar + sec.bars));
+        m.addItem ("Renombrar...", [this, index, commit] {
+            auto* w = new AlertWindow ("Seccion", "Nombre:", MessageBoxIconType::NoIcon);
+            w->addTextEditor ("name", engine.getSong().sections[(size_t) index].name);
+            w->addButton ("Aceptar", 1, KeyPress (KeyPress::returnKey));
+            w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+            w->enterModalState (true, ModalCallbackFunction::create ([this, w, index, commit] (int r) {
+                if (r == 1 && isPositiveAndBelow (index, (int) engine.getSong().sections.size()))
+                {
+                    engine.editSong().sections[(size_t) index].name = w->getTextEditorContents ("name").trim();
+                    commit();
+                }
+            }), true);
+        });
+        PopupMenu len;
+        for (int b : { 1, 2, 4, 6, 8, 12, 16, 24, 32 })
+            len.addItem (String (b) + (b == 1 ? " compas" : " compases"), true, b == sec.bars, [this, index, b, commit] {
+                engine.editSong().sections[(size_t) index].bars = b;
+                commit();
+            });
+        m.addSubMenu ("Duracion", len);
+        PopupMenu ins;
+        for (auto n : { "Intro", "Verso", "Pre-coro", "Coro", "Puente", "Break", "Build-up", "Drop", "Mambo", "Solo", "Outro" })
+            ins.addItem (n, [this, index, n, commit] {
+                auto& s = engine.editSong();
+                SongSection ns { n, s.sections[(size_t) index].startBar + s.sections[(size_t) index].bars, 8 };
+                s.sections.insert (s.sections.begin() + index + 1, ns);
+                for (size_t k = (size_t) index + 2; k < s.sections.size(); ++k) s.sections[k].startBar += 8;
+                commit();
+            });
+        m.addSubMenu ("Insertar seccion despues", ins);
+        m.addItem ("Duplicar", [this, index, commit] {
+            auto& s = engine.editSong();
+            auto copy = s.sections[(size_t) index];
+            copy.startBar += copy.bars;
+            s.sections.insert (s.sections.begin() + index + 1, copy);
+            for (size_t k = (size_t) index + 2; k < s.sections.size(); ++k) s.sections[k].startBar += copy.bars;
+            commit();
+        });
+        m.addItem ("Borrar seccion", [this, index, commit] {
+            auto& s = engine.editSong();
+            const int b = s.sections[(size_t) index].bars;
+            s.sections.erase (s.sections.begin() + index);
+            for (size_t k = (size_t) index; k < s.sections.size(); ++k) s.sections[k].startBar -= b;
+            commit();
+        });
+    }
+    else
+    {
+        m.addSectionHeader ("Compas " + String (bar + 1));
+        m.addItem ("Plantillas de estructura...", [this] { showStructureMenu(); });
+    }
+    m.showMenuAsync ({});
+}
+
 void PlaylistView::resized()
 {
     auto r = getLocalBounds().removeFromTop (toolH).reduced (2, 2);
@@ -218,6 +329,8 @@ void PlaylistView::resized()
     exportBtn.setBounds (r.removeFromLeft (170));
     r.removeFromLeft (4);
     grooveBtn.setBounds (r.removeFromLeft (80));
+    r.removeFromLeft (4);
+    structBtn.setBounds (r.removeFromLeft (100));
 }
 
 void PlaylistView::paint (Graphics& g)
@@ -263,6 +376,34 @@ void PlaylistView::paint (Graphics& g)
                 g.setColour (b % 4 == 0 ? Colour (0xff4a5868) : Colour (0xff36414d));
                 g.drawVerticalLine (x, (float) top, (float) endY);
             }
+    }
+    // guia de estructura (intro, verso, coro...)
+    if (const int sh = sectionsH(); sh > 0)
+    {
+        const int y0 = toolH + rulerH;
+        g.setColour (Colour (0xff181d22));
+        g.fillRect (headerW, y0, getWidth() - headerW, sh);
+        g.setColour (theme::textDim);
+        g.setFont (theme::uiFont (10.0f));
+        g.drawText ("Estructura: " + song.structure, 4, y0, headerW - 8, sh, Justification::centredLeft, true);
+        g.saveState();
+        g.reduceClipRegion (headerW, y0, getWidth() - headerW, endY - y0);
+        for (auto& sec : song.sections)
+        {
+            const int x0 = tickToX ((int64) sec.startBar * ticksPerBar4_4), x1 = tickToX ((int64) (sec.startBar + sec.bars) * ticksPerBar4_4);
+            if (x1 < headerW || x0 > getWidth()) continue;
+            const auto col = sectionColour (sec.name);
+            g.setColour (col.withAlpha (0.07f));
+            g.fillRect (x0, y0 + sh, x1 - x0, endY - y0 - sh);
+            g.setColour (col.withAlpha (0.85f));
+            g.fillRect (x0 + 1, y0 + 1, jmax (1, x1 - x0 - 2), sh - 2);
+            g.setColour (col.brighter (0.3f).withAlpha (0.6f));
+            g.drawVerticalLine (x0, (float) y0, (float) endY);
+            g.setColour (Colours::black);
+            g.setFont (theme::uiFont (11.0f));
+            g.drawText (sec.name + "  (" + String (sec.bars) + ")", x0 + 4, y0, jmax (0, x1 - x0 - 6), sh, Justification::centredLeft, true);
+        }
+        g.restoreState();
     }
     // pistas
     for (int t = scrollTrack; t < scrollTrack + visibleTracks() && t < song.numTracks; ++t)
@@ -422,6 +563,12 @@ void PlaylistView::mouseDown (const MouseEvent& e)
     drag = Drag::none;
     dragId = -1;
     auto& song = engine.editSong();
+    if (const int sh = sectionsH(); sh > 0 && e.y >= toolH + rulerH && e.y < toolH + rulerH + sh && e.x >= headerW)
+    {
+        const int bar = xToTick (e.x) / ticksPerBar4_4;
+        showSectionMenu (sectionAtBar (song, bar), bar);
+        return;
+    }
     if (e.y < tracksTop()) return;
 
     // carriles de automatizacion

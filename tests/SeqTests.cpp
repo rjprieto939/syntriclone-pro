@@ -12,6 +12,7 @@
 #include "seq/Groove.h"
 #include "seq/SampleChannel.h"
 #include "seq/Fills.h"
+#include "seq/SongStructures.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -983,6 +984,45 @@ int main()
         check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
         e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- Estructuras de cancion por genero
+    {
+        const auto st = factoryStructures();
+        bool ok = st.size() >= 15;
+        for (auto& p : st) ok = ok && ! p.parts.empty() && p.totalBars() >= 16;
+        check (ok, "Estructuras: " + String ((int) st.size()) + " plantillas por genero");
+        Song song;
+        applyStructure (song, st[0]);
+        bool contiguous = song.sections.front().startBar == 0;
+        for (size_t i = 1; i < song.sections.size(); ++i)
+            contiguous = contiguous && song.sections[i].startBar == song.sections[i - 1].startBar + song.sections[i - 1].bars;
+        check (contiguous && song.structure == "Reggaeton" && sectionAtBar (song, 0) == 0 && sectionAtBar (song, 5) == 1, "Estructuras: secciones seguidas");
+        song.sections[1].bars = 4;
+        relayoutSections (song);
+        check (song.sections[2].startBar == 8, "Estructuras: cambiar la duracion recoloca las siguientes");
+        SequencerEngine eng;
+        eng.prepare (44100.0, 512);
+        eng.editSong() = song;
+        eng.editSong().showSections = false;
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("struct_" + String (Random::getSystemRandom().nextInt()) + ".scbeat");
+        String err;
+        BeatProject::save (eng, f, err);
+        SequencerEngine e2;
+        e2.prepare (44100.0, 512);
+        AudioFormatManager fm;
+        BeatProject::load (e2, f, fm, nullptr, err);
+        check (e2.getSong().sections.size() == song.sections.size() && e2.getSong().structure == "Reggaeton" && ! e2.getSong().showSections,
+               "Estructuras: se guardan con el proyecto (incluido ocultar la guia)");
+        f.deleteFile();
+        structureRootOverride() = File::getSpecialLocation (File::tempDirectory).getChildFile ("st_" + String (Random::getSystemRandom().nextInt()));
+        const bool sv = saveUserStructure ("Mi forma", song.sections);
+        int found = 0;
+        for (auto& p : allStructures()) if (p.name == "Mi forma" && ! p.factory && p.parts.size() == song.sections.size()) ++found;
+        deleteUserStructure ("Mi forma");
+        check (sv && found == 1, "Estructuras: plantillas propias");
+        structureRootOverride().deleteRecursively();
+        structureRootOverride() = File();
     }
 
     // ---- Fills y redobles

@@ -150,8 +150,20 @@ namespace syntri::seq
     };
 
     /** Cancion: pistas de la Playlist con bloques de patrones y automatizacion propia (estilo FL Studio). */
+    /** Seccion de la guia de estructura de la cancion (intro, verso, coro...). */
+    struct SongSection
+    {
+        juce::String name;
+        int startBar = 0;
+        int bars = 8;
+    };
+
     struct Song
     {
+        /** Guia de estructura (opcional): solo orienta, no cambia lo que suena. */
+        std::vector<SongSection> sections;
+        juce::String structure;
+        bool showSections = true;
         std::vector<PlaylistClip> clips;
         /** Automatizacion de la cancion (ticks absolutos): manda sobre la de los patrones. */
         std::vector<SeqAutomation> automation;

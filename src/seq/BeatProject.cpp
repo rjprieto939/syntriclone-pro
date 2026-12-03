@@ -277,6 +277,15 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     auto* song = root.createNewChildElement ("SONG");
     song->setAttribute ("loop", eng.getSong().loop);
     song->setAttribute ("tracks", eng.getSong().numTracks);
+    song->setAttribute ("structure", eng.getSong().structure);
+    song->setAttribute ("showSections", eng.getSong().showSections);
+    for (auto& s : eng.getSong().sections)
+    {
+        auto* x = song->createNewChildElement ("SECTION");
+        x->setAttribute ("name", s.name);
+        x->setAttribute ("bar", s.startBar);
+        x->setAttribute ("bars", s.bars);
+    }
     for (auto& c : eng.getSong().clips)
     {
         auto* x = song->createNewChildElement ("CLIP");
@@ -543,6 +552,11 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
     {
         song.loop = sx->getBoolAttribute ("loop");
         song.numTracks = jlimit (1, 64, sx->getIntAttribute ("tracks", 16));
+        song.structure = sx->getStringAttribute ("structure");
+        song.showSections = sx->getBoolAttribute ("showSections", true);
+        song.sections.clear();
+        for (auto* x : sx->getChildWithTagNameIterator ("SECTION"))
+            song.sections.push_back ({ x->getStringAttribute ("name"), jmax (0, x->getIntAttribute ("bar")), jmax (1, x->getIntAttribute ("bars", 8)) });
         for (auto* x : sx->getChildWithTagNameIterator ("CLIP"))
         {
             PlaylistClip c;
