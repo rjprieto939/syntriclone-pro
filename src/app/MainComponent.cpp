@@ -188,14 +188,23 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     auto saveBeat = [this] (bool as) {
         auto doSave = [this] (const File& f) {
             String err;
-            if (! seq::BeatProject::save (sequencer, f, err))
-                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar proyecto", err, {}, this);
+            if (! seq::BeatProject::save (sequencer, f, err) || ! f.existsAsFile())
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar proyecto",
+                                                  "No se pudo guardar en " + f.getFullPathName() + "\n" + err, {}, this);
             else
+            {
                 props->getUserSettings()->setValue ("beatFile", f.getFullPathName());
+                props->getUserSettings()->setValue ("lastDir", f.getParentDirectory().getFullPathName());
+                props->saveIfNeeded();
+                createView->notify ("GUARDADO: " + f.getFileName());
+                updateTitle();
+            }
         };
         const File cur (props->getUserSettings()->getValue ("beatFile"));
         if (! as && cur.existsAsFile()) { doSave (cur); return; }
-        chooser = std::make_unique<FileChooser> ("Guardar proyecto de Crear", cur.existsAsFile() ? cur : File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Beat.scbeat"), "*.scbeat");
+        File startDir (props->getUserSettings()->getValue ("lastDir"));
+        if (! startDir.isDirectory()) startDir = File::getSpecialLocation (File::userDocumentsDirectory);
+        chooser = std::make_unique<FileChooser> ("Guardar proyecto de Crear", cur.existsAsFile() ? cur : startDir.getChildFile ("Beat.scbeat"), "*.scbeat");
         chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [doSave] (const FileChooser& fc) {
             if (fc.getResult() != File()) doSave (fc.getResult().withFileExtension ("scbeat"));
         });
@@ -210,7 +219,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
             String err;
             const bool ok = seq::BeatProject::load (sequencer, fc.getResult(), formatManager,
                 [this] (const PluginDescription& d, String& e) { return pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), e); }, err);
-            if (ok) props->getUserSettings()->setValue ("beatFile", fc.getResult().getFullPathName());
+            if (ok) { props->getUserSettings()->setValue ("beatFile", fc.getResult().getFullPathName()); updateTitle(); }
             if (! ok || err.isNotEmpty())
                 AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir proyecto", err, {}, this);
             createView->refreshAll();
@@ -346,6 +355,7 @@ void MainComponent::setCreateMode (bool on)
     multiView->setVisible (false);
     createView->setVisible (true);
     createView->refreshAll();
+    updateTitle();
     waveModeBtn.setToggleState (false, dontSendNotification);
     multiModeBtn.setToggleState (false, dontSendNotification);
     createModeBtn.setToggleState (true, dontSendNotification);
@@ -580,6 +590,12 @@ void MainComponent::setMultitrackMode (bool m)
 
 void MainComponent::updateTitle()
 {
+    if (onTitleChanged && createMode)
+    {
+        const File bf (props->getUserSettings()->getValue ("beatFile"));
+        onTitleChanged ("SyntriClone Pro - [Crear] " + (bf.existsAsFile() ? bf.getFileName() : String ("(proyecto sin titulo)")));
+        return;
+    }
     if (onTitleChanged)
         onTitleChanged ("SyntriClone Pro - " + (multitrackMode ? "[Multipista] " + (session.getProjectFile() == File() ? String ("(sesion sin titulo)") : session.getProjectFile().getFileName())
                                                                      + (session.hasChanged() ? " *" : "")
@@ -832,8 +848,10 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::fileNew:      info.setInfo (createMode ? "Nuevo proyecto (Crear)" : multitrackMode ? "Nueva sesion multipista" : "Nuevo",
                                               "Nuevo archivo, sesion o proyecto segun la vista", "Archivo", 0); info.addDefaultKeypress ('n', ctrl); break;
         case cmd::fileOpen:     info.setInfo ("Abrir...", "Abrir archivo de audio", "Archivo", 0); info.addDefaultKeypress ('o', ctrl); break;
-        case cmd::fileSave:     info.setInfo ("Guardar", "Guardar", "Archivo", 0); info.addDefaultKeypress ('s', ctrl); info.setActive (wave && hasData); break;
-        case cmd::fileSaveAs:   info.setInfo ("Guardar como...", "Guardar como", "Archivo", 0); info.addDefaultKeypress ('s', ctrl | shift); info.setActive (wave && hasData); break;
+        case cmd::fileSave:     info.setInfo (createMode ? "Guardar proyecto (Crear)" : ! wave ? "Guardar sesion multipista" : "Guardar", "Guardar", "Archivo", 0);
+                                info.addDefaultKeypress ('s', ctrl); info.setActive (createMode || ! wave || hasData); break;
+        case cmd::fileSaveAs:   info.setInfo (createMode ? "Guardar proyecto como..." : ! wave ? "Guardar sesion como..." : "Guardar como...", "Guardar como", "Archivo", 0);
+                                info.addDefaultKeypress ('s', ctrl | shift); info.setActive (createMode || ! wave || hasData); break;
         case cmd::fileRevert:   info.setInfo ("Revertir a guardado", "Recargar desde disco", "Archivo", 0); info.setActive (wave && doc.getFile().existsAsFile()); break;
         case cmd::fileExit:     info.setInfo ("Salir", "Salir de SyntriClone Pro", "Archivo", 0); info.addDefaultKeypress (KeyPress::F4Key, ModifierKeys::altModifier); break;
 
@@ -927,12 +945,18 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         case cmd::fileOpen:   confirmDiscard ([this] { doOpen(); }); return true;
         case cmd::fileSave:
+            if (createMode) { if (createView->onSaveProject) createView->onSaveProject(); return true; }
+            if (multitrackMode) { saveSession (false); return true; }
             if (doc.getFile() == File() || ! formatManager.findFormatForFileExtension (doc.getFile().getFileExtension()))
                 doSaveAs();
             else
                 saveTo (doc.getFile(), doc.getSourceBitDepth());
             return true;
-        case cmd::fileSaveAs: doSaveAs(); return true;
+        case cmd::fileSaveAs:
+            if (createMode) { if (createView->onSaveProjectAs) createView->onSaveProjectAs(); return true; }
+            if (multitrackMode) { saveSession (true); return true; }
+            doSaveAs();
+            return true;
         case cmd::fileRevert: { auto f = doc.getFile(); engine.stop(); openFile (f); return true; }
         case cmd::fileExit:   JUCEApplication::getInstance()->systemRequestedQuit(); return true;
 

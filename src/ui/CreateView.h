@@ -196,6 +196,8 @@ namespace syntri
         /** Abre el canal en el piano roll para editar sus notas. */
         void openInPianoRoll (int channel);
         void showGrooveWindow();
+        /** Mensaje breve en la pantalla LCD (p. ej. "GUARDADO"). */
+        void notify (const juce::String& text);
         void showMpcMixer();
         /** Submenu de groove para un canal (rack). */
         juce::PopupMenu grooveMenuForChannel (int channel);

@@ -840,6 +840,23 @@ int main()
         f.deleteFile();
     }
 
+    {
+        // automatizacion grabada del fader NOTE VARIATION (carril "nvar" del canal de pads)
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false;
+        eng.edit()[0].bars = 1;
+        eng.ensureTracks();
+        SeqAutomation a; a.channel = 0; a.param = "nvar"; a.points = { { 0, 0.9f } };
+        eng.edit()[0].automation = { a };
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> bb (2, 512);
+        for (int b = 0; b < 4; ++b) eng.renderBlock (bb, 512, 0);
+        eng.stop();
+        check (std::abs (eng.noteVar.load() - 0.9f) < 1e-4f && eng.noteVarTune() == 10, "Automatizacion del fader NOTE VARIATION (+10 st)");
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");

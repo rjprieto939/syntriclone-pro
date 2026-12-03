@@ -289,6 +289,7 @@ void SequencerEngine::addAutos (PlayIndex& idx, const std::vector<SeqAutomation>
             x.kind = 3;
             x.index = a.param.substring (4).getIntValue();
         }
+        else if (a.param == "nvar") x.kind = 4;    // fader NOTE VARIATION de la MPC
         else continue;
         idx.autos.push_back (std::move (x));
     }
@@ -328,6 +329,10 @@ void SequencerEngine::applyAutomation (const PlayIndex& idx, int64 tick)
                         if (isPositiveAndBelow (a.index, params.size()) && std::abs (params[a.index]->getValue() - v) > 1.0e-5f)
                             params[a.index]->setValue (v);
                     }
+                break;
+            case 4:
+                if ((touchedBits & 16) == 0)
+                    noteVar = jlimit (0.0f, 1.0f, v); // la afinacion se lee al tocar; decay/attack/filtro los aplica la vista
                 break;
             default: break;
         }

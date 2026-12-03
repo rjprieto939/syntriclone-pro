@@ -711,6 +711,7 @@ String PianoRoll::laneTitle() const
     if (autoParam.isEmpty()) return "VEL";
     if (autoParam == "vol") return "VOL";
     if (autoParam == "pan") return "PAN";
+    if (autoParam == "nvar") return "NOTE VAR";
     const int ch = engine.selectedChannel.load();
     if (autoParam.startsWith ("p:"))
         if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (ch)))
@@ -744,6 +745,11 @@ void PianoRoll::showLaneMenu()
     PopupMenu m;
     auto pick = [this] (const String& p) { autoParam = p; repaint(); };
     m.addItem ("Velocidad de las notas", true, autoParam.isEmpty(), [pick] { pick ({}); });
+    if (ch == 0)
+    {
+        m.addSectionHeader ("Pads de la MPC");
+        m.addItem ("Fader NOTE VARIATION (afinacion / decay / attack / filtro)", true, autoParam == "nvar", [pick] { pick ("nvar"); });
+    }
     if (ch > 0)
     {
         m.addSectionHeader ("Automatizacion del canal " + String (ch));
@@ -1167,8 +1173,11 @@ CreateView::CreateView (SequencerEngine& e)
         if (engine.noteVarMode.load() == 0) noteVar.setValue (0.5);
         updateNv();
     };
+    noteVar.onDragStart = [this] { engine.autoTouched[0] = (uint8) (engine.autoTouched[0].load() | 16); };
+    noteVar.onDragEnd = [this] { engine.autoTouched[0] = (uint8) (engine.autoTouched[0].load() & ~16); };
     noteVar.onValueChange = [this, updateNv] {
         engine.noteVar = (float) noteVar.getValue();
+        if (noteVar.isMouseButtonDown()) recordAutomation (0, "nvar", (float) noteVar.getValue()); // se graba como automatizacion editable
         const int m = engine.noteVarMode.load();
         if (m != 0)
         {
@@ -2158,6 +2167,9 @@ void CreateView::importMidi()
 void CreateView::timerCallback()
 {
     lcd.repaint();
+    // la automatizacion del fader NOTE VARIATION mueve el fader (y aplica decay/attack/filtro al pad)
+    if (! noteVar.isMouseButtonDown() && std::abs (noteVar.getValue() - engine.noteVar.load()) > 0.002)
+        noteVar.setValue (engine.noteVar.load(), sendNotificationSync);
     // Al terminar una grabacion, lo grabado se vuelve un paso de deshacer
     const bool rec = engine.isRecording();
     if (autoDirty)
@@ -2533,5 +2545,10 @@ PopupMenu CreateView::grooveMenuForChannel (int channel)
 void CreateView::showMpcMixer()
 {
     ToolWindow::show ("Mixer de la MPC", new MpcMixer (engine, *this), this);
+}
+
+void CreateView::notify (const String& text)
+{
+    lcd.flash (text.toUpperCase());
 }
 }
