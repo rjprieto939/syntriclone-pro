@@ -89,6 +89,7 @@ namespace syntri::seq
         int velocity = 100;     // 1..127
         int id = 0;
         int tune = 0;           // semitonos (16 LEVELS TUNE / NOTE VARIATION de la MPC)
+        bool muted = false;     // silenciada en el piano roll (no suena, se conserva)
     };
 
     struct Track

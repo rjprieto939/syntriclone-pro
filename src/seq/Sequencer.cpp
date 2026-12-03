@@ -177,6 +177,7 @@ const GrooveSetting* SequencerEngine::grooveFor (int program, int clipGroove, fl
 
 void SequencerEngine::placeNote (PlayIndex& idx, int64 base, const Note& n, int track, int noteId, int program, const GrooveSetting* gs) const
 {
+    if (n.muted) return;
     int vel = n.velocity;
     double tick = (double) n.tick;
     if (gs != nullptr)

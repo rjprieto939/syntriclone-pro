@@ -234,7 +234,8 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             tx->setAttribute ("name", t.name); tx->setAttribute ("mute", t.mute); tx->setAttribute ("solo", t.solo);
             String notes;
             for (auto& n : t.notes)
-                notes << n.tick << "," << n.length << "," << n.note << "," << n.velocity << (n.tune != 0 ? "," + String (n.tune) : String()) << ";";
+                notes << n.tick << "," << n.length << "," << n.note << "," << n.velocity << (n.tune != 0 || n.muted ? "," + String (n.tune) : String())
+                      << (n.muted ? ",1" : "") << ";";
             tx->setAttribute ("notes", notes);
         }
         for (auto& a : s.automation)
@@ -503,6 +504,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                     Note n;
                     n.tick = f4[0].getLargeIntValue(); n.length = f4[1].getIntValue(); n.note = f4[2].getIntValue(); n.velocity = f4[3].getIntValue();
                     if (f4.size() > 4) n.tune = f4[4].getIntValue();
+                    if (f4.size() > 5) n.muted = f4[5].getIntValue() != 0;
                     n.id = eng.nextNoteId();
                     t.notes.push_back (n);
                 }

@@ -695,7 +695,7 @@ void ChannelRack::mouseDrag (const MouseEvent& e)
 // ============================================================================
 // Piano roll
 // ============================================================================
-PianoRoll::PianoRoll (SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
+PianoRoll::PianoRoll (SequencerEngine& e, CreateView& o) : engine (e), owner (o) { setWantsKeyboardFocus (true); }
 
 Rectangle<int> PianoRoll::gridArea() const { return { keysW, 18, getWidth() - keysW, getHeight() - 18 - velH }; }
 Rectangle<int> PianoRoll::velArea() const  { return { keysW, getHeight() - velH, getWidth() - keysW, velH }; }
@@ -706,6 +706,8 @@ int PianoRoll::noteToY (int n) const       { return gridArea().getY() + (topNote
 
 int PianoRoll::snapTicks() const
 {
+    static const int modes[] = { 0, 1, PPQ, PPQ / 2, PPQ / 4, PPQ / 8, PPQ / 3, PPQ / 6 };
+    if (gridMode > 0 && gridMode < 8) return modes[gridMode];
     const auto d = engine.timingCorrect.division;
     return d == Division::off ? 1 : divisionTicks (d);
 }
@@ -904,10 +906,17 @@ void PianoRoll::paint (Graphics& g)
         for (auto& n : t->notes)
         {
             Rectangle<int> r (tickToX (n.tick), noteToY (n.note), jmax (4, (int) (n.length * ppt)), keyH);
-            g.setColour (Colour (0xff00ff66).withMultipliedBrightness (0.45f + 0.55f * n.velocity / 127.0f));
+            const bool isSel = sel.count (n.id) > 0;
+            g.setColour (n.muted ? Colour (0xff3a4a3f) : (isSel ? Colour (0xffff5a7a) : Colour (0xff00ff66)).withMultipliedBrightness (0.45f + 0.55f * n.velocity / 127.0f));
             g.fillRect (r.reduced (0, 1));
-            g.setColour (Colours::black.withAlpha (0.6f));
+            g.setColour (isSel ? Colours::white : Colours::black.withAlpha (0.6f));
             g.drawRect (r.reduced (0, 1));
+            if (keyH >= 11 && r.getWidth() > 26 && ! n.muted)
+            {
+                g.setColour (Colours::black.withAlpha (0.75f));
+                g.setFont (theme::uiFont ((float) jmin (11, keyH - 2)));
+                g.drawText (MidiMessage::getMidiNoteName (n.note, true, true, 4), r.reduced (3, 0), Justification::centredLeft, false);
+            }
         }
         // Nombres de los acordes detectados (corrector de acordes)
         if (engine.selectedChannel.load() != 0)
@@ -968,6 +977,13 @@ void PianoRoll::paint (Graphics& g)
         g.drawFittedText (laneTitle() + String (CharPointer_UTF8 (" \xe2\x96\xbe")), Rectangle<int> (2, va.getY() + 2, keysW - 4, va.getHeight() - 4),
                           Justification::centredTop, 4);
     }
+    if (! boxRect.isEmpty())
+    {
+        g.setColour (Colours::white.withAlpha (0.12f));
+        g.fillRect (boxRect);
+        g.setColour (Colours::white.withAlpha (0.7f));
+        g.drawRect (boxRect);
+    }
     // cabezal
     if (engine.isPlaying() && engine.getCurrentTick() >= 0)
     {
@@ -980,6 +996,7 @@ void PianoRoll::paint (Graphics& g)
 void PianoRoll::mouseDown (const MouseEvent& e)
 {
     drag = Drag::none;
+    grabKeyboardFocus();
     auto* t = track();
     if (t == nullptr) return;
     if (Rectangle<int> (0, velArea().getY(), keysW, velH).contains (e.getPosition()))
@@ -1025,27 +1042,70 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     if (! gridArea().contains (e.getPosition())) return;
     bool edge = false;
     auto* n = noteAt (e.getPosition(), edge);
-    if (e.mods.isPopupMenu())
+    const int snap = e.mods.isAltDown() ? 1 : snapTicks();
+    auto eraseNote = [this, t] (int id) {
+        t->notes.erase (std::remove_if (t->notes.begin(), t->notes.end(), [id] (const Note& x) { return x.id == id; }), t->notes.end());
+        sel.erase (id);
+    };
+
+    // Ctrl + arrastrar (o herramienta Seleccionar sobre vacio) = seleccion por recuadro
+    if ((e.mods.isCtrlDown() || (tool == Tool::select && n == nullptr)) && ! e.mods.isPopupMenu())
+    {
+        if (! e.mods.isShiftDown()) sel.clear();
+        drag = Drag::box;
+        dragX0 = e.x;
+        dragY0 = e.y;
+        boxRect = {};
+        repaint();
+        return;
+    }
+    if (e.mods.isPopupMenu() || tool == Tool::erase)
+    {
+        if (n != nullptr) { eraseNote (n->id); owner.edited(); }
+        if (tool == Tool::erase) drag = Drag::erase;
+        repaint();
+        return;
+    }
+    if (tool == Tool::mute)
     {
         if (n != nullptr)
         {
-            const int id = n->id;
-            t->notes.erase (std::remove_if (t->notes.begin(), t->notes.end(), [id] (const Note& x) { return x.id == id; }), t->notes.end());
+            const bool m = ! n->muted;
+            if (sel.count (n->id) > 0) applyToTargets ([m] (Note& x) { x.muted = m; });
+            else n->muted = m;
+            owner.edited();
+        }
+        return;
+    }
+    if (tool == Tool::slice)
+    {
+        if (n != nullptr)
+        {
+            int64 cut = (xToTick (e.x) / snap) * snap;
+            if (cut <= n->tick || cut >= n->tick + n->length) cut = n->tick + n->length / 2;
+            Note b = *n;
+            b.tick = cut;
+            b.length = (int) (n->tick + n->length - cut);
+            b.id = engine.nextNoteId();
+            n->length = (int) (cut - n->tick);
+            t->notes.push_back (b);
+            t->sort();
             owner.edited();
         }
         return;
     }
     if (n == nullptr)
     {
+        if (tool == Tool::select) return;
         // nueva nota en la rejilla (con swing)
+        sel.clear();
         Note nn;
-        const int snap = e.mods.isAltDown() ? 1 : snapTicks();
         TimingCorrect tc = engine.timingCorrect;
         int64 tk = (xToTick (e.x) / snap) * snap;
-        if (! e.mods.isAltDown() && (tc.division == Division::q16 || tc.division == Division::q8) && ((tk / snap) & 1))
+        if (gridMode == 0 && ! e.mods.isAltDown() && (tc.division == Division::q16 || tc.division == Division::q8) && ((tk / snap) & 1))
             tk += tc.swingOffsetTicks();
         nn.tick = std::min<int64> (tk, engine.currentSequence().lengthTicks() - 1);
-        nn.length = jmax (snap, 6);
+        nn.length = jmax (tool == Tool::brush ? snap : lastLength, 1);
         nn.note = yToNote (e.y);
         nn.velocity = 100;
         nn.id = engine.nextNoteId();
@@ -1054,19 +1114,41 @@ void PianoRoll::mouseDown (const MouseEvent& e)
         engine.keyInput (nn.note, 100);
         engine.keyInput (nn.note, 0);
         dragNoteId = nn.id;
-        drag = Drag::resize;
-        dragLen0 = nn.length;
         dragX0 = e.x;
+        dragY0 = e.y;
+        dragLen0 = nn.length;
+        if (tool == Tool::brush)
+        {
+            drag = Drag::brush;
+            brushLastStep = (int) (nn.tick / jmax (1, snap));
+            dragNote0 = nn.note;
+        }
+        else
+            drag = Drag::resize;
         owner.edited();
         return;
     }
+    // nota existente: seleccionar / mover / alargar (todas las seleccionadas a la vez)
+    if (e.mods.isShiftDown())
+    {
+        if (sel.count (n->id) > 0) sel.erase (n->id); else sel.insert (n->id);
+        repaint();
+        return;
+    }
+    if (sel.count (n->id) == 0) { sel.clear(); }
     dragNoteId = n->id;
     dragTick0 = n->tick;
     dragNote0 = n->note;
     dragLen0 = n->length;
     dragX0 = e.x;
     dragY0 = e.y;
+    dragOrig.clear();
+    for (auto& x : t->notes)
+        if (x.id == n->id || sel.count (x.id) > 0) dragOrig[x.id] = { x.tick, x.note, x.length };
+    lastLength = n->length;
     drag = edge ? Drag::resize : Drag::move;
+    engine.keyInput (n->note, n->velocity);
+    engine.keyInput (n->note, 0);
 }
 
 void PianoRoll::mouseDrag (const MouseEvent& e)
@@ -1091,50 +1173,130 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
     if (drag == Drag::velocity)
     {
         const int64 tk = xToTick (e.x);
-        Note* best = nullptr;
-        for (auto& n : t->notes)
-            if (best == nullptr || std::abs (n.tick - tk) < std::abs (best->tick - tk)) best = &n;
-        if (best != nullptr && std::abs (tickToX (best->tick) - e.x) < 12)
+        auto va = velArea();
+        const int v = jlimit (1, 127, (int) ((va.getBottom() - e.y) * 127.0f / (va.getHeight() - 6)));
+        bool any = false;
+        if (! sel.empty() && e.mods.isShiftDown())
         {
-            auto va = velArea();
-            best->velocity = jlimit (1, 127, (int) ((va.getBottom() - e.y) * 127.0f / (va.getHeight() - 6)));
+            for (auto* x : selectedNotes()) { x->velocity = v; any = true; }
+        }
+        else
+        {
+            Note* best = nullptr;
+            for (auto& n : t->notes)
+                if (best == nullptr || std::abs (n.tick - tk) < std::abs (best->tick - tk)) best = &n;
+            if (best != nullptr && std::abs (tickToX (best->tick) - e.x) < 12) { best->velocity = v; any = true; }
+        }
+        if (any) owner.edited();
+        return;
+    }
+    if (drag == Drag::box)
+    {
+        boxRect = Rectangle<int> (Point<int> (dragX0, dragY0), e.getPosition());
+        sel.clear();
+        for (auto& n : t->notes)
+        {
+            Rectangle<int> r (tickToX (n.tick), noteToY (n.note), jmax (4, (int) (n.length * ppt)), keyH);
+            if (r.intersects (boxRect)) sel.insert (n.id);
+        }
+        repaint();
+        return;
+    }
+    if (drag == Drag::erase)
+    {
+        bool edge = false;
+        if (auto* n = noteAt (e.getPosition(), edge))
+        {
+            const int id = n->id;
+            t->notes.erase (std::remove_if (t->notes.begin(), t->notes.end(), [id] (const Note& x) { return x.id == id; }), t->notes.end());
             owner.edited();
         }
         return;
     }
-    auto it = std::find_if (t->notes.begin(), t->notes.end(), [this] (const Note& n) { return n.id == dragNoteId; });
-    if (it == t->notes.end()) return;
     const int snap = e.mods.isAltDown() ? 1 : snapTicks();
+    if (drag == Drag::brush)
+    {
+        // pincel: una nota por paso de rejilla a lo largo del arrastre
+        const int64 tk = jlimit<int64> (0, engine.currentSequence().lengthTicks() - 1, xToTick (e.x));
+        const int step = (int) (tk / jmax (1, snap));
+        if (step != brushLastStep && step >= 0)
+        {
+            brushLastStep = step;
+            Note nn;
+            nn.tick = (int64) step * snap;
+            nn.length = jmax (1, dragLen0);
+            nn.note = yToNote (e.y);
+            nn.velocity = 100;
+            nn.id = engine.nextNoteId();
+            bool exists = false;
+            for (auto& x : t->notes) if (x.tick == nn.tick && x.note == nn.note) exists = true;
+            if (! exists) { t->notes.push_back (nn); t->sort(); owner.edited(); }
+        }
+        return;
+    }
     const int64 dt = (int64) std::round ((e.x - dragX0) / ppt / snap) * snap;
+    const int dn = (dragY0 - e.y) / keyH;
     if (drag == Drag::move)
     {
-        it->tick = jlimit<int64> (0, engine.currentSequence().lengthTicks() - 1, dragTick0 + dt);
-        it->note = jlimit (0, 127, dragNote0 + (dragY0 - e.y) / keyH);
+        const int64 maxT = engine.currentSequence().lengthTicks() - 1;
+        for (auto& x : t->notes)
+            if (auto it = dragOrig.find (x.id); it != dragOrig.end())
+            {
+                x.tick = jlimit<int64> (0, maxT, it->second.tick + dt);
+                x.note = jlimit (0, 127, it->second.note + dn);
+            }
     }
     else if (drag == Drag::resize)
-        it->length = (int) std::max<int64> (1, dragLen0 + dt);
+    {
+        if (dragOrig.empty())
+        {
+            auto it = std::find_if (t->notes.begin(), t->notes.end(), [this] (const Note& n) { return n.id == dragNoteId; });
+            if (it != t->notes.end()) { it->length = (int) jlimit<int64> (1, jmax ((int64) 1, engine.currentSequence().lengthTicks() - it->tick), dragLen0 + dt); lastLength = it->length; }
+        }
+        else
+            for (auto& x : t->notes)
+                if (auto it = dragOrig.find (x.id); it != dragOrig.end())
+                {
+                    x.length = (int) std::max<int64> (1, it->second.len + dt);
+                    if (x.id == dragNoteId) lastLength = x.length;
+                }
+    }
     owner.edited();
 }
 
 void PianoRoll::mouseUp (const MouseEvent&)
 {
-    if (drag == Drag::move || drag == Drag::resize)
+    if (drag == Drag::move || drag == Drag::resize || drag == Drag::brush)
         if (auto* t = track()) t->sort();
+    boxRect = {};
+    dragOrig.clear();
     drag = Drag::none;
     owner.edited();
+    repaint();
 }
 
 void PianoRoll::mouseMove (const MouseEvent& e)
 {
     bool edge = false;
     auto* n = gridArea().contains (e.getPosition()) ? noteAt (e.getPosition(), edge) : nullptr;
-    setMouseCursor (n == nullptr ? MouseCursor::CrosshairCursor : edge ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor);
+    MouseCursor c = MouseCursor::CrosshairCursor;
+    switch (tool)
+    {
+        case Tool::erase: c = MouseCursor::CrosshairCursor; break;
+        case Tool::select: c = n != nullptr ? MouseCursor::DraggingHandCursor : MouseCursor::NormalCursor; break;
+        case Tool::slice: c = MouseCursor::IBeamCursor; break;
+        case Tool::mute: c = MouseCursor::PointingHandCursor; break;
+        default: c = n == nullptr ? MouseCursor::CrosshairCursor : edge ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor; break;
+    }
+    setMouseCursor (c);
 }
 
 void PianoRoll::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 {
     if (e.mods.isCtrlDown())
-        ppt = jlimit (0.02, 4.0, ppt * (w.deltaY > 0 ? 1.25 : 0.8));
+        zoomH (w.deltaY > 0 ? 1.25 : 0.8);
+    else if (e.mods.isAltDown())
+        zoomV (w.deltaY > 0 ? 1 : -1);
     else if (e.mods.isShiftDown())
         scrollTicks = jmax (0, scrollTicks - (int) (w.deltaY * 400 / ppt * 0.1));
     else
@@ -1142,11 +1304,268 @@ void PianoRoll::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
     repaint();
 }
 
+void PianoRoll::zoomH (double f) { ppt = jlimit (0.02, 8.0, ppt * f); repaint(); }
+void PianoRoll::zoomV (int d) { keyH = jlimit (5, 32, keyH + d * 2); repaint(); }
+
+void PianoRoll::fitToPattern()
+{
+    const auto len = engine.currentSequence().lengthTicks();
+    ppt = jlimit (0.02, 8.0, (double) jmax (100, getWidth() - keysW - 8) / (double) jmax ((int64) 1, len));
+    scrollTicks = 0;
+    focusNotes();
+    repaint();
+}
+
+std::vector<Note*> PianoRoll::selectedNotes()
+{
+    std::vector<Note*> v;
+    if (auto* t = track())
+        for (auto& n : t->notes)
+            if (sel.count (n.id) > 0) v.push_back (&n);
+    return v;
+}
+
+bool PianoRoll::applyToTargets (std::function<void (Note&)> fn)
+{
+    auto* t = track();
+    if (t == nullptr) return false;
+    bool any = false;
+    for (auto& n : t->notes)
+        if (sel.empty() || sel.count (n.id) > 0) { fn (n); any = true; }
+    if (any) { t->sort(); owner.edited(); repaint(); }
+    return any;
+}
+
+void PianoRoll::selectAll()
+{
+    sel.clear();
+    if (auto* t = track()) for (auto& n : t->notes) sel.insert (n.id);
+    repaint();
+}
+
+void PianoRoll::deleteSelection()
+{
+    auto* t = track();
+    if (t == nullptr || sel.empty()) return;
+    t->notes.erase (std::remove_if (t->notes.begin(), t->notes.end(), [this] (const Note& n) { return sel.count (n.id) > 0; }), t->notes.end());
+    sel.clear();
+    owner.edited();
+    repaint();
+}
+
+void PianoRoll::copySelection()
+{
+    clipboard.clear();
+    int64 lo = std::numeric_limits<int64>::max(), hi = 0;
+    for (auto* n : selectedNotes()) { clipboard.push_back (*n); lo = jmin (lo, n->tick); hi = jmax (hi, n->tick + n->length); }
+    if (clipboard.empty()) return;
+    for (auto& n : clipboard) n.tick -= lo;
+    const int bar = PPQ * engine.currentSequence().beatsPerBar;
+    clipboardSpan = jmax ((int64) PPQ, ((hi - lo + bar - 1) / bar) * bar);
+}
+
+void PianoRoll::paste()
+{
+    auto* t = track();
+    if (t == nullptr || clipboard.empty()) return;
+    // pega en el primer compas despues de la seleccion actual (o al principio de la vista)
+    int64 at = (int64) scrollTicks;
+    if (! sel.empty())
+    {
+        int64 hi = 0;
+        for (auto* n : selectedNotes()) hi = jmax (hi, n->tick + n->length);
+        const int bar = PPQ * engine.currentSequence().beatsPerBar;
+        at = ((hi + bar - 1) / bar) * bar;
+    }
+    sel.clear();
+    const int64 len = engine.currentSequence().lengthTicks();
+    for (auto n : clipboard)
+    {
+        n.tick += at;
+        if (n.tick >= len) continue;
+        n.id = engine.nextNoteId();
+        t->notes.push_back (n);
+        sel.insert (n.id);
+    }
+    t->sort();
+    owner.edited();
+    repaint();
+}
+
+void PianoRoll::duplicateSelection()
+{
+    if (sel.empty()) selectAll();
+    copySelection();
+    paste();
+}
+
+void PianoRoll::transposeSelection (int semis) { applyToTargets ([semis] (Note& n) { n.note = jlimit (0, 127, n.note + semis); }); }
+
+void PianoRoll::nudgeSelection (int steps)
+{
+    const int g = snapTicks();
+    const int64 len = engine.currentSequence().lengthTicks();
+    applyToTargets ([g, steps, len] (Note& n) { n.tick = jlimit<int64> (0, len - 1, n.tick + (int64) steps * g); });
+}
+
+void PianoRoll::quantizeSelection()
+{
+    const int g = jmax (1, snapTicks());
+    applyToTargets ([g] (Note& n) {
+        n.tick = ((n.tick + g / 2) / g) * g;
+        n.length = jmax (g, (int) (((n.length + g / 2) / g) * g));
+    });
+}
+
+void PianoRoll::legatoSelection()
+{
+    auto* t = track();
+    if (t == nullptr) return;
+    t->sort();
+    std::vector<Note*> v;
+    for (auto& n : t->notes) if (sel.empty() || sel.count (n.id) > 0) v.push_back (&n);
+    for (size_t i = 0; i < v.size(); ++i)
+    {
+        int64 next = engine.currentSequence().lengthTicks();
+        for (size_t j = i + 1; j < v.size(); ++j) if (v[j]->tick > v[i]->tick) { next = v[j]->tick; break; }
+        v[i]->length = (int) jmax ((int64) 1, next - v[i]->tick);
+    }
+    owner.edited();
+    repaint();
+}
+
+void PianoRoll::muteSelection()
+{
+    bool anyUnmuted = false;
+    for (auto* n : selectedNotes()) anyUnmuted = anyUnmuted || ! n->muted;
+    applyToTargets ([anyUnmuted] (Note& n) { n.muted = anyUnmuted; });
+}
+
+bool PianoRoll::keyPressed (const KeyPress& k)
+{
+    const auto m = k.getModifiers();
+    const int c = k.getKeyCode();
+    if (m.isCommandDown())
+    {
+        if (c == 'A') { selectAll(); return true; }
+        if (c == 'C') { copySelection(); return true; }
+        if (c == 'X') { copySelection(); deleteSelection(); return true; }
+        if (c == 'V') { paste(); return true; }
+        if (c == 'B' || c == 'D') { duplicateSelection(); return true; }
+        if (c == 'Q') { quantizeSelection(); return true; }
+        if (c == 'L') { legatoSelection(); return true; }
+        return false;
+    }
+    if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { deleteSelection(); return true; }
+    if (k == KeyPress::escapeKey) { sel.clear(); repaint(); return true; }
+    if (c == KeyPress::upKey || c == KeyPress::downKey) { transposeSelection ((c == KeyPress::upKey ? 1 : -1) * (m.isShiftDown() ? 12 : 1)); return true; }
+    if (c == KeyPress::leftKey || c == KeyPress::rightKey) { nudgeSelection (c == KeyPress::leftKey ? -1 : 1); return true; }
+    switch (CharacterFunctions::toUpperCase (k.getTextCharacter()))
+    {
+        case 'P': setTool (Tool::pencil); return true;
+        case 'B': setTool (Tool::brush); return true;
+        case 'D': setTool (Tool::erase); return true;
+        case 'E': setTool (Tool::select); return true;
+        case 'C': setTool (Tool::slice); return true;
+        case 'T': setTool (Tool::mute); return true;
+        default: break;
+    }
+    return false;
+}
+
+// ============================================================================
+PianoRollPanel::PianoRollPanel (PianoRoll& r, CreateView& o) : roll (r), owner (o)
+{
+    addAndMakeVisible (roll);
+    const char* names[] = { "Lapiz (P)", "Pincel (B)", "Borrador (D)", "Seleccion (E)", "Cortar (C)", "Silenciar (T)" };
+    const char* tips[] = { "Clic = nota, arrastrar = mover, borde = alargar, clic derecho = borrar",
+                           "Arrastra para pintar una nota en cada paso de la rejilla",
+                           "Clic o arrastrar sobre las notas para borrarlas",
+                           "Arrastra un recuadro para seleccionar; Mayus = anadir. Tambien Ctrl+arrastrar con cualquier herramienta",
+                           "Clic sobre una nota para cortarla en ese punto de la rejilla",
+                           "Clic para silenciar / activar una nota (se conserva pero no suena)" };
+    for (int i = 0; i < 6; ++i)
+    {
+        auto* b = toolBtns.add (new TextButton (names[i]));
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (771);
+        b->setTooltip (tips[i]);
+        b->onClick = [this, i] { roll.setTool ((PianoRoll::Tool) i); roll.grabKeyboardFocus(); };
+        addAndMakeVisible (b);
+    }
+    gridBox.addItemList ({ "Rejilla: Timing Correct", "Rejilla: libre", "Rejilla: 1/4", "Rejilla: 1/8", "Rejilla: 1/16", "Rejilla: 1/32", "Rejilla: 1/8T", "Rejilla: 1/16T" }, 1);
+    gridBox.setSelectedItemIndex (0, dontSendNotification);
+    gridBox.onChange = [this] { roll.gridMode = gridBox.getSelectedItemIndex(); roll.repaint(); };
+    zhOut.onClick = [this] { roll.zoomH (0.8); };
+    zhIn.onClick = [this] { roll.zoomH (1.25); };
+    zvOut.onClick = [this] { roll.zoomV (-1); };
+    zvIn.onClick = [this] { roll.zoomV (1); };
+    fitBtn.onClick = [this] { roll.fitToPattern(); };
+    quantBtn.onClick = [this] { roll.quantizeSelection(); };
+    legatoBtn.onClick = [this] { roll.legatoSelection(); };
+    dupBtn.onClick = [this] { roll.duplicateSelection(); };
+    delBtn.onClick = [this] { roll.deleteSelection(); };
+    muteBtn.onClick = [this] { roll.muteSelection(); };
+    selAllBtn.onClick = [this] { roll.selectAll(); };
+    winBtn.onClick = [this] { owner.isDetached (1) ? owner.attachPanel (1) : owner.detachPanel (1); };
+    zhOut.setTooltip ("Zoom horizontal - (Ctrl + rueda)");
+    zhIn.setTooltip ("Zoom horizontal +");
+    zvOut.setTooltip ("Zoom vertical - (Alt + rueda)");
+    zvIn.setTooltip ("Zoom vertical +");
+    fitBtn.setTooltip ("Ver el patron entero");
+    quantBtn.setTooltip ("Cuantiza la seleccion (o todo) a la rejilla (Ctrl+Q)");
+    legatoBtn.setTooltip ("Alarga cada nota hasta la siguiente (Ctrl+L)");
+    dupBtn.setTooltip ("Duplica la seleccion despues de si misma (Ctrl+B)");
+    delBtn.setTooltip ("Borra la seleccion (Supr)");
+    muteBtn.setTooltip ("Silencia / activa la seleccion");
+    selAllBtn.setTooltip ("Selecciona todas las notas (Ctrl+A). Flechas: mover / transponer (Mayus = octava). Ctrl+C / V: copiar / pegar");
+    winBtn.setTooltip ("Abre el piano roll en su propia ventana a tamano completo (o lo devuelve)");
+    for (Component* c : { (Component*) &gridBox, (Component*) &zhOut, (Component*) &zhIn, (Component*) &zvOut, (Component*) &zvIn, (Component*) &fitBtn,
+                          (Component*) &quantBtn, (Component*) &legatoBtn, (Component*) &dupBtn, (Component*) &delBtn, (Component*) &muteBtn,
+                          (Component*) &selAllBtn, (Component*) &winBtn, (Component*) &zoomLbl })
+        addAndMakeVisible (c);
+    zoomLbl.setFont (theme::uiFont (11.0f));
+    roll.onToolChanged = [this] { syncTools(); };
+    syncTools();
+}
+
+void PianoRollPanel::syncTools()
+{
+    for (int i = 0; i < toolBtns.size(); ++i)
+        toolBtns[i]->setToggleState ((int) roll.getTool() == i, dontSendNotification);
+    winBtn.setButtonText (owner.isDetached (1) ? "Acoplar" : "Ventana");
+}
+
+void PianoRollPanel::paint (Graphics& g) { g.fillAll (theme::panel); }
+
+void PianoRollPanel::resized()
+{
+    auto r = getLocalBounds();
+    auto bar = r.removeFromTop (26).reduced (2, 2);
+    auto put = [&bar] (Component& c, int w) { c.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (2); };
+    const int tw = bar.getWidth() > 1300 ? 92 : 74;
+    for (auto* b : toolBtns) put (*b, tw);
+    bar.removeFromLeft (6);
+    put (gridBox, 168);
+    bar.removeFromLeft (6);
+    put (zoomLbl, 34); put (zhOut, 24); put (zhIn, 24); put (zvOut, 24); put (zvIn, 24); put (fitBtn, 60);
+    bar.removeFromLeft (6);
+    winBtn.setBounds (bar.removeFromRight (74));
+    bar.removeFromRight (4);
+    for (auto* b : { &selAllBtn, &quantBtn, &legatoBtn, &dupBtn, &muteBtn, &delBtn })
+    {
+        const int w = jmin (74, jmax (40, bar.getWidth() / 6 - 2));
+        put (*b, w);
+    }
+    roll.setBounds (r);
+    syncTools();
+}
+
 // ============================================================================
 // Vista Crear
 // ============================================================================
 CreateView::CreateView (SequencerEngine& e)
-    : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this), playlist (e, *this)
+    : engine (e), lcd (e), pads (e, *this), rack (e, *this), roll (e, *this), rollPanel (roll, *this), playlist (e, *this)
 {
     addChildComponent (playlist);
     addAndMakeVisible (patternStrip);
@@ -1226,14 +1645,28 @@ CreateView::CreateView (SequencerEngine& e)
         b->setClickingTogglesState (true);
     }
     rollTab.setToggleState (true, dontSendNotification);
-    rollTab.onClick = [this] { roll.setVisible (true); playlist.setVisible (false); };
-    playlistTab.onClick = [this] { roll.setVisible (false); playlist.setVisible (true); };
+    rollTab.onClick = [this] { if (isDetached (1)) return; rollPanel.setVisible (true); if (! isDetached (2)) playlist.setVisible (false); };
+    playlistTab.onClick = [this] { if (isDetached (2)) return; playlist.setVisible (true); if (! isDetached (1)) rollPanel.setVisible (false); };
+    addAndMakeVisible (windowsBtn);
+    addChildComponent (dockedNote);
+    dockedNote.setJustificationType (Justification::centred);
+    dockedNote.setColour (Label::textColourId, theme::textDim);
+    windowsBtn.setTooltip ("Abre el Channel Rack, el piano roll o la Playlist en su propia ventana a tamano completo");
+    windowsBtn.onClick = [this] {
+        PopupMenu m;
+        const char* names[] = { "Channel Rack", "Piano roll", "Playlist (cancion)" };
+        for (int i = 0; i < 3; ++i)
+            m.addItem (String (isDetached (i) ? "Acoplar: " : "Abrir en ventana: ") + names[i], [this, i] { isDetached (i) ? attachPanel (i) : detachPanel (i); });
+        m.addSeparator();
+        m.addItem ("Acoplar todo", isDetached (0) || isDetached (1) || isDetached (2), false, [this] { for (int i = 0; i < 3; ++i) attachPanel (i); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&windowsBtn));
+    };
     addAndMakeVisible (songBtn);
     songBtn.setClickingTogglesState (true);
     songBtn.setTooltip ("PAT = reproduce la secuencia actual en bucle; SONG = reproduce la Playlist");
     songBtn.onClick = [this] { setSongMode (songBtn.getToggleState()); };
     songBtn.setButtonText ("PAT");
-    for (Component* c : { (Component*) &lcd, (Component*) &pads, (Component*) &rack, (Component*) &roll, (Component*) &rackScroll })
+    for (Component* c : { (Component*) &lcd, (Component*) &pads, (Component*) &rack, (Component*) &rollPanel, (Component*) &rackScroll })
         addAndMakeVisible (c);
     rackScroll.setAutoHide (false);
     rackScroll.addListener (this);
@@ -1567,7 +2000,86 @@ CreateView::CreateView (SequencerEngine& e)
     startTimerHz (30);
 }
 
-CreateView::~CreateView() { engine.removeChangeListener (this); }
+CreateView::~CreateView()
+{
+    engine.removeChangeListener (this);
+    for (auto& w : detached) w.reset();
+}
+
+void CreateView::layoutRack (Rectangle<int> r)
+{
+    rackArea = r;
+    if (! isDetached (0)) layoutRack (r);
+    if (dockedNote.isVisible())
+    {
+        const bool bottomEmpty = isDetached (1) && isDetached (2);
+        dockedNote.setBounds (isDetached (0) ? rackArea.withHeight (40) : bottomArea.withHeight (40));
+        if (bottomEmpty && ! isDetached (0)) dockedNote.setBounds (bottomArea.withHeight (40));
+    }
+}
+
+void CreateView::detachPanel (int which)
+{
+    if (! isPositiveAndBelow (which, 3) || detached[(size_t) which] != nullptr) return;
+    DetachHost* host = nullptr;
+    String title;
+    if (which == 0)
+    {
+        host = new DetachHost ({ &rack, &rackScroll }, [this] (Rectangle<int> r) { layoutRack (r.reduced (4)); });
+        title = "Channel Rack";
+    }
+    else if (which == 1)
+    {
+        rollPanel.setVisible (true);
+        host = new DetachHost ({ &rollPanel }, [this] (Rectangle<int> r) { rollPanel.setBounds (r); });
+        title = "Piano roll";
+    }
+    else
+    {
+        playlist.setVisible (true);
+        host = new DetachHost ({ &playlist }, [this] (Rectangle<int> r) { playlist.setBounds (r); });
+        title = "Playlist (cancion)";
+    }
+    SafePointer<CreateView> safe (this);
+    detached[(size_t) which] = std::make_unique<DetachWindow> ("XStudio Suite - " + title, host, [safe, which] {
+        MessageManager::callAsync ([safe, which] { if (safe != nullptr) safe->attachPanel (which); });
+    });
+    updateDockedPanels();
+}
+
+void CreateView::attachPanel (int which)
+{
+    if (! isPositiveAndBelow (which, 3) || detached[(size_t) which] == nullptr) return;
+    detached[(size_t) which].reset(); // el host suelta sus componentes al destruirse
+    if (which == 0) { addAndMakeVisible (rack); addAndMakeVisible (rackScroll); }
+    else if (which == 1) addChildComponent (rollPanel);
+    else addChildComponent (playlist);
+    updateDockedPanels();
+    resized();
+}
+
+void CreateView::updateDockedPanels()
+{
+    const bool rollDocked = ! isDetached (1), listDocked = ! isDetached (2);
+    if (rollDocked && listDocked)
+    {
+        if (! rollPanel.isVisible() && ! playlist.isVisible()) rollPanel.setVisible (true);
+    }
+    else if (rollDocked) rollPanel.setVisible (true);
+    else if (listDocked) playlist.setVisible (true);
+    rollTab.setEnabled (rollDocked);
+    rollPanel.syncTools();
+    playlistTab.setEnabled (listDocked);
+    String note;
+    if (isDetached (0)) note << "Channel Rack";
+    const bool bottomEmpty = ! rollDocked && ! listDocked;
+    dockedNote.setText ((isDetached (0) ? String ("El Channel Rack esta en una ventana aparte. ") : String())
+                        + (bottomEmpty ? String ("El piano roll y la Playlist estan en ventanas aparte. ") : String())
+                        + "Menu Ventanas > Acoplar para devolverlos.", dontSendNotification);
+    dockedNote.setVisible (isDetached (0) || bottomEmpty);
+    resized();
+    repaint();
+}
 
 void CreateView::refreshAll()
 {
@@ -2361,6 +2873,7 @@ void CreateView::resized()
     auto tabs = bottom.removeFromTop (22);
     rollTab.setBounds (tabs.removeFromLeft (120).reduced (1, 0));
     playlistTab.setBounds (tabs.removeFromLeft (170).reduced (1, 0));
+    windowsBtn.setBounds (tabs.removeFromLeft (90).reduced (1, 0));
     redoBtn.setBounds (tabs.removeFromRight (90).reduced (1, 0));
     undoBtn.setBounds (tabs.removeFromRight (96).reduced (1, 0));
     tabs.removeFromRight (12);
@@ -2370,8 +2883,9 @@ void CreateView::resized()
     octUpBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
     octLbl.setBounds (tabs.removeFromRight (62).reduced (1, 0));
     octDownBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
-    roll.setBounds (bottom);
-    playlist.setBounds (bottom);
+    bottomArea = bottom;
+    if (! isDetached (1)) rollPanel.setBounds (bottom);
+    if (! isDetached (2)) playlist.setBounds (bottom);
     place (tools, arpBtn, 42); place (tools, arpLatchBtn, 50); place (tools, arpModeBox, 104); place (tools, arpOctBox, 56);
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
@@ -2594,7 +3108,7 @@ void CreateView::showInstrumentPicker (int channel)
 void CreateView::openInPianoRoll (int channel)
 {
     selectChannel (channel);
-    if (! roll.isVisible()) rollTab.triggerClick();
+    if (! rollPanel.isVisible()) rollTab.triggerClick();
     rollTab.setToggleState (true, dontSendNotification);
     playlistTab.setToggleState (false, dontSendNotification);
     roll.focusNotes();

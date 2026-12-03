@@ -2,6 +2,7 @@
 #include "seq/Sequencer.h"
 #include "ui/Theme.h"
 #include "ui/PlaylistView.h"
+#include "ui/DetachWindow.h"
 
 namespace syntri
 {
@@ -119,14 +120,46 @@ namespace syntri
         void mouseUp (const juce::MouseEvent&) override;
         void mouseMove (const juce::MouseEvent&) override;
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+        bool keyPressed (const juce::KeyPress&) override;
+
+        // Herramientas (como el piano roll de FL Studio)
+        enum class Tool { pencil, brush, erase, select, slice, mute };
+        void setTool (Tool t) { tool = t; if (onToolChanged) onToolChanged(); repaint(); }
+        Tool getTool() const { return tool; }
+        std::function<void()> onToolChanged;
+        int gridMode = 0;   // 0 = Timing Correct, 1 libre, 2 1/4, 3 1/8, 4 1/16, 5 1/32, 6 1/8T, 7 1/16T
+        void zoomH (double factor);
+        void zoomV (int delta);
+        void fitToPattern();
+        void selectAll();
+        void deleteSelection();
+        void copySelection();
+        void paste();
+        void duplicateSelection();
+        void transposeSelection (int semis);
+        void nudgeSelection (int steps);
+        void quantizeSelection();
+        void legatoSelection();
+        void muteSelection();
+        int numSelected() const { return (int) sel.size(); }
 
     private:
         seq::SequencerEngine& engine;
         CreateView& owner;
+        Tool tool = Tool::pencil;
+        std::set<int> sel;
+        struct Orig { juce::int64 tick; int note, len; };
+        std::map<int, Orig> dragOrig;
+        juce::Rectangle<int> boxRect;
+        int lastLength = 24, brushLastStep = -1;
+        std::vector<seq::Note> clipboard;
+        juce::int64 clipboardSpan = 0;
+        std::vector<seq::Note*> selectedNotes();
+        bool applyToTargets (std::function<void (seq::Note&)>);
         double ppt = 0.5;   // pixeles por tick
         int keyH = 12, topNote = 84, scrollTicks = 0;
         static constexpr int keysW = 46, velH = 60;
-        enum class Drag { none, move, resize, velocity, autoPoint } drag = Drag::none;
+        enum class Drag { none, move, resize, velocity, autoPoint, box, brush, erase } drag = Drag::none;
         juce::String autoParam;   // carril inferior: "" = velocidad; si no, automatizacion del canal
         int autoPointIdx = -1;
         void showLaneMenu();
@@ -144,6 +177,26 @@ namespace syntri
         int snapTicks() const;
         seq::Track* track();
         seq::Note* noteAt (juce::Point<int>, bool& onEdge);
+    };
+
+    /** Piano roll con su barra de herramientas (lapiz, pincel, borrador, seleccion, cortar, silenciar,
+        rejilla, zoom, cuantizar, legato, duplicar...) y boton para verlo en una ventana aparte. */
+    class PianoRollPanel : public juce::Component
+    {
+    public:
+        PianoRollPanel (PianoRoll&, CreateView&);
+        void resized() override;
+        void paint (juce::Graphics&) override;
+        void syncTools();
+
+    private:
+        PianoRoll& roll;
+        CreateView& owner;
+        juce::OwnedArray<juce::TextButton> toolBtns;
+        juce::ComboBox gridBox;
+        juce::TextButton zhOut { "-" }, zhIn { "+" }, zvOut { "v" }, zvIn { "^" }, fitBtn { "Ajustar" }, quantBtn { "Cuantizar" }, legatoBtn { "Legato" },
+                         dupBtn { "Duplicar" }, delBtn { "Borrar" }, muteBtn { "Silenciar" }, selAllBtn { "Todo" }, winBtn { "Ventana" };
+        juce::Label zoomLbl { {}, "Zoom" };
     };
 
     /** Vista Crear: consola MPC + Channel Rack + pads + piano roll. */
@@ -224,6 +277,7 @@ namespace syntri
         PadGrid pads;
         ChannelRack rack;
         PianoRoll roll;
+        PianoRollPanel rollPanel;
         PatternStrip patternStrip { engine, *this };
         juce::Slider noteVar { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::TextButton noteVarModeBtn { "TUNE" };
@@ -244,6 +298,18 @@ namespace syntri
                          octDownBtn { "OCT -" }, octUpBtn { "OCT +" }, trDownBtn { juce::CharPointer_UTF8 ("\xe2\x96\xbc 8va") },
                          trUpBtn { juce::CharPointer_UTF8 ("\xe2\x96\xb2 8va") };
         juce::Label octLbl;
+        // Ventanas aparte a tamano completo: 0 Channel Rack, 1 piano roll, 2 Playlist
+        std::array<std::unique_ptr<DetachWindow>, 3> detached;
+        juce::TextButton windowsBtn { "Ventanas" };
+        juce::Label dockedNote;
+    public:
+        void detachPanel (int which);
+        void attachPanel (int which);
+        bool isDetached (int which) const { return detached[(size_t) which] != nullptr; }
+    private:
+        void layoutRack (juce::Rectangle<int>);
+        void updateDockedPanels();
+        juce::Rectangle<int> rackArea, bottomArea;
         juce::TextButton rollTab { "PIANO ROLL" }, playlistTab { "PLAYLIST (CANCION)" }, songBtn { "PAT / SONG" };
         juce::ScrollBar rackScroll { true };
 
