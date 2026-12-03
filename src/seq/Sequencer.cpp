@@ -1249,6 +1249,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     }
     renderTo (n);
 
+    outputStage.setColourAmount (engineColour.load());
     outputStage.process (mix, 0, n);
     const float g = masterLevel.load();
     for (int ch = 0; ch < dest.getNumChannels(); ++ch)

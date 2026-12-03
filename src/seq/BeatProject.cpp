@@ -85,6 +85,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     root.setAttribute ("engine", (int) eng.getEngineSpec().model);
     root.setAttribute ("linear60", eng.getEngineSpec().model == EngineModel::model60 && ! eng.getEngineSpec().nonLinear);
     root.setAttribute ("tc", (int) eng.timingCorrect.division);
+    root.setAttribute ("colour", (double) eng.engineColour.load());
     root.setAttribute ("swing", eng.timingCorrect.swing);
     root.setAttribute ("strength", eng.timingCorrect.strength);
     root.setAttribute ("current", eng.getCurrentSequence());
@@ -264,6 +265,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
     StringArray problems;
     eng.setEngineModel ((EngineModel) root->getIntAttribute ("engine"), root->getBoolAttribute ("linear60"));
     eng.timingCorrect.division = (Division) root->getIntAttribute ("tc", (int) Division::q16);
+    eng.engineColour = (float) root->getDoubleAttribute ("colour", 1.0);
     eng.timingCorrect.swing = root->getIntAttribute ("swing", 50);
     eng.timingCorrect.strength = root->getIntAttribute ("strength", 100);
 

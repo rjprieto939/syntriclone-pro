@@ -237,6 +237,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->formats = &formatManager;
     createView->clearHistory();
     createView->onNewProject = [this] {
+        sequencer.engineColour = 1.0f;
         engine.stop();
         sequencer.stop();
         sequencer.resetInstruments();

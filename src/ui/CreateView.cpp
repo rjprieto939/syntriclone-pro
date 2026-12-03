@@ -1373,7 +1373,15 @@ CreateView::CreateView (SequencerEngine& e)
         MouseCursor::hideWaitCursor();
         engine.commit(); // la resolucion del secuenciador del modelo cambia la reproduccion
         lcd.flash ("MOTOR: " + engine.getEngineSpec().name.toUpperCase());
+        colourSlider.setTooltip (getColour (models[i]).description + " (aproximacion). 0 = limpio.");
     };
+    colourSlider.setSliderStyle (Slider::LinearBar);
+    colourSlider.setRange (0.0, 100.0, 1.0);
+    colourSlider.setTextValueSuffix ("% color");
+    colourSlider.setValue (engine.engineColour.load() * 100.0, dontSendNotification);
+    colourSlider.onValueChange = [this] { engine.engineColour = (float) colourSlider.getValue() / 100.0f; };
+    colourSlider.setTooltip ("Color de la maquina: convertidor, calidez de la etapa analogica, saturacion y ruido del motor elegido (0 = limpio)");
+    addAndMakeVisible (colourSlider);
     engineBox.setTooltip ("Motor: frecuencia, bits, polifonia y filtros del sonido, y resolucion del secuenciador (PPQ) con la que se graba y reproduce");
     for (auto& m : ControllerMap::presets())
         mapBox.addItem (m.name, mapBox.getNumItems() + 1);
@@ -1585,6 +1593,8 @@ void CreateView::refreshAll()
             default: ei = 3; break;
         }
         engineBox.setSelectedItemIndex (ei, dontSendNotification);
+        colourSlider.setValue (engine.engineColour.load() * 100.0, dontSendNotification);
+        colourSlider.setTooltip (getColour (sp.model).description + " (aproximacion). 0 = limpio.");
     }
     playlist.syncSongButton();
     patternStrip.repaint();
@@ -2316,7 +2326,7 @@ void CreateView::resized()
     place (row3, repeatBtn, 104); place (row3, latchBtn, 56); place (row3, followBtn, 46); place (row3, repeatBox, 80);
     place (row3, levelsBox, 170); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
 
-    place (row4, songBtn, 54); place (row4, seqBox, 150); place (row4, newSeqBtn, 26); place (row4, barsBox, 96); place (row4, engineBox, 200);
+    place (row4, songBtn, 54); place (row4, seqBox, 150); place (row4, newSeqBtn, 26); place (row4, barsBox, 96); place (row4, engineBox, 200); place (row4, colourSlider, 84);
     place (row4, mapBox, row4.getWidth());
 
     r.removeFromTop (6);

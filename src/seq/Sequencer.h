@@ -175,6 +175,8 @@ namespace syntri::seq
         std::array<std::atomic<juce::uint32>, 5> transportPresses {};
         std::atomic<juce::uint32> programChanges { 0 };
         std::atomic<int> lastProgram { 0 };
+        /** Cantidad del color sonoro de la maquina elegida (0..1). */
+        std::atomic<float> engineColour { 1.0f };
         std::array<std::atomic<int>, 64> padActivity; // para iluminar pads (velocidad del ultimo golpe)
         std::array<std::atomic<int>, 64> padHits {};  // golpes por pad (medidores del mixer)
         std::atomic<juce::uint32> midiActivity { 0 };

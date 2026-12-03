@@ -983,6 +983,39 @@ int main()
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
     }
 
+    // ---- Color sonoro de cada motor
+    {
+        auto run = [] (EngineModel m, float amount, float freq, float amp) {
+            OutputStage st;
+            st.prepare (44100.0, getSpec (m));
+            st.setColourAmount (amount);
+            AudioBuffer<float> b (2, 44100);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                b.setSample (0, i, amp * std::sin (MathConstants<float>::twoPi * freq * (float) i / 44100.0f)), b.setSample (1, i, b.getSample (0, i));
+            for (int o = 0; o < b.getNumSamples(); o += 512)
+                st.process (b, o, jmin (512, b.getNumSamples() - o));
+            return b;
+        };
+        auto rms = [] (const AudioBuffer<float>& b) { return b.getRMSLevel (0, 4410, b.getNumSamples() - 4410); };
+        bool finite = true, levelsOk = true;
+        String info;
+        for (auto m : { EngineModel::sp1200, EngineModel::model60, EngineModel::model3000, EngineModel::asr10, EngineModel::m1, EngineModel::triton })
+        {
+            const auto b = run (m, 1.0f, 440.0f, 0.5f);
+            for (int i = 0; i < b.getNumSamples(); ++i) finite = finite && std::isfinite (b.getSample (0, i));
+            const float db = Decibels::gainToDecibels (rms (b) / (0.5f / std::sqrt (2.0f)));
+            info << String (db, 1) << " ";
+            levelsOk = levelsOk && std::abs (db) < 3.0f;
+        }
+        check (finite && levelsOk, "Color de los motores: nivel estable (+-3 dB): " + info);
+        const auto clean = run (EngineModel::sp1200, 0.0f, 3000.0f, 0.5f), col = run (EngineModel::sp1200, 1.0f, 3000.0f, 0.5f);
+        float diff = 0;
+        for (int i = 4410; i < 44100; ++i) diff = jmax (diff, std::abs (clean.getSample (0, i) - col.getSample (0, i)));
+        check (diff > 0.01f, "Color SP-1200 cambia el sonido (diferencia " + String (diff, 3) + ")");
+        const auto silent = run (EngineModel::sp1200, 1.0f, 440.0f, 0.0f);
+        check (silent.getMagnitude (0, silent.getNumSamples()) < 1.0e-6f, "Color: sin ruido de fondo en silencio");
+    }
+
     // ---- Botones del controlador llegan como contadores para la interfaz
     {
         SequencerEngine se;

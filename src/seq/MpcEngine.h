@@ -65,16 +65,45 @@ namespace syntri::seq
         float g = 0, k = 0, a1 = 0, a2 = 0, a3 = 0, ic1 = 0, ic2 = 0;
     };
 
-    /** Filtro analogico de salida (reconstruccion) + leve saturacion de etapa de salida. */
+    /** "Color" sonoro de cada maquina (aproximacion a partir de sus especificaciones publicadas y de
+        como se describe su sonido; no es una medicion del hardware original):
+        convertidor de salida sin interpolacion (retencion de orden cero) a la frecuencia del motor,
+        bits del DAC, curvas de la etapa analogica (graves/agudos), saturacion de la etapa de salida
+        (asimetrica = armonicos pares, "calidez") y ruido de fondo. */
+    struct EngineColour
+    {
+        bool zeroOrderHold = false; // DAC con retencion: imagenes/aliasing ("crujido" del SP-1200)
+        int dacBits = 32;
+        float lowShelfHz = 100.0f, lowShelfDb = 0.0f;
+        float highShelfHz = 8000.0f, highShelfDb = 0.0f;
+        float saturation = 0.0f;    // 0..1
+        float asymmetry = 0.0f;     // 0..1 (armonicos pares)
+        float noiseDb = -200.0f;    // ruido de fondo de la salida
+        juce::String description;
+    };
+    EngineColour getColour (EngineModel);
+
+    /** Etapa de salida del motor: color de la maquina + filtro analogico de reconstruccion. */
     class OutputStage
     {
     public:
         void prepare (double deviceRate, const EngineSpec&);
         void process (juce::AudioBuffer<float>&, int start, int n);
+        /** Cantidad de color 0..1 (0 = solo el filtro de reconstruccion de antes). */
+        void setColourAmount (float a) noexcept { amount = juce::jlimit (0.0f, 1.0f, a); }
 
     private:
         std::array<juce::IIRFilter, 4> lp; // 2 secciones por canal (4 polos suaves)
+        std::array<juce::IIRFilter, 4> shelves; // grave + agudo por canal
         bool active = false;
         float drive = 0.0f;
+        EngineColour colour;
+        EngineSpec spec;
+        double rate = 44100.0, holdStep = 1.0;
+        std::array<double, 2> holdPhase {};
+        std::array<float, 2> held {}, dcX {}, dcY {}, env {};
+        float dcCoef = 0.999f;
+        float amount = 1.0f;
+        juce::Random noise { 0x5eed };
     };
 }
