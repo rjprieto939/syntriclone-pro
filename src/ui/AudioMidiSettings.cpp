@@ -74,6 +74,14 @@ struct AudioMidiSettings::LatencyPage : public Component
         compMs.setValue (opts.recCompMs, dontSendNotification);
         compMs.setEnabled (opts.recCompMode == 1);
         compMs.onValueChange = [this] { opts.recCompMs = (float) compMs.getValue(); changed(); };
+        addAndMakeVisible (lowLatBtn);
+        lowLatBtn.setColour (TextButton::buttonColourId, Colour (0xff2c5a3a));
+        lowLatBtn.setTooltip ("Elige ASIO (o Windows Audio de baja latencia) y el buffer mas pequeno estable para tocar pads y teclado sin retraso");
+        lowLatBtn.onClick = [this] {
+            const auto r = engine.optimiseLatency (true);
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Baja latencia", r + "\n\nSi oyes chasquidos, sube el buffer a 256 en la pestana de la tarjeta.", {}, this);
+            refresh();
+        };
         refresh();
     }
 
@@ -105,6 +113,7 @@ struct AudioMidiSettings::LatencyPage : public Component
     {
         auto r = getLocalBounds().reduced (12);
         info.setBounds (r.removeFromTop (84));
+        lowLatBtn.setBounds (r.removeFromTop (30).removeFromLeft (420));
         r.removeFromTop (8);
         auto row = [&r] (Label& l, Component& c, int w) { auto rr = r.removeFromTop (28); l.setBounds (rr.removeFromLeft (230)); c.setBounds (rr.removeFromLeft (w)); r.removeFromTop (6); return rr; };
         auto rest = row (outLbl, outBox, 320);
@@ -126,6 +135,7 @@ struct AudioMidiSettings::LatencyPage : public Component
           compLbl { {}, "Compensar latencia al grabar:" };
     ComboBox outBox, monBox, compBox;
     ToggleButton mirror { "Copiar tambien a las demas salidas" };
+    TextButton lowLatBtn { "Optimizar para tocar en vivo (baja latencia)" };
     Slider monGain { Slider::LinearHorizontal, Slider::TextBoxRight }, compMs { Slider::LinearHorizontal, Slider::TextBoxRight };
 };
 

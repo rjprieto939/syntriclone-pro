@@ -402,6 +402,63 @@ StringArray AudioEngine::getActiveOutputNames() const
     return out;
 }
 
+String AudioEngine::optimiseLatency (bool allowAsio, int minBuffer)
+{
+    auto& dm = deviceManager;
+    const auto before = getLatencyInfo();
+    auto setup = dm.getAudioDeviceSetup();
+    const String curType = dm.getCurrentAudioDeviceType();
+    String target;
+    for (auto* t : dm.getAvailableDeviceTypes())
+    {
+        t->scanForDevices();
+        const auto name = t->getTypeName();
+        if (allowAsio && name == "ASIO" && ! t->getDeviceNames().isEmpty()) { target = name; break; }
+        if (name.containsIgnoreCase ("Low Latency") && ! t->getDeviceNames().isEmpty()
+            && (curType == "Windows Audio" || curType == "DirectSound" || curType.isEmpty()))
+            target = name;
+    }
+    if (target.isNotEmpty() && target != curType)
+    {
+        dm.setCurrentAudioDeviceType (target, true);
+        auto* type = dm.getCurrentDeviceTypeObject();
+        auto ns = dm.getAudioDeviceSetup();
+        // mismos puntos finales si existen en el nuevo tipo (WASAPI comparte nombres)
+        if (type != nullptr)
+        {
+            if (type->getDeviceNames (false).contains (setup.outputDeviceName)) ns.outputDeviceName = setup.outputDeviceName;
+            if (type->getDeviceNames (true).contains (setup.inputDeviceName)) ns.inputDeviceName = setup.inputDeviceName;
+        }
+        ns.useDefaultInputChannels = ns.useDefaultOutputChannels = true;
+        ns.sampleRate = setup.sampleRate;
+        const auto err = dm.setAudioDeviceSetup (ns, true);
+        if (err.isNotEmpty() || dm.getCurrentAudioDevice() == nullptr)
+        {
+            // no funciono: se vuelve a lo anterior
+            dm.setCurrentAudioDeviceType (curType, true);
+            dm.setAudioDeviceSetup (setup, true);
+            target = {};
+        }
+    }
+    if (auto* dev = dm.getCurrentAudioDevice())
+    {
+        auto sizes = dev->getAvailableBufferSizes();
+        int best = dev->getCurrentBufferSizeSamples();
+        for (int b : sizes)
+            if (b >= minBuffer) { best = b; break; } // la lista viene ordenada de menor a mayor
+        if (! sizes.isEmpty() && best < dev->getCurrentBufferSizeSamples())
+        {
+            auto ns = dm.getAudioDeviceSetup();
+            ns.bufferSize = best;
+            dm.setAudioDeviceSetup (ns, true);
+        }
+    }
+    const auto after = getLatencyInfo();
+    auto ms = [] (const LatencyInfo& li, int s) { return String (s * 1000.0 / jmax (1.0, li.sampleRate), 1) + " ms"; };
+    return "Driver: " + before.driver + " -> " + after.driver + "\nBuffer: " + String (before.bufferSamples) + " -> " + String (after.bufferSamples)
+         + " muestras\nLatencia de salida: " + ms (before, before.outputSamples + before.bufferSamples) + " -> " + ms (after, after.outputSamples + after.bufferSamples);
+}
+
 AudioEngine::LatencyInfo AudioEngine::getLatencyInfo() const
 {
     LatencyInfo li;

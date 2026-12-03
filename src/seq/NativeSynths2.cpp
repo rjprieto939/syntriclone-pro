@@ -860,10 +860,11 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "dm808") return std::make_unique<DrumMachine> (DrumMachine::m808);
     if (id == "dm909") return std::make_unique<DrumMachine> (DrumMachine::m909);
     if (id == "dm707") return std::make_unique<DrumMachine> (DrumMachine::m707);
+    if (id == "cs01") return std::make_unique<CS01Synth>();
     return nullptr;
 }
 
-StringArray extraSynthIds() { return { "ws", "la", "dm808", "dm909", "dm707" }; }
+StringArray extraSynthIds() { return { "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
 
 String extraSynthName (const String& id)
 {
@@ -872,6 +873,231 @@ String extraSynthName (const String& id)
     if (id == "dm808") return "Caja de ritmos 808";
     if (id == "dm909") return "Caja de ritmos 909";
     if (id == "dm707") return "Caja de ritmos 707";
+    if (id == "cs01") return "Mono CS-01 (estilo Yamaha CS-01)";
     return id;
+}
+}
+
+// ============================================================================
+// Mono CS-01
+// ============================================================================
+namespace syntri::seq
+{
+using namespace juce;
+
+namespace
+{
+    SynthParamInfo P2 (const String& id, const char* name, float mn, float mx, float def, const char* unit, float skew, int dec, const char* group)
+    {
+        SynthParamInfo p;
+        p.id = id; p.name = name; p.min = mn; p.max = mx; p.def = def; p.unit = unit; p.skewMid = skew; p.decimals = dec; p.group = group;
+        return p;
+    }
+    SynthParamInfo C2 (const String& id, const char* name, StringArray items, int def, const char* group)
+    {
+        SynthParamInfo p;
+        p.id = id; p.name = name; p.choices = items; p.min = 0; p.max = (float) items.size() - 1; p.def = (float) def; p.decimals = 0; p.group = group;
+        return p;
+    }
+    inline double blep2 (double t, double dt)
+    {
+        if (t < dt) { t /= dt; return t + t - t * t - 1.0; }
+        if (t > 1.0 - dt) { t = (t - 1.0) / dt; return t * t + t + t + 1.0; }
+        return 0.0;
+    }
+    using PV2 = std::vector<std::pair<String, float>>;
+}
+
+CS01Synth::CS01Synth()
+{
+    initParams();
+    applyPreset (getPresets().front().name);
+}
+
+const std::vector<SynthParamInfo>& CS01Synth::getParamInfo() const
+{
+    static const std::vector<SynthParamInfo> info = {
+        C2 ("feet", "Pies (FEET)", { "32'", "16'", "8'", "4'" }, 2, "VCO"),
+        C2 ("wave", "Forma de onda", { "Sierra", "Cuadrada", "Pulso", "PWM (LFO)" }, 0, "VCO"),
+        P2 ("pw", "Ancho de pulso (PW)", 0.05f, 0.5f, 0.25f, "", 0, 2, "VCO"),
+        P2 ("tune", "Afinacion (TUNE)", -100, 100, 0, "ct", 0, 0, "VCO"),
+        P2 ("gliss", "Glissando", 0, 2, 0, "s", 0.3f, 3, "VCO"),
+        P2 ("drift", "Deriva analogica", 0, 1, 0.3f, "", 0, 2, "VCO"),
+        P2 ("bend", "Rango del pitch bend", 0, 12, 2, "st", 0, 0, "VCO"),
+        P2 ("lfoSpeed", "Velocidad (SPEED)", 0.1f, 30, 5, "Hz", 3, 2, "LFO / Modulacion"),
+        C2 ("lfoWave", "Forma del LFO", { "Triangulo", "Cuadrada", "Sample & hold" }, 0, "LFO / Modulacion"),
+        P2 ("modVco", "Modulacion al VCO", 0, 1, 0.0f, "", 0, 2, "LFO / Modulacion"),
+        P2 ("modVcf", "Modulacion al VCF", 0, 1, 0.0f, "", 0, 2, "LFO / Modulacion"),
+        P2 ("modPwm", "Modulacion del PWM", 0, 1, 0.5f, "", 0, 2, "LFO / Modulacion"),
+        P2 ("cutoff", "Corte (CUTOFF)", 30, 16000, 2500, "Hz", 900, 0, "VCF"),
+        P2 ("reso", "Resonancia", 0, 1, 0.2f, "", 0, 2, "VCF"),
+        P2 ("egVcf", "Profundidad EG", -1, 1, 0.4f, "", 0, 2, "VCF"),
+        P2 ("kbd", "Seguimiento de teclado", 0, 1, 0.5f, "", 0, 2, "VCF"),
+        P2 ("bcVcf", "Soplido al VCF (BC)", 0, 1, 0, "", 0, 2, "VCF"),
+        C2 ("vcaMode", "VCA", { "EG", "Soplido (BC)" }, 0, "VCA / EG"),
+        P2 ("A", "Ataque", 0.001f, 5, 0.005f, "s", 0.3f, 3, "VCA / EG"),
+        P2 ("D", "Decaimiento", 0.005f, 5, 0.4f, "s", 0.6f, 3, "VCA / EG"),
+        P2 ("S", "Sostenido", 0, 1, 0.7f, "", 0, 2, "VCA / EG"),
+        P2 ("R", "Relajacion", 0.005f, 5, 0.2f, "s", 0.6f, 3, "VCA / EG"),
+        P2 ("vol", "Volumen", 0, 1, 0.7f, "", 0, 2, "VCA / EG"),
+    };
+    return info;
+}
+
+std::vector<SynthPresetValues> CS01Synth::getPresets() const
+{
+    return {
+        { "Lead de sierra", PV2 { { "feet", 2 }, { "wave", 0 }, { "cutoff", 3200 }, { "reso", 0.25f }, { "egVcf", 0.35f }, { "A", 0.005f }, { "D", 0.5f }, { "S", 0.8f },
+                                  { "R", 0.25f }, { "modVco", 0.12f }, { "lfoSpeed", 5.5f }, { "gliss", 0.05f } } },
+        { "Bajo grueso 16'", PV2 { { "feet", 1 }, { "wave", 0 }, { "cutoff", 520 }, { "reso", 0.3f }, { "egVcf", 0.55f }, { "A", 0.002f }, { "D", 0.35f }, { "S", 0.4f },
+                                   { "R", 0.12f }, { "kbd", 0.3f } } },
+        { "Sub bajo 32'", PV2 { { "feet", 0 }, { "wave", 1 }, { "cutoff", 260 }, { "reso", 0.05f }, { "egVcf", 0.2f }, { "A", 0.004f }, { "D", 1.0f }, { "S", 0.9f },
+                                { "R", 0.15f } } },
+        { "Bajo de pulso", PV2 { { "feet", 1 }, { "wave", 2 }, { "pw", 0.18f }, { "cutoff", 900 }, { "reso", 0.4f }, { "egVcf", 0.6f }, { "A", 0.002f }, { "D", 0.25f },
+                                 { "S", 0.3f }, { "R", 0.1f } } },
+        { "Acid mono", PV2 { { "feet", 1 }, { "wave", 0 }, { "cutoff", 380 }, { "reso", 0.85f }, { "egVcf", 0.8f }, { "A", 0.002f }, { "D", 0.18f }, { "S", 0.0f },
+                             { "R", 0.08f }, { "gliss", 0.06f } } },
+        { "Lead de PWM", PV2 { { "feet", 2 }, { "wave", 3 }, { "pw", 0.3f }, { "modPwm", 0.7f }, { "lfoSpeed", 1.8f }, { "cutoff", 4000 }, { "reso", 0.15f },
+                               { "egVcf", 0.2f }, { "A", 0.01f }, { "S", 0.85f }, { "R", 0.3f } } },
+        { "Cuerdas mono (PWM lento)", PV2 { { "feet", 2 }, { "wave", 3 }, { "modPwm", 0.9f }, { "lfoSpeed", 0.6f }, { "cutoff", 2200 }, { "egVcf", 0.1f },
+                                            { "A", 0.35f }, { "D", 1.0f }, { "S", 0.9f }, { "R", 0.8f }, { "modVco", 0.05f } } },
+        { "Trompeta (soplido)", PV2 { { "feet", 2 }, { "wave", 0 }, { "cutoff", 700 }, { "reso", 0.1f }, { "egVcf", 0.3f }, { "bcVcf", 0.8f }, { "A", 0.03f }, { "S", 0.9f },
+                                      { "R", 0.15f }, { "modVco", 0.08f }, { "lfoSpeed", 5.2f } } },
+        { "Flauta", PV2 { { "feet", 3 }, { "wave", 1 }, { "cutoff", 1500 }, { "reso", 0.0f }, { "egVcf", 0.15f }, { "A", 0.06f }, { "S", 0.9f }, { "R", 0.2f },
+                          { "modVco", 0.1f }, { "lfoSpeed", 5.0f } } },
+        { "Clavinet mono", PV2 { { "feet", 2 }, { "wave", 2 }, { "pw", 0.1f }, { "cutoff", 1400 }, { "reso", 0.35f }, { "egVcf", 0.7f }, { "A", 0.001f }, { "D", 0.22f },
+                                 { "S", 0.0f }, { "R", 0.08f } } },
+        { "Pluck de cuadrada", PV2 { { "feet", 2 }, { "wave", 1 }, { "cutoff", 900 }, { "reso", 0.3f }, { "egVcf", 0.75f }, { "A", 0.001f }, { "D", 0.3f }, { "S", 0.0f },
+                                     { "R", 0.3f } } },
+        { "Sirena (LFO al VCO)", PV2 { { "feet", 2 }, { "wave", 0 }, { "cutoff", 5000 }, { "modVco", 1.0f }, { "lfoSpeed", 0.7f }, { "A", 0.01f }, { "S", 1.0f },
+                                       { "R", 0.4f } } },
+        { "Abejorro (LFO rapido)", PV2 { { "feet", 1 }, { "wave", 0 }, { "cutoff", 1200 }, { "reso", 0.5f }, { "modVcf", 0.6f }, { "lfoSpeed", 22 }, { "A", 0.01f },
+                                         { "S", 0.9f }, { "R", 0.2f } } },
+        { "Burbujas (sample & hold)", PV2 { { "feet", 3 }, { "wave", 1 }, { "cutoff", 1800 }, { "reso", 0.75f }, { "modVcf", 0.8f }, { "lfoWave", 2 },
+                                            { "lfoSpeed", 9 }, { "A", 0.01f }, { "S", 0.9f }, { "R", 0.5f } } },
+    };
+}
+
+void CS01Synth::noteOn (int note, int velocity, int tuneSemis)
+{
+    held.erase (std::remove_if (held.begin(), held.end(), [note] (auto& h) { return h.first == note; }), held.end());
+    held.push_back ({ note, tuneSemis });
+    vel = jlimit (0.2f, 1.0f, velocity / 127.0f);
+    const double f = 440.0 * std::pow (2.0, (note + tuneSemis - 69.0) / 12.0);
+    target = f;
+    const bool legato = gate;
+    if (! legato || get ("gliss") <= 0.0f) freq = f;   // glissando solo al ligar notas (como un mono clasico)
+    if (! legato || stage == 3 || stage == 0) stage = 1; // disparo simple: no se redispara al ligar
+    gate = true;
+}
+
+void CS01Synth::noteOff (int note)
+{
+    held.erase (std::remove_if (held.begin(), held.end(), [note] (auto& h) { return h.first == note; }), held.end());
+    if (held.empty())
+    {
+        gate = false;
+        stage = 3;
+    }
+    else
+        target = 440.0 * std::pow (2.0, (held.back().first + held.back().second - 69.0) / 12.0); // prioridad a la ultima
+}
+
+void CS01Synth::allNotesOff()
+{
+    held.clear();
+    gate = false;
+    stage = 0;
+    env = 0;
+    ic1 = ic2 = 0;
+}
+
+void CS01Synth::render (AudioBuffer<float>& out, int start, int n)
+{
+    if (stage == 0 && env <= 1.0e-5f) return;
+    const int feet = (int) get ("feet"), wave = (int) get ("wave"), lfoWave = (int) get ("lfoWave"), vcaMode = (int) get ("vcaMode");
+    const double octave = std::pow (2.0, (double) feet - 2.0) * std::pow (2.0, get ("tune") / 1200.0);
+    const float pwBase = get ("pw"), modVco = get ("modVco"), modVcf = get ("modVcf"), modPwm = get ("modPwm");
+    const float cutoff = get ("cutoff"), reso = get ("reso"), egVcf = get ("egVcf"), kbd = get ("kbd"), bcVcf = get ("bcVcf");
+    const float driftAmt = get ("drift"), vol = get ("vol");
+    const double glideK = get ("gliss") > 0.0f ? std::exp (-1.0 / (get ("gliss") * 0.3 * sr)) : 0.0;
+    // curvas RC: el ataque apunta por encima de 1 (como un condensador que se carga) y se corta en 1
+    const float aK = (float) std::exp (-1.0 / (jmax (0.0005f, get ("A")) * 0.6 * sr));
+    const float dK = (float) std::exp (-1.0 / (jmax (0.001f, get ("D")) * 0.3 * sr));
+    const float rK = (float) std::exp (-1.0 / (jmax (0.001f, get ("R")) * 0.3 * sr));
+    const float S = get ("S");
+    const double lfoInc = get ("lfoSpeed") / sr;
+    const float mw = modWheel.load();
+    const double bendMul = std::pow (2.0, bendSemis.load() * get ("bend") / 2.0 / 12.0); // la rueda llega en +-2 st
+    const float br = breath.load();
+    const float k = 2.0f - 1.98f * reso;   // amortiguamiento del filtro (resonancia casi hasta oscilar)
+    float* L = out.getWritePointer (0) + start;
+    float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
+    float g = 0.3f;
+    for (int i = 0; i < n; ++i)
+    {
+        // LFO (la rueda de modulacion suma profundidad, como en el CS-01)
+        lfoPh += lfoInc;
+        bool wrapped = false;
+        if (lfoPh >= 1.0) { lfoPh -= 1.0; wrapped = true; }
+        float lfo = lfoWave == 0 ? (float) (1.0 - 4.0 * std::abs (lfoPh - 0.5)) : lfoWave == 1 ? (lfoPh < 0.5 ? 1.0f : -1.0f) : shValue;
+        if (lfoWave == 2 && wrapped) shValue = rng.nextFloat() * 2.0f - 1.0f;
+        const float vcoMod = jmin (1.0f, modVco + mw * 0.5f);
+        // deriva analogica: paseo aleatorio lento de unos cents
+        if (++driftCount >= 512)
+        {
+            driftCount = 0;
+            driftTarget = (rng.nextFloat() * 2.0f - 1.0f) * 6.0 * driftAmt;
+        }
+        drift += (driftTarget - drift) * 0.0005;
+        freq = target + (freq - target) * glideK;
+        const double f = freq * octave * bendMul * std::pow (2.0, (vcoMod * lfo * 1.0 + drift / 100.0) / 12.0);
+        const double dt = jmin (0.45, f / sr);
+        // VCO con polyBLEP
+        phase += dt;
+        if (phase >= 1.0) phase -= 1.0;
+        float osc;
+        if (wave == 0)
+            osc = (float) (2.0 * phase - 1.0 - blep2 (phase, dt));
+        else
+        {
+            const double pw = wave == 1 ? 0.5 : wave == 2 ? pwBase : jlimit (0.05, 0.95, pwBase + modPwm * 0.4 * lfo);
+            double p2 = phase + (1.0 - pw); p2 -= std::floor (p2);
+            const double s1 = 2.0 * phase - 1.0 - blep2 (phase, dt), s2 = 2.0 * p2 - 1.0 - blep2 (p2, dt);
+            osc = (float) (s1 - s2) * 0.8f;
+        }
+        // flanco suavizado por el circuito (paso bajo muy leve) y DC bloqueado
+        dcState += 0.0005f * (osc - dcState);
+        osc -= dcState;
+        // EG con curvas RC
+        switch (stage)
+        {
+            case 1: env = 1.25f + (env - 1.25f) * aK; if (env >= 1.0f) { env = 1.0f; stage = 2; } break;
+            case 2: env = S + (env - S) * dK; break;
+            case 3: env *= rK; if (env < 1.0e-5f) { env = 0; stage = 0; } break;
+            default: break;
+        }
+        // VCF 12 dB/oct con saturacion tipo OTA en la realimentacion
+        if ((i & 7) == 0)
+        {
+            const double oct = egVcf * 6.0 * env + jmin (1.0f, modVcf + mw * 0.3f) * 2.0 * lfo + kbd * (std::log2 (jmax (20.0, freq)) - std::log2 (261.63))
+                             + bcVcf * 4.0 * (br - 1.0);
+            const double fc = jlimit (20.0, sr * 0.42, cutoff * std::pow (2.0, oct));
+            g = (float) std::tan (MathConstants<double>::pi * fc / sr);
+        }
+        const float x = std::tanh (osc * 0.9f);
+        const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+        const float v3 = x - ic2;
+        const float v1 = a1 * ic1 + a2 * v3;
+        const float v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = std::tanh (2.0f * v1 - ic1);   // integradores que saturan como un OTA
+        ic2 = 2.0f * v2 - ic2;
+        float y = v2;
+        // VCA (EG o soplido), con un poco de saturacion
+        const float amp = vcaMode == 1 ? br * (gate ? 1.0f : env) : env;
+        y = std::tanh (y * amp * 1.3f) * (0.75f + 0.25f * vel) * vol * 0.6f;
+        L[i] += y;
+        R[i] += y;
+    }
 }
 }

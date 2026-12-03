@@ -166,6 +166,33 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             ax->setAttribute ("points", pts);
         }
     }
+    // Grooves: plantillas propias (las de fabrica se regeneran) y groove de cada canal, por nombre
+    auto* gx = root.createNewChildElement ("GROOVES");
+    for (auto& g : eng.grooves)
+    {
+        if (g.factory) continue;
+        auto* x = gx->createNewChildElement ("GROOVE");
+        x->setAttribute ("name", g.name);
+        x->setAttribute ("desc", g.description);
+        x->setAttribute ("steps", g.stepsPerBar);
+        x->setAttribute ("bars", g.bars);
+        x->setAttribute ("ppq", g.machinePPQ);
+        StringArray o, vv;
+        for (auto f : g.offset) o.add (String (f, 4));
+        for (auto f : g.velocity) vv.add (String (f, 4));
+        x->setAttribute ("offsets", o.joinIntoString (","));
+        x->setAttribute ("vels", vv.joinIntoString (","));
+    }
+    for (int c = 0; c < SequencerEngine::maxChannels; ++c)
+    {
+        const auto& st = eng.channelGroove[(size_t) c];
+        if (! isPositiveAndBelow (st.groove, (int) eng.grooves.size())) continue;
+        auto* x = gx->createNewChildElement ("CHANNEL");
+        x->setAttribute ("channel", c);
+        x->setAttribute ("groove", eng.grooves[(size_t) st.groove].name);
+        x->setAttribute ("amount", st.amount);
+        x->setAttribute ("vel", st.velAmount);
+    }
     auto* song = root.createNewChildElement ("SONG");
     song->setAttribute ("loop", eng.getSong().loop);
     song->setAttribute ("tracks", eng.getSong().numTracks);
@@ -175,6 +202,9 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
         x->setAttribute ("seq", c.sequence); x->setAttribute ("track", c.track);
         x->setAttribute ("startT", c.start); x->setAttribute ("lenT", c.length); x->setAttribute ("offT", c.offset);
         x->setAttribute ("channel", c.channel); x->setAttribute ("note", c.note);
+        if (c.groove == -1) x->setAttribute ("groove", "-");
+        else if (isPositiveAndBelow (c.groove, (int) eng.grooves.size())) x->setAttribute ("groove", eng.grooves[(size_t) c.groove].name);
+        x->setAttribute ("grooveAmt", c.grooveAmount);
     }
     for (auto& a : eng.getSong().automation)
     {
@@ -351,6 +381,40 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
         }
     if (v.empty()) v.push_back (Sequence());
 
+    eng.grooves = factoryGrooves();
+    eng.channelGroove.fill (GrooveSetting());
+    auto grooveIndex = [&eng] (const String& name) {
+        for (int i = 0; i < (int) eng.grooves.size(); ++i)
+            if (eng.grooves[(size_t) i].name == name) return i;
+        return -1;
+    };
+    if (auto* gx = root->getChildByName ("GROOVES"))
+    {
+        for (auto* x : gx->getChildWithTagNameIterator ("GROOVE"))
+        {
+            Groove g;
+            g.name = x->getStringAttribute ("name");
+            g.description = x->getStringAttribute ("desc");
+            g.stepsPerBar = jlimit (1, 64, x->getIntAttribute ("steps", 16));
+            g.bars = jlimit (1, 8, x->getIntAttribute ("bars", 1));
+            g.machinePPQ = x->getIntAttribute ("ppq");
+            StringArray o, vv;
+            o.addTokens (x->getStringAttribute ("offsets"), ",", {});
+            vv.addTokens (x->getStringAttribute ("vels"), ",", {});
+            for (auto& t : o) g.offset.push_back (t.getFloatValue());
+            for (auto& t : vv) g.velocity.push_back (t.getFloatValue());
+            g.offset.resize ((size_t) g.numSteps(), 0.0f);
+            g.velocity.resize ((size_t) g.numSteps(), 1.0f);
+            if (grooveIndex (g.name) < 0) eng.grooves.push_back (g);
+        }
+        for (auto* x : gx->getChildWithTagNameIterator ("CHANNEL"))
+        {
+            const int c = x->getIntAttribute ("channel", -1);
+            if (! isPositiveAndBelow (c, SequencerEngine::maxChannels)) continue;
+            eng.channelGroove[(size_t) c] = { grooveIndex (x->getStringAttribute ("groove")), (float) x->getDoubleAttribute ("amount", 1.0),
+                                              (float) x->getDoubleAttribute ("vel", 0.5) };
+        }
+    }
     auto& song = eng.editSong();
     song = Song();
     if (auto* sx = root->getChildByName ("SONG"))
@@ -375,6 +439,10 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
             }
             c.channel = x->getIntAttribute ("channel", -1);
             c.note = x->getIntAttribute ("note", -1);
+            const auto gname = x->getStringAttribute ("groove");
+            c.groove = gname == "-" ? -1 : gname.isEmpty() ? -2 : grooveIndex (gname);
+            if (c.groove == -1 && gname != "-") c.groove = -2; // plantilla no encontrada: la del canal
+            c.grooveAmount = (float) x->getDoubleAttribute ("grooveAmt", 1.0);
             c.id = eng.nextClipId();
             song.clips.push_back (c);
         }

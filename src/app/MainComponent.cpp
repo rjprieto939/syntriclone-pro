@@ -58,6 +58,12 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     audioOpts.load (*props->getUserSettings());
     if (err.isNotEmpty())
         Logger::writeToLog ("Audio: " + err);
+    // Una vez: pasar a un modo de baja latencia (Windows Audio de baja latencia y buffer pequeno) para tocar en vivo
+    if (! props->getUserSettings()->getBoolValue ("latencyTuned", false))
+    {
+        Logger::writeToLog ("Latencia: " + engine.optimiseLatency (false, 256));
+        props->getUserSettings()->setValue ("latencyTuned", true);
+    }
     engine.setSource (&doc);
     engine.addChangeListener (this);
     initPlugins();
@@ -221,6 +227,8 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         v.clear();
         v.push_back (seq::Sequence());
         sequencer.editSong() = seq::Song();
+        sequencer.grooves = seq::factoryGrooves();
+        sequencer.channelGroove.fill (seq::GrooveSetting());
         sequencer.songMode = false;
         sequencer.setCurrentSequence (0);
         sequencer.addDefaultInstruments();

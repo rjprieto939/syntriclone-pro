@@ -61,6 +61,10 @@ namespace syntri
         juce::StringArray getActiveOutputNames() const;
         struct LatencyInfo { int bufferSamples = 0, inputSamples = 0, outputSamples = 0; double sampleRate = 44100.0; juce::String device, driver; };
         LatencyInfo getLatencyInfo() const;
+        /** Ajusta el dispositivo para tocar en vivo con la menor latencia: ASIO si hay (allowAsio),
+            si no "Windows Audio (Low Latency Mode)", y el buffer mas pequeno estable (>= 128 muestras).
+            Devuelve un resumen de lo hecho. */
+        juce::String optimiseLatency (bool allowAsio, int minBuffer = 128);
 
         // AudioIODeviceCallback
         void audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs,

@@ -121,6 +121,8 @@ String PlaylistView::clipLabel (const PlaylistClip& c) const
         s << "  |  Pad " << padLabel (c.note - PadSampler::baseNote) << " " << engine.getDrumSampler().getPad (c.note - PadSampler::baseNote).name;
     else if (c.channel >= 0)
         s << "  |  " << owner.channelName (c.channel);
+    if (c.groove == -1) s << "  [sin groove]";
+    else if (isPositiveAndBelow (c.groove, (int) engine.grooves.size())) s << "  [G: " << engine.grooves[(size_t) c.groove].name << "]";
     return s;
 }
 
@@ -578,6 +580,21 @@ void PlaylistView::showClipMenu (int clipId)
         pats.addItem (String (i + 1).paddedLeft ('0', 2) + " " + seqs[(size_t) i].name, true, i == c->sequence,
                       [this, clipId, i] { if (auto* x = findClip (clipId)) { x->sequence = i; owner.edited(); repaint(); } });
     m.addSubMenu ("Cambiar patron", pats);
+    {
+        PopupMenu gm;
+        auto setG = [this, clipId] (int g) { if (auto* x = findClip (clipId)) { x->groove = g; engine.commit(); owner.edited(); repaint(); } };
+        gm.addItem ("El del canal (rack)", true, c->groove == -2, [setG] { setG (-2); });
+        gm.addItem ("Sin groove en este bloque", true, c->groove == -1, [setG] { setG (-1); });
+        gm.addSeparator();
+        for (int i = 0; i < (int) engine.grooves.size(); ++i)
+            gm.addItem (engine.grooves[(size_t) i].name, true, c->groove == i, [setG, i] { setG (i); });
+        PopupMenu amt;
+        for (int a : { 25, 50, 75, 100 })
+            amt.addItem (String (a) + " %", true, roundToInt (c->grooveAmount * 100) == a,
+                         [this, clipId, a] { if (auto* x = findClip (clipId)) { x->grooveAmount = a / 100.0f; engine.commit(); owner.edited(); } });
+        gm.addSubMenu ("Cantidad (si el bloque tiene su groove)", amt);
+        m.addSubMenu ("Groove", gm);
+    }
     m.addItem ("Dividir por canales", c->channel < 0, false, [this, clipId] { splitClipByChannels (engine, clipId, false); owner.edited(); repaint(); });
     m.addItem ("Dividir por canales y pads", c->channel < 0, false, [this, clipId] { splitClipByChannels (engine, clipId, true); owner.edited(); repaint(); });
     m.addItem ("Duplicar a continuacion", [this, clipId] {

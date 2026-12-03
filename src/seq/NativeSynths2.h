@@ -112,6 +112,43 @@ namespace syntri::seq
         float renderDrum (int drum, Hit&);
     };
 
+    // ======================================================================
+    /** Monofonico analogico modelado sobre la arquitectura publicada del Yamaha CS-01:
+        VCO (32'/16'/8'/4', sierra/cuadrada/pulso/PWM) con deriva analogica, glissando, VCF resonante
+        de 12 dB/oct con saturacion tipo OTA, VCA, EG ADSR con curvas RC, LFO a VCO/VCF/PWM,
+        pitch bend, rueda de modulacion y controlador de soplido (CC2) al VCF y al VCA. */
+    class CS01Synth : public ParamInstrument
+    {
+    public:
+        CS01Synth();
+        juce::String getTypeName() const override { return "Mono CS-01"; }
+        juce::String getTypeId() const override { return "cs01"; }
+        const std::vector<SynthParamInfo>& getParamInfo() const override;
+        std::vector<SynthPresetValues> getPresets() const override;
+        void prepare (double rate, int) override { sr = rate; allNotesOff(); }
+        void noteOn (int note, int velocity, int tuneSemis = 0) override;
+        void noteOff (int note) override;
+        void allNotesOff() override;
+        void render (juce::AudioBuffer<float>&, int start, int n) override;
+        int getActiveVoices() const override { return gate || env > 1.0e-4f ? 1 : 0; }
+        void controller (int cc, int value) override
+        {
+            if (cc == 2) breath = (float) value / 127.0f;
+            ParamInstrument::controller (cc, value);
+        }
+
+    private:
+        double sr = 44100.0, phase = 0, freq = 220, target = 220, lfoPh = 0, drift = 0, driftTarget = 0;
+        float env = 0, ic1 = 0, ic2 = 0, dcState = 0, shValue = 0;
+        int stage = 0;                // 1 ataque 2 decaimiento/sostenido 3 relajacion 0 libre
+        bool gate = false;
+        std::vector<std::pair<int, int>> held; // (nota, transposicion)
+        std::atomic<float> breath { 1.0f };
+        juce::Random rng { 0xC501 };
+        int driftCount = 0;
+        float vel = 1.0f;
+    };
+
     /** Todos los instrumentos nativos (incluidos los de NativeSynths.h). */
     std::unique_ptr<ParamInstrument> createExtraSynth (const juce::String& typeId);
     juce::StringArray extraSynthIds();

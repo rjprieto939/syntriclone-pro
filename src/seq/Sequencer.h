@@ -2,6 +2,7 @@
 #include "core/WaveDocument.h"
 #include "seq/Instruments.h"
 #include "seq/ControllerMap.h"
+#include "seq/Groove.h"
 
 namespace syntri::seq
 {
@@ -101,6 +102,8 @@ namespace syntri::seq
         std::atomic<bool> learning { false };
         std::atomic<juce::uint32> learnedMsg { 0 };
         std::atomic<int> learnCount { 0 };
+        /** MIDI en vivo sin el bloque extra de retardo del colector (se toca al inicio del bloque). */
+        std::atomic<bool> liveLowLatency { true };
         /** Rango del pitch bend del teclado/joystick en semitonos. */
         std::atomic<int> bendRange { 2 };
         /** Render por separado (stems): solo suenan las notas de este canal / esta nota (-1 = todas). */
@@ -118,6 +121,9 @@ namespace syntri::seq
         void handleRealtime (const juce::uint8* raw, int size, int offset);
         // ---- Mezcla por canal (volumen 0..2 lineal, paneo -1..1); la automatizacion los sobrescribe
         static constexpr int maxChannels = 64;
+        /** Biblioteca de grooves (fabrica + analizados) y groove de cada canal del rack (hilo de mensajes; despues commit()). */
+        std::vector<Groove> grooves = factoryGrooves();
+        std::array<GrooveSetting, maxChannels> channelGroove {};
         std::array<std::atomic<float>, maxChannels> channelVolume, channelPan;
         std::array<std::atomic<float>, maxChannels> channelPeak;
         /** Valores aplicados en el ultimo bloque (para que la UI siga la automatizacion). */
@@ -167,7 +173,7 @@ namespace syntri::seq
         static juce::int64 barTicks (const Sequence& s) { return (juce::int64) s.beatsPerBar * PPQ; }
 
     private:
-        struct NoteRef { int track, noteId, note, velocity, length, program, tune; };
+        struct NoteRef { int track, noteId, note, velocity, length, program, tune; float frac = 0.0f; }; // frac: fraccion de tick (groove)
         struct PlayIndex
         {
             juce::int64 length = 384;
@@ -179,6 +185,7 @@ namespace syntri::seq
             std::vector<Auto> autos; // kind: 0 vol, 1 pan, 2 parametro nativo, 3 parametro VSTi
         };
         struct Event { int offset; int type; int channel; int note; int velocity; int tune; };
+        std::vector<std::pair<juce::int64, Event>> lateEvents; // notas con groove que caen en el bloque siguiente
         enum { evOn = 0, evOff = 1, evClick = 2 };
         struct PendingOff { juce::int64 tick; int channel; int note; };
         struct RecEvent { int type; int track; Note note; }; // 0 = agregar, 1 = borrar (note.id)
@@ -208,6 +215,8 @@ namespace syntri::seq
         juce::MidiBuffer clockBuf;
         bool clockRunning = false;
         void applyAutomation (const PlayIndex&, juce::int64 tick);
+        const GrooveSetting* grooveFor (int program, int clipGroove, float clipAmount) const;
+        void placeNote (PlayIndex&, juce::int64 base, const Note&, int track, int noteId, int program, const GrooveSetting*) const;
         void addAutos (PlayIndex&, const std::vector<SeqAutomation>&, int channelFilter, juce::int64 offset, juce::int64 regionStart, juce::int64 regionEnd) const; // octava aplicada a cada tecla pulsada (hilo de audio)
         mutable juce::SpinLock mapLock;
         ControllerMap controllerMap = ControllerMap::mpkMini();

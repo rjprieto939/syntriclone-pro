@@ -144,6 +144,8 @@ namespace syntri::seq
         int channel = -1;       // -1 = todos los canales del patron; >= 0 = solo ese canal (arreglo por canales)
         int note = -1;          // -1 = todas las notas; >= 0 = solo esa nota (un pad de la bateria)
         int id = 0;
+        int groove = -2;        // -2 = el del canal; -1 = sin groove; >= 0 = plantilla de la biblioteca
+        float grooveAmount = 1.0f;
         int end() const { return start + length; }
     };
 

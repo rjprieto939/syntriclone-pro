@@ -9,6 +9,7 @@
 #include "seq/Synth.h"
 #include "seq/SongTools.h"
 #include "seq/NativeSynths2.h"
+#include "seq/Groove.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -380,7 +381,7 @@ int main()
 
     // ---- Instrumentos nativos nuevos (Hito 21): Workstation, Sinte LA y cajas de ritmos 808/909/707
     {
-        for (auto id : { "ws", "la" })
+        for (auto id : { "ws", "la", "cs01" })
         {
             auto proto = createNativeSynth (id);
             bool allOk = proto != nullptr;
@@ -399,7 +400,7 @@ int main()
                 for (int i = 0; i < 22050; ++i) finite = finite && std::isfinite (o.getSample (0, i));
                 if (! finite || pk < 0.01f || pk > 4.0f) { allOk = false; bad << pr.name << " (" << String (pk, 3) << ") "; }
             }
-            check (allOk, String (String (id) == "ws" ? "Workstation" : "Sinte LA") + ": " + String ((int) proto->getPresets().size())
+            check (allOk, String (String (id) == "ws" ? "Workstation" : String (id) == "la" ? "Sinte LA" : "Mono CS-01") + ": " + String ((int) proto->getPresets().size())
                               + " presets suenan sin saturar ni NaN " + bad);
         }
         // afinacion: la Workstation en sierra toca la nota correcta (La 440)
@@ -424,6 +425,29 @@ int main()
             }
             const double hz = sr / lag;
             check (std::abs (hz - 440.0) < 6.0, "Workstation afinada: La4 = " + String (hz, 1) + " Hz");
+        }
+        {
+            CS01Synth cs;
+            cs.prepare (sr, 512);
+            cs.applyPreset ("Lead de sierra");
+            cs.set ("modVco", 0.0f); cs.set ("drift", 0.0f); cs.set ("cutoff", 8000.0f);
+            cs.noteOn (57, 100); // La3 en 8' = 220 Hz
+            AudioBuffer<float> o (2, 8192); o.clear();
+            cs.render (o, 0, 8192);
+            const float* x = o.getReadPointer (0);
+            double best = -1e30; int lag = 0;
+            for (int l = 120; l < 320; ++l) { double c = 0; for (int i = 2000; i < 6000; ++i) c += (double) x[i] * x[i + l]; if (c > best) { best = c; lag = l; } }
+            const double hz = sr / lag;
+            cs.set ("feet", 1.0f); // 16': una octava abajo
+            cs.allNotesOff(); cs.noteOn (57, 100);
+            AudioBuffer<float> o2 (2, 8192); o2.clear(); cs.render (o2, 0, 8192);
+            const float* y = o2.getReadPointer (0);
+            double best2 = -1e30; int lag2 = 0;
+            for (int l = 300; l < 500; ++l) { double c = 0; for (int i = 2000; i < 6000; ++i) c += (double) y[i] * y[i + l]; if (c > best2) { best2 = c; lag2 = l; } }
+            check (std::abs (hz - 220.0) < 3.0 && std::abs (sr / lag2 - 110.0) < 2.0, "Mono CS-01: afinacion 8' = " + String (hz, 1) + " Hz y 16' = " + String (sr / lag2, 1) + " Hz");
+            // monofonico con prioridad a la ultima nota
+            cs.allNotesOff(); cs.noteOn (60, 100); cs.noteOn (64, 100); cs.noteOff (64);
+            check (cs.getActiveVoices() == 1, "Mono CS-01: monofonico, al soltar vuelve a la nota mantenida");
         }
         // rendimiento: 16 voces de pad durante 1 s
         {
@@ -486,6 +510,72 @@ int main()
                "Kit 909 cargado en los pads del banco B (" + p0.name + ")");
     }
 
+    // ---- Groove (Hito 22): plantillas, analisis de loops y aplicacion precisa al reproducir
+    {
+        const auto sw58 = swingGroove ("t", 58.0f, 16, 0);
+        int v = 100;
+        const double a = applyGroove (sw58, 24, 1.0f, 0.0f, v), b0 = applyGroove (sw58, 0, 1.0f, 0.0f, v), half = applyGroove (sw58, 24, 0.5f, 0.0f, v);
+        check (std::abs (a - 27.84) < 1e-6 && b0 == 0.0 && std::abs (half - 25.92) < 1e-6, "Groove swing 58%: la 2a semicorchea se atrasa 3.84 ticks (al 50 %: 1.92)");
+        const auto sp = swingGroove ("sp", 58.0f, 16, 24);
+        const double q = applyGroove (sp, 26, 1.0f, 0.0f, v);
+        check (std::abs (q - 28.0) < 1e-6, "Groove SP-1200: resolucion de 24 PPQ (26 + 3.84 -> 28 ticks)");
+        check (factoryGrooves().size() >= 15, "Biblioteca de grooves de fabrica (" + String ((int) factoryGrooves().size()) + ")");
+
+        // loop sintetico: 2 compases a 93 BPM, semicorcheas con swing 60 % y acentos
+        const double bpm = 93.0, rate = 44100.0;
+        const double sixteenth = 60.0 / bpm / 4.0;
+        const int total = (int) std::llround (2 * 16 * sixteenth * rate);
+        AudioBuffer<float> loop (2, total);
+        loop.clear();
+        Random rr (7);
+        for (int k = 0; k < 32; ++k)
+        {
+            const double tsec = k * sixteenth + ((k % 2) ? 0.1 * 2 * sixteenth : 0.0);
+            const int st = (int) std::llround (tsec * rate);
+            const float amp = (k % 4 == 0) ? 0.9f : (k % 2 ? 0.35f : 0.6f);
+            for (int i = 0; i < (int) (0.04 * rate) && st + i < total; ++i)
+            {
+                const float s = amp * (rr.nextFloat() * 2.0f - 1.0f) * std::exp (-(float) i / (float) (0.006 * rate));
+                loop.setSample (0, st + i, loop.getSample (0, st + i) + s);
+                loop.setSample (1, st + i, loop.getSample (1, st + i) + s);
+            }
+        }
+        const auto an = analyzeLoop (loop, rate);
+        float maxErr = 0;
+        for (int k = 1; k < an.groove.numSteps(); k += 2) maxErr = jmax (maxErr, std::abs (an.groove.offset[(size_t) k] - 4.8f));
+        check (std::abs (an.bpm - 93.0) < 0.3 && an.bars == 2 && an.groove.stepsPerBar == 16 && an.onsets == 32,
+               "Analisis de loop: " + String (an.bpm, 2) + " BPM, " + String (an.bars) + " compases, rejilla " + String (an.groove.stepsPerBar) + ", " + String (an.onsets) + " golpes");
+        check (std::abs (an.groove.swingPercent() - 60.0f) < 1.0f && maxErr < 0.5f,
+               "Analisis de loop: swing " + String (an.groove.swingPercent(), 2) + " % (60 %), error maximo por nota " + String (maxErr, 2) + " ticks");
+        check (an.groove.velocity[0] > an.groove.velocity[1] && an.groove.velocity[0] > an.groove.velocity[2], "Analisis de loop: dinamica (acentos) por paso");
+
+        // reproduccion con groove por canal, exacta a la muestra y en bloques pequenos
+        SequencerEngine eng;
+        eng.prepare (sr, 64);
+        eng.metronome = false;
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        eng.edit()[0].bars = 1;
+        eng.ensureTracks();
+        Note n1; n1.tick = 24; n1.note = 60; n1.id = eng.nextNoteId(); eng.edit()[0].tracks[(size_t) ch].notes.push_back (n1);
+        eng.grooves.push_back (sw58);
+        eng.channelGroove[(size_t) ch] = { (int) eng.grooves.size() - 1, 1.0f, 0.0f };
+        eng.setTempo (120.0);
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> bb (2, 64);
+        const double spt = sr * 60.0 / (120.0 * 96.0);
+        while (pr->elapsed < (int64) (spt * 60)) eng.renderBlock (bb, 64, 0);
+        eng.stop();
+        const double expect = 27.84 * spt;
+        check (pr->onsets.size() == 1 && std::abs ((double) pr->onsets[0].first - expect) <= 1.5,
+               "Groove por canal al reproducir: nota en " + String (pr->onsets.empty() ? -1 : (int) pr->onsets[0].first) + " (esperado " + String (expect, 1) + " muestras)");
+        // groove por bloque de la Playlist: -1 lo quita
+        eng.channelGroove[(size_t) ch].groove = -1;
+        check (eng.grooves.size() > factoryGrooves().size(), "Biblioteca de grooves ampliable con plantillas analizadas");
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");
@@ -530,6 +620,8 @@ int main()
         a.editSong().clips[1].channel = 2; a.editSong().clips[1].start = 2 * 384 + 96; a.editSong().clips[1].offset = 48;
         a.editSong().trackNames[2] = "Bajo FM";
         { SeqAutomation sa; sa.channel = 2; sa.param = "pan"; sa.points = { { 0, 0.25f }, { 768, 0.75f } }; a.editSong().automation = { sa }; }
+        { auto gg = swingGroove ("Mi groove analizado", 61.0f, 16, 0); gg.factory = false; a.grooves.push_back (gg);
+          a.channelGroove[2] = { (int) a.grooves.size() - 1, 0.8f, 0.3f }; a.editSong().clips[1].groove = -1; }
         auto pad = a.getDrumSampler().getPad (3);
         pad.tune = -3.0f; pad.muteGroup = 5;
         a.getDrumSampler().setPad (3, pad);
@@ -556,6 +648,10 @@ int main()
         check (b.getSong().clips[1].channel == 2 && b.getSong().clips[1].start == 2 * 384 + 96 && b.getSong().clips[1].offset == 48
                    && b.getSong().trackNames[2] == "Bajo FM" && b.getSong().automation.size() == 1 && b.getSong().automation[0].points.size() == 2,
                "Proyecto: bloques por canal, posicion fina, nombres de pista y automatizacion de la cancion");
+        check (isPositiveAndBelow (b.channelGroove[2].groove, (int) b.grooves.size()) && b.grooves[(size_t) b.channelGroove[2].groove].name == "Mi groove analizado"
+                   && std::abs (b.channelGroove[2].amount - 0.8f) < 1e-4f && b.getSong().clips[1].groove == -1
+                   && std::abs (b.grooves[(size_t) b.channelGroove[2].groove].swingPercent() - 61.0f) < 0.01f,
+               "Proyecto: grooves propios, groove por canal y por bloque");
         check (b.getDrumSampler().getPad (3).muteGroup == 5 && std::abs (b.getDrumSampler().getPad (3).tune + 3.0f) < 0.01f, "Proyecto: parametros de pad");
         check (b.getEngineSpec().model == EngineModel::model3000 && b.timingCorrect.swing == 62 && std::abs (b.getTempo() - 97.5) < 0.01, "Proyecto: motor, swing y tempo");
         f.deleteFile();

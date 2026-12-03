@@ -10,6 +10,7 @@
 #include "seq/NativeSynths2.h"
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
+#include "ui/GrooveWindow.h"
 #include "ui/ToolWindow.h"
 #include "ui/ParamDialog.h"
 
@@ -435,6 +436,17 @@ void ChannelRack::paint (Graphics& g)
                 g.setFont (theme::uiFont (b == 2 ? 10.0f : 11.0f, true));
                 g.drawText (String (CharPointer_UTF8 (labels[b])), br, Justification::centred);
             }
+        }
+        if (row.channel >= 0 && row.channel < SequencerEngine::maxChannels && engine.channelGroove[(size_t) row.channel].groove >= 0
+            && (! row.isPad || row.note == PadSampler::baseNote + engine.padBank.load() * 16))
+        {
+            // indicador de groove activo en el canal
+            auto gr = Rectangle<int> (row.isPad ? hdr.getRight() - 18 : btnRect (y, 0).getX() - 18, y + 4, 14, rowH - 10);
+            g.setColour (Colour (0xff8a5cff));
+            g.fillRect (gr);
+            g.setColour (Colours::white);
+            g.setFont (theme::uiFont (10.0f, true));
+            g.drawText ("G", gr, Justification::centred);
         }
         if (! row.isPad && row.channel < SequencerEngine::maxChannels)
         {
@@ -1405,7 +1417,7 @@ CreateView::CreateView (SequencerEngine& e)
     };
 
     // ---- Arpegiador / escala / generador
-    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &importMidiBtn })
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &importMidiBtn, &grooveBtn })
         addAndMakeVisible (b);
     for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
         b->setClickingTogglesState (true);
@@ -1481,6 +1493,9 @@ CreateView::CreateView (SequencerEngine& e)
         m.showMenuAsync ({});
     };
     importMidiBtn.onClick = [this] { importMidi(); };
+    grooveBtn.onClick = [this] { showGrooveWindow(); };
+    grooveBtn.setTooltip ("Analizador de groove y plantillas (SP-1200, MPC 3000, ASR-10, M1...): se aplican por canal y por bloque");
+    grooveBtn.setColour (TextButton::buttonColourId, Colour (0xff3a2c5a));
     for (auto* c : { (Component*) &arpModeBox, (Component*) &arpOctBox, (Component*) &arpDivBox, (Component*) &rootBox,
                      (Component*) &scaleBox, (Component*) &arpGate })
         addAndMakeVisible (c);
@@ -1610,6 +1625,7 @@ void CreateView::showChannelMenu (int channel)
     PopupMenu m;
     m.addSectionHeader (channelName (channel));
     m.addItem ("Abrir en el piano roll", [this, channel] { openInPianoRoll (channel); });
+    m.addSubMenu ("Groove", grooveMenuForChannel (channel));
     m.addItem ("Editar sonido / parametros...", [this, channel] { openChannelEditor (channel); });
     m.addItem ("Cambiar instrumento...", [this, channel] { showInstrumentPicker (channel); });
     if (auto* s = dynamic_cast<SubSynth*> (inst))
@@ -2234,7 +2250,7 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, grooveBtn, 84); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);
@@ -2301,7 +2317,7 @@ String CreateView::channelName (int channel) const
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();
-        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA"
+        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01"
                          : id.startsWith ("dm") ? id.substring (2) : id;
         name = tag + ": " + ps->presetName;
     }
@@ -2412,5 +2428,37 @@ void CreateView::loadKitToPads (const String& typeId, const String& preset, int 
     lcd.flash (preset.toUpperCase() + " EN BANCO " + String::charToString ((juce_wchar) ('A' + jlimit (0, 3, bank))));
     pads.repaint();
     rack.repaint();
+}
+
+void CreateView::showGrooveWindow()
+{
+    if (formats == nullptr) return;
+    ToolWindow::show ("Groove - analizador y plantillas", new GrooveWindow (engine, *this, *formats), this);
+}
+
+PopupMenu CreateView::grooveMenuForChannel (int channel)
+{
+    PopupMenu m;
+    if (! isPositiveAndBelow (channel, SequencerEngine::maxChannels)) return m;
+    const int cur = engine.channelGroove[(size_t) channel].groove;
+    m.addItem ("Sin groove", true, cur < 0, [this, channel] { engine.channelGroove[(size_t) channel].groove = -1; engine.commit(); edited(); rack.repaint(); });
+    m.addSeparator();
+    for (int i = 0; i < (int) engine.grooves.size(); ++i)
+        m.addItem (engine.grooves[(size_t) i].name, true, cur == i, [this, channel, i] {
+            auto& s = engine.channelGroove[(size_t) channel];
+            s.groove = i;
+            if (s.amount <= 0.0f) s.amount = 1.0f;
+            engine.commit();
+            edited();
+            rack.repaint();
+        });
+    m.addSeparator();
+    PopupMenu amt;
+    for (int a : { 25, 50, 75, 100 })
+        amt.addItem (String (a) + " %", true, roundToInt (engine.channelGroove[(size_t) channel].amount * 100) == a,
+                     [this, channel, a] { engine.channelGroove[(size_t) channel].amount = a / 100.0f; engine.commit(); edited(); });
+    m.addSubMenu ("Cantidad", amt);
+    m.addItem ("Analizar un loop / mas opciones...", [this] { showGrooveWindow(); });
+    return m;
 }
 }

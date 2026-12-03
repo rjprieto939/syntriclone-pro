@@ -54,6 +54,7 @@ void SequencerEngine::prepare (double rate, int block)
     for (auto& c : channels)
         c->prepare (rate, maxBlock);
     outputStage.prepare (rate, spec);
+    lateEvents.reserve (1024);
 }
 
 void SequencerEngine::setEngineModel (EngineModel m, bool linear60)
@@ -158,6 +159,37 @@ int64 SequencerEngine::getPlayLength() const
     return sequences[(size_t) current].lengthTicks();
 }
 
+const GrooveSetting* SequencerEngine::grooveFor (int program, int clipGroove, float clipAmount) const
+{
+    // el bloque de la Playlist puede imponer su groove (o quitarlo); si no, el del canal
+    thread_local GrooveSetting tmp;
+    if (clipGroove >= 0 && clipGroove < (int) grooves.size())
+    {
+        tmp = GrooveSetting { clipGroove, clipAmount, isPositiveAndBelow (program, maxChannels) ? channelGroove[(size_t) program].velAmount : 0.5f };
+        return &tmp;
+    }
+    if (clipGroove == -1) return nullptr;
+    if (! isPositiveAndBelow (program, maxChannels)) return nullptr;
+    const auto& g = channelGroove[(size_t) program];
+    return (g.groove >= 0 && g.groove < (int) grooves.size() && g.amount > 0.0f) ? &g : nullptr;
+}
+
+void SequencerEngine::placeNote (PlayIndex& idx, int64 base, const Note& n, int track, int noteId, int program, const GrooveSetting* gs) const
+{
+    int vel = n.velocity;
+    double tick = (double) n.tick;
+    if (gs != nullptr)
+        tick = applyGroove (grooves[(size_t) gs->groove], n.tick, gs->amount, gs->velAmount, vel);
+    double abs = (double) base + tick;
+    const double len = (double) idx.length;
+    if (abs < 0 || abs >= len) abs = idx.loop ? std::fmod (std::fmod (abs, len) + len, len) : jlimit (0.0, len - 1.0, abs);
+    const int64 it = jlimit ((int64) 0, idx.length - 1, (int64) std::floor (abs));
+    const float frac = (float) jlimit (0.0, 0.999, abs - (double) it);
+    NoteRef r { track, noteId, n.note, vel, jmax (1, n.length), program, n.tune };
+    r.frac = frac;
+    idx.byTick[(size_t) it].push_back (r);
+}
+
 std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() const
 {
     if (songMode.load() && song.lengthTicks() > 0)
@@ -188,12 +220,13 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
                 {
                     const auto& tr = sq.tracks[ti];
                     if (c.channel >= 0 && tr.program != c.channel) continue;
+                    const GrooveSetting* gs = grooveFor (tr.program, c.groove, c.grooveAmount);
                     for (auto& n : tr.notes)
                     {
                         if (c.note >= 0 && n.note != c.note) continue;
                         const int64 t = rep + n.tick;
                         if (t >= start && t < end)
-                            idx->byTick[(size_t) t].push_back ({ (int) ti, -1, n.note, n.velocity, jmax (1, n.length), tr.program, n.tune });
+                            placeNote (*idx, rep, n, (int) ti, -1, tr.program, gs);
                     }
                 }
                 addAutos (*idx, sq.automation, c.channel, rep, jmax (rep, start), jmin (end, rep + plen));
@@ -215,9 +248,10 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
     {
         const auto& t = s.tracks[ti];
         idx->trackAudible.push_back (! t.mute && (! anySolo || t.solo));
+        const GrooveSetting* gs = grooveFor (t.program, -2, 1.0f);
         for (auto& n : t.notes)
             if (n.tick >= 0 && n.tick < idx->length)
-                idx->byTick[(size_t) n.tick].push_back ({ (int) ti, n.id, n.note, n.velocity, jmax (1, n.length), t.program, n.tune });
+                placeNote (*idx, 0, n, (int) ti, n.id, t.program, gs);
     }
     addAutos (*idx, s.automation, -1, 0, 0, idx->length);
     return idx;
@@ -665,7 +699,9 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
             continue;
         }
         const auto e = audioMap.map (m, padBank.load());
-        const int off = jlimit (0, n - 1, meta.samplePosition);
+        // tocar en vivo: el colector reparte los mensajes por el bloque siguiente (un bloque de retardo);
+        // en modo de baja latencia suenan al principio del bloque
+        const int off = liveLowLatency.load() ? 0 : jlimit (0, n - 1, meta.samplePosition);
         if (e.type == MappedEvent::pad)
             handleNote (true, e.index, e.value, off, blockStart, songRunning);
         else if (e.type == MappedEvent::key)
@@ -787,6 +823,7 @@ void SequencerEngine::renderBlock (AudioBuffer<float>& dest, int n, int64)
         clock.reset (startTick.load() - sb);
         countingIn = sb > 0;
         numOffs = 0;
+        lateEvents.clear();
     }
     else if (extSync.load() && extRunning.load() && playing.load() && ! countingIn.load())
     {
@@ -872,6 +909,27 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     }
     else
         clockRunning = false;
+    // notas con groove que cayeron en este bloque
+    if (! lateEvents.empty())
+    {
+        if (! songRunning) lateEvents.clear();
+        else
+        {
+            size_t keep = 0;
+            for (auto& le : lateEvents)
+            {
+                if (le.first < s0 + n)
+                {
+                    auto ev = le.second;
+                    ev.offset = (int) jlimit<int64> (0, n - 1, le.first - s0);
+                    events.push_back (ev);
+                }
+                else lateEvents[keep++] = le;
+            }
+            lateEvents.resize (keep);
+        }
+    }
+    const double spt = clk.samplesPerTick();
     for (int64 t = t0; t <= t1; ++t)
     {
         const int off = offsetOf (t);
@@ -908,7 +966,15 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                         continue;
                     }
                     const int ch = jlimit (0, (int) channels.size() - 1, r.program);
-                    events.push_back ({ off, evOn, ch, r.note, r.velocity, r.tune });
+                    if (r.frac > 0.0f)
+                    {
+                        // posicion fina (groove): puede caer en el bloque siguiente
+                        const int64 at = clk.sampleOfTick (t) + (int64) std::llround (r.frac * spt);
+                        if (at - s0 < n) events.push_back ({ (int) std::max<int64> (0, at - s0), evOn, ch, r.note, r.velocity, r.tune });
+                        else if (lateEvents.size() < lateEvents.capacity()) lateEvents.push_back ({ at, Event { 0, evOn, ch, r.note, r.velocity, r.tune } });
+                    }
+                    else
+                        events.push_back ({ off, evOn, ch, r.note, r.velocity, r.tune });
                     scheduleOff (t + r.length, ch, r.note);
                     if (r.note >= PadSampler::baseNote && r.note < PadSampler::baseNote + 64)
                         padActivity[(size_t) (r.note - PadSampler::baseNote)] = r.velocity;
