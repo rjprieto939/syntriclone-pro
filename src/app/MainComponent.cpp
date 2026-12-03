@@ -662,11 +662,24 @@ void MainComponent::exportChannelsToMultitrack (bool splitPads)
     sequencer.renderOnlyNote = -1;
     setMultitrackMode (true);
     int placed = 0;
-    for (auto& [audio, name] : rendered)
+    for (size_t k = 0; k < rendered.size(); ++k)
     {
-        const int t = session.addTrack();
-        if (t < 0) break;
-        session.modify ("Nombre de pista", [t, name] (SessionState& s) { s.tracks[(size_t) t].name = name; });
+        auto& [audio, name] = rendered[k];
+        // pista de la mezcladora asignada al canal (Channel Settings); 0 = una pista nueva
+        const int ch = std::next (parts.begin(), (long) k)->first;
+        const int want = isPositiveAndBelow (ch, seq::SequencerEngine::maxChannels) ? sequencer.channelMixTrack[(size_t) ch].load() : 0;
+        int t = -1;
+        if (want > 0)
+        {
+            while ((int) session.getState().tracks.size() < want && session.addTrack() >= 0) {}
+            if ((int) session.getState().tracks.size() >= want) t = want - 1;
+        }
+        if (t < 0)
+        {
+            t = session.addTrack();
+            if (t < 0) break;
+            session.modify ("Nombre de pista", [t, name = name] (SessionState& s) { s.tracks[(size_t) t].name = name; });
+        }
         multiView->insertAudio (audio, t, at, "Canal al multipista: " + name);
         ++placed;
     }

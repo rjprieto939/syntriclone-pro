@@ -33,7 +33,7 @@ namespace syntri::seq
         // Indices de parametros (en el orden de getParamInfo)
         enum P { vol, pan, root, tune, fine, poly, keyTrack, attack, hold, decay, sustain, release,
                  startPct, endPct, loopOn, reverse, fType, cutoff, reso, fEnv,
-                 arpMode, arpRate, arpOct, arpGate, echoMix, echoTime, echoFb, echoPing, mixTrack, numP };
+                 arpMode, arpRate, arpOct, arpGate, echoMix, echoTime, echoFb, echoPing, numP };
 
     private:
         struct Voice

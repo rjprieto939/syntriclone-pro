@@ -180,6 +180,8 @@ namespace syntri::seq
         std::atomic<int> lastProgram { 0 };
         /** Cantidad del color sonoro de la maquina elegida (0..1). */
         std::atomic<float> engineColour { 1.0f };
+        /** Pista de la mezcladora (multipista) de cada canal: 0 = automatica (una pista propia). */
+        std::array<std::atomic<int>, 64> channelMixTrack {};
         std::array<std::atomic<int>, 64> padActivity; // para iluminar pads (velocidad del ultimo golpe)
         std::array<std::atomic<int>, 64> padHits {};  // golpes por pad (medidores del mixer)
         std::atomic<juce::uint32> midiActivity { 0 };

@@ -1,6 +1,7 @@
 #include "ui/CreateView.h"
 #include "seq/SampleChannel.h"
 #include "ui/FillGenerator.h"
+#include "ui/ChannelSettings.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
 #include "seq/Synth.h"
@@ -2232,6 +2233,8 @@ void CreateView::showChannelMenu (int channel)
     m.addItem ("Abrir en el piano roll", [this, channel] { openInPianoRoll (channel); });
     m.addSubMenu ("Groove", grooveMenuForChannel (channel));
     m.addItem ("Editar sonido / parametros...", [this, channel] { openChannelEditor (channel); });
+    m.addItem ("Ajustes del canal (volumen, paneo, mezcladora" + String (dynamic_cast<SampleChannel*> (inst) != nullptr ? ", muestra, envolvente, eco, arpegiador" : "") + ")...",
+               [this, channel] { ToolWindow::show ("Ajustes del canal " + String (channel), new ChannelSettings (engine, *this, channel), this); });
     if (auto* psv = dynamic_cast<ParamInstrument*> (inst))
         m.addItem ("Guardar el sonido como preset propio...", [this, psv] {
             auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
@@ -3006,7 +3009,9 @@ String CreateView::channelName (int channel) const
 void CreateView::openChannelEditor (int channel)
 {
     auto* inst = engine.getInstrument (channel);
-    if (dynamic_cast<ParamInstrument*> (inst) != nullptr) showSynthEditor (channel);
+    if (dynamic_cast<SampleChannel*> (inst) != nullptr)
+        ToolWindow::show ("Ajustes del canal " + String (channel), new ChannelSettings (engine, *this, channel), this);
+    else if (dynamic_cast<ParamInstrument*> (inst) != nullptr) showSynthEditor (channel);
     else if (auto* pi = dynamic_cast<PluginInstrument*> (inst)) pi->showEditor();
     else showChannelMenu (channel);
 }

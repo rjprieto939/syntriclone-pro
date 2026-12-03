@@ -329,6 +329,7 @@ namespace syntri
         void showMelodyGenerator();
         void showChordGenerator();
         void showSynthEditor (int channel);
+        friend class ChannelSettings;
     public:
         /** Graba automatizacion del canal mientras se graba (REC/OVERDUB). param: "vol", "pan", "p:<id>", "vst:<n>". */
         void recordAutomation (int channel, const juce::String& param, float normalized);

@@ -60,9 +60,6 @@ const std::vector<SynthParamInfo>& SampleChannel::getParamInfo() const
         add ("echotime", "Eco: tiempo", "", 0, 5, 2, "Eco", 0, 0, { "1/16", "1/8", "1/8 con puntillo", "1/4", "1/4 con puntillo", "1/2" });
         add ("echofb", "Eco: realimentacion", "", 0, 0.95f, 0.4f, "Eco");
         add ("echoping", "Eco: ping-pong", "", 0, 1, 1, "Eco", 0, 0, { "No", "Si" });
-        StringArray tracks { "Automatica" };
-        for (int i = 1; i <= 32; ++i) tracks.add ("Pista " + String (i));
-        add ("mixtrack", "Pista de la mezcladora (multipista)", "", 0, 32, 0, "Salida", 0, 0, tracks);
         return v;
     }();
     return info;
