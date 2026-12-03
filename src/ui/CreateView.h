@@ -73,6 +73,7 @@ namespace syntri
         int paintMode = 0; // al arrastrar: 1 = activar pasos, -1 = borrar
         int stepTool = 0;  // 0 = pasos normales, 1 = ACENTO, 2 = SLIDE (botones de la cabecera)
         juce::Rectangle<int> toolRect (int which) const { return { headerW - 142 + which * 70, 2, 66, 18 }; }
+        juce::Rectangle<int> plusRect() const { return { headerW - 168, 2, 22, 18 }; }
         int knobChannel = -1, knobType = 0, knobY0 = 0; float knobV0 = 0;   // perillas de volumen/paneo del canal
         juce::Rectangle<int> knobRect (int rowY, int type) const;
         static void drawKnob (juce::Graphics&, juce::Rectangle<int>, float norm, bool bipolar, juce::Colour);

@@ -203,7 +203,6 @@ std::vector<ChannelRack::Row> ChannelRack::rows() const
     // primero los instrumentos (Bajo 303, FM, Pluck, VSTi...), luego una fila para anadir y los 16 pads del banco
     for (int c = 1; c < engine.getNumInstruments(); ++c)
         r.push_back ({ c, 60, owner.channelName (c), false });
-    r.push_back ({ -2, 0, juce::CharPointer_UTF8 ("+  A\xc3\xb1" "adir instrumento al rack: Bajo 303, FM DX100, Pluck, sinte o VST3"), false });
     const int bank = engine.padBank.load();
     auto& sampler = engine.getDrumSampler();
     for (int i = 0; i < 16; ++i)
@@ -401,6 +400,15 @@ void ChannelRack::paint (Graphics& g)
     g.setColour (theme::text);
     g.setFont (theme::uiFont (11.0f, true));
     g.drawText ("CHANNEL RACK", 6, 2, headerW - 150, 18, Justification::centredLeft);
+    {   // boton discreto para anadir un instrumento en un canal nuevo (como el "+" de FL)
+        const auto pr = plusRect();
+        g.setColour (theme::panelLight);
+        g.fillRect (pr);
+        theme::drawBevel (g, pr, false);
+        g.setColour (theme::wave);
+        g.setFont (theme::uiFont (14.0f, true));
+        g.drawText ("+", pr, Justification::centred);
+    }
     // herramientas de pasos: ACENTO y SLIDE (tambien Mayus+clic / Alt+clic)
     for (int t = 0; t < 2; ++t)
     {
@@ -576,6 +584,11 @@ void ChannelRack::mouseUp (const MouseEvent&)
 
 void ChannelRack::mouseDown (const MouseEvent& e)
 {
+    if (plusRect().contains (e.getPosition()))
+    {
+        owner.showInstrumentPicker (-1);
+        return;
+    }
     for (int t = 0; t < 2; ++t)
         if (toolRect (t).contains (e.getPosition()))
         {
@@ -641,7 +654,9 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         if (row.isPad)
         {
             engine.sixteenLevelsPad = row.note - PadSampler::baseNote;
-            if (! e.mods.isPopupMenu())
+            if (e.mods.isPopupMenu())
+                owner.showPadMenu (row.note - PadSampler::baseNote);   // clic derecho: menu del pad (anadir instrumento, abrir en canal nuevo...)
+            else
             {
                 engine.padInput (row.note - PadSampler::baseNote, 100), engine.padInput (row.note - PadSampler::baseNote, 0);
                 owner.openInPianoRoll (0);
@@ -2228,6 +2243,7 @@ void CreateView::showChannelMenu (int channel)
             }), true);
         });
     m.addItem ("Cambiar instrumento...", [this, channel] { showInstrumentPicker (channel); });
+    m.addItem ("Anadir instrumento en un canal nuevo...", [this] { showInstrumentPicker (-1); });
     if (auto* s = dynamic_cast<SubSynth*> (inst))
     {
         PopupMenu pr;
@@ -2300,6 +2316,20 @@ void CreateView::showPadMenu (int pad)
     m.addSectionHeader ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name);
     m.addItem ("Cargar muestra (WAV/AIFF/FLAC/MP3)...", [this, pad] { if (onLoadPadSample) onLoadPadSample (pad); });
     m.addItem ("Parametros del pad...", [this, pad] { showPadParams (pad); });
+    m.addItem ("Abrir esta muestra en un canal nuevo del rack (Sampler)", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] {
+        const auto p = engine.getDrumSampler().getPad (pad);
+        if (p.original == nullptr || engine.getNumInstruments() >= SequencerEngine::maxChannels) return;
+        auto sc = std::make_unique<SampleChannel>();
+        sc->setSample (AudioBuffer<float> (*p.original), p.originalRate, p.name, p.sourcePath.startsWith ("synth:") ? String() : p.sourcePath);
+        const int c = engine.addInstrument (std::move (sc));
+        engine.ensureTracks();
+        engine.commit();
+        selectChannel (c);
+        refreshAll();
+        revealChannel (c);
+        lcd.flash ("CANAL " + String (c) + ": " + p.name.toUpperCase());
+    });
+    m.addItem ("Anadir instrumento en un canal nuevo...", [this] { showInstrumentPicker (-1); });
     m.addItem ("Editar en la vista de Onda (todos los efectos de Cool Edit)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
                [this, pad] { if (onEditPadInWave) onEditPadInWave (pad); });
     m.addItem ("Editar muestra (recortar / normalizar / invertir)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] { editPadSample (pad); });
