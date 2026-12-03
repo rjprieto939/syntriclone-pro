@@ -789,6 +789,57 @@ int main()
         dir.deleteRecursively();
     }
 
+    // ---- Mixer de la MPC (Hito 25): mute, solo, EQ por canal y mute de pads
+    {
+        auto runNote = [&] (SequencerEngine& eng, int ch, int note) {
+            eng.selectedChannel = ch;
+            AudioBuffer<float> bb (2, 512);
+            eng.keyInput (note, 110);
+            double e = 0;
+            for (int b = 0; b < 16; ++b) { eng.renderIdle (bb, 512); e += bb.getRMSLevel (0, 0, 512); }
+            eng.keyInput (note, 0);
+            for (int b = 0; b < 200; ++b) eng.renderIdle (bb, 512);
+            return e / 16.0;
+        };
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false;
+        const int a = eng.addInstrument (createNativeSynth ("cs01"));
+        const int b2 = eng.addInstrument (createNativeSynth ("cs01"));
+        const double base = runNote (eng, a, 36);
+        eng.channelMute[(size_t) a] = true;
+        const double muted = runNote (eng, a, 36);
+        eng.channelMute[(size_t) a] = false;
+        eng.channelSolo[(size_t) b2] = true;
+        const double soloOther = runNote (eng, a, 36);
+        eng.channelSolo[(size_t) b2] = false;
+        eng.channelEq[(size_t) a].lowDb = -15.0f;
+        const double cut = runNote (eng, a, 36);
+        eng.channelEq[(size_t) a].lowDb = 0.0f;
+        check (base > 0.01 && muted < base * 0.05 && soloOther < base * 0.05 && cut < base * 0.7,
+               "Mixer: mute, solo de otro canal y EQ de graves (-15 dB) por canal (" + String (base, 3) + " / " + String (muted, 4) + " / " + String (soloOther, 4) + " / " + String (cut, 3) + ")");
+        eng.getDrumSampler().padMute[0] = true;
+        AudioBuffer<float> bb (2, 512);
+        eng.padInput (0, 110);
+        float pk = 0;
+        for (int i = 0; i < 8; ++i) { eng.renderIdle (bb, 512); pk = jmax (pk, bb.getMagnitude (0, 512)); }
+        eng.padInput (0, 0);
+        check (pk < 1.0e-4f, "Mixer: pad A01 silenciado no suena");
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-mix-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".scbeat");
+        eng.channelEq[(size_t) b2].midDb = 6.0f; eng.channelEq[(size_t) b2].midHz = 2500.0f; eng.channelSolo[(size_t) b2] = true;
+        String err;
+        BeatProject::save (eng, f, err);
+        SequencerEngine e2;
+        e2.prepare (sr, 512);
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        BeatProject::load (e2, f, fm, nullptr, err);
+        check (std::abs (e2.channelEq[(size_t) b2].midDb.load() - 6.0f) < 1e-4f && std::abs (e2.channelEq[(size_t) b2].midHz.load() - 2500.0f) < 0.5f
+                   && e2.channelSolo[(size_t) b2].load() && e2.getDrumSampler().padMute[0].load(),
+               "Mixer: EQ, solo y mute de pads se guardan en el proyecto");
+        f.deleteFile();
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");

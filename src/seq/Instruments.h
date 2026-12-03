@@ -64,6 +64,8 @@ namespace syntri::seq
         void setEngine (const EngineSpec&) override;
         int getActiveVoices() const override { return activeVoices.load(); }
         bool isIdle() const override { return activeVoices.load() == 0; }
+        /** Mixer de pads (MPC): mute / solo por pad. */
+        std::array<std::atomic<bool>, 64> padMute {}, padSolo {};
 
         /** Carga una muestra en un pad (se convierte con la cadena del motor). Hilo de mensajes. */
         void setPadSample (int pad, juce::AudioBuffer<float> data, double rate, const juce::String& name);

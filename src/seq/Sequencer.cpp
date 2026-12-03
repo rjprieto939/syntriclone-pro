@@ -596,7 +596,10 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         tune += noteVarTune();
         heldPadVel[(size_t) code] = velocity;
         if (velocity > 0)
+        {
             padActivity[(size_t) code] = velocity;
+            padHits[(size_t) (code & 63)] = padHits[(size_t) (code & 63)].load() + 1;
+        }
     }
 
     if (! isPad)
@@ -858,6 +861,60 @@ void SequencerEngine::renderIdle (AudioBuffer<float>& dest, int n)
     process (dest, n, false);
 }
 
+void SequencerEngine::processEq (int ch, AudioBuffer<float>& b, int start, int n)
+{
+    auto& st = eqState[(size_t) ch];
+    const auto& eq = channelEq[(size_t) ch];
+    const float lo = eq.lowDb.load(), mi = eq.midDb.load(), hz = eq.midHz.load(), hi = eq.highDb.load();
+    if (lo != st.lastLow || mi != st.lastMid || hz != st.lastHz || hi != st.lastHigh)
+    {
+        // coeficientes RBJ: estante grave, campana de medios (Q 0,9) y estante agudo
+        auto set = [this] (Biquad& q, int type, double f, double gainDb) {
+            const double A = std::pow (10.0, gainDb / 40.0), w = MathConstants<double>::twoPi * jlimit (20.0, deviceRate * 0.45, f) / deviceRate;
+            const double cw = std::cos (w), sw = std::sin (w);
+            double b0, b1, b2, a0, a1, a2;
+            if (type == 1)
+            {
+                const double alpha = sw / (2.0 * 0.9);
+                b0 = 1 + alpha * A; b1 = -2 * cw; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a1 = -2 * cw; a2 = 1 - alpha / A;
+            }
+            else
+            {
+                const double alpha = sw / 2.0 * std::sqrt (2.0), sA = 2.0 * std::sqrt (A) * alpha;
+                if (type == 0)
+                {
+                    b0 = A * ((A + 1) - (A - 1) * cw + sA); b1 = 2 * A * ((A - 1) - (A + 1) * cw); b2 = A * ((A + 1) - (A - 1) * cw - sA);
+                    a0 = (A + 1) + (A - 1) * cw + sA; a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - sA;
+                }
+                else
+                {
+                    b0 = A * ((A + 1) + (A - 1) * cw + sA); b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - sA);
+                    a0 = (A + 1) - (A - 1) * cw + sA; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - sA;
+                }
+            }
+            q.b0 = (float) (b0 / a0); q.b1 = (float) (b1 / a0); q.b2 = (float) (b2 / a0); q.a1 = (float) (a1 / a0); q.a2 = (float) (a2 / a0);
+        };
+        set (st.band[0], 0, 100.0, lo);
+        set (st.band[1], 1, hz, mi);
+        set (st.band[2], 2, 8000.0, hi);
+        st.lastLow = lo; st.lastMid = mi; st.lastHz = hz; st.lastHigh = hi;
+    }
+    for (int c = 0; c < jmin (2, b.getNumChannels()); ++c)
+    {
+        float* d = b.getWritePointer (c, start);
+        for (auto& q : st.band)
+            for (int i = 0; i < n; ++i)
+            {
+                // forma directa II transpuesta
+                const float x = d[i];
+                const float y = q.b0 * x + q.z1[c];
+                q.z1[c] = q.b1 * x - q.a1 * y + q.z2[c];
+                q.z2[c] = q.b2 * x - q.a2 * y;
+                d[i] = y;
+            }
+    }
+}
+
 void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning)
 {
     dest.clear (0, n);
@@ -1100,6 +1157,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     // Ejecutar eventos en su muestra exacta, renderizando los instrumentos por tramos
     std::stable_sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.offset < b.offset; });
     int pos = 0;
+    const bool soloActive = anySolo();
     auto renderTo = [&] (int upTo) {
         if (upTo <= pos) return;
         const int len = upTo - pos;
@@ -1108,7 +1166,8 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         for (size_t ci = 0; ci < channels.size(); ++ci)
         {
             const int cidx = (int) jmin (ci, (size_t) maxChannels - 1);
-            const float vol = channelVolume[(size_t) cidx].load(), pn = channelPan[(size_t) cidx].load();
+            const bool silenced = channelMute[(size_t) cidx].load() || (soloActive && ! channelSolo[(size_t) cidx].load());
+            const float vol = silenced ? 0.0f : channelVolume[(size_t) cidx].load(), pn = channelPan[(size_t) cidx].load();
             // canal en silencio: no se procesa (ahorro de CPU); se despierta con la primera nota
             if (! chanAwake[(size_t) cidx] && channels[ci]->isIdle())
             {
@@ -1121,6 +1180,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
             channels[ci]->render (chanBuf, pos, len);
             chanAwake[(size_t) cidx] = ! channels[ci]->isIdle();
             chanTicks[(size_t) cidx] += Time::getHighResolutionTicks() - t0;
+            if (! channelEq[(size_t) cidx].isFlat()) processEq (cidx, chanBuf, pos, len);
             const float g0 = lastChanGain[(size_t) cidx] < 0.0f ? vol : lastChanGain[(size_t) cidx];
             lastChanGain[(size_t) cidx] = vol;
             const float pl = jmin (1.0f, 1.0f - pn), pr = jmin (1.0f, 1.0f + pn);

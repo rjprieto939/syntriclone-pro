@@ -196,6 +196,7 @@ namespace syntri
         /** Abre el canal en el piano roll para editar sus notas. */
         void openInPianoRoll (int channel);
         void showGrooveWindow();
+        void showMpcMixer();
         /** Submenu de groove para un canal (rack). */
         juce::PopupMenu grooveMenuForChannel (int channel);
         /** Carga un kit de caja de ritmos nativa (808/909/707) en los 16 pads de un banco. */
@@ -238,7 +239,7 @@ namespace syntri
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },
-                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, importMidiBtn { "Importar .mid" };
+                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, importMidiBtn { "Importar .mid" };
         juce::ComboBox arpModeBox, arpOctBox, arpDivBox, rootBox, scaleBox;
         juce::Slider arpGate { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         int ensureMelodicChannel();

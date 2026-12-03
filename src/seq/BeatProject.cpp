@@ -90,6 +90,27 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     root.setAttribute ("current", eng.getCurrentSequence());
     root.setAttribute ("songMode", eng.songMode.load());
 
+    // Mixer de la MPC (todos los canales, incluido el de pads) y mute/solo de cada pad
+    auto* mx = root.createNewChildElement ("MIXER");
+    for (int i = 0; i < jmin (eng.getNumInstruments(), SequencerEngine::maxChannels); ++i)
+    {
+        auto* x = mx->createNewChildElement ("STRIP");
+        x->setAttribute ("ch", i);
+        x->setAttribute ("vol", (double) eng.channelVolume[(size_t) i].load());
+        x->setAttribute ("pan", (double) eng.channelPan[(size_t) i].load());
+        x->setAttribute ("mute", eng.channelMute[(size_t) i].load());
+        x->setAttribute ("solo", eng.channelSolo[(size_t) i].load());
+        const auto& q = eng.channelEq[(size_t) i];
+        x->setAttribute ("eqLow", (double) q.lowDb.load()); x->setAttribute ("eqMid", (double) q.midDb.load());
+        x->setAttribute ("eqHz", (double) q.midHz.load()); x->setAttribute ("eqHigh", (double) q.highDb.load());
+    }
+    {
+        String pm, ps;
+        auto& smp = eng.getDrumSampler();
+        for (int p = 0; p < PadSampler::numPads; ++p) { pm << (smp.padMute[(size_t) p].load() ? "1" : "0"); ps << (smp.padSolo[(size_t) p].load() ? "1" : "0"); }
+        mx->setAttribute ("padMute", pm);
+        mx->setAttribute ("padSolo", ps);
+    }
     auto* chans = root.createNewChildElement ("CHANNELS");
     for (int i = 1; i < eng.getNumInstruments(); ++i)
     {
@@ -310,6 +331,36 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.channelPan[(size_t) ci] = (float) x->getDoubleAttribute ("pan", 0.0);
             }
             ++ci;
+        }
+    }
+
+    for (int i = 0; i < SequencerEngine::maxChannels; ++i)
+    {
+        eng.channelMute[(size_t) i] = false; eng.channelSolo[(size_t) i] = false;
+        auto& q = eng.channelEq[(size_t) i];
+        q.lowDb = 0.0f; q.midDb = 0.0f; q.midHz = 1000.0f; q.highDb = 0.0f;
+    }
+    for (auto& m : eng.getDrumSampler().padMute) m = false;
+    for (auto& m : eng.getDrumSampler().padSolo) m = false;
+    if (auto* mx = root->getChildByName ("MIXER"))
+    {
+        for (auto* x : mx->getChildWithTagNameIterator ("STRIP"))
+        {
+            const int i = x->getIntAttribute ("ch", -1);
+            if (! isPositiveAndBelow (i, SequencerEngine::maxChannels)) continue;
+            eng.channelVolume[(size_t) i] = (float) x->getDoubleAttribute ("vol", 1.0);
+            eng.channelPan[(size_t) i] = (float) x->getDoubleAttribute ("pan", 0.0);
+            eng.channelMute[(size_t) i] = x->getBoolAttribute ("mute");
+            eng.channelSolo[(size_t) i] = x->getBoolAttribute ("solo");
+            auto& q = eng.channelEq[(size_t) i];
+            q.lowDb = (float) x->getDoubleAttribute ("eqLow"); q.midDb = (float) x->getDoubleAttribute ("eqMid");
+            q.midHz = (float) x->getDoubleAttribute ("eqHz", 1000.0); q.highDb = (float) x->getDoubleAttribute ("eqHigh");
+        }
+        const auto pm = mx->getStringAttribute ("padMute"), ps = mx->getStringAttribute ("padSolo");
+        for (int p = 0; p < PadSampler::numPads; ++p)
+        {
+            eng.getDrumSampler().padMute[(size_t) p] = p < pm.length() && pm[p] == '1';
+            eng.getDrumSampler().padSolo[(size_t) p] = p < ps.length() && ps[p] == '1';
         }
     }
 

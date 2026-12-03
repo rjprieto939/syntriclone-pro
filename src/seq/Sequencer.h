@@ -23,6 +23,7 @@ namespace syntri::seq
         void setEngineModel (EngineModel, bool linear60 = false);
         EngineSpec getEngineSpec() const { return spec; }
         PadSampler& getDrumSampler() { return *drums; }
+        const PadSampler& getDrumSampler() const { return *drums; }
         int addInstrument (std::unique_ptr<Instrument>);
         /** Cambia el instrumento de un canal (1..n) conservando sus notas, volumen y paneo. */
         void replaceInstrument (int channel, std::unique_ptr<Instrument>);
@@ -132,6 +133,16 @@ namespace syntri::seq
         std::array<GrooveSetting, maxChannels> channelGroove {};
         std::array<std::atomic<float>, maxChannels> channelVolume, channelPan;
         std::array<std::atomic<float>, maxChannels> channelPeak;
+        /** Mixer de la MPC: mute / solo y ecualizador de 3 bandas por canal (graves 100 Hz, medios
+            con frecuencia ajustable, agudos 8 kHz; ganancias en dB, 0 = plano). */
+        std::array<std::atomic<bool>, maxChannels> channelMute {}, channelSolo {};
+        struct ChannelEq
+        {
+            std::atomic<float> lowDb { 0.0f }, midDb { 0.0f }, midHz { 1000.0f }, highDb { 0.0f };
+            bool isFlat() const { return lowDb.load() == 0.0f && midDb.load() == 0.0f && highDb.load() == 0.0f; }
+        };
+        std::array<ChannelEq, maxChannels> channelEq;
+        bool anySolo() const { for (auto& s : channelSolo) if (s.load()) return true; return false; }
         /** Valores aplicados en el ultimo bloque (para que la UI siga la automatizacion). */
         float getLiveVolume (int ch) const { return liveVol[(size_t) juce::jlimit (0, maxChannels - 1, ch)].load(); }
         float getLivePan (int ch) const { return livePan[(size_t) juce::jlimit (0, maxChannels - 1, ch)].load(); }
@@ -160,6 +171,7 @@ namespace syntri::seq
         std::array<std::atomic<int>, 8> knobValues;
         std::atomic<juce::uint32> knobChanges { 0 };
         std::array<std::atomic<int>, 64> padActivity; // para iluminar pads (velocidad del ultimo golpe)
+        std::array<std::atomic<int>, 64> padHits {};  // golpes por pad (medidores del mixer)
         std::atomic<juce::uint32> midiActivity { 0 };
 
         // ---- Utilidades
@@ -193,6 +205,10 @@ namespace syntri::seq
         struct Event { int offset; int type; int channel; int note; int velocity; int tune; };
         std::vector<std::pair<juce::int64, Event>> lateEvents;
         std::array<juce::int64, maxChannels> chanTicks {};
+        struct Biquad { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; float z1[2] {}, z2[2] {}; };
+        struct EqState { Biquad band[3]; float lastLow = 99, lastMid = 99, lastHz = 0, lastHigh = 99; };
+        std::array<EqState, maxChannels> eqState;
+        void processEq (int channel, juce::AudioBuffer<float>&, int start, int n);
         std::array<bool, maxChannels> chanAwake {}; // notas con groove que caen en el bloque siguiente
         enum { evOn = 0, evOff = 1, evClick = 2 };
         struct PendingOff { juce::int64 tick; int channel; int note; };

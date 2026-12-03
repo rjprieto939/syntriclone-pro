@@ -114,6 +114,12 @@ void PadSampler::noteOn (int note, int velocity, int tuneSemis)
     const int pad = note - baseNote;
     if (! isPositiveAndBelow (pad, numPads))
         return;
+    {
+        bool anyPadSolo = false;
+        for (auto& x : padSolo) anyPadSolo = anyPadSolo || x.load();
+        if (padMute[(size_t) pad].load() || (anyPadSolo && ! padSolo[(size_t) pad].load()))
+            return; // pad silenciado en el mixer
+    }
     const SpinLock::ScopedTryLockType sl (padLock);
     if (! sl.isLocked() || ! pads[(size_t) pad].hasSound())
         return;

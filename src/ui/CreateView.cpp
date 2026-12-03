@@ -11,6 +11,7 @@
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
 #include "ui/GrooveWindow.h"
+#include "ui/MpcMixer.h"
 #include "core/PluginPresets.h"
 #include "ui/ToolWindow.h"
 #include "ui/ParamDialog.h"
@@ -1444,7 +1445,7 @@ CreateView::CreateView (SequencerEngine& e)
     };
 
     // ---- Arpegiador / escala / generador
-    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &importMidiBtn, &grooveBtn })
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
         addAndMakeVisible (b);
     for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
         b->setClickingTogglesState (true);
@@ -1521,6 +1522,9 @@ CreateView::CreateView (SequencerEngine& e)
     };
     importMidiBtn.onClick = [this] { importMidi(); };
     grooveBtn.onClick = [this] { showGrooveWindow(); };
+    mixerBtn.onClick = [this] { showMpcMixer(); };
+    mixerBtn.setTooltip ("Mixer de la MPC: volumen, paneo, mute, solo y EQ por canal; nivel/paneo/mute/solo por pad");
+    mixerBtn.setColour (TextButton::buttonColourId, Colour (0xff2c4a5a));
     grooveBtn.setTooltip ("Analizador de groove y plantillas (SP-1200, MPC 3000, ASR-10, M1...): se aplican por canal y por bloque");
     grooveBtn.setColour (TextButton::buttonColourId, Colour (0xff3a2c5a));
     for (auto* c : { (Component*) &arpModeBox, (Component*) &arpOctBox, (Component*) &arpDivBox, (Component*) &rootBox,
@@ -2314,7 +2318,7 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, grooveBtn, 84); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);
@@ -2524,5 +2528,10 @@ PopupMenu CreateView::grooveMenuForChannel (int channel)
     m.addSubMenu ("Cantidad", amt);
     m.addItem ("Analizar un loop / mas opciones...", [this] { showGrooveWindow(); });
     return m;
+}
+
+void CreateView::showMpcMixer()
+{
+    ToolWindow::show ("Mixer de la MPC", new MpcMixer (engine, *this), this);
 }
 }
