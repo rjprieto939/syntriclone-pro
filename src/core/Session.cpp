@@ -477,7 +477,7 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
             if (auto* l = (tb & touchMute) ? nullptr : automation::find (t.automation, AutomationLane::mute)) tmute = l->valueAt (tsec) > 0.5f;
         }
         if (realtime) { liveVol[(size_t) ai] = volDb; livePan[(size_t) ai] = tpan; }
-        if (tmute || (anySolo && ! t.solo))
+        if (renderOnlyTrack >= 0 ? ((int) ti != renderOnlyTrack || tmute) : (tmute || (anySolo && ! t.solo)))
         {
             lastGain[(size_t) ai] = -1.0f;
             continue;
@@ -640,6 +640,15 @@ AudioBuffer<float> Session::renderOffline (double startSec, double endSec, const
         if (progress && (pos / block) % 16 == 0 && ! progress ((double) pos / jmax (1, total)))
             return {};
     }
+    return out;
+}
+
+AudioBuffer<float> Session::renderTrackOffline (int trackIndex, double startSec, double endSec, const std::function<bool (double)>& progress)
+{
+    const ScopedLock sl (lock);
+    renderOnlyTrack = trackIndex;
+    auto out = renderOffline (startSec, endSec, progress);
+    renderOnlyTrack = -1;
     return out;
 }
 

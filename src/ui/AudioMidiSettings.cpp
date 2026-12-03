@@ -16,6 +16,8 @@ void AudioMidiOptions::load (PropertiesFile& p)
     surfaceOut = p.getValue ("surfaceOut");
     clockOut = p.getValue ("clockOut");
     sendClock = p.getBoolValue ("sendClock", false);
+    followClock = p.getBoolValue ("followClock", false);
+    surfaceProtocol = p.getIntValue ("surfaceProtocol", 0);
 }
 
 void AudioMidiOptions::save (PropertiesFile& p) const
@@ -30,6 +32,8 @@ void AudioMidiOptions::save (PropertiesFile& p) const
     p.setValue ("surfaceOut", surfaceOut);
     p.setValue ("clockOut", clockOut);
     p.setValue ("sendClock", sendClock);
+    p.setValue ("followClock", followClock);
+    p.setValue ("surfaceProtocol", surfaceProtocol);
 }
 
 // ============================================================================
@@ -132,7 +136,8 @@ struct AudioMidiSettings::MidiPage : public Component
     {
         for (Component* c : { (Component*) &title1, (Component*) &inLbl, (Component*) &inBox, (Component*) &outLbl, (Component*) &outBox,
                               (Component*) &detectBtn, (Component*) &activity, (Component*) &title2, (Component*) &clockLbl,
-                              (Component*) &clockBox, (Component*) &clockOn, (Component*) &help })
+                              (Component*) &clockBox, (Component*) &clockOn, (Component*) &help, (Component*) &protoLbl, (Component*) &protoBox,
+                              (Component*) &followOn })
             addAndMakeVisible (c);
         title1.setFont (theme::uiFont (14.0f, true));
         title2.setFont (theme::uiFont (14.0f, true));
@@ -144,7 +149,10 @@ struct AudioMidiSettings::MidiPage : public Component
         help.setText ("Las entradas MIDI para tocar (teclados, MPK mini, pads) se activan en la pestana Audio (lista \"Entradas MIDI activas\").\n"
                       "Superficie Mackie Control: faders 1-8 = pistas del banco, fader 9 = maestro, V-Pots = paneo, REC/SOLO/MUTE/SELECT, "
                       "BANK/CHANNEL < > = bancos de 8 pistas y transporte (REW, FF, STOP, PLAY, REC). Los LED de REC/SOLO/MUTE se actualizan.\n"
-                      "MIDI Clock: envia 24 pulsos por negra con Start/Stop y Song Position Pointer mientras suena la seccion Crear.",
+                      "Protocolo HUI: faders, V-Pots, SELECT/MUTE/SOLO/REC, bancos y transporte (con ping cada segundo).\n"
+                      "MIDI Clock: envia 24 pulsos por negra con Start/Stop y Song Position Pointer mientras suena la seccion Crear.\n"
+                      "Seguir MIDI Clock externo: la seccion Crear toma el tempo, Start/Continue/Stop y la posicion (SPP) de cualquier "
+                      "entrada MIDI activa (Model 12, MPC, caja de ritmos...).",
                       dontSendNotification);
         fill();
         inBox.onChange = [this] { opts.surfaceIn = idAt (inDevs, inBox.getSelectedItemIndex()); changed(); };
@@ -152,6 +160,12 @@ struct AudioMidiSettings::MidiPage : public Component
         clockBox.onChange = [this] { opts.clockOut = idAt (outDevs, clockBox.getSelectedItemIndex()); changed(); };
         clockOn.setToggleState (opts.sendClock, dontSendNotification);
         clockOn.onClick = [this] { opts.sendClock = clockOn.getToggleState(); changed(); };
+        followOn.setToggleState (opts.followClock, dontSendNotification);
+        followOn.onClick = [this] { opts.followClock = followOn.getToggleState(); changed(); };
+        protoBox.addItem ("Mackie Control (MCU)", 1);
+        protoBox.addItem ("HUI (Pro Tools)", 2);
+        protoBox.setSelectedId (opts.surfaceProtocol + 1, dontSendNotification);
+        protoBox.onChange = [this] { opts.surfaceProtocol = protoBox.getSelectedId() - 1; changed(); };
         detectBtn.onClick = [this] {
             // Busca la TASCAM Model 12 (o cualquier puerto con "Model 12" / "TASCAM" / "MCU" en el nombre)
             auto pick = [] (const Array<MidiDeviceInfo>& devs) {
@@ -163,7 +177,7 @@ struct AudioMidiSettings::MidiPage : public Component
             const int a = pick (inDevs), b = pick (outDevs);
             if (a >= 0) inBox.setSelectedItemIndex (a + 1);
             if (b >= 0) outBox.setSelectedItemIndex (b + 1);
-            activity.setText (a >= 0 ? "Encontrada: " + inDevs[a].name : String ("No se encontro la Model 12: conectala por USB y pon DAW CONTROL en MCU"),
+            activity.setText (a >= 0 ? "Encontrada: " + inDevs[a].name : String ("No se encontro la Model 12: conectala por USB y pon DAW CONTROL en MCU o HUI"),
                               dontSendNotification);
         };
     }
@@ -201,11 +215,13 @@ struct AudioMidiSettings::MidiPage : public Component
         auto rr = row (inLbl, inBox);
         detectBtn.setBounds (rr.withTrimmedLeft (10).removeFromLeft (230));
         row (outLbl, outBox);
+        row (protoLbl, protoBox);
         activity.setBounds (r.removeFromTop (22));
         r.removeFromTop (12);
         title2.setBounds (r.removeFromTop (24));
         rr = row (clockLbl, clockBox);
         clockOn.setBounds (rr.withTrimmedLeft (10));
+        followOn.setBounds (r.removeFromTop (26).withTrimmedLeft (200));
         r.removeFromTop (10);
         help.setBounds (r);
     }
@@ -215,9 +231,11 @@ struct AudioMidiSettings::MidiPage : public Component
     AudioMidiOptions& opts;
     std::function<void()>& changed;
     Array<MidiDeviceInfo> inDevs, outDevs;
-    Label title1 { {}, "Superficie de control (Mackie Control / TASCAM Model 12 en modo MCU)" }, inLbl { {}, "Entrada MIDI de la superficie:" },
-          outLbl { {}, "Salida MIDI (LED):" }, activity, title2 { {}, "Sincronizacion" }, clockLbl { {}, "Salida de MIDI Clock:" }, help;
-    ComboBox inBox, outBox, clockBox;
+    Label title1 { {}, "Superficie de control (Mackie Control o HUI / TASCAM Model 12)" }, inLbl { {}, "Entrada MIDI de la superficie:" },
+          outLbl { {}, "Salida MIDI (LED):" }, activity, title2 { {}, "Sincronizacion" }, clockLbl { {}, "Salida de MIDI Clock:" }, help,
+          protoLbl { {}, "Protocolo:" };
+    ComboBox inBox, outBox, clockBox, protoBox;
+    ToggleButton followOn { "Seguir MIDI Clock externo (tempo, Start/Stop, SPP)" };
     TextButton detectBtn { "Detectar TASCAM Model 12" };
     ToggleButton clockOn { "Enviar MIDI Clock + Start/Stop + SPP" };
 };

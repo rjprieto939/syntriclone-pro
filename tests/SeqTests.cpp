@@ -586,6 +586,53 @@ int main()
         f.deleteFile();
     }
 
+    // ---- Esclavo de MIDI Clock (Hito 18): tempo, Continue + SPP, bloqueo de fase y Stop
+    {
+        SequencerEngine e;
+        e.prepare (sr, 512);
+        e.ensureTracks();
+        e.metronome = false;
+        e.extSync = true;
+        const double iv = sr * 60.0 / (128.0 * 24.0);
+        double nextClock = 0;
+        int64 pos = 0;
+        int clocksFed = 0;
+        auto feed = [&] (int blocks) {
+            AudioBuffer<float> out (2, 512);
+            for (int b = 0; b < blocks; ++b)
+            {
+                while (nextClock < (double) (pos + 512))
+                {
+                    const uint8 f8 = 0xF8;
+                    e.handleRealtime (&f8, 1, (int) (nextClock - (double) pos));
+                    nextClock += iv;
+                    ++clocksFed;
+                }
+                if (e.isPlaying()) e.renderBlock (out, 512, pos);
+                else e.renderIdle (out, 512);
+                pos += 512;
+            }
+        };
+        feed (100);
+        e.serviceExternalSync();
+        check (std::abs (e.getTempo() - 128.0) < 0.1 && e.isExternalClockPresent(), "MIDI Clock de entrada: tempo medido " + String (e.getTempo(), 2) + " BPM");
+        const uint8 spp[3] = { 0xF2, 16, 0 }, cont = 0xFB, stopMsg = 0xFC;
+        e.handleRealtime (spp, 3, 0);     // compas 2 (16 semicorcheas)
+        e.handleRealtime (&cont, 1, 0);
+        clocksFed = 0;
+        feed (2);
+        e.serviceExternalSync();
+        check (e.isPlaying(), "MIDI Clock: Continue arranca el secuenciador");
+        feed (200);
+        const int64 expected = 384 + (int64) (clocksFed - 1) * (PPQ / 24);
+        const int64 tick = e.getCurrentTick();
+        check (std::abs (tick - expected) <= PPQ / 8, "MIDI Clock: posicion desde SPP y sigue el reloj (tick " + String (tick) + ", reloj " + String (expected) + ")");
+        e.handleRealtime (&stopMsg, 1, 0);
+        feed (1);
+        e.serviceExternalSync();
+        check (! e.isPlaying(), "MIDI Clock: Stop detiene el secuenciador");
+    }
+
     // ---- Auto-chop y 16 LEVELS cromatico (Hito 15)
     {
         // loop sintetico: 8 golpes (ruido con decaimiento) a 120 BPM en corcheas

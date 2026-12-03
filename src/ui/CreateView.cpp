@@ -1566,6 +1566,7 @@ CreateView::CreateView (SequencerEngine& e)
         PopupMenu m;
         m.addItem ("Renderizar secuencia a la vista de onda", [this] { if (onRenderToWave) onRenderToWave(); });
         m.addItem ("Renderizar secuencia a una pista multipista", [this] { if (onRenderToMultitrack) onRenderToMultitrack(); });
+        m.addItem ("Exportar cada canal / pad a WAV (stems)...", [this] { if (onExportStems) onExportStems(); });
         m.addItem ("Exportar MIDI (.mid, 96 PPQ)...", [this] { if (onExportMidi) onExportMidi(); });
         m.showMenuAsync ({});
     };

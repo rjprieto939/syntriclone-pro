@@ -21,7 +21,7 @@ void MainComponent::addMultiCommands (Array<CommandID>& c)
 {
     c.addArray ({ cmd::mtNewSession, cmd::mtOpenSession, cmd::mtSaveSession, cmd::mtSaveSessionAs, cmd::mtAddTrack,
                   cmd::mtRemoveTrack, cmd::mtAddBus, cmd::mtBusMixer, cmd::mtInsertAudio, cmd::mtMixdown, cmd::mtSplitClip,
-                  cmd::mtDuplicateClip, cmd::mtEditClipInWave, cmd::mtSeparateStems, cmd::fxStemsFromWave, cmd::pluginScan, cmd::pluginRack, cmd::pluginApplyToWave });
+                  cmd::mtDuplicateClip, cmd::mtEditClipInWave, cmd::mtSeparateStems, cmd::fxStemsFromWave, cmd::mtExportTracks, cmd::pluginScan, cmd::pluginRack, cmd::pluginApplyToWave });
 }
 
 bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& info)
@@ -43,6 +43,7 @@ bool MainComponent::getMultiCommandInfo (CommandID id, ApplicationCommandInfo& i
         case cmd::mtMixdown:       info.setInfo ("Mezcla final (Mixdown)...", "Mixdown", "Multipista", 0); info.addDefaultKeypress ('m', ctrl | ModifierKeys::shiftModifier); info.setActive (mt && session.getLengthSeconds() > 0); return true;
         case cmd::mtSplitClip:     info.setInfo ("Dividir clip en el cursor", "Dividir", "Multipista", 0); info.addDefaultKeypress ('k', ctrl); info.setActive (mt && clipSel); return true;
         case cmd::mtDuplicateClip: info.setInfo ("Duplicar clip", "Duplicar", "Multipista", 0); info.addDefaultKeypress ('d', ctrl); info.setActive (mt && clipSel); return true;
+        case cmd::mtExportTracks:  info.setInfo ("Exportar pistas por separado (stems)...", "Exporta cada pista a su propio archivo", "Multipista", 0); info.setActive (mt && session.getLengthSeconds() > 0); return true;
         case cmd::mtSeparateStems: info.setInfo ("Separar stems del clip (voz, bateria, bajo, resto)...", "Separar stems", "Multipista", 0); info.setActive (mt && clipSel); return true;
         case cmd::fxStemsFromWave: info.setInfo ("Separar stems a la multipista...", "Separar stems", "Efectos", 0); info.setActive (! mt && ! doc.isEmpty()); return true;
         case cmd::mtEditClipInWave:info.setInfo ("Editar copia del clip en la vista de onda", "Editar clip", "Multipista", 0); info.setActive (mt && clipSel); return true;
@@ -84,6 +85,7 @@ bool MainComponent::performMulti (CommandID id)
         case cmd::mtBusMixer:     showBusMixer(); return true;
         case cmd::mtInsertAudio:  doInsertAudio(); return true;
         case cmd::mtMixdown:      showMixdown(); return true;
+        case cmd::mtExportTracks: showExportStems(); return true;
         case cmd::mtSplitClip:    multiView->splitSelectedClip(); return true;
         case cmd::mtDuplicateClip:multiView->duplicateSelectedClip(); return true;
         case cmd::mtSeparateStems:
@@ -136,7 +138,7 @@ PopupMenu MainComponent::getMultiMenu()
     m.addSeparator();
     add (cmd::mtSplitClip); add (cmd::mtDuplicateClip); add (cmd::mtEditClipInWave); add (cmd::mtSeparateStems);
     m.addSeparator();
-    add (cmd::mtMixdown);
+    add (cmd::mtMixdown); add (cmd::mtExportTracks);
     return m;
 }
 
@@ -574,5 +576,70 @@ void MainComponent::showMixdown()
         launchSave();
     };
     ParamDialog::launch (this, "Mezcla final (Mixdown)", std::make_unique<ParamDialog> (specs, loadParams ("mixdown"), cb, nullptr, 0, false));
+}
+
+// ============================================================================
+// Exportar cada pista a su propio archivo (stems), con inserts, automatizacion y cadena maestra
+// ============================================================================
+void MainComponent::showExportStems()
+{
+    std::vector<ParamSpec> specs {
+        ParamSpec::choice ("format", "Formato", { "WAV 16 bits", "WAV 24 bits", "WAV 32 bits (coma flotante)", "FLAC 16 bits", "FLAC 24 bits" }, 1),
+        ParamSpec::choice ("range", "Rango", { "Toda la sesion", "Seleccion de tiempo" }, session.hasTimeSelection() ? 1 : 0),
+        ParamSpec::check ("mix", "Exportar tambien la mezcla completa", true),
+        ParamSpec::check ("muted", "Incluir pistas silenciadas (mute)", false),
+        ParamSpec::slider ("tail", "Cola adicional (reverb/eco)", 0.0, 30.0, 0.0, "s", 0.0, 1) };
+
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this] (const ParamValues& v) {
+        saveParams ("exportTracks", v);
+        engine.stop();
+        const int fmt = (int) v.at ("format");
+        const bool sel = v.at ("range") > 0.5 && session.hasTimeSelection();
+        const double start = sel ? session.selStart : 0.0;
+        const double end = (sel ? session.selEnd : session.getLengthSeconds()) + v.at ("tail");
+        const bool withMix = v.at ("mix") > 0.5, withMuted = v.at ("muted") > 0.5;
+        chooser = std::make_unique<FileChooser> ("Carpeta donde guardar las pistas", File (props->getUserSettings()->getValue ("lastDir")));
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                              [this, fmt, start, end, withMix, withMuted] (const FileChooser& fc) {
+            const auto dir = fc.getResult();
+            if (dir == File() || ! (dir.isDirectory() || dir.createDirectory()))
+                return;
+            const auto& st = session.getState();
+            struct Job { int track; String name; };
+            std::vector<Job> jobs;
+            for (int t = 0; t < (int) st.tracks.size(); ++t)
+            {
+                const auto& tr = st.tracks[(size_t) t];
+                if (tr.clips.empty() || (tr.mute && ! withMuted)) continue;
+                jobs.push_back ({ t, String (t + 1).paddedLeft ('0', 2) + " " + (tr.name.isNotEmpty() ? tr.name : "Pista " + String (t + 1)) });
+            }
+            if (withMix) jobs.push_back ({ -1, "00 Mezcla" });
+            if (jobs.empty()) return;
+            const auto base = session.getProjectFile() != File() ? session.getProjectFile().getFileNameWithoutExtension() : String ("Sesion");
+            const double sr = session.getSampleRate();
+            auto report = std::make_shared<String>();
+            // Buffer simbolico grande para que siempre se muestre la ventana de progreso
+            BackgroundTask::run ("Exportar pistas", AudioBuffer<float> (1, 1600000),
+                [this, jobs, start, end, fmt, sr, dir, base, report] (AudioBuffer<float>&, const ProgressFn& progress) {
+                    for (size_t j = 0; j < jobs.size(); ++j)
+                    {
+                        auto sub = [&] (double p) { return progress (((double) j + p) / (double) jobs.size()); };
+                        auto buf = jobs[j].track < 0 ? session.renderOffline (start, end, sub)
+                                                     : session.renderTrackOffline (jobs[j].track, start, end, sub);
+                        if (buf.getNumSamples() == 0) return; // cancelado
+                        const auto f = dir.getChildFile (File::createLegalFileName (base + " - " + jobs[j].name) + "." + mixdownExt[fmt]);
+                        String err;
+                        if (! writeAudioFile (f, buf, sr, fmt, err)) *report << err << "\n";
+                        else *report << f.getFileName() << "\n";
+                    }
+                },
+                [this, dir, report] (AudioBuffer<float>&) {
+                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Exportar pistas",
+                                                      "Archivos en " + dir.getFullPathName() + ":\n\n" + *report, {}, this);
+                }, this);
+        });
+    };
+    ParamDialog::launch (this, "Exportar pistas por separado (stems)", std::make_unique<ParamDialog> (specs, loadParams ("exportTracks"), cb, nullptr, 0, false));
 }
 }

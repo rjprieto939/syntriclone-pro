@@ -556,6 +556,65 @@ int main()
                && ControlSurface::faderToDb (0) < -90.0f, "MCU: curva del fader ida y vuelta");
     }
 
+    // ---- HUI (Hito 18)
+    {
+        Session sess;
+        sess.reset (sr, 12);
+        ControlSurface cs (sess);
+        cs.setProtocol (ControlSurface::hui);
+        int plays = 0;
+        cs.onPlay = [&] { ++plays; };
+        const int v = ControlSurface::dbToFader (-6.0f);
+        cs.handleMessage (MidiMessage::controllerEvent (1, 0x01, v >> 7));
+        cs.handleMessage (MidiMessage::controllerEvent (1, 0x21, v & 0x7F));
+        check (std::abs (sess.getState().tracks[1].volumeDb + 6.0f) < 0.3f, "HUI: fader 2 (CC 01/21) -> pista 2 a -6 dB");
+        auto press = [&] (int zone, int port) {
+            cs.handleMessage (MidiMessage::controllerEvent (1, 0x0F, zone));
+            cs.handleMessage (MidiMessage::controllerEvent (1, 0x2F, 0x40 | port));
+            cs.handleMessage (MidiMessage::controllerEvent (1, 0x0F, zone));
+            cs.handleMessage (MidiMessage::controllerEvent (1, 0x2F, port)); // soltar
+        };
+        press (3, 2); press (4, 3); press (5, 7);
+        check (sess.getState().tracks[3].mute && sess.getState().tracks[4].solo && sess.getState().tracks[5].armed, "HUI: MUTE / SOLO / REC por zona");
+        press (0x0E, 4);
+        check (plays == 1, "HUI: PLAY (zona 0E)");
+        cs.handleMessage (MidiMessage::controllerEvent (1, 0x40, 0x45));
+        check (sess.getState().tracks[0].pan > 0.05f, "HUI: V-Pot = paneo");
+        press (0x0A, 3);
+        check (cs.getBank() == 1, "HUI: banco >");
+    }
+
+    // ---- Exportar stems por pista (Hito 18): cada pista por separado y la suma = mezcla
+    {
+        Session sess;
+        sess.reset (sr, 2);
+        for (int t = 0; t < 2; ++t)
+        {
+            AudioBuffer<float> sig (2, (int) sr);
+            for (int i = 0; i < sig.getNumSamples(); ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                    sig.setSample (ch, i, 0.2f * std::sin ((float) i * (t == 0 ? 0.05f : 0.13f)));
+            auto audio = sess.makeAudio (std::move (sig), sr, "s" + String (t));
+            sess.modify ("clip", [audio, t] (SessionState& st) {
+                Clip c;
+                c.id = t + 1;
+                c.audio = audio;
+                c.start = 0.0;
+                c.length = 1.0;
+                st.tracks[(size_t) t].clips.push_back (c);
+                st.tracks[(size_t) t].volumeDb = t == 0 ? -6.0f : 0.0f;
+            });
+        }
+        auto mix = sess.renderOffline (0.0, 0.5, nullptr);
+        auto a = sess.renderTrackOffline (0, 0.0, 0.5, nullptr);
+        auto b = sess.renderTrackOffline (1, 0.0, 0.5, nullptr);
+        float err = 0;
+        for (int i = 0; i < mix.getNumSamples(); ++i)
+            err = jmax (err, std::abs (a.getSample (0, i) + b.getSample (0, i) - mix.getSample (0, i)));
+        check (a.getMagnitude (0, 0, a.getNumSamples()) > 0.05f && b.getMagnitude (0, 0, b.getNumSamples()) > 0.1f && err < 1e-4f,
+               "Stems por pista: cada pista sola y la suma = mezcla (error " + String (err, 6) + ")");
+    }
+
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

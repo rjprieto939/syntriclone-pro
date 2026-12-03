@@ -1,9 +1,11 @@
 #include "app/MainComponent.h"
+#include <set>
 #include "ui/ToolWindow.h"
 #include "app/CommandIDs.h"
 #include "dsp/NoiseReduction.h"
 #include "seq/PluginInstrument.h"
 #include "seq/BeatProject.h"
+#include "seq/NativeSynths.h"
 
 namespace syntri
 {
@@ -155,6 +157,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         setMultitrackMode (true);
         multiView->insertAudio (audio, t, session.cursor, "Insertar secuencia");
     };
+    createView->onExportStems = [this] { exportCreateStems(); };
     createView->onLoadPadSample = [this] (int pad) {
         chooser = std::make_unique<FileChooser> ("Cargar muestra en el pad", File (props->getUserSettings()->getValue ("lastDir")), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, pad] (const FileChooser& fc) {
@@ -334,6 +337,82 @@ void MainComponent::setCreateMode (bool on)
     if (onTitleChanged) onTitleChanged ("SyntriClone Pro - [Crear] " + sequencer.currentSequence().name);
 }
 
+void MainComponent::exportCreateStems()
+{
+    std::vector<ParamSpec> specs {
+        ParamSpec::choice ("format", "Formato", { "WAV 16 bits", "WAV 24 bits", "WAV 32 bits (coma flotante)", "FLAC 16 bits", "FLAC 24 bits" }, 1),
+        ParamSpec::check ("pads", "Separar cada pad de la bateria (estilo MPC)", true),
+        ParamSpec::check ("mix", "Exportar tambien la mezcla completa", true),
+        ParamSpec::slider ("loops", "Repeticiones del patron", 1.0, 16.0, 1.0, "", 0.0, 0, 1.0) };
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this] (const ParamValues& v) {
+        saveParams ("createStems", v);
+        const int fmt = (int) v.at ("format");
+        const bool splitPads = v.at ("pads") > 0.5, withMix = v.at ("mix") > 0.5;
+        const int loops = jmax (1, (int) v.at ("loops"));
+        chooser = std::make_unique<FileChooser> ("Carpeta donde guardar los canales", File (props->getUserSettings()->getValue ("lastDir")));
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                              [this, fmt, splitPads, withMix, loops] (const FileChooser& fc) {
+            const auto dir = fc.getResult();
+            if (dir == File() || ! (dir.isDirectory() || dir.createDirectory()))
+                return;
+            // Canales (y pads) que tienen notas en alguna secuencia
+            std::set<int> chans, pads;
+            for (auto& sq : sequencer.getSequences())
+                for (auto& t : sq.tracks)
+                    if (! t.notes.empty())
+                    {
+                        chans.insert (t.program);
+                        if (t.program == 0)
+                            for (auto& n : t.notes)
+                                if (n.note >= seq::PadSampler::baseNote && n.note < seq::PadSampler::baseNote + seq::PadSampler::numPads)
+                                    pads.insert (n.note - seq::PadSampler::baseNote);
+                    }
+            struct Job { int channel, note; String name; };
+            std::vector<Job> jobs;
+            const String padBanks = "ABCD";
+            for (int c : chans)
+            {
+                if (c == 0 && splitPads)
+                {
+                    for (int p : pads)
+                    {
+                        const auto& pd = sequencer.getDrumSampler().getPad (p);
+                        jobs.push_back ({ 0, seq::PadSampler::baseNote + p,
+                                          "Pad " + String::charToString (padBanks[p / 16]) + String (p % 16 + 1).paddedLeft ('0', 2)
+                                              + (pd.name.isNotEmpty() ? " " + pd.name : String()) });
+                    }
+                    continue;
+                }
+                auto* inst = sequencer.getInstrument (c);
+                String nm = inst != nullptr ? inst->getTypeName() : String ("Canal");
+                if (auto* ps = dynamic_cast<seq::ParamInstrument*> (inst)) nm << " " << ps->presetName;
+                jobs.push_back ({ c, -1, "Canal " + String (c).paddedLeft ('0', 2) + " " + nm });
+            }
+            if (withMix) jobs.push_back ({ -1, -1, "Mezcla" });
+            const auto base = sequencer.currentSequence().name.isNotEmpty() ? sequencer.currentSequence().name : String ("Secuencia");
+            const double sr = sequencer.getSourceSampleRate();
+            String report;
+            MouseCursor::showWaitCursor();
+            for (auto& j : jobs)
+            {
+                sequencer.renderOnlyChannel = j.channel;
+                sequencer.renderOnlyNote = j.note;
+                auto buf = renderSequence (loops);
+                const auto f = dir.getChildFile (File::createLegalFileName (base + " - " + j.name) + "." + (fmt >= 3 ? "flac" : "wav"));
+                String err;
+                report << (writeAudioFile (f, buf, sr, fmt, err) ? f.getFileName() : err) << "\n";
+            }
+            sequencer.renderOnlyChannel = -1;
+            sequencer.renderOnlyNote = -1;
+            MouseCursor::hideWaitCursor();
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Exportar canales",
+                                              jobs.empty() ? String ("La secuencia no tiene notas.") : "Archivos en " + dir.getFullPathName() + ":\n\n" + report, {}, this);
+        });
+    };
+    ParamDialog::launch (this, "Exportar canales y pads (stems)", std::make_unique<ParamDialog> (specs, loadParams ("createStems"), cb, nullptr, 0, false));
+}
+
 juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
 {
     engine.stop();
@@ -347,7 +426,9 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
     const int total = (int) (playLen * loops * spt + sr * 2.0); // + 2 s de cola
     AudioBuffer<float> out (2, total), block (2, 512);
     const int countIn = sequencer.countInBars.load();
+    const bool metro = sequencer.metronome.load();
     sequencer.countInBars = 0;
+    sequencer.metronome = false; // el clic no se graba en el render
     sequencer.start (0, false);
     for (int pos = 0; pos < total; pos += 512)
     {
@@ -360,6 +441,7 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
     }
     sequencer.stop();
     sequencer.countInBars = countIn;
+    sequencer.metronome = metro;
     engine.setSource (prev);
     return out;
 }
@@ -548,6 +630,22 @@ void MainComponent::applyAudioOptions()
         surface->onToEnd = [this] { commands.invokeDirectly (cmd::transportGotoEnd, true); };
         surface->onLoop = [this] { commands.invokeDirectly (cmd::transportLoop, true); };
     }
+    surface->setProtocol (audioOpts.surfaceProtocol);
+    sequencer.extSync = audioOpts.followClock;
+    if (! sequencer.onExternalTransport)
+        sequencer.onExternalTransport = [this] (bool start, int64 from) {
+            if (! createMode) return; // el reloj externo gobierna la seccion Crear
+            if (start)
+            {
+                sequencer.start (from, false);
+                engine.play (0, sequencer.getSourceLength(), false);
+            }
+            else
+            {
+                engine.stop();
+                sequencer.stop();
+            }
+        };
     if (surface->getInputId() != audioOpts.surfaceIn || surface->getOutputId() != audioOpts.surfaceOut)
         surface->setPorts (engine.getDeviceManager(), audioOpts.surfaceIn, audioOpts.surfaceOut);
     const String wantClock = audioOpts.sendClock ? audioOpts.clockOut : String();

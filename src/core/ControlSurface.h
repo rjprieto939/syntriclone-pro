@@ -22,6 +22,11 @@ namespace syntri
         int getBank() const noexcept { return bank.load(); }
         juce::String getLastActivity() const;
 
+        /** Protocolo de la superficie: Mackie Control (MCU) o HUI (Pro Tools). La Model 12 admite los dos. */
+        enum Protocol { mcu = 0, hui = 1 };
+        void setProtocol (int p);
+        int getProtocol() const noexcept { return protocol.load(); }
+
         void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
 
         /** Procesa un mensaje en el hilo de mensajes (publico para las pruebas). */
@@ -42,6 +47,17 @@ namespace syntri
         void handleAsyncUpdate() override;
         void timerCallback() override;    // LED de mute/solo/rec y nombres
         void sendLed (int note, bool on);
+        void sendHuiLed (int zone, int port, bool on);
+        void handleHui (const juce::MidiMessage&);
+        // Acciones comunes a MCU y HUI
+        enum Strip { stripRec, stripSolo, stripMute, stripSelect };
+        void stripButton (Strip, int channel);
+        void bankStep (int delta);
+        void setFader (int channel, float db);   // channel 8 = maestro
+        void nudgePan (int channel, int delta);
+        std::atomic<int> protocol { mcu };
+        int huiZone = -1, timerTicks = 0;
+        std::array<int, 8> huiFaderMsb {};
         std::array<int, 3 * 8> ledState {};
     };
 }

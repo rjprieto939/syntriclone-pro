@@ -17,6 +17,8 @@ namespace syntri
         juce::String surfaceIn, surfaceOut;   // superficie de control MCU
         juce::String clockOut;                // salida de MIDI Clock
         bool sendClock = false;
+        bool followClock = false;             // esclavo de MIDI Clock de entrada
+        int surfaceProtocol = 0;              // 0 = Mackie Control (MCU), 1 = HUI
 
         void load (juce::PropertiesFile&);
         void save (juce::PropertiesFile&) const;

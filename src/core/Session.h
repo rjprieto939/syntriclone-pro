@@ -149,6 +149,8 @@ namespace syntri
         // ---- Mezcla
         /** Renderiza fuera de linea [start, end) a un buffer estereo. */
         juce::AudioBuffer<float> renderOffline (double start, double end, const std::function<bool (double)>& progress);
+        /** Renderiza una sola pista (con sus inserts, automatizacion, envios y la cadena maestra) - para exportar stems. */
+        juce::AudioBuffer<float> renderTrackOffline (int trackIndex, double start, double end, const std::function<bool (double)>& progress);
 
         // ---- Racks de insercion (los asigna el host de plugins)
         void setInsertProcessor (int trackUid, std::shared_ptr<TrackInsertProcessor>);
@@ -212,6 +214,7 @@ namespace syntri
         std::array<std::atomic<float>, 16> busPeaks;
         std::array<std::atomic<float>, 2> masterPeaks;
 
+        int renderOnlyTrack = -1; // >= 0: solo suena esa pista (render de stems)
         void mixInto (juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample, bool realtime, bool idle = false);
         void renderTrack (const Track&, juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample);
 

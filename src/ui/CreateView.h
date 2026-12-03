@@ -169,7 +169,7 @@ namespace syntri
         ~CreateView() override;
 
         std::function<void()> onPlay, onStop, onRecord, onPlayStart;
-        std::function<void()> onAddVsti, onRenderToWave, onRenderToMultitrack, onExportMidi;
+        std::function<void()> onAddVsti, onRenderToWave, onRenderToMultitrack, onExportMidi, onExportStems;
         std::function<void (const juce::String&)> onControllerMapChanged;
         std::function<void (int pad)> onLoadPadSample;
         std::function<void (int pad, const juce::File&)> onPadFileDropped;

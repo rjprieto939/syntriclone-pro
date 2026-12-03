@@ -378,9 +378,38 @@ void SequencerEngine::mergeRecorded()
     sendChangeMessage();
 }
 
+void SequencerEngine::serviceExternalSync()
+{
+    if (extClockSeen.load() > 0)
+        extClockSeen = extClockSeen.load() - 1;
+    if (extSync.load())
+    {
+        if (extStopReq.exchange (false))
+        {
+            if (onExternalTransport) onExternalTransport (false, 0);
+            else stop();
+        }
+        if (extStartReq.exchange (false))
+        {
+            const int64 from = extSppTicks.load() + std::max<int64> (0, extClocks.load() - 1) * (PPQ / 24);
+            if (onExternalTransport) onExternalTransport (true, from);
+            else start (from, false);
+        }
+        if (extTempo.load() > 0 && extTempo.load() != lastAppliedExtTempo && extClockSeen.load() > 0)
+        {
+            lastAppliedExtTempo = extTempo.load();
+            setTempo (lastAppliedExtTempo);
+            sendChangeMessage();
+        }
+    }
+    else
+        extStartReq = extStopReq = false;
+}
+
 void SequencerEngine::timerCallback()
 {
     mergeRecorded();
+    serviceExternalSync();
     if (stopRequested.exchange (false))
         stop();
 }
@@ -569,6 +598,11 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
     for (const auto meta : midiBlock)
     {
         const auto m = meta.getMessage();
+        if (const auto* raw = m.getRawData(); m.getRawDataSize() > 0 && (raw[0] >= 0xF8 || raw[0] == 0xF2))
+        {
+            handleRealtime (raw, m.getRawDataSize(), jlimit (0, n - 1, meta.samplePosition));
+            continue;
+        }
         const auto e = audioMap.map (m, padBank.load());
         const int off = jlimit (0, n - 1, meta.samplePosition);
         if (e.type == MappedEvent::pad)
@@ -595,6 +629,63 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
             knobChanges = knobChanges.load() + 1;
         }
     }
+    extSamplePos += n;
+}
+
+void SequencerEngine::handleRealtime (const uint8* raw, int size, int offset)
+{
+    const uint8 st = raw[0];
+    if (st == 0xF8)
+    {
+        const int64 pos = extSamplePos + offset;
+        extClockSeen = 48; // ~1.5 s a 30 Hz sin pulsos => se considera ausente
+        if (extLastClock >= 0)
+        {
+            const double iv = (double) (pos - extLastClock);
+            const double minIv = deviceRate * 60.0 / (300.0 * 24.0), maxIv = deviceRate * 60.0 / (20.0 * 24.0);
+            if (iv >= minIv * 0.9 && iv <= maxIv * 1.1)
+            {
+                extIntervals[(size_t) extIntervalWrite] = iv;
+                extIntervalWrite = (extIntervalWrite + 1) % (int) extIntervals.size();
+                extNumIntervals = jmin (extNumIntervals + 1, (int) extIntervals.size());
+                if (extNumIntervals >= 6)
+                {
+                    double sum = 0;
+                    for (int i = 0; i < extNumIntervals; ++i)
+                        sum += extIntervals[(size_t) i];
+                    const double bpm = jlimit (20.0, 300.0, 60.0 * deviceRate / ((sum / extNumIntervals) * 24.0));
+                    extTempo = std::round (bpm * 100.0) / 100.0;
+                    if (extSync.load() && std::abs (extTempo.load() - requestedTempo.load()) > 0.05)
+                        requestedTempo = extTempo.load();
+                }
+            }
+            else
+                extNumIntervals = 0; // hueco o salto: se vuelve a medir
+        }
+        extLastClock = pos;
+        if (extRunning.load())
+            extClocks = extClocks.load() + 1;
+    }
+    else if (st == 0xFA || st == 0xFB) // Start / Continue
+    {
+        if (st == 0xFA)
+            extSppTicks = 0;
+        extClocks = 0;
+        extRunning = true;
+        if (extSync.load())
+            extStartReq = true;
+    }
+    else if (st == 0xFC) // Stop
+    {
+        extRunning = false;
+        if (extSync.load())
+            extStopReq = true;
+    }
+    else if (st == 0xF2 && size >= 3) // Song Position Pointer (semicorcheas)
+    {
+        extSppTicks = (int64) ((raw[1] & 0x7F) | ((raw[2] & 0x7F) << 7)) * (PPQ / 4);
+        extClocks = 0;
+    }
 }
 
 void SequencerEngine::renderBlock (AudioBuffer<float>& dest, int n, int64)
@@ -605,6 +696,16 @@ void SequencerEngine::renderBlock (AudioBuffer<float>& dest, int n, int64)
         clock.reset (startTick.load() - sb);
         countingIn = sb > 0;
         numOffs = 0;
+    }
+    else if (extSync.load() && extRunning.load() && playing.load() && ! countingIn.load())
+    {
+        // Bloqueo de fase con el reloj externo: si la deriva supera 1/8 de negra se recoloca
+        const int64 expected = extSppTicks.load() + std::max<int64> (0, extClocks.load() - 1) * (PPQ / 24);
+        const int64 now = clock.tickAtSample (clock.now());
+        if (std::abs (now - expected) > PPQ / 8)
+        {
+            clock.reset (expected); // las notas pendientes de apagar se cierran en cuanto pasa su tick
+        }
     }
     process (dest, n, playing.load());
 }
@@ -870,6 +971,9 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         }
         else if (auto* inst = channels[(size_t) jlimit (0, (int) channels.size() - 1, e.channel)].get())
         {
+            if (e.type == evOn && ((renderOnlyChannel.load() >= 0 && e.channel != renderOnlyChannel.load())
+                                   || (renderOnlyNote.load() >= 0 && e.note != renderOnlyNote.load())))
+                continue;
             if (e.type == evOn) inst->noteOn (e.note, e.velocity, e.tune);
             else                inst->noteOff (e.note);
         }

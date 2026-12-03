@@ -90,6 +90,19 @@ namespace syntri::seq
         /** Salida de MIDI Clock (24 PPQN) + Start/Stop/SPP mientras suena el secuenciador. La crea y destruye la ventana principal. */
         std::atomic<juce::MidiOutput*> clockOutput { nullptr };
         std::atomic<double> clockLatencyMs { 0.0 };
+        /** Render por separado (stems): solo suenan las notas de este canal / esta nota (-1 = todas). */
+        std::atomic<int> renderOnlyChannel { -1 }, renderOnlyNote { -1 };
+        /** Sincronia esclava: sigue el MIDI Clock de entrada (tempo, Start/Continue/Stop y SPP). */
+        std::atomic<bool> extSync { false };
+        /** Tempo medido del reloj externo (0 = sin reloj). */
+        double getExternalTempo() const { return extTempo.load(); }
+        bool isExternalClockPresent() const { return extClockSeen.load() > 0; }
+        /** Se llama en el hilo de mensajes cuando el reloj externo pide arrancar (tick de inicio) o parar. */
+        std::function<void (bool start, juce::int64 fromTick)> onExternalTransport;
+        /** Atiende (en el hilo de mensajes) las peticiones del reloj externo; lo llama el temporizador (publico para las pruebas). */
+        void serviceExternalSync();
+        /** Mensaje de tiempo real (F8/FA/FB/FC/F2) en la muestra 'offset' del bloque siguiente (hilo de audio; publico para las pruebas). */
+        void handleRealtime (const juce::uint8* raw, int size, int offset);
         // ---- Mezcla por canal (volumen 0..2 lineal, paneo -1..1); la automatizacion los sobrescribe
         static constexpr int maxChannels = 64;
         std::array<std::atomic<float>, maxChannels> channelVolume, channelPan;
@@ -190,6 +203,16 @@ namespace syntri::seq
         std::atomic<juce::int64> startTick { 0 }, currentTick { 0 };
         std::atomic<double> requestedTempo { 90.0 };
         double audioTempo = 90.0;
+
+        // ---- MIDI Clock de entrada (hilo de audio)
+        juce::int64 extSamplePos = 0, extLastClock = -1;
+        std::array<double, 24> extIntervals {};
+        int extNumIntervals = 0, extIntervalWrite = 0;
+        std::atomic<double> extTempo { 0.0 };
+        std::atomic<juce::int64> extSppTicks { 0 }, extClocks { 0 };
+        std::atomic<bool> extRunning { false }, extStartReq { false }, extStopReq { false };
+        std::atomic<int> extClockSeen { 0 };
+        double lastAppliedExtTempo = 0.0;
 
         juce::MidiMessageCollector midiIn;
         juce::MidiBuffer midiBlock;

@@ -149,6 +149,8 @@ namespace syntri
         bool performMulti (juce::CommandID);
         juce::PopupMenu getMultiMenu();
         void showMixdown();
+        void showExportStems();
+        void exportCreateStems();
         void showBusMixer();
         void doInsertAudio();
         void separateStemsToTracks (juce::AudioBuffer<float>&& data, double rate, const juce::String& name, double start);
