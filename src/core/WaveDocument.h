@@ -69,6 +69,7 @@ namespace syntri
         void setContent (juce::AudioBuffer<float>&& newData, double newSampleRate, const juce::File& file);
         const juce::File& getFile() const noexcept { return file; }
         bool hasChanged() const noexcept { return changed; }
+        void setChangedFlag (bool c) noexcept { changed = c; }
         juce::String getTitle() const;
         int getSourceBitDepth() const noexcept { return sourceBitDepth; }
         void setSourceBitDepth (int b) noexcept { sourceBitDepth = b; }

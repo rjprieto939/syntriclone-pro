@@ -17,6 +17,13 @@ static void check (bool ok, const String& what)
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && String (argv[1]) == PluginHost::scanArg)
+    {
+        StringArray a;
+        for (int i = 2; i < argc; ++i) a.add (String (CharPointer_UTF8 (argv[i])));
+        if (a[0] == "HANG") { Thread::sleep (60000); return 0; } // simula un plugin que se cuelga
+        return PluginHost::runScanChild (a);
+    }
     if (argc < 2) { std::cout << "uso: SyntriHostTests <ruta al .vst3>" << std::endl; return 2; }
     const File pluginFile (File::getCurrentWorkingDirectory().getChildFile (String (CharPointer_UTF8 (argv[1]))));
 
@@ -34,6 +41,20 @@ int main (int argc, char** argv)
             host.known.scanAndAddFile (pluginFile.getFullPathName(), true, found, *f);
     check (found.size() == 1, "Escaneo encuentra el plugin (" + String (found.size()) + ") en " + pluginFile.getFullPathName());
     if (found.isEmpty()) return 1;
+
+    {   // Escaneo fuera de proceso: encuentra el plugin y mata a uno colgado sin atascarse
+        const auto exe = File::getSpecialLocation (File::currentExecutableFile);
+        OwnedArray<PluginDescription> viaChild;
+        const bool ok = PluginHost::scanInChildProcess (exe, "VST3", pluginFile.getFullPathName(), viaChild, 30000);
+        check (ok && viaChild.size() == 1 && viaChild[0]->name == found[0]->name, "Escaneo en proceso hijo encuentra el plugin");
+        OwnedArray<PluginDescription> none;
+        const auto t0 = Time::getMillisecondCounter();
+        const bool hung = PluginHost::scanInChildProcess (exe, "HANG", "x", none, 1000);
+        const auto dt = Time::getMillisecondCounter() - t0;
+        check (! hung && none.isEmpty() && dt < 8000, "Plugin colgado se descarta por tiempo (" + String (dt) + " ms)");
+        OwnedArray<PluginDescription> bad;
+        check (! PluginHost::scanInChildProcess (exe, "VST3", "/no/existe.vst3", bad, 10000) && bad.isEmpty(), "Archivo invalido no bloquea el escaneo");
+    }
 
     PluginRack rack (host, "test");
     rack.prepare (44100.0, 512);

@@ -1753,6 +1753,8 @@ void CreateView::showPadMenu (int pad)
     m.addSectionHeader ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name);
     m.addItem ("Cargar muestra (WAV/AIFF/FLAC/MP3)...", [this, pad] { if (onLoadPadSample) onLoadPadSample (pad); });
     m.addItem ("Parametros del pad...", [this, pad] { showPadParams (pad); });
+    m.addItem ("Editar en la vista de Onda (todos los efectos de Cool Edit)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
+               [this, pad] { if (onEditPadInWave) onEditPadInWave (pad); });
     m.addItem ("Editar muestra (recortar / normalizar / invertir)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] { editPadSample (pad); });
     m.addItem ("Cortar la muestra de este pad (chop)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] { openChopEditor (pad); });
     m.addSeparator();

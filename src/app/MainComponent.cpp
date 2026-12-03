@@ -142,6 +142,12 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onReplaceWithVsti = [this] (int ch) { addVstiChannel (ch); };
     createView->onExportChannelsToMultitrack = [this] (bool splitPads) { exportChannelsToMultitrack (splitPads); };
     createView->onExportPlaylistTracks = [this] { exportPlaylistTracksToMultitrack(); };
+    createView->onEditPadInWave = [this] (int pad) { editPadInWave (pad); };
+    padReturnBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
+    padReturnBtn.onClick = [this] { returnPadFromWave (true); };
+    padCancelBtn.onClick = [this] { returnPadFromWave (false); };
+    addChildComponent (padReturnBtn);
+    addChildComponent (padCancelBtn);
     createView->onControllerMapChanged = [this] (const String& m) { props->getUserSettings()->setValue ("controllerMap", m); };
     createView->onExportMidi = [this] {
         chooser = std::make_unique<FileChooser> ("Exportar MIDI", File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Secuencia.mid"), "*.mid");
@@ -339,6 +345,12 @@ void MainComponent::resized()
     waveView.setBounds (main);
     multiView->setBounds (main);
     createView->setBounds (main);
+    {
+        auto b = main.withHeight (28).withTrimmedLeft (main.getWidth() - 460).translated (-8, 4);
+        padCancelBtn.setBounds (b.removeFromRight (90));
+        b.removeFromRight (6);
+        padReturnBtn.setBounds (b);
+    }
 }
 
 void MainComponent::setCreateMode (bool on)
@@ -444,6 +456,79 @@ void MainComponent::exportCreateStems()
         });
     };
     ParamDialog::launch (this, "Exportar canales y pads (stems)", std::make_unique<ParamDialog> (specs, loadParams ("createStems"), cb, nullptr, 0, false));
+}
+
+void MainComponent::editPadInWave (int pad)
+{
+    const auto p = sequencer.getDrumSampler().getPad (pad);
+    if (p.original == nullptr) return;
+    confirmDiscard ([this, pad, p] {
+        AudioBuffer<float> copy (*p.original);
+        doc.setContent (std::move (copy), p.originalRate, File());
+        padInWave = pad;
+        setCreateMode (false);
+        setMultitrackMode (false);
+        padReturnBtn.setButtonText ("Devolver al pad " + padLabel (pad) + " (" + p.name + ") y volver a Crear");
+        padReturnBtn.setVisible (true);
+        padCancelBtn.setVisible (true);
+        padReturnBtn.toFront (false);
+        padCancelBtn.toFront (false);
+        waveView.zoomFull();
+    });
+}
+
+void MainComponent::returnPadFromWave (bool apply)
+{
+    const int pad = padInWave;
+    padInWave = -1;
+    padReturnBtn.setVisible (false);
+    padCancelBtn.setVisible (false);
+    if (apply && pad >= 0 && ! doc.isEmpty())
+    {
+        AudioBuffer<float> data;
+        {
+            const ScopedLock sl (doc.getLock());
+            data.makeCopyOf (doc.getBuffer());
+        }
+        auto& smp = sequencer.getDrumSampler();
+        const auto old = smp.getPad (pad);
+        smp.setPadSample (pad, std::move (data), doc.getSampleRate(), old.name);
+        auto np = smp.getPad (pad);
+        np.sourcePath = {}; // editada: se guarda dentro del proyecto como muestra propia
+        smp.setPad (pad, np);
+        doc.setChangedFlag (false);
+    }
+    setCreateMode (true);
+    if (apply && pad >= 0) createView->notify ("PAD " + padLabel (pad) + " ACTUALIZADO");
+}
+
+void MainComponent::sendWaveToPad()
+{
+    if (doc.isEmpty()) return;
+    PopupMenu m;
+    for (int b = 0; b < 4; ++b)
+    {
+        PopupMenu bank;
+        for (int i = 0; i < 16; ++i)
+        {
+            const int pad = b * 16 + i;
+            bank.addItem (padLabel (pad) + "  " + sequencer.getDrumSampler().getPad (pad).name, [this, pad] {
+                AudioBuffer<float> data;
+                {
+                    const ScopedLock sl (doc.getLock());
+                    const auto s0 = doc.getSelectionStart(), s1 = doc.getSelectionEnd();
+                    const bool sel = s1 > s0;
+                    const int start = sel ? (int) s0 : 0, len = sel ? (int) (s1 - s0) : doc.getBuffer().getNumSamples();
+                    data.setSize (doc.getNumChannels(), len);
+                    for (int c = 0; c < doc.getNumChannels(); ++c) data.copyFrom (c, 0, doc.getBuffer(), c, start, len);
+                }
+                sequencer.getDrumSampler().setPadSample (pad, std::move (data), doc.getSampleRate(), doc.getTitle().upToLastOccurrenceOf (".", false, false));
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Enviar a pad", "Muestra enviada al pad " + padLabel (pad) + ".", {}, this);
+            });
+        }
+        m.addSubMenu ("Banco " + String::charToString ((juce_wchar) ('A' + b)), bank);
+    }
+    m.showMenuAsync ({});
 }
 
 void MainComponent::exportPlaylistTracksToMultitrack()
@@ -1196,6 +1281,8 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::editCut); add (cmd::editCopy); add (cmd::editPaste); add (cmd::editMixPaste); m.addSeparator();
             add (cmd::editSelectAll); add (cmd::editSelectNone); m.addSeparator();
             add (cmd::editAddMarker);
+            m.addSeparator();
+            m.addItem ("Enviar onda / seleccion a un pad de la MPC...", ! doc.isEmpty(), false, [this] { sendWaveToPad(); });
             addEditMenuItems (1, m);
             break;
         case 2:

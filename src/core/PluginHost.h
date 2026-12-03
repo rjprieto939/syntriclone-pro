@@ -26,6 +26,18 @@ namespace syntri
         void showPluginMenu (std::function<void (const juce::PluginDescription&)> onChosen);
         juce::PropertiesFile& getSettings() noexcept { return settings; }
 
+        /** Escaneo fuera de proceso: cada plugin se carga en un proceso hijo con limite de tiempo,
+            asi un plugin que se cuelga o se cae no atasca ni tumba la aplicacion. */
+        static constexpr const char* scanArg = "--syntri-scan";
+        static int scanTimeoutMs;
+        /** Punto de entrada del proceso hijo: <formato> <archivo> <xml de salida>. Devuelve el codigo de salida. */
+        static int runScanChild (const juce::StringArray& args);
+        /** Escanea un archivo en un proceso hijo (exe = ejecutable a lanzar). false si fallo o expiro. */
+        static bool scanInChildProcess (const juce::File& exe, const juce::String& formatName, const juce::String& fileOrId,
+                                        juce::OwnedArray<juce::PluginDescription>& result, int timeoutMs,
+                                        std::function<bool()> shouldExit = {});
+        void enableOutOfProcessScanning (const juce::File& exe);
+
     private:
         juce::PropertiesFile& settings;
         juce::File deadMansPedal;

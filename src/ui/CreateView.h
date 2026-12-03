@@ -192,6 +192,8 @@ namespace syntri
         std::function<void (bool splitPads)> onExportChannelsToMultitrack;
         /** Renderiza cada pista de la Playlist (con su nombre) a su propia pista del multipista. */
         std::function<void()> onExportPlaylistTracks;
+        /** Abre la muestra de un pad en la vista de Onda (todos los efectos) para devolverla luego al pad. */
+        std::function<void (int pad)> onEditPadInWave;
         /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */
         std::function<void (int channel)> onReplaceWithVsti;
         void showInstrumentPicker (int channel);   // channel = -1: canal nuevo

@@ -1,6 +1,7 @@
 #include "app/MainComponent.h"
 #include "ui/ClassicLookAndFeel.h"
 #include "app/Translations.h"
+#include "core/PluginHost.h"
 
 namespace syntri
 {
@@ -40,6 +41,20 @@ public:
 
     void initialise (const juce::String& commandLine) override
     {
+        {
+            juce::StringArray args;
+            args.addTokens (commandLine, true);
+            args.trim();
+            for (auto& a : args) a = a.unquoted();
+            if (args.size() > 0 && args[0] == PluginHost::scanArg)
+            {
+                // Proceso hijo del escaner de plugins: sin ventana, analiza un archivo y termina
+                args.remove (0);
+                setApplicationReturnValue (PluginHost::runScanChild (args));
+                quit();
+                return;
+            }
+        }
         installSpanishTranslations();
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
         commandManager = std::make_unique<juce::ApplicationCommandManager>();

@@ -24,6 +24,82 @@ PluginHost::PluginHost (PropertiesFile& s) : settings (s)
     midi.reset (44100.0);
 }
 
+int PluginHost::scanTimeoutMs = 20000;
+
+namespace
+{
+    struct ChildScanner : public KnownPluginList::CustomScanner
+    {
+        explicit ChildScanner (File e) : exe (std::move (e)) {}
+        bool findPluginTypesFor (AudioPluginFormat& format, OwnedArray<PluginDescription>& result, const String& id) override
+        {
+            return PluginHost::scanInChildProcess (exe, format.getName(), id, result, PluginHost::scanTimeoutMs,
+                                                   [this] { return shouldExit(); });
+        }
+        File exe;
+    };
+}
+
+int PluginHost::runScanChild (const StringArray& args)
+{
+    if (args.size() < 3) return 2;
+    AudioPluginFormatManager fm;
+   #if JUCE_PLUGINHOST_VST3
+    fm.addFormat (std::make_unique<VST3PluginFormat>());
+   #endif
+   #if JUCE_PLUGINHOST_VST
+    fm.addFormat (std::make_unique<VSTPluginFormat>());
+   #endif
+    for (auto* f : fm.getFormats())
+    {
+        if (f->getName() != args[0]) continue;
+        OwnedArray<PluginDescription> found;
+        f->findAllTypesForFile (found, args[1]);
+        XmlElement root ("SCAN");
+        for (auto* d : found)
+            root.addChildElement (d->createXml().release());
+        return root.writeTo (File (args[2])) ? (found.isEmpty() ? 1 : 0) : 3;
+    }
+    return 4;
+}
+
+bool PluginHost::scanInChildProcess (const File& exe, const String& formatName, const String& id,
+                                     OwnedArray<PluginDescription>& result, int timeoutMs, std::function<bool()> shouldExit)
+{
+    auto out = File::createTempFile (".scscan.xml");
+    ChildProcess child;
+    StringArray cmd { exe.getFullPathName(), scanArg, formatName, id, out.getFullPathName() };
+    if (! child.start (cmd, 0))
+        return false;
+    const auto start = Time::getMillisecondCounter();
+    bool ok = false;
+    for (;;)
+    {
+        if (child.waitForProcessToFinish (50)) { ok = true; break; }
+        if ((int) (Time::getMillisecondCounter() - start) > timeoutMs || (shouldExit && shouldExit()))
+        {
+            child.kill(); // plugin colgado: se mata el proceso y se sigue con el siguiente
+            break;
+        }
+    }
+    bool any = false;
+    if (ok)
+        if (auto xml = parseXML (out))
+            for (auto* e : xml->getChildIterator())
+            {
+                auto d = std::make_unique<PluginDescription>();
+                if (d->loadFromXml (*e)) { result.add (d.release()); any = true; }
+            }
+    out.deleteFile();
+    return ok && any;
+}
+
+void PluginHost::enableOutOfProcessScanning (const File& exe)
+{
+    if (exe.existsAsFile())
+        known.setCustomScanner (std::make_unique<ChildScanner> (exe));
+}
+
 PluginHost::~PluginHost()
 {
     saveList();
@@ -62,11 +138,13 @@ void PluginHost::showScanner (Component* centreAround)
         ScannerWindow (PluginHost& h)
             : host (h), list (h.formats, h.known, h.deadMansPedal, &h.settings, true)
         {
+            // Varios plugins a la vez, cada uno en su propio proceso con limite de tiempo
+            list.setNumberOfThreadsForScanning (jlimit (2, 8, SystemStats::getNumCpus()));
             addAndMakeVisible (list);
             addAndMakeVisible (info);
             info.setText ("Usa \"Opciones...\" para elegir las carpetas y escanear plugins "
                           + host.getFormatNames().joinIntoString (" / ") + ". Por defecto se buscan en las carpetas estandar de Windows "
-                          "(C:\\Program Files\\Common Files\\VST3). Los plugins que cuelguen el escaneo se omiten la proxima vez.",
+                          "(C:\\Program Files\\Common Files\\VST3). Cada plugin se analiza en un proceso aparte (varios a la vez, max. 20 s cada uno): si uno se cuelga o se cae se omite y el escaneo sigue.",
                           dontSendNotification);
             info.setFont (theme::uiFont (12.0f));
             info.setJustificationType (Justification::topLeft);
