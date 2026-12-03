@@ -31,7 +31,8 @@ namespace syntri
         std::vector<std::unique_ptr<Ctl>> ctls;
         std::vector<Group> groups;
         juce::ComboBox presetBox;
-        juce::TextButton prevBtn { "<" }, nextBtn { ">" }, initBtn { "Init" };
+        juce::TextButton prevBtn { "<" }, nextBtn { ">" }, initBtn { "Init" }, saveBtn { "Guardar preset..." }, deleteBtn { "Borrar" };
+        void rebuildPresetList();
         class AuditionButton : public juce::TextButton
         {
         public:

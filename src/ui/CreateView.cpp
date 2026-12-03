@@ -11,6 +11,7 @@
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
 #include "ui/GrooveWindow.h"
+#include "core/PluginPresets.h"
 #include "ui/ToolWindow.h"
 #include "ui/ParamDialog.h"
 
@@ -1668,6 +1669,16 @@ void CreateView::showChannelMenu (int channel)
     m.addItem ("Abrir en el piano roll", [this, channel] { openInPianoRoll (channel); });
     m.addSubMenu ("Groove", grooveMenuForChannel (channel));
     m.addItem ("Editar sonido / parametros...", [this, channel] { openChannelEditor (channel); });
+    if (auto* psv = dynamic_cast<ParamInstrument*> (inst))
+        m.addItem ("Guardar el sonido como preset propio...", [this, psv] {
+            auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+            w->addTextEditor ("name", psv->presetName + " (mio)");
+            w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+            w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+            w->enterModalState (true, ModalCallbackFunction::create ([this, psv, w] (int r) {
+                if (r == 1 && psv->saveUserPreset (w->getTextEditorContents ("name")).isNotEmpty()) { lcd.flash ("PRESET GUARDADO"); rack.repaint(); }
+            }), true);
+        });
     m.addItem ("Cambiar instrumento...", [this, channel] { showInstrumentPicker (channel); });
     if (auto* s = dynamic_cast<SubSynth*> (inst))
     {
@@ -1680,12 +1691,17 @@ void CreateView::showChannelMenu (int channel)
     {
         m.addItem ("Editar sonido (" + ps->getTypeName() + ")...", [this, channel] { showSynthEditor (channel); });
         PopupMenu pr;
-        for (auto& p : ps->getPresets())
+        for (auto& p : ps->allPresets())
             pr.addItem (p.name, true, p.name == ps->presetName, [this, ps, name = p.name] { ps->applyPreset (name); rack.repaint(); });
         m.addSubMenu ("Preajuste", pr);
     }
     if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
+    {
         m.addItem ("Abrir editor del VSTi", [pi] { pi->showEditor(); });
+        PopupMenu pm;
+        PluginPresets::addToMenu (pm, pi->getPlugin(), this, [this] { rack.repaint(); });
+        m.addSubMenu ("Presets del VSTi (guardar / cargar)", pm);
+    }
     if (auto* dm = dynamic_cast<DrumMachine*> (inst))
     {
         PopupMenu banks;
@@ -1727,7 +1743,7 @@ void CreateView::showPadMenu (int pad)
         {
             PopupMenu sub;
             auto proto = createNativeSynth (id);
-            for (auto& pr : proto->getPresets())
+            for (auto& pr : proto->allPresets())
                 sub.addItem (pr.name, [this, id = String (id), name = pr.name, pad] { loadKitToPads (id, name, pad / 16); });
             kits.addSubMenu (nativeSynthName (id), sub);
         }
@@ -2386,7 +2402,7 @@ void CreateView::stepPreset (int channel, int delta)
     auto* inst = engine.getInstrument (channel);
     if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
-        const auto pr = ps->getPresets();
+        const auto pr = ps->allPresets();
         if (pr.empty()) return;
         int cur = 0;
         for (int i = 0; i < (int) pr.size(); ++i)
@@ -2430,7 +2446,7 @@ void CreateView::showInstrumentPicker (int channel)
     {
         PopupMenu sub;
         auto proto = createNativeSynth (id);
-        for (auto& pr : proto->getPresets())
+        for (auto& pr : proto->allPresets())
             sub.addItem (pr.name, [place, id, name = pr.name] {
                 auto inst = createNativeSynth (id);
                 inst->applyPreset (name);

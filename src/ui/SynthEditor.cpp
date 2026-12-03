@@ -62,14 +62,42 @@ SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : engine (e), channel
         ctls.push_back (std::move (c));
     }
 
-    const auto presets = synth->getPresets();
-    for (size_t i = 0; i < presets.size(); ++i)
-        presetBox.addItem (presets[i].name, (int) i + 1);
+    rebuildPresetList();
     presetBox.setTextWhenNothingSelected ("(personalizado)");
     presetBox.onChange = [this] { selectPreset (presetBox.getSelectedItemIndex()); };
     prevBtn.onClick = [this] { selectPreset (jmax (0, presetBox.getSelectedItemIndex() - 1)); };
     nextBtn.onClick = [this] { selectPreset (jmin (presetBox.getNumItems() - 1, presetBox.getSelectedItemIndex() + 1)); };
     initBtn.onClick = [this] { synth->resetToDefaults(); synth->presetName = "Init"; refreshFromSynth(); if (onChanged) onChanged(); };
+    saveBtn.setTooltip ("Guarda el sonido actual como preset propio (aparece como 'Mio: ...' en todos los proyectos)");
+    saveBtn.onClick = [this] {
+        auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        const auto cur = synth->presetName;
+        w->addTextEditor ("name", seq::ParamInstrument::isUserPreset (cur) ? cur.substring (seq::ParamInstrument::userPrefix().length()) : cur + " (mio)");
+        w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+        w->enterModalState (true, ModalCallbackFunction::create ([this, w] (int r) {
+            if (r != 1) return;
+            const auto saved = synth->saveUserPreset (w->getTextEditorContents ("name"));
+            if (saved.isEmpty())
+            {
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar preset", "No se pudo guardar el preset.", {}, this);
+                return;
+            }
+            rebuildPresetList();
+            refreshFromSynth();
+            if (onChanged) onChanged();
+        }), true);
+    };
+    deleteBtn.setTooltip ("Borra el preset propio seleccionado");
+    deleteBtn.onClick = [this] {
+        if (! seq::ParamInstrument::isUserPreset (synth->presetName)) return;
+        synth->deleteUserPreset (synth->presetName);
+        synth->presetName = synth->presetName.substring (seq::ParamInstrument::userPrefix().length());
+        rebuildPresetList();
+        refreshFromSynth();
+    };
+    addAndMakeVisible (saveBtn);
+    addAndMakeVisible (deleteBtn);
     for (Component* c : { (Component*) &presetBox, (Component*) &prevBtn, (Component*) &nextBtn, (Component*) &initBtn,
                           (Component*) &playBtn, (Component*) &noteBox })
         addAndMakeVisible (c);
@@ -115,6 +143,14 @@ int SynthEditor::slotRows (const Group& g) const
     return (k + 1) / 2;
 }
 
+void SynthEditor::rebuildPresetList()
+{
+    presetBox.clear (dontSendNotification);
+    const auto presets = synth->allPresets();
+    for (size_t i = 0; i < presets.size(); ++i)
+        presetBox.addItem (presets[i].name, (int) i + 1);
+}
+
 void SynthEditor::refreshFromSynth()
 {
     for (auto& c : ctls)
@@ -123,15 +159,16 @@ void SynthEditor::refreshFromSynth()
         if (c->knob) c->knob->setValue (v, dontSendNotification);
         if (c->combo) c->combo->setSelectedItemIndex ((int) v, dontSendNotification);
     }
-    const auto presets = synth->getPresets();
+    const auto presets = synth->allPresets();
     int sel = -1;
     for (size_t i = 0; i < presets.size(); ++i) if (presets[i].name == synth->presetName) sel = (int) i;
     presetBox.setSelectedItemIndex (sel, dontSendNotification);
+    deleteBtn.setEnabled (seq::ParamInstrument::isUserPreset (synth->presetName));
 }
 
 void SynthEditor::selectPreset (int idx)
 {
-    const auto presets = synth->getPresets();
+    const auto presets = synth->allPresets();
     if (! isPositiveAndBelow (idx, (int) presets.size())) return;
     synth->applyPreset (presets[(size_t) idx].name);
     refreshFromSynth();
@@ -181,6 +218,10 @@ void SynthEditor::resized()
     noteBox.setBounds (top.removeFromRight (70));
     top.removeFromRight (10);
     initBtn.setBounds (top.removeFromRight (50));
+    top.removeFromRight (4);
+    deleteBtn.setBounds (top.removeFromRight (64));
+    saveBtn.setBounds (top.removeFromRight (120));
+    top.removeFromRight (6);
     nextBtn.setBounds (top.removeFromRight (26));
     prevBtn.setBounds (top.removeFromRight (26));
     presetBox.setBounds (top.reduced (2, 0));

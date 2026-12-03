@@ -1,6 +1,7 @@
 // Prueba de extremo a extremo del host VST3: escanear, cargar, procesar, latencia y estado.
 #include <JuceHeader.h>
 #include "core/PluginHost.h"
+#include "core/PluginPresets.h"
 #include "fx/NativeInserts.h"
 
 using namespace juce;
@@ -76,6 +77,23 @@ int main (int argc, char** argv)
     rt2.setSample (0, 0, 1.0f);
     rack2.process (rt2, 512);
     check (std::abs (rt2.getSample (0, 64) - 0.5f) < 1.0e-6f, "El rack restaurado procesa igual (estado del parametro conservado)");
+
+    // Presets propios de un VST3: guardar el estado, cambiarlo y volver a cargarlo
+    {
+        auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-plugpresets-" + String::toHexString (Random::getSystemRandom().nextInt64()));
+        PluginPresets::rootOverride() = dir;
+        auto* pl = rack.getPlugin (0);
+        auto& params = pl->getParameters();
+        const float orig = params.isEmpty() ? 0.0f : params[0]->getValue();
+        const bool saved = PluginPresets::save (*pl, "Mi ganancia");
+        if (! params.isEmpty()) params[0]->setValueNotifyingHost (orig > 0.5f ? 0.1f : 0.9f);
+        const bool loaded = PluginPresets::load (*pl, "Mi ganancia");
+        const bool restored = params.isEmpty() || std::abs (params[0]->getValue() - orig) < 1.0e-4f;
+        check (saved && loaded && restored && PluginPresets::list (*pl).contains ("Mi ganancia") && PluginPresets::remove (*pl, "Mi ganancia"),
+               "Presets propios de un VST3: guardar, cargar (estado restaurado) y borrar");
+        PluginPresets::rootOverride() = File();
+        dir.deleteRecursively();
+    }
 
     rack.closeEditors();
 

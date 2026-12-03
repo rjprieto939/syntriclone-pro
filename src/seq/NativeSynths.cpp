@@ -49,9 +49,62 @@ void ParamInstrument::resetToDefaults()
         values[(size_t) i].store (info[(size_t) i].def);
 }
 
+File ParamInstrument::userPresetDir (const String& typeId)
+{
+    auto root = presetRootOverride() != File() ? presetRootOverride()
+                                              : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("SyntriClonePro").getChildFile ("Presets");
+    return root.getChildFile (File::createLegalFileName (typeId));
+}
+
+std::vector<SynthPresetValues> ParamInstrument::allPresets() const
+{
+    auto v = getPresets();
+    auto files = userPresetDir (getTypeId()).findChildFiles (File::findFiles, false, "*.scpreset");
+    files.sort();
+    for (auto& f : files)
+        if (auto x = XmlDocument::parse (f))
+        {
+            SynthPresetValues p;
+            p.name = userPrefix() + x->getStringAttribute ("name", f.getFileNameWithoutExtension());
+            for (auto* e : x->getChildWithTagNameIterator ("P"))
+                p.values.push_back ({ e->getStringAttribute ("id"), (float) e->getDoubleAttribute ("v") });
+            v.push_back (std::move (p));
+        }
+    return v;
+}
+
+String ParamInstrument::saveUserPreset (const String& rawName)
+{
+    String name = rawName.trim();
+    if (isUserPreset (name)) name = name.substring (userPrefix().length());
+    if (name.isEmpty()) name = "Preset";
+    XmlElement x ("SYNTRIPRESET");
+    x.setAttribute ("type", getTypeId());
+    x.setAttribute ("name", name);
+    const auto& info = getParamInfo();
+    for (int i = 0; i < (int) info.size(); ++i)
+    {
+        auto* e = x.createNewChildElement ("P");
+        e->setAttribute ("id", info[(size_t) i].id);
+        e->setAttribute ("v", get (i));
+    }
+    auto dir = userPresetDir (getTypeId());
+    dir.createDirectory();
+    if (! x.writeTo (dir.getChildFile (File::createLegalFileName (name) + ".scpreset")))
+        return {};
+    presetName = userPrefix() + name;
+    return presetName;
+}
+
+bool ParamInstrument::deleteUserPreset (const String& name)
+{
+    if (! isUserPreset (name)) return false;
+    return userPresetDir (getTypeId()).getChildFile (File::createLegalFileName (name.substring (userPrefix().length())) + ".scpreset").deleteFile();
+}
+
 bool ParamInstrument::applyPreset (const String& name)
 {
-    for (auto& p : getPresets())
+    for (auto& p : isUserPreset (name) ? allPresets() : getPresets())
         if (p.name == name)
         {
             resetToDefaults();

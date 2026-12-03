@@ -35,6 +35,17 @@ namespace syntri::seq
         void resetToDefaults();
         bool applyPreset (const juce::String& name);
         juce::String presetName { "Init" };
+
+        /** Presets de fabrica + presets propios del usuario (guardados en disco, prefijo "Mio: "). */
+        std::vector<SynthPresetValues> allPresets() const;
+        /** Guarda los valores actuales como preset propio. Devuelve el nombre final ("Mio: ..."). */
+        juce::String saveUserPreset (const juce::String& name);
+        bool deleteUserPreset (const juce::String& name);
+        static bool isUserPreset (const juce::String& name) { return name.startsWith (userPrefix()); }
+        static juce::String userPrefix() { return "Mio: "; }
+        /** Carpeta de presets propios de un tipo de instrumento (se puede cambiar para las pruebas). */
+        static juce::File userPresetDir (const juce::String& typeId);
+        static juce::File& presetRootOverride() { static juce::File f; return f; }
         void pitchBend (float semis) override { bendSemis = semis; }
         bool isIdle() const override { return getActiveVoices() == 0; }
         void controller (int cc, int value) override { if (cc == 1) modWheel = (float) value / 127.0f; }

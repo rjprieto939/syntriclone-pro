@@ -1,4 +1,5 @@
 #include "core/PluginHost.h"
+#include "core/PluginPresets.h"
 #include "ui/Theme.h"
 #include "fx/NativeInserts.h"
 
@@ -560,11 +561,17 @@ void PluginRackComponent::rebuild()
         r.presets = std::make_unique<TextButton> ("Presets");
         const auto ident = rack.getSlotIdentifier (i).fromFirstOccurrenceOf ("native:", false, false);
         const auto ps = fx::insertPresets (ident);
-        r.presets->setEnabled (! ps.empty());
         r.presets->onClick = [this, i, ps] {
             PopupMenu m;
-            for (auto& p : ps)
-                m.addItem (p.name, [this, i, p] { if (auto* pl = rack.getPlugin (i)) fx::applyInsertPreset (*pl, p); });
+            if (! ps.empty())
+            {
+                m.addSectionHeader ("Presets de fabrica");
+                for (auto& p : ps)
+                    m.addItem (p.name, [this, i, p] { if (auto* pl = rack.getPlugin (i)) fx::applyInsertPreset (*pl, p); });
+                m.addSeparator();
+            }
+            if (auto* pl = rack.getPlugin (i))
+                PluginPresets::addToMenu (m, *pl, this);
             m.showMenuAsync ({});
         };
         for (Component* c : { (Component*) r.enabled.get(), (Component*) r.name.get(), (Component*) r.edit.get(),

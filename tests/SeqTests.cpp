@@ -769,6 +769,26 @@ int main()
         check (pk > 0.05f && eng.getInstrument (ch)->getActiveVoices() > 0, "Pads de la MPC tocando la caja de ritmos 909 del rack");
     }
 
+    {
+        // presets propios: guardar, listar, cargar y borrar
+        auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-presets-" + String::toHexString (Random::getSystemRandom().nextInt64()));
+        ParamInstrument::presetRootOverride() = dir;
+        CS01Synth a;
+        a.set ("cutoff", 1234.0f);
+        a.set ("wave", 2.0f);
+        const auto nm = a.saveUserPreset ("Mi bajo gordo");
+        CS01Synth b;
+        bool listed = false;
+        for (auto& p : b.allPresets()) listed = listed || p.name == nm;
+        const bool loaded = b.applyPreset (nm) && std::abs (b.get ("cutoff") - 1234.0f) < 0.01f && (int) b.get ("wave") == 2;
+        const bool deleted = b.deleteUserPreset (nm);
+        bool gone = true;
+        for (auto& p : b.allPresets()) gone = gone && p.name != nm;
+        check (nm == "Mio: Mi bajo gordo" && listed && loaded && deleted && gone, "Presets propios: guardar, listar, cargar y borrar");
+        ParamInstrument::presetRootOverride() = File();
+        dir.deleteRecursively();
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");
