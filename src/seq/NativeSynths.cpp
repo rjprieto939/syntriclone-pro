@@ -1,4 +1,5 @@
 #include "seq/NativeSynths.h"
+#include "seq/NativeSynths2.h"
 
 namespace syntri::seq
 {
@@ -631,16 +632,21 @@ std::unique_ptr<ParamInstrument> createNativeSynth (const String& id)
     if (id == "fm4") return std::make_unique<FMSynth>();
     if (id == "pluck") return std::make_unique<PluckSynth>();
     if (id == "bass303") return std::make_unique<Bass303>();
-    return nullptr;
+    return createExtraSynth (id);
 }
 
-StringArray nativeSynthIds() { return { "fm4", "pluck", "bass303" }; }
+StringArray nativeSynthIds()
+{
+    StringArray ids { "fm4", "pluck", "bass303" };
+    ids.addArray (extraSynthIds());
+    return ids;
+}
 
 String nativeSynthName (const String& id)
 {
     if (id == "fm4") return "FM 4-OP (estilo DX100)";
     if (id == "pluck") return "Pluck (cuerda pulsada)";
     if (id == "bass303") return "Bajo 303 / Sub";
-    return id;
+    return extraSynthName (id);
 }
 }

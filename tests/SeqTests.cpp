@@ -8,6 +8,7 @@
 #include "seq/BeatProject.h"
 #include "seq/Synth.h"
 #include "seq/SongTools.h"
+#include "seq/NativeSynths2.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -375,6 +376,114 @@ int main()
         bool ok = eng.getNumInstruments() == 4;
         for (int c = 1; ok && c < 4; ++c) ok = dynamic_cast<ParamInstrument*> (eng.getInstrument (c)) != nullptr;
         check (ok, "Proyecto nuevo: Bajo 303, FM DX100 y Pluck en el Channel Rack");
+    }
+
+    // ---- Instrumentos nativos nuevos (Hito 21): Workstation, Sinte LA y cajas de ritmos 808/909/707
+    {
+        for (auto id : { "ws", "la" })
+        {
+            auto proto = createNativeSynth (id);
+            bool allOk = proto != nullptr;
+            String bad;
+            for (auto& pr : proto->getPresets())
+            {
+                auto syn = createNativeSynth (id);
+                syn->prepare (sr, 512);
+                syn->applyPreset (pr.name);
+                for (int nn : { 48, 60, 64, 67 }) syn->noteOn (nn, 100);
+                AudioBuffer<float> o (2, 22050);
+                o.clear();
+                for (int p0 = 0; p0 < 22050; p0 += 512) syn->render (o, p0, jmin (512, 22050 - p0));
+                const float pk = o.getMagnitude (0, 22050);
+                bool finite = true;
+                for (int i = 0; i < 22050; ++i) finite = finite && std::isfinite (o.getSample (0, i));
+                if (! finite || pk < 0.01f || pk > 4.0f) { allOk = false; bad << pr.name << " (" << String (pk, 3) << ") "; }
+            }
+            check (allOk, String (String (id) == "ws" ? "Workstation" : "Sinte LA") + ": " + String ((int) proto->getPresets().size())
+                              + " presets suenan sin saturar ni NaN " + bad);
+        }
+        // afinacion: la Workstation en sierra toca la nota correcta (La 440)
+        {
+            auto ws = createNativeSynth ("ws");
+            ws->prepare (sr, 512);
+            ws->applyPreset ("Lead: Cuadrada");
+            ws->set ("vib", 0.0f);
+            ws->set ("chorus", 0.0f);
+            ws->set ("reverb", 0.0f);
+            ws->noteOn (69, 100);
+            AudioBuffer<float> o (2, 8192);
+            o.clear();
+            ws->render (o, 0, 8192);
+            const float* x = o.getReadPointer (0);
+            double best = -1e30; int lag = 0;
+            for (int l = 60; l < 160; ++l)
+            {
+                double c = 0;
+                for (int i = 2000; i < 6000; ++i) c += (double) x[i] * x[i + l];
+                if (c > best) { best = c; lag = l; }
+            }
+            const double hz = sr / lag;
+            check (std::abs (hz - 440.0) < 6.0, "Workstation afinada: La4 = " + String (hz, 1) + " Hz");
+        }
+        // rendimiento: 16 voces de pad durante 1 s
+        {
+            auto ws = createNativeSynth ("ws");
+            ws->prepare (sr, 512);
+            ws->applyPreset ("Pad: Supersierra trance");
+            for (int i = 0; i < 16; ++i) ws->noteOn (48 + i, 90);
+            AudioBuffer<float> o (2, 512);
+            const auto t0 = Time::getMillisecondCounterHiRes();
+            for (int b = 0; b < (int) (sr / 512); ++b) { o.clear(); ws->render (o, 0, 512); }
+            const auto ms = Time::getMillisecondCounterHiRes() - t0;
+            check (ms < 700.0, "Workstation: 16 voces de supersierra en tiempo real (" + String (ms, 0) + " ms por segundo de audio)");
+        }
+        for (auto id : { "dm808", "dm909", "dm707" })
+        {
+            auto dm = createNativeSynth (id);
+            dm->prepare (sr, 512);
+            bool ok = true;
+            String bad;
+            for (int d = 0; d < DrumMachine::numDrums; ++d)
+            {
+                dm->allNotesOff();
+                dm->noteOn (DrumMachine::noteForDrum (d), 110);
+                AudioBuffer<float> o (2, 8820);
+                o.clear();
+                for (int p0 = 0; p0 < 8820; p0 += 512) dm->render (o, p0, jmin (512, 8820 - p0));
+                const float pk = o.getMagnitude (0, 8820);
+                if (! std::isfinite (pk) || pk < 0.02f || pk > 3.0f) { ok = false; bad << DrumMachine::drumName (d) << "=" << String (pk, 3) << " "; }
+            }
+            check (ok, dm->getTypeName() + ": los " + String ((int) DrumMachine::numDrums) + " sonidos suenan " + bad);
+        }
+        {
+            DrumMachine dm (DrumMachine::m808);
+            dm.applyPreset ("808 trap (bombo largo)");
+            const auto kickBuf = dm.renderHit (DrumMachine::kick, sr);
+            check (kickBuf.getNumSamples() > (int) (sr * 0.8) && DrumMachine::drumForNote (36) == DrumMachine::kick && DrumMachine::drumForNote (42) == DrumMachine::closedHat
+                       && DrumMachine::drumForNote (60) == DrumMachine::kick,
+                   "808: bombo largo para pads (" + String (kickBuf.getNumSamples() / sr, 2) + " s) y mapa de notas GM");
+            // el charles cerrado corta al abierto
+            auto tailAfter = [&] (bool closeIt) {
+                dm.prepare (sr, 512);
+                dm.noteOn (46, 110);
+                AudioBuffer<float> o (2, 17640); o.clear();
+                dm.render (o, 0, 2205);
+                if (closeIt) dm.noteOn (42, 110);
+                dm.render (o, 2205, 17640 - 2205);
+                return o.getMagnitude (13230, 4410);
+            };
+            const float openTail = tailAfter (false), choked = tailAfter (true);
+            check (openTail > 0.005f && choked < openTail * 0.05f, "808: el charles cerrado corta al abierto (" + String (openTail, 4) + " -> " + String (choked, 5) + ")");
+        }
+    }
+
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        BeatProject::loadDrumKitToPads (eng, "dm909", "909 house", 16);
+        const auto p0 = eng.getDrumSampler().getPad (16), p2 = eng.getDrumSampler().getPad (18);
+        check (p0.hasSound() && p0.sourcePath.startsWith ("synth:dm909") && p0.name.contains ("Bombo") && p2.muteGroup == 1,
+               "Kit 909 cargado en los pads del banco B (" + p0.name + ")");
     }
 
     // ---- Escalas, generador y biblioteca

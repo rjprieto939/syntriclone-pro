@@ -6,6 +6,8 @@
 #include "seq/MusicTools.h"
 #include "seq/Chords.h"
 #include "seq/NativeSynths.h"
+#include "seq/BeatProject.h"
+#include "seq/NativeSynths2.h"
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
 #include "ui/ToolWindow.h"
@@ -1627,6 +1629,14 @@ void CreateView::showChannelMenu (int channel)
     }
     if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
         m.addItem ("Abrir editor del VSTi", [pi] { pi->showEditor(); });
+    if (auto* dm = dynamic_cast<DrumMachine*> (inst))
+    {
+        PopupMenu banks;
+        for (int b = 0; b < 4; ++b)
+            banks.addItem ("Banco " + String::charToString ((juce_wchar) ('A' + b)) + " (pads " + String::charToString ((juce_wchar) ('A' + b)) + "01-16)",
+                           [this, id = dm->getTypeId(), preset = dm->presetName, b] { loadKitToPads (id, preset, b); });
+        m.addSubMenu ("Cargar este kit en los pads de la MPC", banks);
+    }
     m.addItem ("Borrar todas las notas de la pista", [this, channel] {
         engine.ensureTracks();
         engine.currentSequence().tracks[(size_t) channel].notes.clear();
@@ -1647,6 +1657,18 @@ void CreateView::showPadMenu (int pad)
     m.addItem ("Auto-chop de un loop a los pads...", [this] { openChopEditor(); });
     m.addItem ("Cargar una carpeta de samples desde este pad...", [this, pad] { loadFolderToPads (pad); });
     m.addItem ("Usar en 16 LEVELS", [this, pad] { engine.sixteenLevelsPad = pad; pads.repaint(); });
+    {
+        PopupMenu kits;
+        for (auto id : { "dm808", "dm909", "dm707" })
+        {
+            PopupMenu sub;
+            auto proto = createNativeSynth (id);
+            for (auto& pr : proto->getPresets())
+                sub.addItem (pr.name, [this, id = String (id), name = pr.name, pad] { loadKitToPads (id, name, pad / 16); });
+            kits.addSubMenu (nativeSynthName (id), sub);
+        }
+        m.addSubMenu ("Cargar kit de caja de ritmos (808 / 909 / 707) en este banco", kits);
+    }
     m.addSeparator();
     m.addItem ("Restaurar el kit por defecto (todos los pads)", [this] { engine.getDrumSampler().loadDefaultKit(); pads.repaint(); rack.repaint(); });
     m.showMenuAsync ({});
@@ -2279,7 +2301,9 @@ String CreateView::channelName (int channel) const
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();
-        name = (id == "bass303" ? String ("303") : id == "fm4" ? String ("DX") : id == "pluck" ? String ("Pluck") : id) + ": " + ps->presetName;
+        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA"
+                         : id.startsWith ("dm") ? id.substring (2) : id;
+        name = tag + ": " + ps->presetName;
     }
     else if (name.startsWith ("VSTi: ")) name = name.substring (6) + " (VST3)";
     return String (channel) + " " + name;
@@ -2378,5 +2402,15 @@ void CreateView::openInPianoRoll (int channel)
     playlistTab.setToggleState (false, dontSendNotification);
     roll.focusNotes();
     roll.repaint();
+}
+
+void CreateView::loadKitToPads (const String& typeId, const String& preset, int bank)
+{
+    MouseCursor::showWaitCursor();
+    BeatProject::loadDrumKitToPads (engine, typeId, preset, jlimit (0, 3, bank) * 16);
+    MouseCursor::hideWaitCursor();
+    lcd.flash (preset.toUpperCase() + " EN BANCO " + String::charToString ((juce_wchar) ('A' + jlimit (0, 3, bank))));
+    pads.repaint();
+    rack.repaint();
 }
 }

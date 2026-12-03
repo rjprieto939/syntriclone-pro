@@ -1,4 +1,5 @@
 #include "seq/BeatProject.h"
+#include "seq/NativeSynths2.h"
 #include "seq/Synth.h"
 #include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
@@ -45,6 +46,35 @@ bool BeatProject::loadPadSample (SequencerEngine& eng, int pad, const File& f, A
     p.sourcePath = f.getFullPathName();
     s.setPad (pad, p);
     return true;
+}
+
+bool BeatProject::loadSynthPad (SequencerEngine& eng, int pad, const String& source)
+{
+    if (! source.startsWith ("synth:")) return false;
+    StringArray parts;
+    parts.addTokens (source.substring (6), "|", {});
+    if (parts.size() < 3) return false;
+    auto inst = createNativeSynth (parts[0]);
+    auto* dm = dynamic_cast<DrumMachine*> (inst.get());
+    if (dm == nullptr) return false;
+    dm->applyPreset (parts[1]);
+    const int drum = jlimit (0, (int) DrumMachine::numDrums - 1, parts[2].getIntValue());
+    const double rate = 44100.0;
+    auto& s = eng.getDrumSampler();
+    const String shortModel = parts[0].substring (2);
+    s.setPadSample (pad, dm->renderHit (drum, rate), rate, shortModel + " " + DrumMachine::drumName (drum));
+    auto p = s.getPad (pad);
+    p.sourcePath = source;
+    p.muteGroup = (drum == DrumMachine::closedHat || drum == DrumMachine::openHat) ? 1 : 0; // cerrado corta al abierto
+    s.setPad (pad, p);
+    return true;
+}
+
+void BeatProject::loadDrumKitToPads (SequencerEngine& eng, const String& typeId, const String& preset, int firstPad)
+{
+    const auto layout = DrumMachine::padLayout();
+    for (int i = 0; i < 16 && firstPad + i < PadSampler::numPads; ++i)
+        loadSynthPad (eng, firstPad + i, "synth:" + typeId + "|" + preset + "|" + String (layout[(size_t) i]));
 }
 
 bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error)
@@ -258,7 +288,9 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
         {
             const int i = x->getIntAttribute ("index");
             const auto file = x->getStringAttribute ("file");
-            if (file.isNotEmpty())
+            if (file.startsWith ("synth:"))
+                loadSynthPad (eng, i, file);
+            else if (file.isNotEmpty())
             {
                 String err;
                 if (! loadPadSample (eng, i, File (file), fm, err))

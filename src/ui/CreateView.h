@@ -193,6 +193,8 @@ namespace syntri
         void openChannelEditor (int channel);
         /** Abre el canal en el piano roll para editar sus notas. */
         void openInPianoRoll (int channel);
+        /** Carga un kit de caja de ritmos nativa (808/909/707) en los 16 pads de un banco. */
+        void loadKitToPads (const juce::String& typeId, const juce::String& preset, int bank);
         void stepPreset (int channel, int delta);
 
     private:
