@@ -40,6 +40,6 @@ namespace syntri::cmd
         pluginScan = 0x8000, pluginRack, pluginApplyToWave,
 
         // Opciones / ayuda
-        optAudioSettings = 0x9000, optAbout, optShortcuts
+        optAudioSettings = 0x9000, optAbout, optShortcuts, optMidiMonitor, optSurfaceSim
     };
 }

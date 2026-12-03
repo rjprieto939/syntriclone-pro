@@ -1,6 +1,7 @@
 #include "app/MainComponent.h"
 #include <set>
 #include "ui/ToolWindow.h"
+#include "ui/MidiTools.h"
 #include "app/CommandIDs.h"
 #include "dsp/NoiseReduction.h"
 #include "seq/PluginInstrument.h"
@@ -257,6 +258,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
 
 MainComponent::~MainComponent()
 {
+    ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     engine.stop();
     engine.setSource (nullptr);
     shutdownPlugins();
@@ -712,7 +714,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
-                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts });
+                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim });
     addEditCommands (c);
     addMultiCommands (c);
 }
@@ -794,6 +796,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
 
         case cmd::optAudioSettings: info.setInfo ("Configuracion de audio y MIDI...", "Tarjeta, canales, latencia, monitoreo, MIDI, superficie de control", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
         case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
+        case cmd::optMidiMonitor:   info.setInfo ("Monitor MIDI...", "Muestra cada mensaje MIDI que llega", "Opciones", 0); break;
+        case cmd::optSurfaceSim:    info.setInfo ("Simulador de superficie y MIDI Clock...", "Prueba MCU/HUI y el reloj externo sin el aparato", "Opciones", 0); break;
         case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
         default: if (! getMultiCommandInfo (id, info)) getEditCommandInfo (id, info); break;
     }
@@ -947,6 +951,19 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::optAudioSettings: showAudioSettings(); return true;
         case cmd::optAbout:         showAbout(); return true;
         case cmd::optShortcuts:     showShortcuts(); return true;
+        case cmd::optMidiMonitor:   ToolWindow::show ("Monitor MIDI", new MidiMonitor (engine.getDeviceManager()), this); return true;
+        case cmd::optSurfaceSim:
+        {
+            applyAudioOptions(); // garantiza que la superficie exista
+            SurfaceSimulator::Hooks h;
+            h.surface = [this] { return surface.get(); };
+            h.getProtocol = [this] { return audioOpts.surfaceProtocol; };
+            h.setProtocol = [this] (int p) { audioOpts.surfaceProtocol = p; applyAudioOptions(); };
+            h.getFollowClock = [this] { return audioOpts.followClock; };
+            h.setFollowClock = [this] (bool b) { audioOpts.followClock = b; applyAudioOptions(); };
+            ToolWindow::show ("Simulador de superficie de control y MIDI Clock", new SurfaceSimulator (sequencer, std::move (h)), this);
+            return true;
+        }
         default: return performMulti (info.commandID) || performEdit (info.commandID);
     }
 }
@@ -1004,6 +1021,8 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             break;
         case 6:
             add (cmd::optAudioSettings);
+            add (cmd::optMidiMonitor);
+            add (cmd::optSurfaceSim);
             add (cmd::pluginScan);
             add (cmd::transportLoop);
             break;
