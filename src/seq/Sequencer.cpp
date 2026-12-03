@@ -630,7 +630,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         if (recordingNotes() && songRunning && ! countingIn.load() && ! repeating)
         {
             const auto idx = audioIndex;
-            const int64 tick = clock.tickAtSample (blockStart + offset);
+            const int64 tick = jmax ((int64) 0, clock.tickAtSample (blockStart + offset - liveRecordCompSamples.load()));
             // Timing Correct en la entrada (como la MPC al grabar)
             int64 q = timingCorrect.apply (tick);
             if (spec.seqPPQ > 0 && spec.seqPPQ < PPQ) // resolucion de grabacion del motor
@@ -654,7 +654,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         auto& h = heldNotes[(size_t) slot];
         if (h.active)
         {
-            const int64 tickOff = clock.tickAtSample (blockStart + offset);
+            const int64 tickOff = clock.tickAtSample (blockStart + offset - liveRecordCompSamples.load());
             Note n;
             n.tick = h.pos;
             n.length = (int) std::max<int64> (1, tickOff - h.absTick);
@@ -863,6 +863,8 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         (songRunning ? clock : idleClock).advance (n);
         return;
     }
+    const auto procStart = Time::getHighResolutionTicks();
+    chanTicks.fill (0);
     if (mix.getNumSamples() < n)
         mix.setSize (2, n, false, false, true);
     mix.clear();
@@ -886,9 +888,9 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     gatherInput (n, s0, songRunning);
 
     // Rango de ticks cuyo instante cae en esta tanda de muestras
-    int64 t0 = clk.tickAtSample (s0);
-    if (clk.sampleOfTick (t0) < s0) ++t0;
-    const int64 t1 = clk.tickAtSample (s0 + n - 1);
+    // Ticks de este bloque: el reloj continua exactamente donde quedo (ni saltos ni repeticiones)
+    int64 t0 = 0, t1 = -1;
+    clk.blockTicks (s0, n, t0, t1);
     auto offsetOf = [&] (int64 t) { return (int) jlimit<int64> (0, n - 1, clk.sampleOfTick (t) - s0); };
 
     const auto idx = audioIndex;
@@ -1103,9 +1105,18 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         {
             const int cidx = (int) jmin (ci, (size_t) maxChannels - 1);
             const float vol = channelVolume[(size_t) cidx].load(), pn = channelPan[(size_t) cidx].load();
+            // canal en silencio: no se procesa (ahorro de CPU); se despierta con la primera nota
+            if (! chanAwake[(size_t) cidx] && channels[ci]->isIdle())
+            {
+                lastChanGain[(size_t) cidx] = vol;
+                continue;
+            }
+            const auto t0 = Time::getHighResolutionTicks();
             chanBuf.clear (0, pos, len);
             chanBuf.clear (1, pos, len);
             channels[ci]->render (chanBuf, pos, len);
+            chanAwake[(size_t) cidx] = ! channels[ci]->isIdle();
+            chanTicks[(size_t) cidx] += Time::getHighResolutionTicks() - t0;
             const float g0 = lastChanGain[(size_t) cidx] < 0.0f ? vol : lastChanGain[(size_t) cidx];
             lastChanGain[(size_t) cidx] = vol;
             const float pl = jmin (1.0f, 1.0f - pn), pr = jmin (1.0f, 1.0f + pn);
@@ -1142,8 +1153,13 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
             if (e.type == evOn && ((renderOnlyChannel.load() >= 0 && e.channel != renderOnlyChannel.load())
                                    || (renderOnlyNote.load() >= 0 && e.note != renderOnlyNote.load())))
                 continue;
-            if (e.type == evOn) inst->noteOn (e.note, e.velocity, e.tune);
-            else                inst->noteOff (e.note);
+            if (e.type == evOn)
+            {
+                inst->noteOn (e.note, e.velocity, e.tune);
+                chanAwake[(size_t) jlimit (0, maxChannels - 1, e.channel)] = true;
+            }
+            else
+                inst->noteOff (e.note);
         }
     }
     renderTo (n);
@@ -1156,5 +1172,16 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         dest.applyGain (ch, 0, n, g);
     }
     clk.advance (n);
+
+    // carga de procesamiento (para el monitor): fraccion del tiempo real del bloque
+    const double tps = (double) Time::getHighResolutionTicksPerSecond();
+    const double blockSec = n / jmax (1.0, deviceRate);
+    for (size_t ci = 0; ci < channels.size() && ci < (size_t) maxChannels; ++ci)
+    {
+        const float l = (float) (chanTicks[ci] / tps / blockSec);
+        channelLoad[ci] = channelLoad[ci].load() * 0.9f + l * 0.1f;
+    }
+    const float total = (float) ((double) (Time::getHighResolutionTicks() - procStart) / tps / blockSec);
+    seqLoad = seqLoad.load() * 0.9f + total * 0.1f;
 }
 }

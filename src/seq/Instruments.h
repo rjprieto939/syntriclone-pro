@@ -17,6 +17,9 @@ namespace syntri::seq
         virtual void render (juce::AudioBuffer<float>& out, int start, int n) = 0;
         virtual void setEngine (const EngineSpec&) {}
         virtual int getActiveVoices() const { return 0; }
+        /** Sin nada sonando (ni colas de efectos): el secuenciador puede saltarse su render para ahorrar CPU.
+            Por defecto no (los VSTi pueden sonar sin notas). */
+        virtual bool isIdle() const { return false; }
         /** Pitch bend en semitonos (+-rango) desde la rueda/joystick del controlador. */
         virtual void pitchBend (float /*semis*/) {}
         /** Control continuo del teclado (CC1 = modulacion, etc.). El sustain (CC64) lo resuelve el secuenciador. */
@@ -60,6 +63,7 @@ namespace syntri::seq
         void render (juce::AudioBuffer<float>& out, int start, int n) override;
         void setEngine (const EngineSpec&) override;
         int getActiveVoices() const override { return activeVoices.load(); }
+        bool isIdle() const override { return activeVoices.load() == 0; }
 
         /** Carga una muestra en un pad (se convierte con la cadena del motor). Hilo de mensajes. */
         void setPadSample (int pad, juce::AudioBuffer<float> data, double rate, const juce::String& name);

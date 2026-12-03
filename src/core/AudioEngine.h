@@ -61,6 +61,15 @@ namespace syntri
         juce::StringArray getActiveOutputNames() const;
         struct LatencyInfo { int bufferSamples = 0, inputSamples = 0, outputSamples = 0; double sampleRate = 44100.0; juce::String device, driver; };
         LatencyInfo getLatencyInfo() const;
+        /** Monitor de procesamiento: carga del callback de audio (fraccion del tiempo del bloque),
+            pico, bloques que no llegaron a tiempo y bloques procesados. */
+        float getCallbackLoad() const noexcept { return cbLoad.load(); }
+        float takeCallbackPeak() noexcept { return cbPeak.exchange (0.0f); }
+        int getOverruns() const noexcept { return overruns.load(); }
+        juce::int64 getCallbackCount() const noexcept { return callbacks.load(); }
+        void resetOverruns() noexcept { overruns = 0; }
+        /** Memoria usada por el proceso (MB), o -1 si el sistema no lo informa. */
+        static double getProcessMemoryMB();
         /** Ajusta el dispositivo para tocar en vivo con la menor latencia: ASIO si hay (allowAsio),
             si no "Windows Audio (Low Latency Mode)", y el buffer mas pequeno estable (>= 128 muestras).
             Devuelve un resumen de lo hecho. */
@@ -86,6 +95,9 @@ namespace syntri
         juce::CriticalSection transportLock;
 
         // Grabacion
+        std::atomic<float> cbLoad { 0.0f }, cbPeak { 0.0f };
+        std::atomic<int> overruns { 0 };
+        std::atomic<juce::int64> callbacks { 0 };
         juce::TimeSliceThread writerThread { "SyntriClone Disk Writer" };
         struct RecTarget
         {

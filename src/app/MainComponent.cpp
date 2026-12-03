@@ -2,6 +2,7 @@
 #include <set>
 #include "ui/ToolWindow.h"
 #include "ui/MidiTools.h"
+#include "ui/ProcessMonitor.h"
 #include "app/CommandIDs.h"
 #include "dsp/NoiseReduction.h"
 #include "seq/PluginInstrument.h"
@@ -59,10 +60,10 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     if (err.isNotEmpty())
         Logger::writeToLog ("Audio: " + err);
     // Una vez: pasar a un modo de baja latencia (Windows Audio de baja latencia y buffer pequeno) para tocar en vivo
-    if (! props->getUserSettings()->getBoolValue ("latencyTuned", false))
+    if (! props->getUserSettings()->getBoolValue ("latencyTuned2", false))
     {
-        Logger::writeToLog ("Latencia: " + engine.optimiseLatency (false, 256));
-        props->getUserSettings()->setValue ("latencyTuned", true);
+        Logger::writeToLog ("Latencia: " + engine.optimiseLatency (false, 128));
+        props->getUserSettings()->setValue ("latencyTuned2", true);
     }
     engine.setSource (&doc);
     engine.addChangeListener (this);
@@ -582,6 +583,7 @@ void MainComponent::updateTitle()
 
 void MainComponent::updateStatus()
 {
+    updateLiveRecordCompensation();
     const double sr = doc.getSampleRate();
     StringArray t;
     if (engine.isRecording())
@@ -774,6 +776,17 @@ void MainComponent::updateMonitors()
     }
 }
 
+void MainComponent::updateLiveRecordCompensation()
+{
+    // Grabacion MIDI en vivo: la nota se coloca donde el musico la oyo (salida + bloque de render + llegada del MIDI)
+    const auto li = engine.getLatencyInfo();
+    int comp = 0;
+    if (audioOpts.recCompMode == 1) comp = (int) (audioOpts.recCompMs * 0.001 * li.sampleRate);
+    else if (audioOpts.recCompMode == 0)
+        comp = li.outputSamples + (sequencer.liveLowLatency.load() ? li.bufferSamples * 3 / 2 : li.bufferSamples * 2);
+    sequencer.liveRecordCompSamples = jmax (0, comp);
+}
+
 int MainComponent::recordCompensationSamples() const
 {
     const auto li = engine.getLatencyInfo();
@@ -796,7 +809,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
-                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim });
+                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor });
     addEditCommands (c);
     addMultiCommands (c);
 }
@@ -879,6 +892,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::optAudioSettings: info.setInfo ("Configuracion de audio y MIDI...", "Tarjeta, canales, latencia, monitoreo, MIDI, superficie de control", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
         case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
         case cmd::optMidiMonitor:   info.setInfo ("Monitor MIDI...", "Muestra cada mensaje MIDI que llega", "Opciones", 0); break;
+        case cmd::optProcMonitor:   info.setInfo ("Monitor de procesamiento (CPU / memoria)...", "Carga del audio, cortes, latencia, memoria y CPU por canal", "Opciones", 0);
+                                    info.addDefaultKeypress ('p', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); break;
         case cmd::optSurfaceSim:    info.setInfo ("Simulador de superficie y MIDI Clock...", "Prueba MCU/HUI y el reloj externo sin el aparato", "Opciones", 0); break;
         case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
         default: if (! getMultiCommandInfo (id, info)) getEditCommandInfo (id, info); break;
@@ -1033,6 +1048,9 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::optAudioSettings: showAudioSettings(); return true;
         case cmd::optAbout:         showAbout(); return true;
         case cmd::optShortcuts:     showShortcuts(); return true;
+        case cmd::optProcMonitor:
+            ToolWindow::show ("Monitor de procesamiento", new ProcessMonitor (engine, sequencer, [this] (int c) { return createView->channelName (c); }), this);
+            return true;
         case cmd::optMidiMonitor:   ToolWindow::show ("Monitor MIDI", new MidiMonitor (engine.getDeviceManager()), this); return true;
         case cmd::optSurfaceSim:
         {
@@ -1104,6 +1122,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
         case 6:
             add (cmd::optAudioSettings);
             add (cmd::optMidiMonitor);
+            add (cmd::optProcMonitor);
             add (cmd::optSurfaceSim);
             add (cmd::pluginScan);
             add (cmd::transportLoop);

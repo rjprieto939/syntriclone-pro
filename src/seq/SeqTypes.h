@@ -184,24 +184,35 @@ namespace syntri::seq
     class Clock
     {
     public:
-        void setSampleRate (double sr) { rate = sr; rebase(); }
+        void setSampleRate (double sr) { rebase(); rate = sr; }
         void setTempo (double bpm) { rebase(); tempo = juce::jlimit (20.0, 300.0, bpm); }
         double getTempo() const { return tempo; }
         double samplesPerTick() const { return rate * 60.0 / (tempo * PPQ); }
 
         /** Reinicia el reloj en un tick dado (al pulsar Play o al hacer bucle). */
-        void reset (juce::int64 tick) { originTick = tick; originSample = 0; sampleCounter = 0; }
+        void reset (juce::int64 tick) { originTick = (double) tick; originSample = 0; sampleCounter = 0; nextTick = tick; }
 
         /** Muestra (relativa al reset) en la que cae un tick. */
         juce::int64 sampleOfTick (juce::int64 tick) const
         {
-            return originSample + (juce::int64) std::floor ((double) (tick - originTick) * samplesPerTick() + 0.5);
+            return originSample + (juce::int64) std::floor (((double) tick - originTick) * samplesPerTick() + 0.5);
         }
 
         /** Tick en curso en la muestra dada. */
         juce::int64 tickAtSample (juce::int64 s) const
         {
-            return originTick + (juce::int64) std::floor ((double) (s - originSample) / samplesPerTick());
+            return (juce::int64) std::floor (originTick + (double) (s - originSample) / samplesPerTick());
+        }
+
+        /** Ticks a procesar en el bloque [s0, s0 + n): continua exactamente donde termino el bloque anterior,
+            de modo que ningun tick se pierde ni se repite (aunque cambie el tempo o haya redondeos). */
+        void blockTicks (juce::int64 s0, int n, juce::int64& t0, juce::int64& t1)
+        {
+            t1 = tickAtSample (s0 + n - 1);
+            while (sampleOfTick (t1 + 1) <= s0 + n - 1) ++t1;
+            while (t1 >= nextTick && sampleOfTick (t1) > s0 + n - 1) --t1;
+            t0 = nextTick;
+            if (t1 >= t0) nextTick = t1 + 1;
         }
 
         juce::int64 now() const { return sampleCounter; }
@@ -209,16 +220,17 @@ namespace syntri::seq
 
     private:
         double rate = 44100.0, tempo = 90.0;
-        juce::int64 originTick = 0, originSample = 0, sampleCounter = 0;
+        double originTick = 0;          // posicion musical (con fraccion) en originSample
+        juce::int64 originSample = 0, sampleCounter = 0, nextTick = 0;
 
         void rebase()
         {
-            // Cambio de tempo: el nuevo origen es el tick actual (sin saltos ni deriva)
+            // Cambio de tempo: el nuevo origen es la posicion musical exacta de la muestra actual
+            // (con fraccion de tick): el tiempo no salta ni deriva.
             if (sampleCounter > 0)
             {
-                const auto t = tickAtSample (sampleCounter);
-                originSample = sampleOfTick (t);
-                originTick = t;
+                originTick = originTick + (double) (sampleCounter - originSample) / samplesPerTick();
+                originSample = sampleCounter;
             }
         }
     };

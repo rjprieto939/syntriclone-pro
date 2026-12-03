@@ -199,6 +199,7 @@ namespace syntri
         void applyAudioOptions();
         void updateMonitors();
         int recordCompensationSamples() const;
+        void updateLiveRecordCompensation();
         void showAbout();
         void showShortcuts();
 

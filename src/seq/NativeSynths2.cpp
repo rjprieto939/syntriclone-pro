@@ -256,6 +256,7 @@ void HybridSynth::noteOn (int note, int velocity, int tuneSemis)
     v->ampStage = 1;
     v->fStage = 1;
     v->age = ++counter;
+    silentSamples = 0;
     for (auto& l : v->layer)
         for (auto& p : l.ph) p = rng.nextDouble();
 }
@@ -528,6 +529,11 @@ void HybridSynth::render (AudioBuffer<float>& out, int start, int n)
         reverb.processStereo (wetL.data(), wetR.data(), n);
     }
     const float vol = get ("vol") * 0.5f;
+    {
+        float pk = 0;
+        for (int i = 0; i < n; ++i) pk = jmax (pk, std::abs (wetL[(size_t) i]), std::abs (wetR[(size_t) i]));
+        silentSamples = (count == 0 && pk < 1.0e-5f) ? silentSamples + n : 0.0;
+    }
     out.addFrom (0, start, wetL.data(), n, vol);
     out.addFrom (out.getNumChannels() > 1 ? 1 : 0, start, wetR.data(), n, vol);
 }

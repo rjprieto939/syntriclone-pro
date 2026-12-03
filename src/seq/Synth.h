@@ -36,6 +36,7 @@ namespace syntri::seq
         void render (juce::AudioBuffer<float>& out, int start, int n) override;
         void setEngine (const EngineSpec& s) override { spec = s; }
         int getActiveVoices() const override { return active.load(); }
+        bool isIdle() const override { return active.load() == 0; }
 
         void setParams (const SynthParams& p);
         SynthParams getParams() const;

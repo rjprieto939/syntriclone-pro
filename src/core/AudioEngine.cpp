@@ -1,3 +1,17 @@
+#include <juce_core/juce_core.h>
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+ #include <psapi.h>
+ #pragma comment (lib, "psapi.lib")
+#elif JUCE_LINUX
+ #include <unistd.h>
+#endif
 #include "core/AudioEngine.h"
 
 namespace syntri
@@ -219,6 +233,21 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
                                                     int numOutputs, int numSamples,
                                                     const AudioIODeviceCallbackContext&)
 {
+    const auto cbStart = Time::getHighResolutionTicks();
+    struct LoadMeter
+    {
+        AudioEngine& e; int64 start; int n;
+        ~LoadMeter()
+        {
+            const double sec = (double) (Time::getHighResolutionTicks() - start) / (double) Time::getHighResolutionTicksPerSecond();
+            const double budget = n / jmax (1.0, e.deviceSampleRate.load());
+            const float l = (float) (sec / budget);
+            e.cbLoad = e.cbLoad.load() * 0.95f + l * 0.05f;
+            if (l > e.cbPeak.load()) e.cbPeak = l;
+            if (l > 1.0f) e.overruns = e.overruns.load() + 1; // el bloque tardo mas que su tiempo real
+            e.callbacks = e.callbacks.load() + 1;
+        }
+    } meter { *this, cbStart, numSamples };
     // ---------------- Grabacion
     if (recording.load())
     {
@@ -400,6 +429,25 @@ StringArray AudioEngine::getActiveOutputNames() const
             if (bits[i]) out.add (names[i].isNotEmpty() ? names[i] : "Salida " + String (i + 1));
     }
     return out;
+}
+
+double AudioEngine::getProcessMemoryMB()
+{
+   #if JUCE_WINDOWS
+    PROCESS_MEMORY_COUNTERS pmc {};
+    if (GetProcessMemoryInfo (GetCurrentProcess(), &pmc, sizeof (pmc)))
+        return (double) pmc.WorkingSetSize / (1024.0 * 1024.0);
+    return -1.0;
+   #elif JUCE_LINUX
+    juce::File f ("/proc/self/statm");
+    juce::StringArray t;
+    t.addTokens (f.loadFileAsString(), " ", {});
+    if (t.size() >= 2)
+        return t[1].getDoubleValue() * (double) sysconf (_SC_PAGESIZE) / (1024.0 * 1024.0);
+    return -1.0;
+   #else
+    return -1.0;
+   #endif
 }
 
 String AudioEngine::optimiseLatency (bool allowAsio, int minBuffer)

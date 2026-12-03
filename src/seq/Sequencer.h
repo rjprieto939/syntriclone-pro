@@ -102,6 +102,9 @@ namespace syntri::seq
         std::atomic<bool> learning { false };
         std::atomic<juce::uint32> learnedMsg { 0 };
         std::atomic<int> learnCount { 0 };
+        /** Compensacion de la grabacion en vivo (muestras): lo que tarda el audio en llegar a los oidos
+            (latencia de salida + buffer). Las notas se graban donde el musico las oyo, no donde llegaron. */
+        std::atomic<int> liveRecordCompSamples { 0 };
         /** MIDI en vivo sin el bloque extra de retardo del colector (se toca al inicio del bloque). */
         std::atomic<bool> liveLowLatency { true };
         /** Rango del pitch bend del teclado/joystick en semitonos. */
@@ -121,6 +124,9 @@ namespace syntri::seq
         void handleRealtime (const juce::uint8* raw, int size, int offset);
         // ---- Mezcla por canal (volumen 0..2 lineal, paneo -1..1); la automatizacion los sobrescribe
         static constexpr int maxChannels = 64;
+        /** Carga de CPU (fraccion del tiempo real del bloque, suavizada) del secuenciador y de cada canal. */
+        std::atomic<float> seqLoad { 0.0f };
+        std::array<std::atomic<float>, maxChannels> channelLoad {};
         /** Biblioteca de grooves (fabrica + analizados) y groove de cada canal del rack (hilo de mensajes; despues commit()). */
         std::vector<Groove> grooves = factoryGrooves();
         std::array<GrooveSetting, maxChannels> channelGroove {};
@@ -185,7 +191,9 @@ namespace syntri::seq
             std::vector<Auto> autos; // kind: 0 vol, 1 pan, 2 parametro nativo, 3 parametro VSTi
         };
         struct Event { int offset; int type; int channel; int note; int velocity; int tune; };
-        std::vector<std::pair<juce::int64, Event>> lateEvents; // notas con groove que caen en el bloque siguiente
+        std::vector<std::pair<juce::int64, Event>> lateEvents;
+        std::array<juce::int64, maxChannels> chanTicks {};
+        std::array<bool, maxChannels> chanAwake {}; // notas con groove que caen en el bloque siguiente
         enum { evOn = 0, evOff = 1, evClick = 2 };
         struct PendingOff { juce::int64 tick; int channel; int note; };
         struct RecEvent { int type; int track; Note note; }; // 0 = agregar, 1 = borrar (note.id)

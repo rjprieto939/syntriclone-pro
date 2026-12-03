@@ -606,6 +606,149 @@ int main()
         }
     }
 
+    // ---- Grabacion en vivo compensada (Hito 24): la nota queda donde el musico la oyo
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 256);
+        eng.metronome = false;
+        eng.countInBars = 0;
+        eng.timingCorrect.division = Division::off;
+        const int ch = eng.addInstrument (std::make_unique<Probe>());
+        eng.edit()[0].bars = 2;
+        eng.ensureTracks();
+        eng.selectedChannel = ch;
+        eng.setTempo (120.0);
+        eng.commit();
+        const double spt = sr * 60.0 / (120.0 * 96.0);
+        eng.liveRecordCompSamples = (int) std::llround (spt * 10.0); // 10 ticks de latencia de salida
+        eng.start (0, true);
+        AudioBuffer<float> bb (2, 256);
+        int64 rendered = 0;
+        while (rendered < (int64) (spt * 200)) { eng.renderBlock (bb, 256, 0); rendered += 256; }
+        const int64 pressedAt = rendered; // el bloque siguiente empieza aqui
+        auto send = [&] (MidiMessage m) {
+            m.setTimeStamp (Time::getMillisecondCounterHiRes() * 0.001);
+            eng.getMidiCollector().addMessageToQueue (m);
+            eng.renderBlock (bb, 256, 0);
+            rendered += 256;
+        };
+        send (MidiMessage::noteOn (1, 64, (uint8) 100));
+        for (int i = 0; i < 40; ++i) { eng.renderBlock (bb, 256, 0); rendered += 256; }
+        send (MidiMessage::noteOff (1, 64));
+        eng.stop();
+        const auto& notes = eng.getSequences()[0].tracks[(size_t) ch].notes;
+        const int64 expected = (int64) std::floor ((double) (pressedAt - eng.liveRecordCompSamples.load()) / spt);
+        check (notes.size() == 1 && std::abs (notes[0].tick - expected) <= 1,
+               "Grabacion en vivo compensada: nota en el tick " + String (notes.empty() ? -1 : notes[0].tick) + " (oida en " + String (expected) + ")");
+    }
+
+    // ---- Reloj del secuenciador (Hito 24): sin deriva en sesiones largas y sin saltos al cambiar el tempo
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false;
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        eng.edit()[0].bars = 1;
+        eng.ensureTracks();
+        for (int b = 0; b < 4; ++b) { Note nn; nn.tick = b * 96; nn.note = 60; nn.length = 10; nn.id = eng.nextNoteId(); eng.edit()[0].tracks[(size_t) ch].notes.push_back (nn); }
+        eng.edit()[0].loop = true;
+        eng.setTempo (123.45);
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> bb (2, 512);
+        const double spb = sr * 60.0 / 123.45; // muestras por negra
+        const int beats = (int) (10.0 * 60.0 * 123.45 / 60.0); // 10 minutos
+        while (pr->elapsed < (int64) (spb * (beats + 0.5))) eng.renderBlock (bb, 512, 0);
+        eng.stop();
+        double maxErr = 0;
+        bool countOk = (int) pr->onsets.size() == beats + 1;
+        for (size_t i = 0; i < pr->onsets.size(); ++i)
+            maxErr = jmax (maxErr, std::abs ((double) pr->onsets[i].first - std::floor (i * spb + 0.5)));
+        check (countOk && maxErr <= 1.0, "Reloj: 10 minutos a 123,45 BPM sin deriva (" + String ((int) pr->onsets.size()) + " golpes, error maximo "
+                                             + String (maxErr, 1) + " muestras)");
+    }
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 300);
+        eng.metronome = false;
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        eng.edit()[0].bars = 1;
+        eng.ensureTracks();
+        for (int st = 0; st < 16; ++st) { Note nn; nn.tick = st * 24; nn.note = 40 + st; nn.length = 6; nn.id = eng.nextNoteId(); eng.edit()[0].tracks[(size_t) ch].notes.push_back (nn); }
+        eng.edit()[0].loop = true;
+        eng.setTempo (100.0);
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> bb (2, 300);
+        Random rr (42);
+        for (int b = 0; b < 4000; ++b)
+        {
+            if (b % 7 == 0) eng.setTempo (70.0 + rr.nextFloat() * 110.0); // cambios de tempo continuos
+            eng.renderBlock (bb, 300, 0);
+        }
+        eng.stop();
+        bool ordered = true;
+        for (size_t i = 1; i < pr->onsets.size(); ++i)
+        {
+            const int expect = 40 + (int) (i % 16);
+            ordered = ordered && pr->onsets[i].second == expect && pr->onsets[i].first > pr->onsets[i - 1].first;
+        }
+        check (ordered && pr->onsets.size() > 100 && pr->onsets[0].second == 40,
+               "Reloj: con cambios de tempo constantes no se salta ni repite ninguna nota (" + String ((int) pr->onsets.size()) + " notas en orden)");
+    }
+
+    {
+        // bloques de tamano variable (1 a 2048 muestras, como algunos drivers) y tempo cambiante: todas las semicorcheas
+        SequencerEngine eng;
+        eng.prepare (sr, 2048);
+        eng.metronome = false;
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        eng.edit()[0].bars = 1;
+        eng.ensureTracks();
+        for (int st = 0; st < 16; ++st) { Note nn; nn.tick = st * 24; nn.note = 40 + st; nn.length = 6; nn.id = eng.nextNoteId(); eng.edit()[0].tracks[(size_t) ch].notes.push_back (nn); }
+        eng.edit()[0].loop = true;
+        eng.setTempo (140.0);
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> bb (2, 2048);
+        Random rr (7);
+        for (int b = 0; b < 3000; ++b)
+        {
+            if (b % 11 == 0) eng.setTempo (60.0 + rr.nextFloat() * 180.0);
+            const int nBlock = rr.nextInt ({ 1, 2049 });
+            eng.renderBlock (bb, nBlock, 0);
+        }
+        eng.stop();
+        bool ok = pr->onsets.size() > 200;
+        for (size_t i = 0; ok && i < pr->onsets.size(); ++i) ok = pr->onsets[i].second == 40 + (int) (i % 16);
+        check (ok, "Reloj: bloques de 1 a 2048 muestras con tempo cambiante, " + String ((int) pr->onsets.size()) + " notas sin perder ninguna");
+    }
+
+    {
+        // CPU: un canal en silencio no se procesa, y despierta con la primera nota
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false;
+        const int ch = eng.addInstrument (createNativeSynth ("ws"));
+        eng.selectedChannel = ch;
+        AudioBuffer<float> bb (2, 512);
+        for (int b = 0; b < 200; ++b) eng.renderIdle (bb, 512);
+        const bool idleBefore = eng.getInstrument (ch)->isIdle();
+        eng.keyInput (60, 100);
+        float pk = 0;
+        for (int b = 0; b < 20; ++b) { eng.renderIdle (bb, 512); pk = jmax (pk, bb.getMagnitude (0, 512)); }
+        eng.keyInput (60, 0);
+        for (int b = 0; b < 2000; ++b) eng.renderIdle (bb, 512);
+        check (idleBefore && pk > 0.01f && eng.getInstrument (ch)->isIdle(),
+               "CPU: canal en reposo sin procesar, suena al tocar (" + String (pk, 3) + ") y vuelve al reposo tras la cola de reverb");
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");

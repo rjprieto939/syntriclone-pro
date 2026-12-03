@@ -36,6 +36,7 @@ namespace syntri::seq
         bool applyPreset (const juce::String& name);
         juce::String presetName { "Init" };
         void pitchBend (float semis) override { bendSemis = semis; }
+        bool isIdle() const override { return getActiveVoices() == 0; }
         void controller (int cc, int value) override { if (cc == 1) modWheel = (float) value / 127.0f; }
 
     protected:

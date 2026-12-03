@@ -22,6 +22,7 @@ namespace syntri::seq
         void allNotesOff() override;
         void render (juce::AudioBuffer<float>&, int start, int n) override;
         int getActiveVoices() const override { return active.load(); }
+        bool isIdle() const override { return active.load() == 0 && silentSamples > sr * 0.25; } // colas de chorus/reverb agotadas
         /** Nombres de las formas de onda / generadores de cada capa. */
         static juce::StringArray generatorNames();
 
@@ -61,6 +62,7 @@ namespace syntri::seq
         double chorusPh = 0;
         juce::Reverb reverb;
         std::vector<float> wetL, wetR;
+        double silentSamples = 1.0e9;
         float renderLayer (Voice&, int li, int gen, double f, float timbre, float detune);
     };
 
