@@ -16,6 +16,8 @@ namespace syntri::seq
         /** Suma su salida estereo en out[start, start+n). */
         virtual void render (juce::AudioBuffer<float>& out, int start, int n) = 0;
         virtual void setEngine (const EngineSpec&) {}
+        /** Tempo actual (para arpegiadores y ecos sincronizados). */
+        virtual void setTempo (double /*bpm*/) {}
         virtual int getActiveVoices() const { return 0; }
         /** Sin nada sonando (ni colas de efectos): el secuenciador puede saltarse su render para ahorrar CPU.
             Por defecto no (los VSTi pueden sonar sin notas). */

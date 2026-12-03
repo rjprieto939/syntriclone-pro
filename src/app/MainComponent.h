@@ -95,7 +95,8 @@ namespace syntri
         void exportChannelsToMultitrack (bool splitPads);
         void exportPlaylistTracksToMultitrack();
         // Edicion de la muestra de un pad en la vista de Onda
-        int padInWave = -1;
+        int padInWave = -1, channelInWave = -1;
+        void editChannelInWave (int channel);
         std::array<juce::uint32, 5> ctrlPressSeen {};
         juce::uint32 ctrlProgramSeen = 0;
         juce::TextButton padReturnBtn { "Devolver al pad y volver a Crear" }, padCancelBtn { "Cancelar" };

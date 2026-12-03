@@ -10,6 +10,7 @@
 #include "seq/SongTools.h"
 #include "seq/NativeSynths2.h"
 #include "seq/Groove.h"
+#include "seq/SampleChannel.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -981,6 +982,101 @@ int main()
         check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
         e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- Canal Sampler (muestra propia por canal, como FL)
+    {
+        const double sr = 44100.0;
+        AudioBuffer<float> click (1, 4410); // 100 ms de tono a 441 Hz
+        for (int i = 0; i < click.getNumSamples(); ++i) click.setSample (0, i, 0.5f * std::sin (MathConstants<float>::twoPi * 441.0f * i / 44100.0f));
+        auto renderLen = [&] (SampleChannel& sc, int note, int blocks) {
+            AudioBuffer<float> out (2, 512 * blocks);
+            out.clear();
+            sc.noteOn (note, 127);
+            int last = -1;
+            for (int b = 0; b < blocks; ++b) sc.render (out, b * 512, 512);
+            for (int i = 0; i < out.getNumSamples(); ++i) if (std::abs (out.getSample (0, i)) > 1.0e-3f) last = i;
+            return last;
+        };
+        SampleChannel a;
+        a.prepare (sr, 512);
+        a.setSample (click, sr, "tono");
+        const int l60 = renderLen (a, 60, 30);
+        a.allNotesOff();
+        const int l72 = renderLen (a, 72, 30);
+        check (std::abs (l60 - 4410) < 400 && std::abs (l72 - 2205) < 300, "Sampler: nota raiz C5 suena entera y una octava arriba dura la mitad ("
+               + String (l60) + " / " + String (l72) + ")");
+        SampleChannel p;
+        p.prepare (sr, 512);
+        p.setSample (click, sr, "tono");
+        p.set ("poly", 2.0f);
+        AudioBuffer<float> out (2, 512);
+        for (int n : { 60, 62, 64, 65 }) p.noteOn (n, 100);
+        p.render (out, 0, 512);
+        check (p.getActiveVoices() == 2, "Sampler: limite de polifonia (2)");
+        SampleChannel e;
+        e.prepare (sr, 512);
+        e.setSample (click, sr, "tono");
+        e.setTempo (120.0);
+        e.set ("echomix", 0.5f);
+        e.set ("echotime", 3.0f); // 1/4 = 0,5 s
+        const int le = renderLen (e, 60, 120);
+        check (le > 22050 + 4000, "Sampler: el eco repite despues de la muestra (" + String (le) + ")");
+        check (! e.isIdle(), "Sampler: la cola del eco mantiene el canal despierto");
+        SampleChannel arp;
+        arp.prepare (sr, 512);
+        AudioBuffer<float> shortClick (1, 400);
+        shortClick.clear();
+        for (int i = 0; i < 50; ++i) shortClick.setSample (0, i, 0.8f);
+        arp.setSample (shortClick, sr, "click");
+        arp.setTempo (120.0);
+        arp.set ("arp", 1.0f);
+        arp.set ("arprate", 3.0f); // 1/16 = 5512 muestras
+        arp.noteOn (60, 100);
+        arp.noteOn (64, 100);
+        AudioBuffer<float> ao (2, 512 * 50);
+        ao.clear();
+        for (int b = 0; b < 50; ++b) arp.render (ao, b * 512, 512);
+        int onsets = 0;
+        bool prev = false;
+        for (int i = 0; i < ao.getNumSamples(); ++i) { const bool on = std::abs (ao.getSample (0, i)) > 0.05f; if (on && ! prev) ++onsets; prev = on; }
+        check (onsets >= 4 && onsets <= 6, "Sampler: arpegiador a 1/16 (" + String (onsets) + " golpes en 0,58 s)");
+
+        // Guardar / cargar proyecto con la muestra del canal (se escribe junto al proyecto)
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        auto sc = std::make_unique<SampleChannel>();
+        sc->setSample (click, sr, "tono propio");
+        sc->set ("tune", 3.0f);
+        const int ch = eng.addInstrument (std::move (sc));
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("sampler_" + String (Random::getSystemRandom().nextInt()) + ".scbeat");
+        String err;
+        const bool saved = BeatProject::save (eng, f, err);
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        SequencerEngine eng2;
+        eng2.prepare (sr, 512);
+        const bool loaded = BeatProject::load (eng2, f, fm, nullptr, err);
+        auto* sc2 = dynamic_cast<SampleChannel*> (eng2.getInstrument (ch));
+        check (saved && loaded && sc2 != nullptr && sc2->getSample() != nullptr && sc2->getSample()->getNumSamples() == 4410
+               && std::abs (sc2->get ("tune") - 3.0f) < 0.01f && sc2->sampleName == "tono propio",
+               "Sampler: la muestra y sus parametros se guardan con el proyecto " + err);
+        f.getSiblingFile (f.getFileNameWithoutExtension() + " - muestras").deleteRecursively();
+        f.deleteFile();
+
+        // Pads sin archivo (chop / grabados / editados en Onda) tambien se guardan
+        SequencerEngine e3;
+        e3.prepare (sr, 512);
+        e3.getDrumSampler().setPadSample (5, click, sr, "chop 6");
+        const bool s3 = BeatProject::save (e3, f, err);
+        SequencerEngine e4;
+        e4.prepare (sr, 512);
+        const bool l3 = BeatProject::load (e4, f, fm, nullptr, err);
+        const auto pd = e4.getDrumSampler().getPad (5);
+        check (s3 && l3 && pd.original != nullptr && pd.original->getNumSamples() == 4410 && pd.name == "chop 6",
+               "Pads de chop sin archivo se guardan junto al proyecto");
+        f.getSiblingFile (f.getFileNameWithoutExtension() + " - muestras").deleteRecursively();
+        f.deleteFile();
     }
 
     // ---- Color sonoro de cada motor

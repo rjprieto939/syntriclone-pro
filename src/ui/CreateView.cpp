@@ -1,4 +1,5 @@
 #include "ui/CreateView.h"
+#include "seq/SampleChannel.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
 #include "seq/Synth.h"
@@ -1734,6 +1735,27 @@ void CreateView::showChannelMenu (int channel)
         PluginPresets::addToMenu (pm, pi->getPlugin(), this, [this] { rack.repaint(); });
         m.addSubMenu ("Presets del VSTi (guardar / cargar)", pm);
     }
+    if (auto* sc = dynamic_cast<SampleChannel*> (inst))
+    {
+        m.addItem ("Cargar muestra en el canal...", [this, sc] {
+            if (formats == nullptr) return;
+            auto fc = std::make_shared<FileChooser> ("Muestra para el canal", File(), formats->getWildcardForAllFormats());
+            fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, sc, fc] (const FileChooser& c) {
+                const auto f = c.getResult();
+                std::unique_ptr<AudioFormatReader> r (f.existsAsFile() ? formats->createReaderFor (f) : nullptr);
+                if (r == nullptr) return;
+                const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 600.0));
+                AudioBuffer<float> b ((int) jlimit (1u, 2u, r->numChannels), len);
+                r->read (&b, 0, len, 0, true, true);
+                sc->setSample (std::move (b), r->sampleRate, f.getFileNameWithoutExtension(), f.getFullPathName());
+                rack.repaint();
+                lcd.flash ("MUESTRA: " + f.getFileNameWithoutExtension().toUpperCase());
+            });
+        });
+        m.addItem ("Editar la muestra en la vista de Onda...", sc->getSample() != nullptr, false,
+                   [this, channel] { if (onEditChannelInWave) onEditChannelInWave (channel); });
+        m.addItem ("Escuchar la muestra", sc->getSample() != nullptr, false, [this, sc] { engine.previewAudio (sc->getSample(), sc->getSampleRate()); });
+    }
     if (auto* dm = dynamic_cast<DrumMachine*> (inst))
     {
         PopupMenu banks;
@@ -2422,6 +2444,7 @@ String CreateView::channelName (int channel) const
     if (inst == nullptr) return "Canal " + String (channel);
     String name = inst->getTypeName();
     if (auto* sub = dynamic_cast<SubSynth*> (inst)) name = "Sinte: " + sub->presetName;
+    else if (auto* sc = dynamic_cast<SampleChannel*> (inst)) name = sc->sampleName.isNotEmpty() ? sc->sampleName : String ("Sampler (vacio)");
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();

@@ -166,6 +166,9 @@ namespace syntri::seq
         juce::MidiMessageCollector& getMidiCollector() { return midiIn; }
         /** Pads en pantalla / raton (velocidad 0 = soltar). */
         void padInput (int pad, int velocity);
+        /** Escucha previa de un fragmento (chop, editor de muestras): suena una vez por la salida. */
+        void previewAudio (std::shared_ptr<const juce::AudioBuffer<float>> data, double rate);
+        void stopPreview() { previewAudio (nullptr, 44100.0); }
         /** Teclado en pantalla (velocidad 0 = soltar). */
         void keyInput (int note, int velocity);
         std::array<std::atomic<int>, 8> knobValues;
@@ -272,6 +275,10 @@ namespace syntri::seq
         juce::MidiMessageCollector midiIn;
         juce::MidiBuffer midiBlock;
         juce::AbstractFifo uiFifo { 512 };
+        juce::SpinLock previewLock;
+        std::shared_ptr<const juce::AudioBuffer<float>> previewData, previewPlaying;
+        double previewRate = 44100.0, previewPos = 0.0;
+        bool previewNew = false;
         std::array<std::pair<int, int>, 512> uiEvents {}; // (codigo, velocidad): codigo >= 0 pad, < 0 tecla -(n+1)
 
         juce::AbstractFifo recFifo { 4096 };

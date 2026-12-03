@@ -1,4 +1,5 @@
 #include "seq/NativeSynths2.h"
+#include "seq/SampleChannel.h"
 
 namespace syntri::seq
 {
@@ -885,13 +886,15 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "dm909") return std::make_unique<DrumMachine> (DrumMachine::m909);
     if (id == "dm707") return std::make_unique<DrumMachine> (DrumMachine::m707);
     if (id == "cs01") return std::make_unique<CS01Synth>();
+    if (id == "sampler") return std::make_unique<SampleChannel>();
     return nullptr;
 }
 
-StringArray extraSynthIds() { return { "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
+StringArray extraSynthIds() { return { "sampler", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
 
 String extraSynthName (const String& id)
 {
+    if (id == "sampler") return "Sampler (muestra propia por canal, como FL)";
     if (id == "ws") return "Workstation (pianos, cuerdas, pads, coros...)";
     if (id == "la") return "Sinte LA (estilo D-50)";
     if (id == "dm808") return "Caja de ritmos 808";

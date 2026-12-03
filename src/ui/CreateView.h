@@ -194,6 +194,8 @@ namespace syntri
         std::function<void()> onExportPlaylistTracks;
         /** Abre la muestra de un pad en la vista de Onda (todos los efectos) para devolverla luego al pad. */
         std::function<void (int pad)> onEditPadInWave;
+        /** Abre la muestra de un canal Sampler en la vista de Onda. */
+        std::function<void (int channel)> onEditChannelInWave;
         /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */
         std::function<void (int channel)> onReplaceWithVsti;
         void showInstrumentPicker (int channel);   // channel = -1: canal nuevo

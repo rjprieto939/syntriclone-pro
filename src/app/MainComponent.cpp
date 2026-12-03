@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "seq/SampleChannel.h"
 #include <set>
 #include "ui/ToolWindow.h"
 #include "ui/MidiTools.h"
@@ -143,6 +144,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onExportChannelsToMultitrack = [this] (bool splitPads) { exportChannelsToMultitrack (splitPads); };
     createView->onExportPlaylistTracks = [this] { exportPlaylistTracksToMultitrack(); };
     createView->onEditPadInWave = [this] (int pad) { editPadInWave (pad); };
+    createView->onEditChannelInWave = [this] (int ch) { editChannelInWave (ch); };
     padReturnBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
     padReturnBtn.onClick = [this] { returnPadFromWave (true); };
     padCancelBtn.onClick = [this] { returnPadFromWave (false); };
@@ -478,12 +480,44 @@ void MainComponent::editPadInWave (int pad)
     });
 }
 
+void MainComponent::editChannelInWave (int ch)
+{
+    auto* sc = dynamic_cast<seq::SampleChannel*> (sequencer.getInstrument (ch));
+    if (sc == nullptr || sc->getSample() == nullptr) return;
+    confirmDiscard ([this, ch, sc] {
+        AudioBuffer<float> copy (*sc->getSample());
+        doc.setContent (std::move (copy), sc->getSampleRate(), File());
+        padInWave = -1;
+        channelInWave = ch;
+        setCreateMode (false);
+        setMultitrackMode (false);
+        padReturnBtn.setButtonText ("Devolver al canal " + String (ch) + " (" + sc->sampleName + ") y volver a Crear");
+        for (auto* b : { &padReturnBtn, &padCancelBtn }) { b->setVisible (true); b->toFront (false); }
+        waveView.zoomFull();
+    });
+}
+
 void MainComponent::returnPadFromWave (bool apply)
 {
-    const int pad = padInWave;
+    const int pad = padInWave, ch = channelInWave;
     padInWave = -1;
+    channelInWave = -1;
     padReturnBtn.setVisible (false);
     padCancelBtn.setVisible (false);
+    if (apply && ch > 0 && ! doc.isEmpty())
+        if (auto* sc = dynamic_cast<seq::SampleChannel*> (sequencer.getInstrument (ch)))
+        {
+            AudioBuffer<float> data;
+            {
+                const ScopedLock sl (doc.getLock());
+                data.makeCopyOf (doc.getBuffer());
+            }
+            sc->setSample (std::move (data), doc.getSampleRate(), sc->sampleName, {}); // editada: se guarda con el proyecto
+            doc.setChangedFlag (false);
+            setCreateMode (true);
+            createView->notify ("CANAL " + String (ch) + " ACTUALIZADO");
+            return;
+        }
     if (apply && pad >= 0 && ! doc.isEmpty())
     {
         AudioBuffer<float> data;

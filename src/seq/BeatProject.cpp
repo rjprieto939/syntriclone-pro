@@ -3,6 +3,7 @@
 #include "seq/Synth.h"
 #include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
+#include "seq/SampleChannel.h"
 
 namespace syntri::seq
 {
@@ -25,6 +26,45 @@ namespace
             { "lfoRate", [] (SynthParams& p) -> float& { return p.lfoRate; } }, { "lfoPitch", [] (SynthParams& p) -> float& { return p.lfoPitch; } },
             { "lfoFilter", [] (SynthParams& p) -> float& { return p.lfoFilter; } }, { "glide", [] (SynthParams& p) -> float& { return p.glide; } },
             { "drive", [] (SynthParams& p) -> float& { return p.drive; } }, { "level", [] (SynthParams& p) -> float& { return p.level; } } };
+        return f;
+    }
+}
+
+namespace
+{
+    /** Guarda una muestra sin archivo de origen (chop, grabacion, editada) junto al proyecto. */
+    String writeProjectSample (const AudioBuffer<float>& b, double rate, const File& projectFile, const String& baseName)
+    {
+        const auto dir = projectFile.getSiblingFile (projectFile.getFileNameWithoutExtension() + " - muestras");
+        if (! dir.createDirectory()) return {};
+        const auto f = dir.getChildFile (File::createLegalFileName (baseName) + ".wav");
+        f.deleteFile();
+        std::unique_ptr<OutputStream> os (f.createOutputStream());
+        if (os == nullptr) return {};
+        WavAudioFormat wav;
+        std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (os.get(), rate, (unsigned int) b.getNumChannels(), 32, {}, 0));
+        if (w == nullptr) return {};
+        os.release();
+        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        return f.getFullPathName();
+    }
+
+    bool readSampleFile (const File& f, AudioFormatManager& fm, AudioBuffer<float>& data, double& rate)
+    {
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr) return false;
+        const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 600.0));
+        data.setSize ((int) jlimit (1u, 2u, r->numChannels), len);
+        r->read (&data, 0, len, 0, true, true);
+        rate = r->sampleRate;
+        return true;
+    }
+
+    File resolveSample (const String& path, const String& rel, const File& projectFile)
+    {
+        File f (path);
+        if (path.isNotEmpty() && File::isAbsolutePath (path) && f.existsAsFile()) return f;
+        if (rel.isNotEmpty()) return projectFile.getParentDirectory().getChildFile (rel);
         return f;
     }
 }
@@ -137,6 +177,16 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             x->setAttribute ("preset", ps->presetName);
             for (int i = 0; i < ps->numParams(); ++i)
                 x->setAttribute ("p_" + ps->getParamInfo()[(size_t) i].id, (double) ps->get (i));
+            if (auto* sc = dynamic_cast<SampleChannel*> (ps))
+                if (auto smp = sc->getSample())
+                {
+                    String path = sc->samplePath;
+                    if (path.isEmpty() || ! File (path).existsAsFile())
+                        path = writeProjectSample (*smp, sc->getSampleRate(), f, "canal " + String (i).paddedLeft ('0', 2) + " " + sc->sampleName);
+                    x->setAttribute ("sampleName", sc->sampleName);
+                    x->setAttribute ("sampleFile", path);
+                    x->setAttribute ("sampleRel", File (path).getRelativePathFrom (f.getParentDirectory()));
+                }
         }
         else if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
         {
@@ -156,7 +206,16 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
         auto* x = pads->createNewChildElement ("PAD");
         x->setAttribute ("index", i);
         x->setAttribute ("name", p.name);
-        x->setAttribute ("file", p.sourcePath);
+        String src = p.sourcePath;
+        if (p.original != nullptr && (src.isEmpty() || (! src.startsWith ("synth:") && ! File (src).existsAsFile())))
+        {
+            // muestra sin archivo (chop, grabacion o editada en Onda): se guarda junto al proyecto
+            src = writeProjectSample (*p.original, p.originalRate, f, "pad " + String::charToString ((juce_wchar) ('A' + i / 16)) + String (i % 16 + 1).paddedLeft ('0', 2) + " " + p.name);
+            if (src.isNotEmpty()) { auto q = p; q.sourcePath = src; sampler.setPad (i, q); }
+        }
+        x->setAttribute ("file", src);
+        if (src.isNotEmpty() && ! src.startsWith ("synth:"))
+            x->setAttribute ("rel", File (src).getRelativePathFrom (f.getParentDirectory()));
         x->setAttribute ("tune", (double) p.tune); x->setAttribute ("level", (double) p.level); x->setAttribute ("pan", (double) p.pan);
         x->setAttribute ("attack", (double) p.attackMs); x->setAttribute ("decay", (double) p.decayMs); x->setAttribute ("oneShot", p.oneShot);
         x->setAttribute ("muteGroup", p.muteGroup); x->setAttribute ("poly", p.poly); x->setAttribute ("cutoff", (double) p.cutoff);
@@ -300,6 +359,16 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                     if (x->hasAttribute ("p_" + id))
                         ps->set (i, (float) x->getDoubleAttribute ("p_" + id));
                 }
+                if (auto* sc = dynamic_cast<SampleChannel*> (ps.get()); sc != nullptr && x->hasAttribute ("sampleFile"))
+                {
+                    const auto sf = resolveSample (x->getStringAttribute ("sampleFile"), x->getStringAttribute ("sampleRel"), f);
+                    AudioBuffer<float> data;
+                    double rate = 44100.0;
+                    if (readSampleFile (sf, fm, data, rate))
+                        sc->setSample (std::move (data), rate, x->getStringAttribute ("sampleName", sf.getFileNameWithoutExtension()), sf.getFullPathName());
+                    else
+                        problems.add ("Muestra del canal no encontrada: " + sf.getFullPathName());
+                }
                 eng.addInstrument (std::move (ps));
             }
             else if (x->getStringAttribute ("type") == "vsti" && makePlugin)
@@ -376,7 +445,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
             else if (file.isNotEmpty())
             {
                 String err;
-                if (! loadPadSample (eng, i, File (file), fm, err))
+                if (! loadPadSample (eng, i, resolveSample (file, x->getStringAttribute ("rel"), f), fm, err))
                     problems.add ("Pad " + String (i + 1) + ": " + file);
             }
             auto p = eng.getDrumSampler().getPad (i);

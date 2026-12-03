@@ -679,6 +679,14 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
     }
 }
 
+void SequencerEngine::previewAudio (std::shared_ptr<const AudioBuffer<float>> data, double rate)
+{
+    const SpinLock::ScopedLockType sl (previewLock);
+    previewData = std::move (data);
+    previewRate = rate;
+    previewNew = true;
+}
+
 void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
 {
     // Pads/teclas en pantalla
@@ -1179,6 +1187,10 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     std::stable_sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.offset < b.offset; });
     int pos = 0;
     const bool soloActive = anySolo();
+    {
+        const double bpmNow = getTempo();
+        for (auto& c : channels) c->setTempo (bpmNow);
+    }
     auto renderTo = [&] (int upTo) {
         if (upTo <= pos) return;
         const int len = upTo - pos;
@@ -1248,6 +1260,30 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         }
     }
     renderTo (n);
+    {   // escucha previa
+        {
+            const SpinLock::ScopedTryLockType sl (previewLock);
+            if (sl.isLocked() && previewNew) { previewPlaying = previewData; previewNew = false; previewPos = 0.0; }
+        }
+        if (previewPlaying != nullptr)
+        {
+            const auto& pb = *previewPlaying;
+            const double step = previewRate / deviceRate;
+            const int len = pb.getNumSamples();
+            for (int i = 0; i < n && previewPos < len - 1; ++i)
+            {
+                const int k = (int) previewPos;
+                const float f = (float) (previewPos - k);
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float* d = pb.getReadPointer (jmin (c, pb.getNumChannels() - 1));
+                    mix.addSample (c, i, d[k] + (d[k + 1] - d[k]) * f);
+                }
+                previewPos += step;
+            }
+            if (previewPos >= len - 1) previewPlaying = nullptr;
+        }
+    }
 
     outputStage.setColourAmount (engineColour.load());
     outputStage.process (mix, 0, n);
