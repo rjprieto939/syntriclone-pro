@@ -70,6 +70,9 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
         PopupMenu m;
         m.addItem ("Cada canal a una pista (pads juntos)", [this] { if (owner.onExportChannelsToMultitrack) owner.onExportChannelsToMultitrack (false); });
         m.addItem ("Cada canal y cada pad a su pista", [this] { if (owner.onExportChannelsToMultitrack) owner.onExportChannelsToMultitrack (true); });
+        m.addSeparator();
+        m.addItem ("Cada pista de la Playlist a su pista del multipista (mismo orden y nombres)",
+                   [this] { if (owner.onExportPlaylistTracks) owner.onExportPlaylistTracks(); });
         m.showMenuAsync ({});
     };
     grooveBtn.setTooltip ("Aplica un groove (swing, SP-1200, MPC 3000, analizado de un loop...) al bloque seleccionado o a toda la cancion");

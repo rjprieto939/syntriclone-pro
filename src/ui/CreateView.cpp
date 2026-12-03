@@ -12,6 +12,7 @@
 #include "ui/ChopEditor.h"
 #include "ui/GrooveWindow.h"
 #include "ui/MpcMixer.h"
+#include "ui/TrackCopyDialog.h"
 #include "core/PluginPresets.h"
 #include "ui/ToolWindow.h"
 #include "ui/ParamDialog.h"
@@ -289,7 +290,8 @@ void PatternStrip::mouseDown (const MouseEvent& e)
     {
         PopupMenu m;
         m.addItem ("Patron nuevo (vacio)", [this] { owner.newSequence (false); });
-        m.addItem ("Clonar el patron actual", [this] { owner.newSequence (true); });
+        m.addItem ("Clonar el patron actual (todas las pistas)", [this] { owner.newSequence (true); });
+        m.addItem ("Copiar pistas elegidas a otro patron...", [this] { owner.showTrackCopy(); });
         m.showMenuAsync ({});
         return;
     }
@@ -1529,6 +1531,9 @@ CreateView::CreateView (SequencerEngine& e)
                 putNotes (p.drums ? 0 : ensureMelodicChannel(), p.make (bars), true);
             });
         PopupMenu m;
+        m.addItem ("Copiar pistas elegidas a otro patron...", [this] { showTrackCopy(); });
+        m.addItem ("Clonar el patron actual", [this] { newSequence (true); });
+        m.addSeparator();
         m.addSubMenu ("Bateria (pads)", drums);
         m.addSubMenu ("Acordes / bajos / arpegios", mel);
         m.showMenuAsync ({});
@@ -2561,5 +2566,10 @@ void CreateView::showMpcMixer()
 void CreateView::notify (const String& text)
 {
     lcd.flash (text.toUpperCase());
+}
+
+void CreateView::showTrackCopy()
+{
+    ToolWindow::show ("Copiar pistas", new TrackCopyDialog (engine, *this), this);
 }
 }

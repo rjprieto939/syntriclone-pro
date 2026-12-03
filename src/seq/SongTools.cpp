@@ -99,4 +99,39 @@ void quantizeSong (Song& song, int grid)
         a.points = std::move (out);
     }
 }
+int copyTracks (SequencerEngine& eng, int from, int to, const std::vector<int>& channels, bool replace, bool withAutomation)
+{
+    auto& v = eng.edit();
+    if (! isPositiveAndBelow (from, (int) v.size()) || ! isPositiveAndBelow (to, (int) v.size()) || from == to) return 0;
+    eng.ensureTracks();
+    const auto src = v[(size_t) from]; // copia: el destino puede crecer
+    auto& dst = v[(size_t) to];
+    const int64 dstLen = std::max<int64> (1, dst.lengthTicks());
+    int copied = 0;
+    for (int ch : channels)
+    {
+        if (! isPositiveAndBelow (ch, (int) src.tracks.size()) || ! isPositiveAndBelow (ch, (int) dst.tracks.size())) continue;
+        auto& dt = dst.tracks[(size_t) ch];
+        if (replace) dt.notes.clear();
+        for (auto n : src.tracks[(size_t) ch].notes)
+        {
+            if (n.tick >= dstLen) continue; // el patron destino es mas corto
+            n.id = eng.nextNoteId();
+            dt.notes.push_back (n);
+            ++copied;
+        }
+        dt.sort();
+        if (withAutomation)
+        {
+            if (replace)
+                dst.automation.erase (std::remove_if (dst.automation.begin(), dst.automation.end(), [ch] (const SeqAutomation& a) { return a.channel == ch; }),
+                                      dst.automation.end());
+            for (auto& a : src.automation)
+                if (a.channel == ch) dst.automation.push_back (a);
+        }
+    }
+    eng.commit();
+    return copied;
+}
+
 }

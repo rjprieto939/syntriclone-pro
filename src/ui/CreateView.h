@@ -190,6 +190,8 @@ namespace syntri
         void syncModeToView();
         /** Renderiza cada canal (y cada pad si splitPads) al multipista. */
         std::function<void (bool splitPads)> onExportChannelsToMultitrack;
+        /** Renderiza cada pista de la Playlist (con su nombre) a su propia pista del multipista. */
+        std::function<void()> onExportPlaylistTracks;
         /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */
         std::function<void (int channel)> onReplaceWithVsti;
         void showInstrumentPicker (int channel);   // channel = -1: canal nuevo
@@ -200,6 +202,7 @@ namespace syntri
         /** Mensaje breve en la pantalla LCD (p. ej. "GUARDADO"). */
         void notify (const juce::String& text);
         void showMpcMixer();
+        void showTrackCopy();
         /** Submenu de groove para un canal (rack). */
         juce::PopupMenu grooveMenuForChannel (int channel);
         /** Carga un kit de caja de ritmos nativa (808/909/707) en los 16 pads de un banco. */

@@ -93,6 +93,7 @@ namespace syntri
         juce::AudioBuffer<float> renderSequence (int loops);
         void addVstiChannel (int replaceChannel = -1);
         void exportChannelsToMultitrack (bool splitPads);
+        void exportPlaylistTracksToMultitrack();
         void updateTitle();
         void updateStatus();
         void onTick();

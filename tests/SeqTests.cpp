@@ -857,6 +857,20 @@ int main()
         check (std::abs (eng.noteVar.load() - 0.9f) < 1e-4f && eng.noteVarTune() == 10, "Automatizacion del fader NOTE VARIATION (+10 st)");
     }
 
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        const int a = eng.addInstrument (createNativeSynth ("cs01"));
+        auto& v = eng.edit();
+        v.push_back (Sequence());
+        eng.ensureTracks();
+        for (int k = 0; k < 4; ++k) { Note n; n.tick = k * 96; n.note = 50 + k; n.id = eng.nextNoteId(); v[0].tracks[(size_t) a].notes.push_back (n); }
+        Note p; p.tick = 0; p.note = 36; p.id = eng.nextNoteId(); v[0].tracks[0].notes.push_back (p);
+        const int copied = copyTracks (eng, 0, 1, { a }, false, true);
+        check (copied == 4 && eng.getSequences()[1].tracks[(size_t) a].notes.size() == 4 && eng.getSequences()[1].tracks[0].notes.empty(),
+               "Copiar solo la pista elegida a otro patron (" + String (copied) + " notas)");
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");

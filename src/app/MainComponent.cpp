@@ -141,6 +141,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onAddVsti = [this] { addVstiChannel(); };
     createView->onReplaceWithVsti = [this] (int ch) { addVstiChannel (ch); };
     createView->onExportChannelsToMultitrack = [this] (bool splitPads) { exportChannelsToMultitrack (splitPads); };
+    createView->onExportPlaylistTracks = [this] { exportPlaylistTracksToMultitrack(); };
     createView->onControllerMapChanged = [this] (const String& m) { props->getUserSettings()->setValue ("controllerMap", m); };
     createView->onExportMidi = [this] {
         chooser = std::make_unique<FileChooser> ("Exportar MIDI", File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Secuencia.mid"), "*.mid");
@@ -443,6 +444,55 @@ void MainComponent::exportCreateStems()
         });
     };
     ParamDialog::launch (this, "Exportar canales y pads (stems)", std::make_unique<ParamDialog> (specs, loadParams ("createStems"), cb, nullptr, 0, false));
+}
+
+void MainComponent::exportPlaylistTracksToMultitrack()
+{
+    auto& song = sequencer.editSong();
+    if (song.lengthTicks() <= 0)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Playlist al multipista", "La Playlist esta vacia.", {}, this);
+        return;
+    }
+    std::vector<int> used;
+    for (int t = 0; t < song.numTracks; ++t)
+    {
+        const bool muted = isPositiveAndBelow (t, (int) song.trackMute.size()) && song.trackMute[(size_t) t];
+        bool has = false;
+        for (auto& c : song.clips) has = has || c.track == t;
+        if (has && ! muted) used.push_back (t);
+    }
+    const auto savedMutes = song.trackMute;
+    const bool savedMode = sequencer.songMode.load();
+    sequencer.songMode = true;
+    MouseCursor::showWaitCursor();
+    std::vector<std::pair<std::shared_ptr<ClipAudio>, String>> rendered;
+    for (int t : used)
+    {
+        for (int k = 0; k < (int) song.trackMute.size(); ++k) song.trackMute[(size_t) k] = (k != t) || savedMutes[(size_t) k];
+        sequencer.commit();
+        const String name = isPositiveAndBelow (t, (int) song.trackNames.size()) && song.trackNames[(size_t) t].isNotEmpty()
+                                ? song.trackNames[(size_t) t] : "Pista " + String (t + 1);
+        auto buf = renderSequence (1);
+        rendered.push_back ({ session.makeAudio (std::move (buf), sequencer.getSourceSampleRate(), name), name });
+    }
+    song.trackMute = savedMutes;
+    sequencer.songMode = savedMode;
+    sequencer.commit();
+    setMultitrackMode (true);
+    const double at = 0.0; // la cancion empieza en el inicio de la sesion, como en la Playlist
+    int placed = 0;
+    for (auto& [audio, name] : rendered)
+    {
+        const int tr = session.addTrack();
+        if (tr < 0) break;
+        session.modify ("Nombre de pista", [tr, name] (SessionState& s) { s.tracks[(size_t) tr].name = name; });
+        multiView->insertAudio (audio, tr, at, "Playlist al multipista: " + name);
+        ++placed;
+    }
+    MouseCursor::hideWaitCursor();
+    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Playlist al multipista",
+                                      String (placed) + " pistas de la Playlist colocadas en el multipista (cada una con su nombre, desde el inicio).", {}, this);
 }
 
 void MainComponent::exportChannelsToMultitrack (bool splitPads)
