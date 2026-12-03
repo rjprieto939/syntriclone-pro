@@ -237,8 +237,10 @@ void FMSynth::render (AudioBuffer<float>& out, int start, int n)
     for (int c : alg.carriers) isCarrier[c] = true;
     const float carrierNorm = 0.7f / std::sqrt ((float) alg.carriers.size());
     const float vol = get ("vol");
-    const double vibInc = get ("vibr") / sr;
-    const float vibDepth = get ("vibd");
+    const float mw = modWheel.load();
+    const double vibInc = (mw > 0.01f ? jmax (5.5f, get ("vibr")) : get ("vibr")) / sr;
+    const float vibDepth = get ("vibd") + mw * 60.0f;  // rueda de modulacion = vibrato
+    const double bendMul = bendRatio();
     const float glide = get ("glide");
     const float glideCoef = glide > 0 ? (float) std::exp (-1.0 / (glide * sr)) : 0.0f;
     float* L = out.getWritePointer (0) + start;
@@ -288,7 +290,7 @@ void FMSynth::render (AudioBuffer<float>& out, int start, int n)
                 double mod = 0.0;
                 for (int m : alg.mods[o]) mod += v.out[m] * 4.0 * MathConstants<double>::pi;  // indice maximo ~4*pi
                 if (o == 3 && beta > 0.0f) mod += beta * 0.5f * (v.fb1 + v.fb2);
-                const double f = v.freq * vib * ratio[o] * std::pow (2.0, det[o] / 1200.0);
+                const double f = v.freq * bendMul * vib * ratio[o] * std::pow (2.0, det[o] / 1200.0);
                 v.ph[o] += f / sr;
                 v.ph[o] -= std::floor (v.ph[o]);
                 v.out[o] = (float) std::sin (twoPi * v.ph[o] + mod) * env[o] * gain[o];
@@ -560,6 +562,7 @@ void Bass303::render (AudioBuffer<float>& out, int start, int n)
     const float drive = get ("drive"), sub = get ("sub"), subWave = get ("subwave"), vol = get ("vol");
     const float k = reso * 3.9f;
     const float accBoost = accent ? 1.0f + accAmt * 0.6f : 1.0f;
+    const double bendMul = bendRatio();
     float* L = out.getWritePointer (0) + start;
     float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
     for (int i = 0; i < n; ++i)
@@ -577,7 +580,7 @@ void Bass303::render (AudioBuffer<float>& out, int start, int n)
         else
             amp *= relK;
         // Oscilador con anti-alias polyBLEP
-        const double dt = freq / sr;
+        const double dt = freq * bendMul / sr;
         phase += dt;
         if (phase >= 1.0) phase -= 1.0;
         auto blep = [dt] (double t) {

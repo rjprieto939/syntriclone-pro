@@ -24,6 +24,11 @@ namespace syntri::seq
         void noteOn (int note, int velocity, int) override { pending.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) juce::jlimit (1, 127, velocity)), 0); }
         void noteOff (int note) override { pending.addEvent (juce::MidiMessage::noteOff (1, note), 0); }
         void allNotesOff() override { pending.addEvent (juce::MidiMessage::allNotesOff (1), 0); }
+        void pitchBend (float semis) override
+        {
+            pending.addEvent (juce::MidiMessage::pitchWheel (1, juce::jlimit (0, 16383, 8192 + juce::roundToInt (semis / 2.0f * 8192.0f))), 0);
+        }
+        void controller (int cc, int value) override { pending.addEvent (juce::MidiMessage::controllerEvent (1, cc, value), 0); }
         void render (juce::AudioBuffer<float>& out, int start, int n) override
         {
             const juce::ScopedTryLock sl (lock);

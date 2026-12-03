@@ -35,8 +35,12 @@ namespace syntri::seq
         void resetToDefaults();
         bool applyPreset (const juce::String& name);
         juce::String presetName { "Init" };
+        void pitchBend (float semis) override { bendSemis = semis; }
+        void controller (int cc, int value) override { if (cc == 1) modWheel = (float) value / 127.0f; }
 
     protected:
+        std::atomic<float> bendSemis { 0.0f }, modWheel { 0.0f };
+        double bendRatio() const { return std::pow (2.0, (double) bendSemis.load() / 12.0); }
         void initParams() { resetToDefaults(); }
         std::array<std::atomic<float>, maxParams> values {};
     };

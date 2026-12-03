@@ -17,6 +17,10 @@ namespace syntri::seq
         virtual void render (juce::AudioBuffer<float>& out, int start, int n) = 0;
         virtual void setEngine (const EngineSpec&) {}
         virtual int getActiveVoices() const { return 0; }
+        /** Pitch bend en semitonos (+-rango) desde la rueda/joystick del controlador. */
+        virtual void pitchBend (float /*semis*/) {}
+        /** Control continuo del teclado (CC1 = modulacion, etc.). El sustain (CC64) lo resuelve el secuenciador. */
+        virtual void controller (int /*cc*/, int /*value*/) {}
     };
 
     /** Un pad: muestra (original y convertida al motor) y sus parametros de sonido. */

@@ -603,6 +603,16 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
             handleRealtime (raw, m.getRawDataSize(), jlimit (0, n - 1, meta.samplePosition));
             continue;
         }
+        if (learning.load())
+        {
+            if ((m.isNoteOn() && m.getVelocity() > 0) || m.isController() || m.isPitchWheel())
+            {
+                const auto* r = m.getRawData();
+                learnedMsg = (uint32) r[0] | ((uint32) r[1] << 8) | ((uint32) (m.getRawDataSize() > 2 ? r[2] : 0) << 16);
+                learnCount = learnCount.load() + 1;
+            }
+            continue;
+        }
         const auto e = audioMap.map (m, padBank.load());
         const int off = jlimit (0, n - 1, meta.samplePosition);
         if (e.type == MappedEvent::pad)
@@ -620,13 +630,43 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
                 else shift = keyShiftHeld[(size_t) e.index] * 12;
                 const int nn = e.index + shift;
                 if (isPositiveAndBelow (nn, 128))
-                    handleNote (false, nn, e.value, off, blockStart, songRunning);
+                {
+                    if (e.value == 0 && sustainDown)
+                        sustainedKeys[(size_t) nn] = true;       // el pedal mantiene la nota
+                    else
+                    {
+                        if (e.value > 0) sustainedKeys[(size_t) nn] = false;
+                        handleNote (false, nn, e.value, off, blockStart, songRunning);
+                    }
+                }
             }
         }
         else if (e.type == MappedEvent::knob)
         {
             knobValues[(size_t) e.index] = e.value;
             knobChanges = knobChanges.load() + 1;
+        }
+        else if (e.type == MappedEvent::bend || e.type == MappedEvent::cc)
+        {
+            midiActivity = midiActivity.load() + 1;
+            if (e.type == MappedEvent::cc && e.index == 64)
+            {
+                sustainDown = e.value >= 64;
+                if (! sustainDown)
+                    for (int k = 0; k < 128; ++k)
+                        if (sustainedKeys[(size_t) k])
+                        {
+                            sustainedKeys[(size_t) k] = false;
+                            handleNote (false, k, 0, off, blockStart, songRunning);
+                        }
+                continue;
+            }
+            const int chn = jlimit (0, (int) channels.size() - 1, selectedChannel.load());
+            if (auto* inst = channels.empty() ? nullptr : channels[(size_t) chn].get())
+            {
+                if (e.type == MappedEvent::bend) inst->pitchBend ((float) (e.value - 8192) / 8192.0f * (float) bendRange.load());
+                else inst->controller (e.index, e.value);
+            }
         }
     }
     extSamplePos += n;

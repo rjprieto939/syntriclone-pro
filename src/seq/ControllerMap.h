@@ -6,9 +6,9 @@ namespace syntri::seq
     /** Que hace un mensaje MIDI de un controlador USB. */
     struct MappedEvent
     {
-        enum Type { none, pad, key, knob } type = none;
+        enum Type { none, pad, key, knob, bend, cc } type = none;
         int index = 0;     // pad 0..63, nota 0..127 o mando 0..7
-        int value = 0;     // velocidad (pads/teclas, 0 = soltar) o valor del CC
+        int value = 0;     // velocidad (pads/teclas, 0 = soltar), valor del CC o del pitch bend (0..16383)
     };
 
     /** Mapa de un controlador MIDI USB (pads, teclado y mandos). */
@@ -32,8 +32,12 @@ namespace syntri::seq
                     for (int k = 0; k < 8; ++k)
                         if (m.getControllerNumber() == knobCC[(size_t) k])
                             return { MappedEvent::knob, k, m.getControllerValue() };
+                if (isKeyChannel (ch)) // joystick Y (CC1), pedal de sustain (CC64), etc.
+                    return { MappedEvent::cc, m.getControllerNumber(), m.getControllerValue() };
                 return e;
             }
+            if (m.isPitchWheel())
+                return isKeyChannel (ch) ? MappedEvent { MappedEvent::bend, 0, m.getPitchWheelValue() } : e;
             if (! m.isNoteOnOrOff())
                 return e;
             const int vel = m.isNoteOn() ? m.getVelocity() : 0;
@@ -45,10 +49,12 @@ namespace syntri::seq
                     pad += currentBank * 16; // el controlador toca el banco activo (A-D)
                 return { MappedEvent::pad, juce::jlimit (0, 63, pad), vel };
             }
-            if (keyChannel == 0 ? ch != padChannel : ch == keyChannel)
+            if (isKeyChannel (ch))
                 return { MappedEvent::key, n, vel };
             return e;
         }
+
+        bool isKeyChannel (int ch) const { return keyChannel == 0 ? ch != padChannel : ch == keyChannel; }
 
         juce::String toString() const
         {

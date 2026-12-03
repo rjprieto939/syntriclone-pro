@@ -1,4 +1,6 @@
 #include "ui/CreateView.h"
+#include "ui/ControllerLearn.h"
+#include "ui/ToolWindow.h"
 #include "seq/Synth.h"
 #include "seq/PluginInstrument.h"
 #include "seq/MusicTools.h"
@@ -1466,18 +1468,29 @@ CreateView::CreateView (SequencerEngine& e)
     engineBox.setTooltip ("Motor de sonido: frecuencia, resolucion, polifonia y filtros del modelo");
     for (auto& m : ControllerMap::presets())
         mapBox.addItem (m.name, mapBox.getNumItems() + 1);
+    mapBox.addItem ("Personalizado (aprendido)", 100);
+    mapBox.addSeparator();
+    mapBox.addItem ("MIDI Learn: aprender mi controlador...", 200);
+    customMap = engine.getControllerMap();
     mapBox.onChange = [this] {
-        auto m = ControllerMap::presets()[(size_t) jmax (0, mapBox.getSelectedItemIndex())];
+        const int id = mapBox.getSelectedId();
+        if (id == 200)
+        {
+            selectCurrentMap();
+            ToolWindow::show ("MIDI Learn del controlador", new ControllerLearn (engine, [this] (const ControllerMap& m) {
+                customMap = m;
+                engine.setControllerMap (m);
+                if (onControllerMapChanged) onControllerMapChanged (m.toString());
+                selectCurrentMap();
+            }), this);
+            return;
+        }
+        auto m = id == 100 ? customMap : ControllerMap::presets()[(size_t) jlimit (0, (int) ControllerMap::presets().size() - 1, id - 1)];
         engine.setControllerMap (m);
         if (onControllerMapChanged) onControllerMapChanged (m.toString());
     };
-    {
-        const auto cur = engine.getControllerMap().name;
-        auto ps = ControllerMap::presets();
-        for (size_t i = 0; i < ps.size(); ++i)
-            if (ps[i].name == cur) mapBox.setSelectedItemIndex ((int) i, dontSendNotification);
-    }
-    mapBox.setTooltip ("Controlador MIDI USB (Akai MPK mini: pads canal 10 desde la nota 36, mandos CC 70-77)");
+    selectCurrentMap();
+    mapBox.setTooltip ("Controlador MIDI USB (Akai MPK mini: pads canal 10 desde la nota 36, mandos CC 70-77). Usa MIDI Learn si tu controlador tiene otro programa");
     levelsBox.addItemList ({ "16 LEVELS: OFF", "16 LEVELS: velocidad", "16 LEVELS: afinacion (-8..+7)",
                             "16 LEVELS: cromatica (0..+15)", "16 LEVELS: cromatica (-12..+3)" }, 1);
     levelsBox.setSelectedItemIndex (0, dontSendNotification);
@@ -2401,5 +2414,15 @@ void CreateView::resized()
     rack.setBounds (r);
     rackScroll.setRangeLimits (0, jmax (rack.getIdealHeight(), r.getHeight()));
     rackScroll.setCurrentRange (rack.scroll, r.getHeight());
+}
+
+void CreateView::selectCurrentMap()
+{
+    const auto cur = engine.getControllerMap().name;
+    auto ps = ControllerMap::presets();
+    for (size_t i = 0; i < ps.size(); ++i)
+        if (ps[i].name == cur) { mapBox.setSelectedId ((int) i + 1, dontSendNotification); return; }
+    customMap = engine.getControllerMap();
+    mapBox.setSelectedId (100, dontSendNotification);
 }
 }

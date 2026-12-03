@@ -381,6 +381,69 @@ int main()
         e = m.map (MidiMessage::controllerEvent (1, 74, 33), 0);
         check (e.type == MappedEvent::knob && e.index == 4 && e.value == 33, "MPK mini: K5 = CC 74");
         check (ControllerMap::fromString (m.toString()).toString() == m.toString(), "Mapa de controlador: guardar y cargar");
+        e = m.map (MidiMessage::pitchWheel (1, 12000), 0);
+        check (e.type == MappedEvent::bend && e.value == 12000, "MPK mini: joystick X = pitch bend");
+        e = m.map (MidiMessage::controllerEvent (1, 64, 127), 0);
+        check (e.type == MappedEvent::cc && e.index == 64, "MPK mini: pedal de sustain (CC64) en el canal del teclado");
+        e = m.map (MidiMessage::controllerEvent (10, 1, 50), 0);
+        check (e.type == MappedEvent::none, "MPK mini: CC fuera del canal del teclado se ignora");
+    }
+
+    // ---- Pitch bend, sustain y MIDI Learn en el secuenciador (Hito 19)
+    {
+        auto bestLag = [] (const AudioBuffer<float>& b, int start, int len, int minLag, int maxLag) {
+            const float* x = b.getReadPointer (0);
+            double best = -1e30; int lag = minLag;
+            for (int l = minLag; l <= maxLag; ++l)
+            {
+                double c = 0;
+                for (int i = start; i < start + len; ++i) c += (double) x[i] * x[i + l];
+                if (c > best) { best = c; lag = l; }
+            }
+            return lag;
+        };
+        auto renderFm = [&] (int note, float bend) {
+            auto fm = createNativeSynth ("fm4");
+            fm->prepare (sr, 4096);
+            fm->pitchBend (bend);
+            fm->noteOn (note, 100);
+            AudioBuffer<float> o (2, 12000);
+            o.clear();
+            fm->render (o, 0, 12000);
+            return o;
+        };
+        const auto a = renderFm (57, 2.0f), b = renderFm (59, 0.0f), c = renderFm (57, 0.0f);
+        const int la = bestLag (a, 4000, 2000, 40, 400), lb = bestLag (b, 4000, 2000, 40, 400), lc = bestLag (c, 4000, 2000, 40, 400);
+        check (std::abs (la - lb) <= 1 && std::abs (lc - lb) >= 3, "Pitch bend +2 st en el FM = nota dos semitonos arriba (" + String (la) + " / " + String (lb) + " / " + String (lc) + ")");
+
+        SequencerEngine e;
+        e.prepare (sr, 512);
+        e.ensureTracks();
+        e.metronome = false;
+        const int ch = e.addInstrument (createNativeSynth ("fm4"));
+        e.selectedChannel = ch;
+        AudioBuffer<float> out (2, 512);
+        auto send = [&] (MidiMessage m) {
+            m.setTimeStamp (Time::getMillisecondCounterHiRes() * 0.001);
+            e.getMidiCollector().addMessageToQueue (m);
+            e.renderIdle (out, 512);
+        };
+        auto idle = [&] (int blocks) { for (int i = 0; i < blocks; ++i) e.renderIdle (out, 512); };
+        send (MidiMessage::controllerEvent (1, 64, 127));
+        send (MidiMessage::noteOn (1, 60, (uint8) 100));
+        send (MidiMessage::noteOff (1, 60));
+        idle (40);
+        const int heldVoices = e.getInstrument (ch)->getActiveVoices();
+        send (MidiMessage::controllerEvent (1, 64, 0));
+        idle (400);
+        check (heldVoices > 0 && e.getInstrument (ch)->getActiveVoices() == 0, "Pedal de sustain mantiene la nota y la suelta al levantar el pedal");
+
+        e.learning = true;
+        const int before = e.learnCount.load();
+        send (MidiMessage::controllerEvent (2, 21, 90));
+        const auto raw = e.learnedMsg.load();
+        e.learning = false;
+        check (e.learnCount.load() == before + 1 && (raw & 0xFF) == 0xB1 && ((raw >> 8) & 0x7F) == 21, "MIDI Learn captura el CC 21 del canal 2");
     }
 
     // ---- Acordes (Hito 12)

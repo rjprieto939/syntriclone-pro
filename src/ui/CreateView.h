@@ -251,6 +251,8 @@ namespace syntri
     private:
         void importMidi();
         std::unique_ptr<juce::FileChooser> chooser;
+        seq::ControllerMap customMap;
+        void selectCurrentMap();
         juce::ComboBox tcBox, repeatBox, engineBox, mapBox, levelsBox, seqBox, barsBox, countInBox;
         juce::Slider swing { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight },
                      tempo { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft },

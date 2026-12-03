@@ -90,6 +90,13 @@ namespace syntri::seq
         /** Salida de MIDI Clock (24 PPQN) + Start/Stop/SPP mientras suena el secuenciador. La crea y destruye la ventana principal. */
         std::atomic<juce::MidiOutput*> clockOutput { nullptr };
         std::atomic<double> clockLatencyMs { 0.0 };
+        /** MIDI Learn del controlador: mientras learning = true, las notas/CC/pitch bend no suenan y
+            el ultimo mensaje queda en learnedMsg (estado | dato1 << 8 | dato2 << 16) y learnCount aumenta. */
+        std::atomic<bool> learning { false };
+        std::atomic<juce::uint32> learnedMsg { 0 };
+        std::atomic<int> learnCount { 0 };
+        /** Rango del pitch bend del teclado/joystick en semitonos. */
+        std::atomic<int> bendRange { 2 };
         /** Render por separado (stems): solo suenan las notas de este canal / esta nota (-1 = todas). */
         std::atomic<int> renderOnlyChannel { -1 }, renderOnlyNote { -1 };
         /** Sincronia esclava: sigue el MIDI Clock de entrada (tempo, Start/Continue/Stop y SPP). */
@@ -187,6 +194,8 @@ namespace syntri::seq
         std::shared_ptr<const PlayIndex> published, audioIndex;
         juce::SpinLock publishLock;
         std::array<juce::int8, 128> keyShiftHeld {};
+        bool sustainDown = false;
+        std::array<bool, 128> sustainedKeys {};
         std::array<std::atomic<float>, maxChannels> liveVol, livePan;
         std::array<float, maxChannels> lastChanGain {};
         juce::AudioBuffer<float> chanBuf;
