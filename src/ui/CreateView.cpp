@@ -1243,8 +1243,12 @@ CreateView::CreateView (SequencerEngine& e)
     playBtn.setColour (TextButton::textColourOffId, theme::wave);
     playStartBtn.setColour (TextButton::textColourOffId, theme::wave);
 
-    playStartBtn.onClick = [this] { if (onPlayStart) onPlayStart(); };
-    playBtn.onClick = [this] { if (onPlay) onPlay(); };
+    // transporte de patrones: siempre toca el patron (la Playlist tiene su propio transporte)
+    playStartBtn.onClick = [this] { if (engine.songMode.load()) setSongMode (false); if (onPlayStart) onPlayStart(); };
+    playBtn.onClick = [this] {
+        if (engine.songMode.load()) { setSongMode (false); if (onStop) onStop(); }
+        if (onPlay) onPlay();
+    };
     stopBtn.onClick = [this] { if (onStop) onStop(); };
     recBtn.onClick = [this] { if (onRecord) onRecord(); };
     overdubBtn.setToggleState (engine.overdub.load(), dontSendNotification);
@@ -2375,6 +2379,13 @@ void CreateView::selectCurrentMap()
 // ============================================================================
 // Modo cancion y canales del rack
 // ============================================================================
+void CreateView::syncModeToView()
+{
+    // espacio / transporte principal: toca lo que se ve (Playlist = cancion, si no = patron)
+    const bool song = playlist.isVisible() && engine.getSong().lengthTicks() > 0;
+    if (song != engine.songMode.load()) setSongMode (song);
+}
+
 void CreateView::setSongMode (bool song)
 {
     engine.songMode = song;

@@ -33,8 +33,9 @@ namespace syntri
         seq::SequencerEngine& engine;
         CreateView& owner;
         juce::ComboBox snapBox;
-        juce::TextButton songBtn { "MODO CANCION" }, quantBtn { "Cuantizar" }, autoBtn { "+ Automatizacion" },
-                         splitBtn { "Dividir por canales" }, exportBtn { "Canales -> Multipista" };
+        juce::TextButton songBtn { "MODO CANCION" }, playSongBtn { "PLAY CANCION" }, stopSongBtn { "STOP" }, recSongBtn { "REC" }, quantBtn { "Cuantizar" }, autoBtn { "+ Automatizacion" },
+                         splitBtn { "Dividir por canales" }, exportBtn { "Canales -> Multipista" },
+                         grooveBtn { "Groove" };
 
         double barW = 48.0;              // pixeles por compas
         int trackH = 26, scrollTick = 0, scrollTrack = 0, selectedId = -1;

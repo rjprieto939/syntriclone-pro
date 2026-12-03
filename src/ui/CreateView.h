@@ -187,6 +187,7 @@ namespace syntri
         juce::String channelName (int channel) const;
         /** PAT / SONG: el PLAY reproduce el patron o la cancion (Playlist). */
         void setSongMode (bool song);
+        void syncModeToView();
         /** Renderiza cada canal (y cada pad si splitPads) al multipista. */
         std::function<void (bool splitPads)> onExportChannelsToMultitrack;
         /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */

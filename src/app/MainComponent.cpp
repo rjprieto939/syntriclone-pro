@@ -961,6 +961,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::fileExit:   JUCEApplication::getInstance()->systemRequestedQuit(); return true;
 
         case cmd::transportPlay:
+            if (createMode && ! (engine.isPlaying() || sequencer.isPlaying())) createView->syncModeToView();
             if (engine.isPlaying() || engine.isRecording() || (createMode && sequencer.isPlaying())) doStop(); else doPlay (false);
             return true;
         case cmd::transportPlayToEnd: doPlay (true); return true;

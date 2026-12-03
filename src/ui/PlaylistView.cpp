@@ -20,6 +20,25 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
     snapBox.setSelectedItemIndex (0, dontSendNotification);
     snapBox.onChange = [this] { repaint(); };
     snapBox.setTooltip ("Rejilla para mover, alargar y cuantizar bloques y puntos de automatizacion");
+    // transporte propio de la Playlist (independiente del de patrones)
+    playSongBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
+    recSongBtn.setColour (TextButton::buttonColourId, Colour (0xff6a1e1e));
+    playSongBtn.setTooltip ("Reproduce la cancion desde el principio (la Playlist), sin depender del patron");
+    recSongBtn.setTooltip ("Reproduce la cancion grabando la automatizacion (volumen, paneo, parametros)");
+    playSongBtn.onClick = [this] {
+        if (engine.getSong().lengthTicks() <= 0) return;
+        owner.setSongMode (true);
+        if (owner.onStop) owner.onStop();
+        if (owner.onPlayStart) owner.onPlayStart();
+    };
+    stopSongBtn.onClick = [this] { if (owner.onStop) owner.onStop(); };
+    recSongBtn.onClick = [this] {
+        if (engine.getSong().lengthTicks() <= 0) return;
+        owner.setSongMode (true);
+        if (owner.onStop) owner.onStop();
+        if (owner.onRecord) owner.onRecord();
+    };
+    songBtn.setVisible (false);
     songBtn.setClickingTogglesState (true);
     songBtn.setTooltip ("Encendido: PLAY reproduce la cancion (Playlist). Apagado: repite el patron actual. Con REC se graba la automatizacion de la cancion");
     songBtn.onClick = [this] { owner.setSongMode (songBtn.getToggleState()); };
@@ -53,7 +72,40 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
         m.addItem ("Cada canal y cada pad a su pista", [this] { if (owner.onExportChannelsToMultitrack) owner.onExportChannelsToMultitrack (true); });
         m.showMenuAsync ({});
     };
-    for (Component* c : { (Component*) &snapBox, (Component*) &songBtn, (Component*) &quantBtn, (Component*) &autoBtn, (Component*) &splitBtn, (Component*) &exportBtn })
+    grooveBtn.setTooltip ("Aplica un groove (swing, SP-1200, MPC 3000, analizado de un loop...) al bloque seleccionado o a toda la cancion");
+    grooveBtn.setColour (TextButton::buttonColourId, Colour (0xff3a2c5a));
+    grooveBtn.onClick = [this] {
+        auto apply = [this] (bool all, int g, float amount) {
+            for (auto& c : engine.editSong().clips)
+                if (all || c.id == selectedId) { c.groove = g; if (amount >= 0) c.grooveAmount = amount; }
+            engine.commit();
+            owner.edited();
+            repaint();
+        };
+        auto build = [this, apply] (bool all) {
+            PopupMenu m;
+            m.addItem ("El del canal (rack)", [apply, all] { apply (all, -2, -1.0f); });
+            m.addItem ("Sin groove", [apply, all] { apply (all, -1, -1.0f); });
+            m.addSeparator();
+            for (int i = 0; i < (int) engine.grooves.size(); ++i)
+            {
+                PopupMenu amt;
+                for (int a : { 25, 50, 75, 100 })
+                    amt.addItem (String (a) + " %", [apply, all, i, a] { apply (all, i, a / 100.0f); });
+                m.addSubMenu (engine.grooves[(size_t) i].name, amt);
+            }
+            m.addSeparator();
+            m.addItem ("Analizar un loop / mas grooves...", [this] { owner.showGrooveWindow(); });
+            return m;
+        };
+        PopupMenu m;
+        m.addSubMenu ("Toda la cancion (todos los bloques)", build (true));
+        m.addSubMenu ("Bloque seleccionado", build (false), findClip (selectedId) != nullptr);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&grooveBtn));
+    };
+    for (Component* c : { (Component*) &playSongBtn, (Component*) &stopSongBtn, (Component*) &recSongBtn })
+        addAndMakeVisible (c);
+    for (Component* c : { (Component*) &grooveBtn, (Component*) &snapBox, (Component*) &songBtn, (Component*) &quantBtn, (Component*) &autoBtn, (Component*) &splitBtn, (Component*) &exportBtn })
         addAndMakeVisible (c);
     syncSongButton();
     startTimerHz (25);
@@ -146,9 +198,13 @@ String PlaylistView::laneTitle (const SeqAutomation& a) const
 void PlaylistView::resized()
 {
     auto r = getLocalBounds().removeFromTop (toolH).reduced (2, 2);
-    songBtn.setBounds (r.removeFromLeft (120));
-    r.removeFromLeft (6);
-    snapBox.setBounds (r.removeFromLeft (200));
+    playSongBtn.setBounds (r.removeFromLeft (110));
+    r.removeFromLeft (2);
+    stopSongBtn.setBounds (r.removeFromLeft (50));
+    r.removeFromLeft (2);
+    recSongBtn.setBounds (r.removeFromLeft (44));
+    r.removeFromLeft (8);
+    snapBox.setBounds (r.removeFromLeft (190));
     r.removeFromLeft (4);
     quantBtn.setBounds (r.removeFromLeft (90));
     r.removeFromLeft (10);
@@ -157,6 +213,8 @@ void PlaylistView::resized()
     splitBtn.setBounds (r.removeFromLeft (150));
     r.removeFromLeft (4);
     exportBtn.setBounds (r.removeFromLeft (170));
+    r.removeFromLeft (4);
+    grooveBtn.setBounds (r.removeFromLeft (80));
 }
 
 void PlaylistView::paint (Graphics& g)
