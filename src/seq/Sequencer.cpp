@@ -751,6 +751,18 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
                 }
             }
         }
+        else if (e.type == MappedEvent::transport)
+        {
+            auto& c = transportPresses[(size_t) jlimit (0, 4, e.index)];
+            c = c.load() + 1;
+            midiActivity = midiActivity.load() + 1;
+        }
+        else if (e.type == MappedEvent::program)
+        {
+            lastProgram = e.index;
+            programChanges = programChanges.load() + 1;
+            midiActivity = midiActivity.load() + 1;
+        }
         else if (e.type == MappedEvent::knob)
         {
             knobValues[(size_t) e.index] = e.value;
@@ -824,12 +836,16 @@ void SequencerEngine::handleRealtime (const uint8* raw, int size, int offset)
         extRunning = true;
         if (extSync.load())
             extStartReq = true;
+        else // sin seguir el reloj: el Start del controlador funciona como su boton PLAY
+            transportPresses[tPlay] = transportPresses[tPlay].load() + 1;
     }
     else if (st == 0xFC) // Stop
     {
         extRunning = false;
         if (extSync.load())
             extStopReq = true;
+        else
+            transportPresses[tStop] = transportPresses[tStop].load() + 1;
     }
     else if (st == 0xF2 && size >= 3) // Song Position Pointer (semicorcheas)
     {

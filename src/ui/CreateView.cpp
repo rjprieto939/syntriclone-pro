@@ -2431,7 +2431,7 @@ void CreateView::openChannelEditor (int channel)
     else showChannelMenu (channel);
 }
 
-void CreateView::stepPreset (int channel, int delta)
+void CreateView::stepPreset (int channel, int delta, int absoluteIndex)
 {
     auto* inst = engine.getInstrument (channel);
     if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
@@ -2441,7 +2441,7 @@ void CreateView::stepPreset (int channel, int delta)
         int cur = 0;
         for (int i = 0; i < (int) pr.size(); ++i)
             if (pr[(size_t) i].name == ps->presetName) cur = i;
-        const int n = (cur + delta + (int) pr.size()) % (int) pr.size();
+        const int n = absoluteIndex >= 0 ? absoluteIndex % (int) pr.size() : (cur + delta + (int) pr.size()) % (int) pr.size();
         ps->applyPreset (pr[(size_t) n].name);
         lcd.flash ("CANAL " + String (channel) + ": " + pr[(size_t) n].name.toUpperCase());
     }
@@ -2452,13 +2452,60 @@ void CreateView::stepPreset (int channel, int delta)
         int cur = 0;
         for (int i = 0; i < (int) pr.size(); ++i)
             if (pr[(size_t) i].name == sub->presetName) cur = i;
-        const int n = (cur + delta + (int) pr.size()) % (int) pr.size();
+        const int n = absoluteIndex >= 0 ? absoluteIndex % (int) pr.size() : (cur + delta + (int) pr.size()) % (int) pr.size();
         sub->setParams (pr[(size_t) n].p);
         sub->presetName = pr[(size_t) n].name;
         lcd.flash ("CANAL " + String (channel) + ": " + pr[(size_t) n].name.toUpperCase());
     }
     rack.repaint();
     playlist.repaint();
+}
+
+void CreateView::controllerTransport (int button)
+{
+    const bool song = playlist.isShowing();
+    auto click = [] (Button& b) { b.triggerClick(); };
+    switch (button)
+    {
+        case 3: // PLAY: alterna reproducir / parar
+            if (engine.isPlaying()) { if (onStop) onStop(); }
+            else if (song) click (playlist.playSongButton());
+            else click (playBtn);
+            lcd.flash (engine.isPlaying() ? "MPK: STOP" : "MPK: PLAY");
+            break;
+        case 2:
+            if (onStop) onStop();
+            lcd.flash ("MPK: STOP");
+            break;
+        case 4:
+            click (song ? playlist.recSongButton() : recBtn);
+            lcd.flash ("MPK: REC");
+            break;
+        case 0: // << : desde el principio (o patron anterior si esta parado)
+        case 1: // >> : patron siguiente
+            if (button == 0 && engine.isPlaying()) { if (onPlayStart) onPlayStart(); lcd.flash ("MPK: DESDE EL PRINCIPIO"); }
+            else if (seqBox.getNumItems() > 0)
+            {
+                const int idx = jlimit (0, seqBox.getNumItems() - 1, seqBox.getSelectedItemIndex() + (button == 0 ? -1 : 1));
+                seqBox.setSelectedItemIndex (idx, sendNotification);
+                lcd.flash ("MPK: " + seqBox.getText().toUpperCase());
+            }
+            break;
+        default: break;
+    }
+}
+
+void CreateView::controllerProgram (int program)
+{
+    const int ch = engine.selectedChannel.load();
+    if (ch > 0) stepPreset (ch, 0, program);
+    else
+    {
+        // canal de pads: PROG CH 1-4 elige el banco A-D
+        engine.padBank = jlimit (0, 3, program % 4);
+        lcd.flash ("BANCO " + String::charToString ((juce_wchar) ('A' + engine.padBank.load())));
+        pads.repaint();
+    }
 }
 
 void CreateView::showInstrumentPicker (int channel)

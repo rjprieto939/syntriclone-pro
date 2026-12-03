@@ -29,6 +29,8 @@ namespace syntri
         /** Cuantiza inicio y duracion de todos los bloques (y puntos de automatizacion) a la rejilla. */
         static void quantizeSong (seq::Song&, int grid);
 
+        juce::Button& playSongButton() { return playSongBtn; }
+        juce::Button& recSongButton() { return recSongBtn; }
     private:
         seq::SequencerEngine& engine;
         CreateView& owner;

@@ -970,6 +970,33 @@ int main()
         check (e.type == MappedEvent::cc && e.index == 64, "MPK mini: pedal de sustain (CC64) en el canal del teclado");
         e = m.map (MidiMessage::controllerEvent (10, 1, 50), 0);
         check (e.type == MappedEvent::none, "MPK mini: CC fuera del canal del teclado se ignora");
+        e = m.map (MidiMessage::controllerEvent (1, 118, 127), 0);
+        check (e.type == MappedEvent::transport && e.index == tPlay, "MPK mini Plus: PLAY (CC118)");
+        e = m.map (MidiMessage::controllerEvent (1, 119, 0), 0);
+        check (e.type == MappedEvent::none, "MPK mini Plus: soltar REC no repite la accion");
+        const uint8 mmcStop[] = { 0xF0, 0x7F, 0x7F, 0x06, 0x01, 0xF7 };
+        e = m.map (MidiMessage (mmcStop, 6), 0);
+        check (e.type == MappedEvent::transport && e.index == tStop, "MMC STOP");
+        e = m.map (MidiMessage::programChange (10, 5), 0);
+        check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
+        e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
+        check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- Botones del controlador llegan como contadores para la interfaz
+    {
+        SequencerEngine se;
+        se.prepare (44100.0, 256);
+        se.setControllerMap (ControllerMap::mpkMini());
+        AudioBuffer<float> out (2, 256);
+        for (auto m : { MidiMessage::controllerEvent (1, 118, 127), MidiMessage::programChange (10, 3) })
+        {
+            m.setTimeStamp (Time::getMillisecondCounterHiRes() * 0.001);
+            se.getMidiCollector().addMessageToQueue (m);
+        }
+        for (int i = 0; i < 4; ++i) se.renderBlock (out, 256, 0);
+        check (se.transportPresses[tPlay].load() == 1 && se.programChanges.load() == 1 && se.lastProgram.load() == 3,
+               "Secuenciador: PLAY y PROG CH del controlador registrados");
     }
 
     // ---- Pitch bend, sustain y MIDI Learn en el secuenciador (Hito 19)

@@ -170,6 +170,11 @@ namespace syntri::seq
         void keyInput (int note, int velocity);
         std::array<std::atomic<int>, 8> knobValues;
         std::atomic<juce::uint32> knobChanges { 0 };
+        /** Botones del controlador (transporte y cambio de programa): contadores que la interfaz lee
+            en su temporizador y ejecuta en el hilo de mensajes. */
+        std::array<std::atomic<juce::uint32>, 5> transportPresses {};
+        std::atomic<juce::uint32> programChanges { 0 };
+        std::atomic<int> lastProgram { 0 };
         std::array<std::atomic<int>, 64> padActivity; // para iluminar pads (velocidad del ultimo golpe)
         std::array<std::atomic<int>, 64> padHits {};  // golpes por pad (medidores del mixer)
         std::atomic<juce::uint32> midiActivity { 0 };

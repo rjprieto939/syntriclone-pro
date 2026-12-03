@@ -821,9 +821,34 @@ void MainComponent::onTick()
                                                       : samplesToTime (pausedAt >= 0 ? pausedAt : doc.getCursor(), sr));
         transport.timeDisplay.setState (pausedAt >= 0 ? "PAUSA" : "");
     }
+    pollControllerButtons();
     static int n = 0;
     if (++n % 10 == 0)
         updateStatus();
+}
+
+void MainComponent::pollControllerButtons()
+{
+    // Botones del controlador (transporte del MPK mini Plus / MMC / PROG CH)
+    for (int b = 0; b < 5; ++b)
+    {
+        const auto c = sequencer.transportPresses[(size_t) b].load();
+        if (c == ctrlPressSeen[(size_t) b]) continue;
+        ctrlPressSeen[(size_t) b] = c;
+        if (createMode) createView->controllerTransport (b);
+        else
+        {
+            static const int cmds[] = { cmd::transportRewind, cmd::transportForward, cmd::transportStop, cmd::transportPlay, cmd::transportRecord };
+            int id = cmds[b];
+            if (b == 3 && engine.isPlaying()) id = cmd::transportStop;
+            commands.invokeDirectly (id, true);
+        }
+    }
+    if (const auto pc = sequencer.programChanges.load(); pc != ctrlProgramSeen)
+    {
+        ctrlProgramSeen = pc;
+        if (createMode) createView->controllerProgram (sequencer.lastProgram.load());
+    }
 }
 
 void MainComponent::changeListenerCallback (ChangeBroadcaster* src)

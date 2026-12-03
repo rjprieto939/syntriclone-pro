@@ -209,7 +209,12 @@ namespace syntri
         juce::PopupMenu grooveMenuForChannel (int channel);
         /** Carga un kit de caja de ritmos nativa (808/909/707) en los 16 pads de un banco. */
         void loadKitToPads (const juce::String& typeId, const juce::String& preset, int bank);
-        void stepPreset (int channel, int delta);
+        void stepPreset (int channel, int delta, int absoluteIndex = -1);
+    public:
+        /** Botones del controlador (MPK): 0 << 1 >> 2 STOP 3 PLAY 4 REC; PROG CH elige el preset del canal. */
+        void controllerTransport (int button);
+        void controllerProgram (int program);
+    private:
 
     private:
         seq::SequencerEngine& engine;
