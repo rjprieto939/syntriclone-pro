@@ -460,7 +460,7 @@ bool MainComponent::writeAudioFile (const File& f, const AudioBuffer<float>& dat
             const auto lame = findLame();
             if (! lame.existsAsFile())
             {
-                error = "Para exportar MP3 se necesita el codificador LAME (lame.exe). Copialo junto a SyntriClone Pro.exe "
+                error = "Para exportar MP3 se necesita el codificador LAME (lame.exe). Copialo junto a XStudio Suite.exe "
                         "o indica su ubicacion la proxima vez que exportes.";
                 return false;
             }

@@ -116,7 +116,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     };
     multiView->getInputNames = [this] { return engine.getActiveInputNames(); };
     multiView->onOpenRack = [this] (int t) { openTrackRack (t); };
-    multiView->onError = [this] (const String& e) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "SyntriClone Pro", e, {}, this); };
+    multiView->onError = [this] (const String& e) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "XStudio Suite", e, {}, this); };
     multiView->onEditClipInWave = [this] (const Clip& c) {
         if (c.audio == nullptr) return;
         confirmDiscard ([this, c] {
@@ -382,7 +382,7 @@ void MainComponent::setCreateMode (bool on)
     createView->grabKeyboardFocus();
     commands.commandStatusChanged();
     updateStatus();
-    if (onTitleChanged) onTitleChanged ("SyntriClone Pro - [Crear] " + sequencer.currentSequence().name);
+    if (onTitleChanged) onTitleChanged ("XStudio Suite - [Crear] " + sequencer.currentSequence().name);
 }
 
 void MainComponent::exportCreateStems()
@@ -763,11 +763,11 @@ void MainComponent::updateTitle()
     if (onTitleChanged && createMode)
     {
         const File bf (props->getUserSettings()->getValue ("beatFile"));
-        onTitleChanged ("SyntriClone Pro - [Crear] " + (bf.existsAsFile() ? bf.getFileName() : String ("(proyecto sin titulo)")));
+        onTitleChanged ("XStudio Suite - [Crear] " + (bf.existsAsFile() ? bf.getFileName() : String ("(proyecto sin titulo)")));
         return;
     }
     if (onTitleChanged)
-        onTitleChanged ("SyntriClone Pro - " + (multitrackMode ? "[Multipista] " + (session.getProjectFile() == File() ? String ("(sesion sin titulo)") : session.getProjectFile().getFileName())
+        onTitleChanged ("XStudio Suite - " + (multitrackMode ? "[Multipista] " + (session.getProjectFile() == File() ? String ("(sesion sin titulo)") : session.getProjectFile().getFileName())
                                                                      + (session.hasChanged() ? " *" : "")
                                                                : doc.getTitle() + (doc.hasChanged() ? " *" : "")));
 }
@@ -1048,7 +1048,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::fileSaveAs:   info.setInfo (createMode ? "Guardar proyecto como..." : ! wave ? "Guardar sesion como..." : "Guardar como...", "Guardar como", "Archivo", 0);
                                 info.addDefaultKeypress ('s', ctrl | shift); info.setActive (createMode || ! wave || hasData); break;
         case cmd::fileRevert:   info.setInfo ("Revertir a guardado", "Recargar desde disco", "Archivo", 0); info.setActive (wave && doc.getFile().existsAsFile()); break;
-        case cmd::fileExit:     info.setInfo ("Salir", "Salir de SyntriClone Pro", "Archivo", 0); info.addDefaultKeypress (KeyPress::F4Key, ModifierKeys::altModifier); break;
+        case cmd::fileExit:     info.setInfo ("Salir", "Salir de XStudio Suite", "Archivo", 0); info.addDefaultKeypress (KeyPress::F4Key, ModifierKeys::altModifier); break;
 
         case cmd::transportPlay:      info.setInfo ("Reproducir / Detener", "Reproducir", "Transporte", 0); info.addDefaultKeypress (KeyPress::spaceKey, 0); break;
         case cmd::transportStop:      info.setInfo ("Detener", "Detener", "Transporte", 0); break;
@@ -1114,7 +1114,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::optProcMonitor:   info.setInfo ("Monitor de procesamiento (CPU / memoria)...", "Carga del audio, cortes, latencia, memoria y CPU por canal", "Opciones", 0);
                                     info.addDefaultKeypress ('p', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); break;
         case cmd::optSurfaceSim:    info.setInfo ("Simulador de superficie y MIDI Clock...", "Prueba MCU/HUI y el reloj externo sin el aparato", "Opciones", 0); break;
-        case cmd::optAbout:         info.setInfo ("Acerca de SyntriClone Pro...", "Acerca de", "Ayuda", 0); break;
+        case cmd::optAbout:         info.setInfo ("Acerca de XStudio Suite...", "Acerca de", "Ayuda", 0); break;
         default: if (! getMultiCommandInfo (id, info)) getEditCommandInfo (id, info); break;
     }
 }
@@ -1386,7 +1386,7 @@ void MainComponent::confirmDiscard (std::function<void()> then)
     }
     auto opts = MessageBoxOptions()
                     .withIconType (MessageBoxIconType::QuestionIcon)
-                    .withTitle ("SyntriClone Pro")
+                    .withTitle ("XStudio Suite")
                     .withMessage ("El archivo \"" + doc.getTitle() + "\" tiene cambios sin guardar.\nDescartar los cambios?")
                     .withButton ("Descartar")
                     .withButton ("Cancelar")
@@ -1636,8 +1636,8 @@ void MainComponent::showAudioSettings()
 void MainComponent::showAbout()
 {
     AlertWindow::showMessageBoxAsync (
-        MessageBoxIconType::InfoIcon, "Acerca de SyntriClone Pro",
-        "SyntriClone Pro " + JUCEApplication::getInstance()->getApplicationVersion()
+        MessageBoxIconType::InfoIcon, "Acerca de XStudio Suite",
+        "XStudio Suite " + JUCEApplication::getInstance()->getApplicationVersion()
             + "\n\nEditor de audio y DAW multipista gratuito, offline y ligero para Windows,"
               "\ninspirado en el flujo de trabajo clasico de Cool Edit Pro 2.1."
               "\n\nMotor de 32 bits en coma flotante - WASAPI / DirectSound / ASIO - VST3"

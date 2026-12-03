@@ -807,7 +807,7 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
     auto root = XmlDocument::parse (f);
     if (root == nullptr || ! root->hasTagName ("SYNTRICLONE_SESSION"))
     {
-        error = "No es un proyecto de SyntriClone Pro: " + f.getFileName();
+        error = "No es un proyecto de XStudio Suite: " + f.getFileName();
         return false;
     }
     SessionState s;

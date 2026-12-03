@@ -29,8 +29,8 @@ FetchContent_MakeAvailable(JUCE)
 set(SYNTRI_ASIO_SDK_DIR "" CACHE PATH "Ruta al ASIO SDK de Steinberg (carpeta que contiene common/iasiodrv.h)")
 
 juce_add_gui_app(SyntriClonePro
-    PRODUCT_NAME      "SyntriClone Pro"
-    COMPANY_NAME      "SyntriClone Project"
+    PRODUCT_NAME      "XStudio Suite"
+    COMPANY_NAME      "XStudio Suite Project"
     BUNDLE_ID         "org.syntriclone.pro"
     VERSION           ${PROJECT_VERSION}
     ICON_BIG          "${CMAKE_CURRENT_SOURCE_DIR}/resources/icon.png"

@@ -72,7 +72,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "build/SyntriClonePro_artefacts/Release/SyntriClone Pro.exe" dist/
+          Copy-Item "build/SyntriClonePro_artefacts/Release/XStudio Suite.exe" dist/
           Get-ChildItem dist
 
       - name: Version
@@ -98,30 +98,30 @@ jobs:
       - name: Subir artefacto (exe portable)
         uses: actions/upload-artifact@v4
         with:
-          name: SyntriClonePro-portable-x64
+          name: XStudioSuite-portable-x64
           path: dist/
           if-no-files-found: error
 
       - name: Subir artefacto (instalador)
         uses: actions/upload-artifact@v4
         with:
-          name: SyntriClonePro-Setup-x64
+          name: XStudioSuite-Setup-x64
           path: installer/Output/*.exe
           if-no-files-found: error
 
       - name: Empaquetar portable (zip)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
-        run: Compress-Archive -Path "dist/*" -DestinationPath "installer/Output/SyntriClonePro-${{ steps.ver.outputs.version }}-portable-x64.zip" -Force
+        run: Compress-Archive -Path "dist/*" -DestinationPath "installer/Output/XStudioSuite-${{ steps.ver.outputs.version }}-portable-x64.zip" -Force
 
       - name: Publicar release (solo con etiqueta v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: SyntriClone Pro ${{ steps.ver.outputs.version }}
+          name: XStudio Suite ${{ steps.ver.outputs.version }}
           body: |
             Instalador para Windows 10/11 (64 bits). Descarga el archivo Setup .exe y ejecutalo.
-            Version portable: descomprime el .zip y abre "SyntriClone Pro.exe".
+            Version portable: descomprime el .zip y abre "XStudio Suite.exe".
             Si Windows SmartScreen avisa ("Windows protegio su PC"), pulsa "Mas informacion" y luego "Ejecutar de todas formas" (el programa no esta firmado digitalmente).
           files: |
             installer/Output/*.exe

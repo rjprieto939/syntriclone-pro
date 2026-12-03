@@ -1,8 +1,8 @@
-# SyntriClone Pro
+# XStudio Suite
 
 Editor de audio y DAW multipista **gratuito, 100 % offline y ligero para Windows 10/11 (x64)**, inspirado en el flujo de trabajo y la estética del clásico Cool Edit Pro 2.1.
 
-> Descarga: pestaña **Actions** → última ejecución de *Build Windows* → artefacto `SyntriClonePro-Setup-x64` (instalador) o `SyntriClonePro-portable-x64` (exe suelto). Al publicar una etiqueta `v*` el instalador se adjunta automáticamente a una *Release*.
+> Descarga: pestaña **Actions** → última ejecución de *Build Windows* → artefacto `XStudioSuite-Setup-x64` (instalador) o `XStudioSuite-portable-x64` (exe suelto). Al publicar una etiqueta `v*` el instalador se adjunta automáticamente a una *Release*.
 
 ## Funciones
 
@@ -33,7 +33,7 @@ Editor de audio y DAW multipista **gratuito, 100 % offline y ligero para Windows
 **Plugins**
 - Host **VST3** (efectos e instrumentos): escáner, racks de inserción por pista y en la vista de onda, editores, MIDI en vivo hacia el rack seleccionado, «Aplicar rack a la selección»
 
-(*) El MP3 usa el codificador LAME: copia `lame.exe` junto a `SyntriClone Pro.exe` (o indícalo al exportar).
+(*) El MP3 usa el codificador LAME: copia `lame.exe` junto a `XStudio Suite.exe` (o indícalo al exportar).
 
 ## Atajos principales
 
@@ -68,7 +68,7 @@ Las pruebas se compilan por defecto (`SYNTRI_BUILD_TESTS=ON`):
 - **VST2**: Steinberg ya no distribuye el SDK de VST2. Si tienes una copia con licencia: `-DSYNTRI_VST2_SDK_DIR=C:/sdk/vst2`.
 
 ## Licencias de terceros
-SyntriClone Pro usa [JUCE](https://juce.com) (AGPLv3 o licencia comercial) y el SDK de VST3 incluido en JUCE (MIT). Elige una licencia para este repositorio que sea compatible con la de JUCE que vayas a usar.
+XStudio Suite usa [JUCE](https://juce.com) (AGPLv3 o licencia comercial) y el SDK de VST3 incluido en JUCE (MIT). Elige una licencia para este repositorio que sea compatible con la de JUCE que vayas a usar.
 
 ---
-SyntriClone Pro es un proyecto independiente y no está afiliado a Syntrillium ni a Adobe. «Cool Edit Pro» es una marca de sus respectivos propietarios.
+XStudio Suite es un proyecto independiente y no está afiliado a Syntrillium ni a Adobe. «Cool Edit Pro» es una marca de sus respectivos propietarios.

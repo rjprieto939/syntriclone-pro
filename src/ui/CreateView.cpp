@@ -2558,7 +2558,7 @@ void CreateView::showInstrumentPicker (int channel)
     };
     PopupMenu m;
     m.addSectionHeader (channel >= 1 ? "Cambiar el instrumento del canal " + String (channel) : "Nuevo canal");
-    m.addSectionHeader ("Instrumentos nativos de SyntriClone");
+    m.addSectionHeader ("Instrumentos nativos de XStudio Suite");
     for (auto& id : nativeSynthIds())
     {
         PopupMenu sub;

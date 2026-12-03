@@ -58,7 +58,7 @@ public:
         installSpanishTranslations();
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
         commandManager = std::make_unique<juce::ApplicationCommandManager>();
-        mainWindow = std::make_unique<MainWindow> ("SyntriClone Pro", *commandManager);
+        mainWindow = std::make_unique<MainWindow> ("XStudio Suite", *commandManager);
 
         auto arg = commandLine.unquoted().trim();
         if (arg.isNotEmpty() && juce::File::isAbsolutePath (arg) && juce::File (arg).existsAsFile())

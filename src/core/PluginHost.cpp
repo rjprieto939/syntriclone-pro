@@ -191,7 +191,7 @@ void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> 
     PopupMenu root, native;
     for (auto& d : fx::nativeInsertDescriptions())
         native.addItem (d.name + "  [" + d.category + "]", [onChosen, d] { onChosen (d); });
-    root.addSubMenu ("Nativos de SyntriClone (tiempo real)", native);
+    root.addSubMenu ("Nativos de XStudio Suite (tiempo real)", native);
     root.addSeparator();
     root.addSubMenu ("Efectos VST", fx, ! fxBy.empty());
     root.addSubMenu ("Instrumentos VST", inst, ! instBy.empty());

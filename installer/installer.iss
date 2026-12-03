@@ -1,15 +1,15 @@
 ; ---------------------------------------------------------------------------
-; Instalador offline de SyntriClone Pro para Windows 10/11 (x64) - Inno Setup 6
+; Instalador offline de XStudio Suite para Windows 10/11 (x64) - Inno Setup 6
 ; Compilar:  ISCC.exe /DAppVersion=1.0.0 installer\installer.iss
-; Espera el ejecutable en  dist\SyntriClone Pro.exe  (lo genera el workflow de CI)
+; Espera el ejecutable en  dist\XStudio Suite.exe  (lo genera el workflow de CI)
 ; ---------------------------------------------------------------------------
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
-#define AppName "SyntriClone Pro"
-#define AppExe "SyntriClone Pro.exe"
-#define AppPublisher "SyntriClone Project"
+#define AppName "XStudio Suite"
+#define AppExe "XStudio Suite.exe"
+#define AppPublisher "XStudio Suite Project"
 #define AppURL "https://github.com/rjprieto939/syntriclone-pro"
 
 [Setup]
@@ -27,7 +27,7 @@ DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\resources\icon.ico
 OutputDir=Output
-OutputBaseFilename=SyntriClonePro-Setup-{#AppVersion}-x64
+OutputBaseFilename=XStudioSuite-Setup-{#AppVersion}-x64
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
