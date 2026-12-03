@@ -583,6 +583,8 @@ const std::vector<SynthParamInfo>& DrumMachine::getParamInfo() const
         P ("tTune", "Afinacion toms", -12, 12, 0, "st", 0, 1, "Toms y percusion"),
         P ("tDec", "Decaimiento toms", 0.05f, 2, 0.4f, "s", 0, 2, "Toms y percusion"),
         P ("pLvl", "Nivel percusion", 0, 1, 0.6f, "", 0, 2, "Toms y percusion"),
+        // (al final: los indices de los parametros anteriores se usan directamente en el render)
+        C ("keymap", "Teclado", { "Por octava (Do = bombo en todas)", "General MIDI (bombo en nota 36)" }, 0, "General"),
     };
     return info;
 }
@@ -658,9 +660,18 @@ std::array<int, 16> DrumMachine::padLayout()
     return { kick, snare, closedHat, openHat, clap, rim, lowTom, midTom, hiTom, crash, ride, cowbell, claves, maracas, tamb, congaHi };
 }
 
+int DrumMachine::drumForKey (int note, int keymap)
+{
+    if (keymap == 1) return drumForNote (note);
+    // Por octava: los 12 sonidos principales en cada octava (sirve con cualquier octava del teclado)
+    static const int octave[12] = { kick, rim, snare, clap, closedHat, lowTom, openHat, midTom, cowbell, hiTom, crash, ride };
+    return octave[((note % 12) + 12) % 12];
+}
+
 void DrumMachine::noteOn (int note, int velocity, int)
 {
-    const int d = drumForNote (note);
+    // notas 0-15 = los 16 pads de la MPC dirigidos a esta caja de ritmos (orden de padLayout)
+    const int d = note < 16 ? padLayout()[(size_t) note] : drumForKey (note, (int) get ("keymap"));
     auto& h = hits[(size_t) d];
     h = Hit();
     h.on = true;
@@ -847,7 +858,14 @@ AudioBuffer<float> DrumMachine::renderHit (int drum, double rate, int velocity)
     const int len = (int) (rate * (drum == crash || drum == ride ? 4.0 : drum == kick ? 3.2 : 1.5));
     AudioBuffer<float> b (2, len);
     b.clear();
-    noteOn (noteForDrum (drum), velocity);
+    {
+        // dispara el sonido pedido directamente (sin depender del mapa del teclado)
+        auto& h = hits[(size_t) jlimit (0, (int) numDrums - 1, drum)];
+        h = Hit();
+        h.on = true;
+        const float acc = get ("accent");
+        h.vel = (1.0f - acc) + acc * jlimit (0.0f, 1.0f, velocity / 127.0f);
+    }
     for (int p = 0; p < len; p += 512)
         render (b, p, jmin (512, len - p));
     // recorta el silencio final

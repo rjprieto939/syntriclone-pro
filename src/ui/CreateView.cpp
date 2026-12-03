@@ -1693,6 +1693,13 @@ void CreateView::showChannelMenu (int channel)
             banks.addItem ("Banco " + String::charToString ((juce_wchar) ('A' + b)) + " (pads " + String::charToString ((juce_wchar) ('A' + b)) + "01-16)",
                            [this, id = dm->getTypeId(), preset = dm->presetName, b] { loadKitToPads (id, preset, b); });
         m.addSubMenu ("Cargar este kit en los pads de la MPC", banks);
+        const bool routed = engine.padChannel.load() == channel;
+        m.addItem ("Tocar esta caja de ritmos con los pads (MPC / MPK)", true, routed, [this, channel, routed] {
+            engine.padChannel = routed ? 0 : channel;
+            lcd.flash (routed ? String ("PADS: SAMPLER") : "PADS: CANAL " + String (channel));
+            rack.repaint();
+            pads.repaint();
+        });
     }
     m.addItem ("Borrar todas las notas de la pista", [this, channel] {
         engine.ensureTracks();

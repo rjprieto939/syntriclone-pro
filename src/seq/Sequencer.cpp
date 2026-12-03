@@ -1,6 +1,7 @@
 #include "seq/Sequencer.h"
 #include "seq/MusicTools.h"
 #include "seq/NativeSynths.h"
+#include "seq/NativeSynths2.h"
 #include "seq/PluginInstrument.h"
 
 namespace syntri::seq
@@ -573,6 +574,9 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
     midiActivity = midiActivity.load() + 1;
     int channel = isPad ? programForPads() : jlimit (0, (int) channels.size() - 1, selectedChannel.load());
     int note = isPad ? PadSampler::baseNote + code : code;
+    // pads dirigidos a una caja de ritmos del rack: cada pad toca su sonido (bombo, caja, charles...)
+    if (isPad && channel > 0 && dynamic_cast<DrumMachine*> (channels[(size_t) channel].get()) != nullptr)
+        note = code % 16;
     int tune = 0;
     const int slot = isPad ? code : 64 + code;
 

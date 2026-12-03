@@ -232,6 +232,11 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         sequencer.channelGroove.fill (seq::GrooveSetting());
         sequencer.songMode = false;
         sequencer.setCurrentSequence (0);
+        sequencer.padChannel = 0;
+        sequencer.selectedChannel = 0;
+        for (auto& v2 : sequencer.channelVolume) v2 = 1.0f;
+        for (auto& p2 : sequencer.channelPan) p2 = 0.0f;
+        sequencer.setTempo (90.0);
         sequencer.addDefaultInstruments();
         props->getUserSettings()->setValue ("beatFile", String());
         createView->refreshAll();
@@ -824,7 +829,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
 
     switch (id)
     {
-        case cmd::fileNew:      info.setInfo ("Nuevo", "Nuevo archivo de audio", "Archivo", 0); info.addDefaultKeypress ('n', ctrl); break;
+        case cmd::fileNew:      info.setInfo (createMode ? "Nuevo proyecto (Crear)" : multitrackMode ? "Nueva sesion multipista" : "Nuevo",
+                                              "Nuevo archivo, sesion o proyecto segun la vista", "Archivo", 0); info.addDefaultKeypress ('n', ctrl); break;
         case cmd::fileOpen:     info.setInfo ("Abrir...", "Abrir archivo de audio", "Archivo", 0); info.addDefaultKeypress ('o', ctrl); break;
         case cmd::fileSave:     info.setInfo ("Guardar", "Guardar", "Archivo", 0); info.addDefaultKeypress ('s', ctrl); info.setActive (wave && hasData); break;
         case cmd::fileSaveAs:   info.setInfo ("Guardar como...", "Guardar como", "Archivo", 0); info.addDefaultKeypress ('s', ctrl | shift); info.setActive (wave && hasData); break;
@@ -906,7 +912,18 @@ bool MainComponent::perform (const InvocationInfo& info)
     switch (info.commandID)
     {
         case cmd::fileNew:
-            confirmDiscard ([this] { showNewDialog(); });
+            if (createMode)
+            {
+                // Crear: proyecto nuevo desde cero (patrones, cancion, canales, pads y grooves)
+                AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::QuestionIcon).withTitle ("Nuevo proyecto")
+                                            .withMessage ("Borrar el proyecto actual de la seccion Crear y empezar uno nuevo desde cero?")
+                                            .withButton ("Nuevo").withButton ("Cancelar").withAssociatedComponent (this),
+                                        [this] (int r) { if (r == 1 && createView->onNewProject) createView->onNewProject(); });
+            }
+            else if (multitrackMode)
+                newSession();
+            else
+                confirmDiscard ([this] { showNewDialog(); });
             return true;
         case cmd::fileOpen:   confirmDiscard ([this] { doOpen(); }); return true;
         case cmd::fileSave:
@@ -1325,13 +1342,39 @@ void MainComponent::doRecord()
     pausedAt = -1;
     auto* dev = engine.getDeviceManager().getCurrentAudioDevice();
     const int numIns = dev != nullptr ? dev->getActiveInputChannels().countNumberOfSetBits() : 0;
-    std::vector<int> chans;
-    const int wanted = doc.isEmpty() ? jmin (2, numIns) : doc.getNumChannels();
-    for (int i = 0; i < jmax (1, wanted); ++i)
-        chans.push_back (jmin (i, jmax (0, numIns - 1)));
-    String err;
-    if (! engine.startRecording ({ chans }, err))
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion", err, {}, this);
+    if (numIns == 0)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion",
+                                          "La tarjeta no tiene entradas activas. Elige la entrada (p. ej. TASCAM Model 12) en Opciones > Configuracion de audio y MIDI.", {}, this);
+        return;
+    }
+    auto startWith = [this, numIns] (int first, bool stereo) {
+        props->getUserSettings()->setValue ("waveRecInput", first);
+        props->getUserSettings()->setValue ("waveRecStereo", stereo);
+        std::vector<int> chans { jlimit (0, numIns - 1, first) };
+        if (stereo) chans.push_back (jlimit (0, numIns - 1, first + 1));
+        String err;
+        if (! engine.startRecording ({ chans }, err))
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion", err, {}, this);
+    };
+    if (numIns <= 2)
+    {
+        startWith (0, numIns == 2 && (doc.isEmpty() || doc.getNumChannels() > 1));
+        return;
+    }
+    // Tarjetas multicanal (Model 12...): se elige la entrada; la ultima queda marcada
+    const auto names = engine.getActiveInputNames();
+    const int lastIn = props->getUserSettings()->getIntValue ("waveRecInput", 0);
+    const bool lastSt = props->getUserSettings()->getBoolValue ("waveRecStereo", true);
+    PopupMenu m;
+    m.addSectionHeader ("Grabar desde...");
+    for (int i = 0; i + 1 < numIns; i += 2)
+        m.addItem ("Estereo " + String (i + 1) + "-" + String (i + 2) + "  (" + names[i] + " / " + names[i + 1] + ")", true, lastSt && lastIn == i,
+                   [startWith, i] { startWith (i, true); });
+    m.addSeparator();
+    for (int i = 0; i < numIns; ++i)
+        m.addItem ("Mono " + String (i + 1) + "  (" + names[i] + ")", true, ! lastSt && lastIn == i, [startWith, i] { startWith (i, false); });
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&transport));
 }
 
 void MainComponent::finishRecording (const Array<File>& files)

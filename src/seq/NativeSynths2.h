@@ -86,6 +86,8 @@ namespace syntri::seq
         int getActiveVoices() const override { return active.load(); }
 
         static int drumForNote (int note);
+        /** Sonido de una tecla segun el mapa elegido (0 = por octava, 1 = General MIDI). Las notas 0-15 son los 16 pads. */
+        static int drumForKey (int note, int keymap);
         static int noteForDrum (int drum);
         static juce::String drumName (int drum);
         /** Orden de los sonidos al cargar el kit en 16 pads (A01 = bombo, A02 = caja...). */

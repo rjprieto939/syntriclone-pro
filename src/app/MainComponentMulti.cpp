@@ -396,14 +396,8 @@ void MainComponent::doRecordMulti()
                                           "Arma al menos una pista con el boton R y elige su entrada.", {}, this);
         return;
     }
-    if (std::abs (engine.getDeviceSampleRate() - session.getSampleRate()) > 0.5)
-    {
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion multipista",
-                                          "La frecuencia del dispositivo (" + String ((int) engine.getDeviceSampleRate())
-                                              + " Hz) no coincide con la de la sesion (" + String ((int) session.getSampleRate())
-                                              + " Hz). Cambiala en Opciones > Dispositivos de audio.", {}, this);
-        return;
-    }
+    // Si la tarjeta (p. ej. Model 12 a 48 kHz) no esta a la frecuencia de la sesion, se graba igual a la de la
+    // tarjeta y la toma se convierte al terminar; la reproduccion de las demas pistas se convierte en tiempo real.
     String err;
     if (! engine.startRecording (map, err))
     {

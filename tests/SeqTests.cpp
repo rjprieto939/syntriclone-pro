@@ -470,6 +470,7 @@ int main()
             for (int d = 0; d < DrumMachine::numDrums; ++d)
             {
                 dm->allNotesOff();
+                dm->set ("keymap", 1.0f); // General MIDI
                 dm->noteOn (DrumMachine::noteForDrum (d), 110);
                 AudioBuffer<float> o (2, 8820);
                 o.clear();
@@ -482,6 +483,7 @@ int main()
         {
             DrumMachine dm (DrumMachine::m808);
             dm.applyPreset ("808 trap (bombo largo)");
+            dm.set ("keymap", 1.0f); // General MIDI: 42 = charles cerrado, 46 = abierto
             const auto kickBuf = dm.renderHit (DrumMachine::kick, sr);
             check (kickBuf.getNumSamples() > (int) (sr * 0.8) && DrumMachine::drumForNote (36) == DrumMachine::kick && DrumMachine::drumForNote (42) == DrumMachine::closedHat
                        && DrumMachine::drumForNote (60) == DrumMachine::kick,
@@ -747,6 +749,24 @@ int main()
         for (int b = 0; b < 2000; ++b) eng.renderIdle (bb, 512);
         check (idleBefore && pk > 0.01f && eng.getInstrument (ch)->isIdle(),
                "CPU: canal en reposo sin procesar, suena al tocar (" + String (pk, 3) + ") y vuelve al reposo tras la cola de reverb");
+    }
+
+    {
+        // teclado por octava y pads dirigidos a una caja de ritmos del rack
+        check (DrumMachine::drumForKey (48, 0) == DrumMachine::kick && DrumMachine::drumForKey (62, 0) == DrumMachine::snare
+                   && DrumMachine::drumForKey (54, 0) == DrumMachine::openHat && DrumMachine::drumForKey (42, 1) == DrumMachine::closedHat,
+               "Caja de ritmos: teclado por octava (Do = bombo en cualquier octava) y modo General MIDI");
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false;
+        const int ch = eng.addInstrument (createNativeSynth ("dm909"));
+        eng.padChannel = ch;
+        AudioBuffer<float> bb (2, 512);
+        eng.padInput (1, 110); // pad A02 = caja
+        float pk = 0;
+        for (int b = 0; b < 10; ++b) { eng.renderIdle (bb, 512); pk = jmax (pk, bb.getMagnitude (0, 512)); }
+        eng.padInput (1, 0);
+        check (pk > 0.05f && eng.getInstrument (ch)->getActiveVoices() > 0, "Pads de la MPC tocando la caja de ritmos 909 del rack");
     }
 
     // ---- Escalas, generador y biblioteca
