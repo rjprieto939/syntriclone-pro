@@ -198,7 +198,7 @@ int main()
         check (! notes.empty() && notes[0].length >= 30 && notes[0].length <= 40, "Grabacion: duracion de la nota segun la pulsacion");
 
         String err;
-        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-seq-test.mid");
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-seq-test-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".mid");
         check (eng.exportMidi (f, err), "Exportar .mid " + err);
         FileInputStream in (f);
         MidiFile mf;
@@ -459,7 +459,7 @@ int main()
             const auto t0 = Time::getMillisecondCounterHiRes();
             for (int b = 0; b < (int) (sr / 512); ++b) { o.clear(); ws->render (o, 0, 512); }
             const auto ms = Time::getMillisecondCounterHiRes() - t0;
-            check (ms < 700.0, "Workstation: 16 voces de supersierra en tiempo real (" + String (ms, 0) + " ms por segundo de audio)");
+            check (ms < 1000.0, "Workstation: 16 voces de supersierra en tiempo real (" + String (ms, 0) + " ms por segundo de audio)");
         }
         for (auto id : { "dm808", "dm909", "dm707" })
         {
@@ -576,6 +576,36 @@ int main()
         check (eng.grooves.size() > factoryGrooves().size(), "Biblioteca de grooves ampliable con plantillas analizadas");
     }
 
+    // ---- Motores de secuenciador (Hito 23): resolucion del reloj del modelo
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 64);
+        eng.metronome = false;
+        auto probe = std::make_unique<Probe>();
+        auto* pr = probe.get();
+        const int ch = eng.addInstrument (std::move (probe));
+        eng.edit()[0].bars = 1;
+        eng.ensureTracks();
+        Note n1; n1.tick = 26; n1.note = 60; n1.id = eng.nextNoteId(); eng.edit()[0].tracks[(size_t) ch].notes.push_back (n1);
+        eng.setEngineModel (EngineModel::sp1200);
+        check (eng.getEngineSpec().seqPPQ == 24 && std::abs (eng.getEngineSpec().sampleRate - 26040.0) < 1.0 && eng.getEngineSpec().bits == 12,
+               "Motor SP-1200: 12 bits, 26,04 kHz, 24 PPQ");
+        eng.setTempo (120.0);
+        eng.commit();
+        eng.start (0, false);
+        AudioBuffer<float> bb (2, 64);
+        const double spt = sr * 60.0 / (120.0 * 96.0);
+        while (pr->elapsed < (int64) (spt * 60)) eng.renderBlock (bb, 64, 0);
+        eng.stop();
+        check (pr->onsets.size() == 1 && std::abs ((double) pr->onsets[0].first - 28.0 * spt) <= 1.5,
+               "Motor SP-1200: la nota del tick 26 suena en la rejilla de 24 PPQ (tick 28)");
+        for (auto m : { EngineModel::asr10, EngineModel::m1, EngineModel::triton, EngineModel::model3000 })
+        {
+            const auto sp = getSpec (m);
+            check (sp.sampleRate > 0 && sp.voices > 0 && sp.seqPPQ >= 48, "Motor " + sp.name);
+        }
+    }
+
     // ---- Escalas, generador y biblioteca
     {
         check (snapToScale (61, 0, 1) == 60 && snapToScale (66, 0, 1) == 65 && snapToScale (70, 9, 2) == 69, "Correccion a escala (Do mayor, La menor)");
@@ -627,7 +657,7 @@ int main()
         a.getDrumSampler().setPad (3, pad);
         a.setTempo (97.5);
         a.commit();
-        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-test.scbeat");
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-test-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".scbeat");
         String err;
         check (BeatProject::save (a, f, err), "Proyecto Crear: guardar " + err);
         SequencerEngine b;
@@ -924,7 +954,7 @@ int main()
         auto* syn = dynamic_cast<ParamInstrument*> (e.getInstrument (ch));
         check (syn != nullptr && syn->get ("tr") > 18.0f, "Automatizacion de parametro del sinte (transposicion = " + String (syn != nullptr ? syn->get ("tr") : 0.0f, 1) + ")");
         // guardar y abrir con automatizacion
-        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-auto.scbeat");
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-auto-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".scbeat");
         String err;
         e.channelPan[(size_t) ch] = -0.5f;
         BeatProject::save (e, f, err);

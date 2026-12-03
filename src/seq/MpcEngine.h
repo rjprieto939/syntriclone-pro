@@ -1,10 +1,11 @@
 #pragma once
 #include "seq/SeqTypes.h"
 
-/** Motores de sonido clasicos conmutables (especificaciones publicadas de la MPC60 y la MPC3000). */
+/** Motores de sonido y de secuenciador clasicos conmutables, segun especificaciones publicadas
+    (MPC60, MPC3000, SP-1200, ASR-10, M1, Triton; las de los cuatro ultimos son aproximaciones). */
 namespace syntri::seq
 {
-    enum class EngineModel { model60 = 0, model3000, modern };
+    enum class EngineModel { model60 = 0, model3000, modern, sp1200, asr10, m1, triton };
 
     struct EngineSpec
     {
@@ -17,6 +18,8 @@ namespace syntri::seq
         bool voiceFilter;      // filtro resonante de 12 dB/oct por voz (modo 3000)
         float outputFilterHz;  // filtro analogico de reconstruccion
         float inputDrive;      // saturacion suave del previo de entrada (0 = limpio)
+        int seqPPQ = 96;       // resolucion del reloj del secuenciador (pulsos por negra)
+        int defaultSwing = 50; // swing tipico de fabrica para la rejilla
     };
 
     inline EngineSpec getSpec (EngineModel m, bool linear60 = false)
@@ -25,11 +28,20 @@ namespace syntri::seq
         {
             case EngineModel::model60:
                 return { m, linear60 ? "60  - 12 bits lineal / 40 kHz" : "60  - 12 bits no lineal / 40 kHz",
-                         40000.0, 12, ! linear60, 16, false, 18000.0f, 0.35f };
+                         40000.0, 12, ! linear60, 16, false, 18000.0f, 0.35f, 96, 50 };
             case EngineModel::model3000:
-                return { m, "3000 - 16 bits lineal / 44,1 kHz", 44100.0, 16, false, 32, true, 20000.0f, 0.15f };
+                return { m, "3000 - 16 bits lineal / 44,1 kHz", 44100.0, 16, false, 32, true, 20000.0f, 0.15f, 96, 50 };
+            case EngineModel::sp1200:
+                // 26,04 kHz, 12 bits, 8 voces, reloj de 24 PPQ; filtros de salida con caida desde ~13 kHz
+                return { m, "SP-1200 - 12 bits / 26,04 kHz / 24 PPQ", 26040.0, 12, false, 8, false, 12500.0f, 0.4f, 24, 50 };
+            case EngineModel::asr10:
+                return { m, "ASR-10 - 16 bits / 44,1 kHz / 96 PPQ (aprox.)", 44100.0, 16, false, 31, true, 19000.0f, 0.12f, 96, 50 };
+            case EngineModel::m1:
+                return { m, "M1 - 16 bits / 32 kHz / 48 PPQ (aprox.)", 32000.0, 16, false, 16, true, 14000.0f, 0.1f, 48, 50 };
+            case EngineModel::triton:
+                return { m, "Triton - 16 bits / 48 kHz / 480 PPQ (aprox.)", 48000.0, 16, false, 62, true, 22000.0f, 0.05f, 480, 50 };
             default:
-                return { m, "Moderno - 32 bits coma flotante", 0.0, 32, false, 64, true, 0.0f, 0.0f };
+                return { m, "Moderno - 32 bits coma flotante", 0.0, 32, false, 64, true, 0.0f, 0.0f, 960, 50 };
         }
     }
 

@@ -281,9 +281,13 @@ int main()
         lp.renderBlock (out, 100, 0);
         check (std::abs (out.getSample (0, 10) - 0.5f) < 1e-6f, "Vista previa: render inicial procesado");
         lp.update (gainRender (0.25f));
-        for (int i = 0; i < 100 && lp.isRendering(); ++i) Thread::sleep (10);
-        Thread::sleep (20);
-        lp.renderBlock (out, 100, 0);
+        // el nuevo render se hace en segundo plano: se espera (hasta 10 s, para maquinas lentas) a que llegue
+        for (int i = 0; i < 1000; ++i)
+        {
+            lp.renderBlock (out, 100, 0);
+            if (! lp.isRendering() && std::abs (out.getSample (1, 10) - 0.25f) < 1e-6f) break;
+            Thread::sleep (10);
+        }
         check (std::abs (out.getSample (1, 10) - 0.25f) < 1e-6f, "Vista previa: cambio de parametros aplicado en caliente");
         lp.setBypass (true);
         lp.renderBlock (out, 100, 0);
@@ -464,7 +468,7 @@ int main()
         mix = sess.renderOffline (0.0, 2.0, nullptr);
         check (std::abs (mix.getSample (0, (int) (1.6 * sr))) < 1e-6f && std::abs (mix.getSample (0, (int) (0.5 * sr))) > 0.1f, "Automatizacion de mute");
         // Guardar y abrir
-        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-auto-test.sclp");
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("syntri-auto-test-" + String::toHexString (Random::getSystemRandom().nextInt64()) + ".sclp");
         String err;
         check (sess.saveProject (f, err), "Automatizacion: guardar proyecto " + err);
         Session b;

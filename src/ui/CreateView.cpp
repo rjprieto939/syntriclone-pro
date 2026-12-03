@@ -394,7 +394,19 @@ void ChannelRack::paint (Graphics& g)
     }
     g.setColour (theme::text);
     g.setFont (theme::uiFont (11.0f, true));
-    g.drawText ("CHANNEL RACK  (clic: paso, arrastrar: pintar)", 6, 2, headerW, 18, Justification::centredLeft);
+    g.drawText ("CHANNEL RACK", 6, 2, headerW - 150, 18, Justification::centredLeft);
+    // herramientas de pasos: ACENTO y SLIDE (tambien Mayus+clic / Alt+clic)
+    for (int t = 0; t < 2; ++t)
+    {
+        const auto tr = toolRect (t);
+        const bool on = stepTool == t + 1;
+        g.setColour (on ? (t == 0 ? Colour (0xffff7a1a) : Colour (0xff4aa8ff)) : theme::panelLight);
+        g.fillRect (tr);
+        theme::drawBevel (g, tr, on);
+        g.setColour (on ? Colours::black : theme::text);
+        g.setFont (theme::uiFont (10.5f, true));
+        g.drawText (t == 0 ? "ACENTO" : "SLIDE", tr, Justification::centred);
+    }
 
     for (size_t i = 0; i < rs.size(); ++i)
     {
@@ -558,6 +570,13 @@ void ChannelRack::mouseUp (const MouseEvent&)
 
 void ChannelRack::mouseDown (const MouseEvent& e)
 {
+    for (int t = 0; t < 2; ++t)
+        if (toolRect (t).contains (e.getPosition()))
+        {
+            stepTool = stepTool == t + 1 ? 0 : t + 1;
+            repaint();
+            return;
+        }
     // Perillas de volumen y paneo del canal
     {
         const auto rs0 = rows();
@@ -633,9 +652,10 @@ void ChannelRack::mouseDown (const MouseEvent& e)
     }
     lastStep = stepAt (e.x);
     lastRow = i;
-    if (e.mods.isShiftDown() || e.mods.isAltDown())
+    if (e.mods.isShiftDown() || e.mods.isAltDown() || (stepTool != 0 && ! e.mods.isPopupMenu()))
     {
-        toggleStep (row, lastStep, 0, e.mods.isShiftDown() ? 1 : 2);   // Shift = acento, Alt = slide
+        // Mayus o boton ACENTO = acento; Alt o boton SLIDE = slide
+        toggleStep (row, lastStep, 0, e.mods.isShiftDown() ? 1 : e.mods.isAltDown() ? 2 : stepTool);
         paintMode = 0;
         return;
     }
@@ -1323,15 +1343,21 @@ CreateView::CreateView (SequencerEngine& e)
         addAndMakeVisible (l);
     }
 
-    engineBox.addItemList ({ "60 - 12 bits no lineal / 40 kHz", "60 - 12 bits lineal / 40 kHz", "3000 - 16 bits / 44,1 kHz", "Moderno - 32 bits float" }, 1);
+    engineBox.addItemList ({ "MPC60 - 12 bits no lineal / 40 kHz / 96 PPQ", "MPC60 - 12 bits lineal / 40 kHz / 96 PPQ", "MPC3000 - 16 bits / 44,1 kHz / 96 PPQ",
+                             "Moderno - 32 bits float", "SP-1200 - 12 bits / 26,04 kHz / 24 PPQ", "ASR-10 - 16 bits / 44,1 kHz / 96 PPQ (aprox.)",
+                             "M1 - 16 bits / 32 kHz / 48 PPQ (aprox.)", "Triton - 16 bits / 48 kHz / 480 PPQ (aprox.)" }, 1);
     engineBox.setSelectedItemIndex (0, dontSendNotification);
     engineBox.onChange = [this] {
-        const int i = engineBox.getSelectedItemIndex();
+        static const EngineModel models[] = { EngineModel::model60, EngineModel::model60, EngineModel::model3000, EngineModel::modern,
+                                              EngineModel::sp1200, EngineModel::asr10, EngineModel::m1, EngineModel::triton };
+        const int i = jlimit (0, 7, engineBox.getSelectedItemIndex());
         MouseCursor::showWaitCursor();
-        engine.setEngineModel (i <= 1 ? EngineModel::model60 : i == 2 ? EngineModel::model3000 : EngineModel::modern, i == 1);
+        engine.setEngineModel (models[i], i == 1);
         MouseCursor::hideWaitCursor();
+        engine.commit(); // la resolucion del secuenciador del modelo cambia la reproduccion
+        lcd.flash ("MOTOR: " + engine.getEngineSpec().name.toUpperCase());
     };
-    engineBox.setTooltip ("Motor de sonido: frecuencia, resolucion, polifonia y filtros del modelo");
+    engineBox.setTooltip ("Motor: frecuencia, bits, polifonia y filtros del sonido, y resolucion del secuenciador (PPQ) con la que se graba y reproduce");
     for (auto& m : ControllerMap::presets())
         mapBox.addItem (m.name, mapBox.getNumItems() + 1);
     mapBox.addItem ("Personalizado (aprendido)", 100);
@@ -1522,6 +1548,21 @@ void CreateView::refreshAll()
     loopBtn.setToggleState (engine.getSequences()[(size_t) engine.getCurrentSequence()].loop, dontSendNotification);
     songBtn.setToggleState (engine.songMode.load(), dontSendNotification);
     songBtn.setButtonText (engine.songMode.load() ? "SONG" : "PAT");
+    {
+        const auto& sp = engine.getEngineSpec();
+        int ei = 3;
+        switch (sp.model)
+        {
+            case EngineModel::model60: ei = sp.nonLinear ? 0 : 1; break;
+            case EngineModel::model3000: ei = 2; break;
+            case EngineModel::sp1200: ei = 4; break;
+            case EngineModel::asr10: ei = 5; break;
+            case EngineModel::m1: ei = 6; break;
+            case EngineModel::triton: ei = 7; break;
+            default: ei = 3; break;
+        }
+        engineBox.setSelectedItemIndex (ei, dontSendNotification);
+    }
     playlist.syncSongButton();
     patternStrip.repaint();
     resized();

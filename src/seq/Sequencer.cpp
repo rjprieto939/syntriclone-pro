@@ -180,6 +180,12 @@ void SequencerEngine::placeNote (PlayIndex& idx, int64 base, const Note& n, int 
     double tick = (double) n.tick;
     if (gs != nullptr)
         tick = applyGroove (grooves[(size_t) gs->groove], n.tick, gs->amount, gs->velAmount, vel);
+    // resolucion del secuenciador del motor elegido (SP-1200 24 PPQ, M1 48 PPQ...): las notas caen en su rejilla
+    if (spec.seqPPQ > 0 && spec.seqPPQ < PPQ)
+    {
+        const double q = (double) PPQ / spec.seqPPQ;
+        tick = std::round (tick / q) * q;
+    }
     double abs = (double) base + tick;
     const double len = (double) idx.length;
     if (abs < 0 || abs >= len) abs = idx.loop ? std::fmod (std::fmod (abs, len) + len, len) : jlimit (0.0, len - 1.0, abs);
@@ -626,7 +632,12 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             const auto idx = audioIndex;
             const int64 tick = clock.tickAtSample (blockStart + offset);
             // Timing Correct en la entrada (como la MPC al grabar)
-            const int64 q = timingCorrect.apply (tick);
+            int64 q = timingCorrect.apply (tick);
+            if (spec.seqPPQ > 0 && spec.seqPPQ < PPQ) // resolucion de grabacion del motor
+            {
+                const int64 step = PPQ / spec.seqPPQ;
+                q = ((q + step / 2) / step) * step;
+            }
             auto& h = heldNotes[(size_t) slot];
             h.track = channel;
             h.active = true;
