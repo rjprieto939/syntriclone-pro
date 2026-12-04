@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 #include "ui/PlaylistView.h"
 #include "ui/DetachWindow.h"
+#include "ui/ParamDialog.h"
 
 namespace syntri
 {
@@ -341,6 +342,7 @@ namespace syntri
         void putNotes (int channel, std::vector<seq::Note> notes, bool replace);
         void showMelodyGenerator();
         void showChordGenerator();
+        void addLivePreview (ParamDialog::Callbacks&);
         void showSynthEditor (int channel);
         friend class ChannelSettings;
         juce::Component::SafePointer<juce::Component> browserWindow;

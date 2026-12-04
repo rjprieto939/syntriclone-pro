@@ -16,6 +16,7 @@ namespace syntri
         void resized() override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
         /** Recorta la muestra (lo usan tambien las pruebas). */
         static juce::AudioBuffer<float> truncate (const juce::AudioBuffer<float>&, int start, int end, double rate, float fadeMs);

@@ -71,6 +71,8 @@ namespace syntri
 
         ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues& initial, Callbacks cb,
                      std::unique_ptr<juce::Component> extra = nullptr, int extraHeight = 0, bool showPreview = true);
+        /** El primer cambio de un parametro empieza a sonar (escucha en tiempo real). */
+        void setAutoPreview (bool on) { autoPreview = on; }
         ~ParamDialog() override;
 
         ParamValues getValues() const;
@@ -130,5 +132,6 @@ namespace syntri
         void refreshPresetBox (const juce::String& select = {});
         void setPreviewing (bool);
         Row* find (const juce::String& id) const;
+        bool autoPreview = true;
     };
 }

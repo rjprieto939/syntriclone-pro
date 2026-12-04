@@ -69,6 +69,8 @@ namespace syntri
         void removeCut (int index);
         void select (int slice, bool audition);
         void audition (int slice);
+        void startTimerAudition();
+        int auditionToken = 0;
         void syncSliceControls();
         void setView (juce::int64 start, juce::int64 len);
         void scrollBarMoved (juce::ScrollBar*, double newRangeStart) override;

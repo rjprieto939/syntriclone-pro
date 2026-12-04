@@ -38,7 +38,7 @@ namespace
                     auto* cb = new ComboBox();
                     cb->addItemList (info.choices, 1);
                     cb->setSelectedItemIndex ((int) sc.get (pi), dontSendNotification);
-                    cb->onChange = [this, pi, cb] { sc.set (pi, (float) cb->getSelectedItemIndex()); if (onChanged) onChanged(); };
+                    cb->onChange = [this, pi, cb] { sc.set (pi, (float) cb->getSelectedItemIndex()); if (onChanged) onChanged(); if (onAudition) onAudition(); };
                     controls.add (cb);
                     addAndMakeVisible (cb);
                 }
@@ -52,6 +52,7 @@ namespace
                     sl->setValue (sc.get (pi), dontSendNotification);
                     sl->onValueChange = [this, pi, sl] { sc.set (pi, (float) sl->getValue()); if (onChanged) onChanged(); };
                     sl->setDoubleClickReturnValue (true, info.def);
+                    sl->onDragEnd = [this] { if (onAudition) onAudition(); };
                     controls.add (sl);
                     addAndMakeVisible (sl);
                 }
@@ -59,7 +60,7 @@ namespace
             }
             startTimerHz (8);
         }
-        std::function<void()> onChanged;
+        std::function<void()> onChanged, onAudition;
         void resized() override
         {
             const int n = controls.size();
@@ -439,6 +440,16 @@ ChannelSettings::ChannelSettings (SequencerEngine& e, CreateView& o, int ch) : e
         auto refreshAll = [view, kb, sp] { view->repaint(); kb->repaint(); sp->repaint(); };
         kb->onChanged = refreshAll;
         sp->onChanged = [view, kb] { view->repaint(); kb->repaint(); };
+        // escucha en tiempo real: al soltar un control suena la nota raiz con el sonido nuevo
+        auto audition = [this] {
+            if (engine.isPlaying()) return;   // si el patron suena ya se oye el cambio
+            const int root = (int) sampler->get ("root");
+            engine.selectedChannel = channel;
+            engine.keyInput (root, 100);
+            SafePointer<ChannelSettings> safe (this);
+            Timer::callAfterDelay (450, [safe, root] { if (safe != nullptr) safe->engine.keyInput (root, 0); });
+        };
+        sp->onAudition = audition;
         btns->playBtn.onClick = [this] { if (sampler->getSample() != nullptr) engine.previewAudio (sampler->getSample(), sampler->getSampleRate()); };
         btns->waveBtn.onClick = [this] { if (owner.onEditChannelInWave) owner.onEditChannelInWave (channel); };
         btns->normBtn.onClick = [this, view] {
@@ -470,9 +481,11 @@ ChannelSettings::ChannelSettings (SequencerEngine& e, CreateView& o, int ch) : e
         // Envolvente / instrumento
         auto* env = new EnvelopeView (sc);
         auto* ep = new ParamPanel (sc, { "attack", "hold", "decay", "sustain", "release", "poly", "ftype", "cutoff", "reso", "fenv" }, 5);
+        ep->onAudition = audition;
         tabs->addTab ("ENVOLVENTE / FILTRO", theme::panel, new TabPage (env, nullptr, ep, 170, 0), true);
         // Efectos y arpegiador
         auto* fx = new ParamPanel (sc, { "echomix", "echotime", "echofb", "echoping", "arp", "arprate", "arpoct", "arpgate", "vol", "pan" }, 4);
+        fx->onAudition = audition;
         tabs->addTab ("ECO / ARPEGIADOR", theme::panel, new TabPage (nullptr, nullptr, fx, 0, 0), true);
         addAndMakeVisible (*tabs);
     }

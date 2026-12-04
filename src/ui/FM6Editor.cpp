@@ -141,6 +141,13 @@ FM6Editor::Knob* FM6Editor::addKnob (const String& id, const String& label, bool
     k->s->setColour (Slider::textBoxBackgroundColourId, Colour (0xff0e120a));
     k->s->setColour (Slider::textBoxOutlineColourId, Colours::black);
     k->s->setDoubleClickReturnValue (true, info.def);
+    k->s->onDragEnd = [this] {
+        if (engine.isPlaying()) return;   // escucha en tiempo real al soltar el mando
+        engine.selectedChannel = channel;
+        engine.keyInput (60, 100);
+        SafePointer<FM6Editor> safe (this);
+        Timer::callAfterDelay (600, [safe] { if (safe != nullptr) safe->engine.keyInput (60, 0); });
+    };
     k->s->setTooltip (info.group + " " + info.name + " (doble clic = valor por defecto)");
     k->s->onValueChange = [this, pi, s = k->s.get()] {
         fm->set (pi, (float) s->getValue());

@@ -204,6 +204,13 @@ void ParamDialog::notifyChanged()
     const auto v = getValues();
     if (callbacks.onChange)
         callbacks.onChange (v);
+    if (autoPreview && ! previewing && callbacks.onPreviewStart)
+    {
+        // escucha en tiempo real: el primer cambio enciende la escucha
+        setPreviewing (true);
+        callbacks.onPreviewStart (getValues());
+        return;
+    }
     if (previewing)
         startTimer (50); // agrupa los cambios rapidos de un arrastre
 }

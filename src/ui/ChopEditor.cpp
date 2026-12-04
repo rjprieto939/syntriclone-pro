@@ -66,6 +66,8 @@ ChopEditor::ChopEditor (SequencerEngine& e, CreateView& o, AudioFormatManager& f
     fadeOutS.onValueChange = optChanged;
     revBtn.onClick = [this, optChanged] { optChanged(); audition (selected); };
     gainS.onDragEnd = [this] { audition (selected); };
+    fadeInS.onDragEnd = [this] { audition (selected); };
+    fadeOutS.onDragEnd = [this] { audition (selected); };
 
     scroll.addListener (this);
     scroll.setAutoHide (false);
@@ -469,7 +471,13 @@ void ChopEditor::mouseDrag (const MouseEvent& e)
     repaint();
 }
 
-void ChopEditor::mouseUp (const MouseEvent&) { dragCut = -1; repaint(); }
+void ChopEditor::mouseUp (const MouseEvent&)
+{
+    // escucha en tiempo real: al soltar un corte movido suena el corte que empieza ahi
+    if (dragCut > 0) audition (dragCut);
+    dragCut = -1;
+    repaint();
+}
 
 void ChopEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 {
@@ -487,6 +495,14 @@ void ChopEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w
     setView (anchor - (int64) (rel * nl), nl);
 }
 
+void ChopEditor::startTimerAudition()
+{
+    // al mover con las flechas: escucha cuando se deja de pulsar (100 ms)
+    SafePointer<ChopEditor> safe (this);
+    const int token = ++auditionToken;
+    Timer::callAfterDelay (150, [safe, token] { if (safe != nullptr && safe->auditionToken == token) safe->audition (safe->selected); });
+}
+
 bool ChopEditor::keyPressed (const KeyPress& k)
 {
     if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { removeCut (selected); return true; }
@@ -500,6 +516,7 @@ bool ChopEditor::keyPressed (const KeyPress& k)
         }
         if (selected <= 0 || selected >= (int) cuts.size()) return true;
         const int stepMs = k.getModifiers().isShiftDown() ? 10 : 1;
+        startTimerAudition();
         const int d = (int) (stepMs * 0.001 * rate) * (k.getKeyCode() == KeyPress::leftKey ? -1 : 1);
         const int lo = cuts[(size_t) selected - 1] + 64;
         const int hi = selected + 1 < (int) cuts.size() ? cuts[(size_t) selected + 1] - 64 : loop.getNumSamples() - 64;

@@ -27,6 +27,14 @@ SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : engine (e), channel
             c->combo->onChange = [this, i, cb = c->combo.get()] {
                 synth->set (i, (float) cb->getSelectedItemIndex());
                 if (onChanged) onChanged();
+                if (! engine.isPlaying())
+                {
+                    const int note = noteBox.getSelectedId() - 1;
+                    engine.selectedChannel = channel;
+                    engine.keyInput (note, 100);
+                    SafePointer<SynthEditor> safe (this);
+                    Timer::callAfterDelay (500, [safe, note] { if (safe != nullptr) safe->engine.keyInput (note, 0); });
+                }
             };
             addAndMakeVisible (*c->combo);
         }
@@ -51,7 +59,18 @@ SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : engine (e), channel
                 }
             };
             c->knob->onDragStart = [this] { if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 4; };
-            c->knob->onDragEnd = [this] { if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 0; };
+            c->knob->onDragEnd = [this] {
+                if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 0;
+                // escucha en tiempo real: al soltar el mando suena una nota con el sonido nuevo
+                if (! engine.isPlaying())
+                {
+                    const int note = noteBox.getSelectedId() - 1;
+                    engine.selectedChannel = channel;
+                    engine.keyInput (note, 100);
+                    SafePointer<SynthEditor> safe (this);
+                    Timer::callAfterDelay (500, [safe, note] { if (safe != nullptr) safe->engine.keyInput (note, 0); });
+                }
+            };
             addAndMakeVisible (*c->knob);
         }
         // agrupar por seccion

@@ -188,6 +188,11 @@ void TruncateEditor::mouseDrag (const MouseEvent& e)
     repaint();
 }
 
+void TruncateEditor::mouseUp (const MouseEvent&)
+{
+    playBtn.triggerClick();   // escucha en tiempo real al soltar el marcador
+}
+
 void TruncateEditor::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 {
     const int64 anchor = xToSample (e.position.x);

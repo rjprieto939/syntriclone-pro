@@ -2794,7 +2794,9 @@ void CreateView::showMelodyGenerator()
         p.seed = (int) v.at ("seed");
         putNotes (ensureMelodicChannel(), generateMelody (p, engine.currentSequence().beatsPerBar), v.at ("replace") > 0.5);
     };
-    auto dlg = std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, false);
+    addLivePreview (cb);
+    auto dlg = std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, true);
+    dlg->setAutoPreview (true);
     auto P = [] (int style, int root, int scale, int oct, double dens, double rng) {
         return ParamValues { { "style", style }, { "root", root }, { "scale", scale }, { "octave", oct }, { "bars", 1 },
                              { "density", dens }, { "range", rng }, { "seed", 1 }, { "replace", 1 } };
@@ -2810,6 +2812,35 @@ void CreateView::showMelodyGenerator()
                        { "Blues en Mi", P (0, 4, 7, 4, 65, 70) } },
                      {});
     ParamDialog::launch (this, "Generador de melodias", std::move (dlg));
+}
+
+void CreateView::addLivePreview (ParamDialog::Callbacks& cb)
+{
+    // Escucha en tiempo real: el resultado se escribe en el patron y suena en bucle mientras se
+    // cambian los parametros; "Detener" o cerrar sin aplicar devuelve el patron como estaba.
+    auto apply = cb.onApply;
+    auto snap = std::make_shared<std::optional<Snapshot>>();
+    auto wasPlaying = std::make_shared<bool> (false);
+    cb.onPreviewStart = [this, apply, snap, wasPlaying] (const ParamValues& v) {
+        if (! snap->has_value()) *snap = capture();
+        *wasPlaying = engine.isPlaying();
+        restore (**snap);
+        apply (v);
+        if (! engine.isPlaying() && onPlay) onPlay();
+    };
+    cb.onPreviewUpdate = [this, apply, snap] (const ParamValues& v) {
+        if (! snap->has_value()) *snap = capture();
+        restore (**snap);
+        apply (v);
+    };
+    cb.onPreviewStop = [this, snap, wasPlaying] {
+        if (snap->has_value()) { restore (**snap); snap->reset(); }
+        if (! *wasPlaying && onStop) onStop();
+    };
+    cb.onApply = [this, apply, snap] (const ParamValues& v) {
+        if (snap->has_value()) { restore (**snap); snap->reset(); }
+        apply (v);
+    };
 }
 
 void CreateView::showChordGenerator()
@@ -2851,7 +2882,9 @@ void CreateView::showChordGenerator()
         scaleBox.setSelectedItemIndex (p.scale);
         putNotes (ensureMelodicChannel(), generateChords (p, engine.currentSequence().beatsPerBar), v.at ("replace") > 0.5);
     };
-    auto dlg = std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, false);
+    addLivePreview (cb);
+    auto dlg = std::make_unique<ParamDialog> (specs, ParamValues(), cb, nullptr, 0, true);
+    dlg->setAutoPreview (true);
     auto P = [] (int prog, int root, int scale, int ext, int voicing, int rhythm, int cpb = 1, bool bass = false) {
         return ParamValues { { "prog", prog }, { "root", root }, { "scale", scale }, { "ext", ext }, { "voicing", voicing },
                              { "rhythm", rhythm }, { "bars", 2 }, { "cpb", cpb }, { "octave", 4 }, { "vel", 96 },
