@@ -15,6 +15,7 @@
 #include "seq/SongStructures.h"
 #include "seq/FM6Synth.h"
 #include "seq/OB8Synth.h"
+#include "seq/SFXSynth.h"
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
 
@@ -1254,6 +1255,46 @@ int main()
         ob.noteOn (60, 100);
         for (int k = 0; k < 600 && (k < 3 || ob.getActiveVoices() > 0); ++k) { b.clear(); ob.render (b, 0, 512); if (k == 2) ob.noteOff (60); }
         check (ob.getActiveVoices() == 0, "OB-8: las voces terminan tras soltar la nota");
+    }
+
+    // ---- SFX Box
+    {
+        SFXSynth fx;
+        fx.prepare (44100.0, 512);
+        const auto& list = sfxRecipes();
+        bool allOk = true;
+        String bad;
+        for (int r = 0; r < (int) list.size(); ++r)
+        {
+            fx.allNotesOff();
+            fx.noteOn (SFXSynth::baseNote + r, 110);
+            AudioBuffer<float> b (2, 512);
+            float peak = 0;
+            bool finite = true;
+            int blocks = 0;
+            for (; blocks < 600 && fx.getActiveVoices() > 0; ++blocks)
+            {
+                b.clear(); fx.render (b, 0, 512);
+                peak = jmax (peak, b.getMagnitude (0, 0, 512));
+                for (int i = 0; i < 512; ++i) finite = finite && std::isfinite (b.getSample (0, i));
+            }
+            if (peak < 0.05f || ! finite || blocks >= 600) { allOk = false; bad << list[(size_t) r].name << " (" << String (peak, 3) << ", " << blocks << ") "; }
+        }
+        check (list.size() >= 45 && allOk, "SFX Box: " + String ((int) list.size()) + " efectos suenan y terminan solos " + bad);
+        check (fx.recipeForNote (SFXSynth::baseNote) == 0 && fx.recipeForNote (SFXSynth::baseNote + 5) == 5, "SFX Box: modo kit, un efecto por tecla");
+        // modo melodico: el mismo efecto una octava arriba sube el tono (cuenta de cruces por cero)
+        auto crossings = [&] (int note) {
+            fx.allNotesOff(); fx.applyPreset ("Kit completo");
+            fx.set ("mode", 1); fx.set ("sound", 33.0f);   // pitido de censura (seno)
+            fx.noteOn (note, 127);
+            AudioBuffer<float> b (2, 4096);
+            b.clear(); fx.render (b, 0, 4096);
+            int c = 0;
+            for (int i = 1001; i < 4096; ++i) if ((b.getSample (0, i - 1) < 0) != (b.getSample (0, i) < 0)) ++c;
+            return c;
+        };
+        const int c60 = crossings (60), c72 = crossings (72);
+        check (list[33].name == "Pitido de censura" && c72 > c60 * 1.8 && c72 < c60 * 2.2, "SFX Box: modo melodico transpone (" + String (c60) + " -> " + String (c72) + ")");
     }
 
     // ---- Estructuras de cancion por genero

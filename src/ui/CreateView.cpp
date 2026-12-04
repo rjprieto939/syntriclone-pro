@@ -9,6 +9,7 @@
 #include "ui/DrumCloner.h"
 #include "seq/FM6Synth.h"
 #include "seq/OB8Synth.h"
+#include "seq/SFXSynth.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
 #include "seq/Synth.h"
@@ -2476,6 +2477,36 @@ void CreateView::showChannelMenu (int channel)
             if (auto smp = sc->getSample()) showDrumCloner (smp.get(), sc->getSampleRate(), sc->sampleName);
         });
     }
+    if (auto* sfx = dynamic_cast<SFXSynth*> (inst))
+    {
+        // mapa de teclas del SFX Box: cada efecto con su nota; clic = escuchar / usar en modo melodico
+        PopupMenu listen, melodic;
+        std::map<String, PopupMenu> byCat, byCatM;
+        StringArray order;
+        const auto& list = sfxRecipes();
+        for (int r = 0; r < (int) list.size(); ++r)
+        {
+            const auto& rc = list[(size_t) r];
+            if (! order.contains (rc.category)) order.add (rc.category);
+            const int note = SFXSynth::baseNote + r;
+            byCat[rc.category].addItem (MidiMessage::getMidiNoteName (note, true, true, 3) + "   " + rc.name, [this, sfx, channel, note] {
+                if (sfx->get ("mode") > 0.5f) sfx->set ("mode", 0.0f);
+                engine.selectedChannel = channel;
+                engine.keyInput (note, 110);
+                Timer::callAfterDelay (300, [this, note] { engine.keyInput (note, 0); });
+            });
+            byCatM[rc.category].addItem (rc.name, true, sfx->get ("mode") > 0.5f && (int) sfx->get ("sound") == r, [this, sfx, r] {
+                sfx->set ("mode", 1.0f);
+                sfx->set ("sound", (float) r);
+                sfx->presetName = "Melodico: " + sfxRecipes()[(size_t) r].name;
+                rack.repaint();
+            });
+        }
+        for (auto& c : order) { listen.addSubMenu (c, byCat[c]); melodic.addSubMenu (c, byCatM[c]); }
+        m.addSubMenu ("SFX: mapa de teclas (clic = escuchar)", listen);
+        m.addSubMenu ("SFX: tocar un efecto en todas las teclas (melodico)", melodic);
+        m.addItem ("SFX: modo kit (un efecto por tecla)", true, sfx->get ("mode") < 0.5f, [this, sfx] { sfx->set ("mode", 0.0f); sfx->presetName = "Kit completo"; rack.repaint(); });
+    }
     if (auto* dm = dynamic_cast<DrumMachine*> (inst))
     {
         PopupMenu banks;
@@ -3265,7 +3296,7 @@ String CreateView::channelName (int channel) const
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();
-        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6" : id == "ob8" ? "OB-8"
+        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6" : id == "ob8" ? "OB-8" : id == "sfx" ? "SFX"
                          : id.startsWith ("dm") ? id.substring (2) : id;
         name = tag + ": " + ps->presetName;
     }
