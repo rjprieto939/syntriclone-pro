@@ -50,8 +50,12 @@ public:
             {
                 // Proceso hijo del escaner de plugins: sin ventana, analiza un archivo y termina
                 args.remove (0);
-                setApplicationReturnValue (PluginHost::runScanChild (args));
-                quit();
+                // se escanea con el bucle de mensajes en marcha (algunos plugins comprueban su licencia
+                // o necesitan COM / ventanas; sin bucle fallaban y pedian registrarse de nuevo)
+                juce::MessageManager::callAsync ([args] {
+                    juce::JUCEApplication::getInstance()->setApplicationReturnValue (PluginHost::runScanChild (args));
+                    juce::JUCEApplication::quit();
+                });
                 return;
             }
         }

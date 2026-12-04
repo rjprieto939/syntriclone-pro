@@ -3,6 +3,8 @@
 #include "core/PluginHost.h"
 #include "core/PluginPresets.h"
 #include "fx/NativeInserts.h"
+#include "seq/Sequencer.h"
+#include "seq/PluginInstrument.h"
 
 using namespace juce;
 using namespace syntri;
@@ -41,6 +43,47 @@ int main (int argc, char** argv)
             host.known.scanAndAddFile (pluginFile.getFullPathName(), true, found, *f);
     check (found.size() == 1, "Escaneo encuentra el plugin (" + String (found.size()) + ") en " + pluginFile.getFullPathName());
     if (found.isEmpty()) return 1;
+
+    {   // Instrumento VST3 externo en un canal del rack: suena con notas del patron y en vivo
+        const File synthFile (pluginFile.getFullPathName().replace ("SyntriTestGain", "SyntriTestSynth"));
+        OwnedArray<PluginDescription> sd;
+        for (auto* f : host.formats.getFormats())
+            if (f->getName() == "VST3") host.known.scanAndAddFile (synthFile.getFullPathName(), true, sd, *f);
+        check (sd.size() == 1 && sd[0]->isInstrument, "VSTi de prueba encontrado como instrumento (" + synthFile.getFileName() + ")");
+        if (sd.size() == 1)
+        {
+            for (int block : { 512, 128, 1024 })
+            {
+                String e2;
+                auto inst = host.create (*sd[0], 44100.0, block, e2);
+                check (inst != nullptr, "Crear VSTi " + e2);
+                if (inst == nullptr) break;
+                seq::SequencerEngine eng;
+                eng.prepare (44100.0, block);
+                const int ch = eng.addInstrument (std::make_unique<seq::PluginInstrument> (std::move (inst)));
+                eng.ensureTracks();
+                auto& sq = eng.edit()[0];
+                seq::Note n;
+                n.tick = 0; n.length = 96; n.note = 69; n.velocity = 100; n.id = eng.nextNoteId();
+                sq.tracks[(size_t) ch].notes.push_back (n);
+                eng.commit();
+                eng.setTempo (120.0);
+                eng.start (0, false);
+                AudioBuffer<float> out (2, block);
+                float peak = 0;
+                for (int k = 0; k < 20; ++k) { out.clear(); eng.renderBlock (out, block, 0); peak = jmax (peak, out.getMagnitude (0, block)); }
+                eng.stop();
+                check (peak > 0.05f, "VSTi externo suena desde el patron (bloque " + String (block) + ", pico " + String (peak, 3) + ")");
+                // en vivo (teclado / MPK) con el canal seleccionado
+                eng.selectedChannel = ch;
+                eng.keyInput (60, 100);
+                float live = 0;
+                for (int k = 0; k < 10; ++k) { out.clear(); eng.renderBlock (out, block, 0); live = jmax (live, out.getMagnitude (0, block)); }
+                eng.keyInput (60, 0);
+                check (live > 0.05f, "VSTi externo suena en vivo (bloque " + String (block) + ")");
+            }
+        }
+    }
 
     {   // Escaneo fuera de proceso: encuentra el plugin y mata a uno colgado sin atascarse
         const auto exe = File::getSpecialLocation (File::currentExecutableFile);

@@ -33,8 +33,18 @@ namespace
         explicit ChildScanner (File e) : exe (std::move (e)) {}
         bool findPluginTypesFor (AudioPluginFormat& format, OwnedArray<PluginDescription>& result, const String& id) override
         {
-            return PluginHost::scanInChildProcess (exe, format.getName(), id, result, PluginHost::scanTimeoutMs,
-                                                   [this] { return shouldExit(); });
+            if (PluginHost::scanInChildProcess (exe, format.getName(), id, result, PluginHost::scanTimeoutMs, [this] { return shouldExit(); }))
+                return true;
+            // El proceso aparte no pudo (plugin que espera una ventana de licencia, protecciones que no
+            // aceptan otro proceso...): se prueba dentro de la aplicacion, como hacen otros DAW.
+            if (shouldExit()) return false;
+            struct Ctx { AudioPluginFormat* f; OwnedArray<PluginDescription>* r; const String* id; } ctx { &format, &result, &id };
+            MessageManager::getInstance()->callFunctionOnMessageThread ([] (void* p) -> void* {
+                auto* c = static_cast<Ctx*> (p);
+                c->f->findAllTypesForFile (*c->r, *c->id);
+                return nullptr;
+            }, &ctx);
+            return ! result.isEmpty();
         }
         File exe;
     };

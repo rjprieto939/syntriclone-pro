@@ -148,12 +148,28 @@ if(SYNTRI_BUILD_TESTS)
     target_compile_definitions(SyntriTestGain PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
     target_link_libraries(SyntriTestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
+    juce_add_plugin(SyntriTestSynth
+        PRODUCT_NAME "SyntriTestSynth"
+        COMPANY_NAME "SyntriClone Project"
+        BUNDLE_ID "com.syntriclone.testsynth"
+        PLUGIN_MANUFACTURER_CODE Sycl
+        PLUGIN_CODE Sts1
+        FORMATS VST3
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    juce_generate_juce_header(SyntriTestSynth)
+    target_sources(SyntriTestSynth PRIVATE tests/plugin/TestSynthPlugin.cpp)
+    target_compile_definitions(SyntriTestSynth PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(SyntriTestSynth PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
-    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp)
+    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp
+        ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
     target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
     target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
-    add_dependencies(SyntriHostTests SyntriTestGain_VST3)
+    add_dependencies(SyntriHostTests SyntriTestGain_VST3 SyntriTestSynth_VST3)
 endif()
