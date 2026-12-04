@@ -2,6 +2,8 @@
 #include "seq/SampleChannel.h"
 #include "ui/FillGenerator.h"
 #include "ui/ChannelSettings.h"
+#include "ui/FM6Editor.h"
+#include "seq/FM6Synth.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
 #include "seq/Synth.h"
@@ -2572,6 +2574,17 @@ void CreateView::revealChannel (int channel)
 void CreateView::showSynthEditor (int channel)
 {
     if (dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)) == nullptr) return;
+    if (dynamic_cast<FM6Synth*> (engine.getInstrument (channel)) != nullptr)
+    {
+        auto* fe = new FM6Editor (engine, channel);
+        fe->onChanged = [this] { rack.repaint(); };
+        fe->onParamMoved = [this, channel] (int index, float norm) {
+            if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)))
+                recordAutomation (channel, "p:" + ps->getParamInfo()[(size_t) index].id, norm);
+        };
+        ToolWindow::show ("FM-6 - canal " + String (channel), fe, this, false);
+        return;
+    }
     auto* ed = new SynthEditor (engine, channel);
     ed->onChanged = [this] { rack.repaint(); };
     ed->onParamMoved = [this, channel] (int index, float norm) {
@@ -2998,7 +3011,7 @@ String CreateView::channelName (int channel) const
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();
-        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01"
+        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6"
                          : id.startsWith ("dm") ? id.substring (2) : id;
         name = tag + ": " + ps->presetName;
     }

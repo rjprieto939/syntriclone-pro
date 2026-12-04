@@ -13,6 +13,7 @@
 #include "seq/SampleChannel.h"
 #include "seq/Fills.h"
 #include "seq/SongStructures.h"
+#include "seq/FM6Synth.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -984,6 +985,51 @@ int main()
         check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
         e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- FM-6 (6 operadores)
+    {
+        FM6Synth fm;
+        fm.prepare (44100.0, 512);
+        bool algOk = true;
+        for (int a = 0; a < 32; ++a)
+        {
+            const auto& al = fm6Algorithm (a);
+            algOk = algOk && ! al.carriers.empty();
+            for (auto& [src, dst] : al.edges) algOk = algOk && src > dst; // los moduladores se calculan antes
+        }
+        check (algOk, "FM-6: 32 algoritmos validos");
+        const auto presets = fm.getPresets();
+        int cats = 0;
+        StringArray seen;
+        for (auto& p : presets) { const auto c = FM6Synth::categoryOf (p.name); if (! seen.contains (c)) { seen.add (c); ++cats; } }
+        bool allSound = true, finite = true;
+        String quiet;
+        for (auto& p : presets)
+        {
+            fm.allNotesOff();
+            fm.applyPreset (p.name);
+            AudioBuffer<float> b (2, 512);
+            float peak = 0;
+            fm.noteOn (60, 110);
+            for (int k = 0; k < 40; ++k)
+            {
+                b.clear();
+                fm.render (b, 0, 512);
+                peak = jmax (peak, b.getMagnitude (0, 0, 512));
+                for (int i = 0; i < 512; ++i) finite = finite && std::isfinite (b.getSample (0, i));
+            }
+            fm.noteOff (60);
+            if (peak < 0.01f || peak > 2.0f) { allSound = false; quiet << p.name << " (" << String (peak, 3) << ") "; }
+        }
+        check (presets.size() >= 30 && cats >= 9, "FM-6: " + String ((int) presets.size()) + " presets en " + String (cats) + " categorias");
+        check (allSound && finite, "FM-6: todos los presets suenan con nivel sano " + quiet);
+        fm.allNotesOff();
+        fm.applyPreset ("PIANO - Piano electrico de puas");
+        fm.noteOn (60, 100);
+        AudioBuffer<float> b (2, 512);
+        for (int k = 0; k < 400 && fm.getActiveVoices() > 0; ++k) { b.clear(); fm.render (b, 0, 512); if (k == 2) fm.noteOff (60); }
+        check (fm.getActiveVoices() == 0, "FM-6: las voces terminan tras soltar la nota");
     }
 
     // ---- Estructuras de cancion por genero
