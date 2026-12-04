@@ -33,9 +33,11 @@ namespace syntri
     };
 
     /** Rejilla de 16 pads (4x4) del banco activo; tambien se tocan con el teclado del PC. */
-    class PadGrid : public juce::Component, public juce::SettableTooltipClient, public juce::FileDragAndDropTarget, private juce::Timer
+    class PadGrid : public juce::Component, public juce::SettableTooltipClient, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget, private juce::Timer
     {
     public:
+        bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("sample:"); }
+        void itemDropped (const SourceDetails& d) override;
         PadGrid (seq::SequencerEngine& e, CreateView& o);
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
@@ -54,9 +56,14 @@ namespace syntri
     };
 
     /** Channel Rack / secuenciador por pasos (estilo FL Studio). */
-    class ChannelRack : public juce::Component
+    class ChannelRack : public juce::Component, public juce::DragAndDropTarget, public juce::FileDragAndDropTarget
     {
     public:
+        bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("sample:"); }
+        void itemDropped (const SourceDetails& d) override { dropFile (juce::File (d.description.toString().substring (7)), d.localPosition.toInt()); }
+        bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+        void filesDropped (const juce::StringArray& files, int x, int y) override { for (auto& f : files) dropFile (juce::File (f), { x, y }); }
+        void dropFile (const juce::File&, juce::Point<int>);
         ChannelRack (seq::SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
@@ -301,10 +308,15 @@ namespace syntri
         juce::Label octLbl;
         // Ventanas aparte a tamano completo: 0 Channel Rack, 1 piano roll, 2 Playlist
         std::array<std::unique_ptr<DetachWindow>, 3> detached;
-        juce::TextButton windowsBtn { "Ventanas" };
+        juce::TextButton windowsBtn { "Ventanas" }, browserBtn { "Samples" };
         juce::Label dockedNote;
     public:
         void detachPanel (int which);
+        /** Canal Sampler nuevo con el sonido del archivo (navegador de samples / arrastrar). */
+        int newSamplerChannel (const juce::File&);
+        /** Cambia la muestra de un canal Sampler (si el canal no es Sampler, crea uno nuevo). */
+        bool setChannelSample (int channel, const juce::File&);
+        void showSampleBrowser();
         void attachPanel (int which);
         bool isDetached (int which) const { return detached[(size_t) which] != nullptr; }
     private:
@@ -330,6 +342,7 @@ namespace syntri
         void showChordGenerator();
         void showSynthEditor (int channel);
         friend class ChannelSettings;
+        juce::Component::SafePointer<juce::Component> browserWindow;
     public:
         /** Graba automatizacion del canal mientras se graba (REC/OVERDUB). param: "vol", "pan", "p:<id>", "vst:<n>". */
         void recordAutomation (int channel, const juce::String& param, float normalized);

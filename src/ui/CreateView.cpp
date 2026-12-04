@@ -3,6 +3,7 @@
 #include "ui/FillGenerator.h"
 #include "ui/ChannelSettings.h"
 #include "ui/FM6Editor.h"
+#include "ui/SampleBrowser.h"
 #include "seq/FM6Synth.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
@@ -167,6 +168,28 @@ void PadGrid::filesDropped (const StringArray& files, int x, int y)
     for (int k = 0; k < files.size() && i + k < 16; ++k)
         owner.onPadFileDropped (engine.padBank.load() * 16 + i + k, File (files[k]));
     repaint();
+}
+
+void PadGrid::itemDropped (const SourceDetails& d)
+{
+    const int i = padAt (d.localPosition.toInt());
+    if (i < 0 || ! owner.onPadFileDropped) return;
+    owner.onPadFileDropped (engine.padBank.load() * 16 + i, File (d.description.toString().substring (7)));
+    repaint();
+}
+
+void ChannelRack::dropFile (const File& f, Point<int> p)
+{
+    if (! f.existsAsFile()) return;
+    const auto rs = rows();
+    const int i = (p.y - 24 + scroll) / rowH;
+    if (p.y >= 24 && isPositiveAndBelow (i, (int) rs.size()))
+    {
+        const auto& row = rs[(size_t) i];
+        if (row.isPad) { if (owner.onPadFileDropped) owner.onPadFileDropped (row.note - PadSampler::baseNote, f); owner.refreshAll(); return; }
+        if (dynamic_cast<SampleChannel*> (engine.getInstrument (row.channel)) != nullptr) { owner.setChannelSample (row.channel, f); return; }
+    }
+    owner.newSamplerChannel (f);   // fuera de un canal Sampler: canal nuevo
 }
 
 void PadGrid::mouseDown (const MouseEvent& e)
@@ -1666,6 +1689,9 @@ CreateView::CreateView (SequencerEngine& e)
     rollTab.onClick = [this] { if (isDetached (1)) return; rollPanel.setVisible (true); if (! isDetached (2)) playlist.setVisible (false); };
     playlistTab.onClick = [this] { if (isDetached (2)) return; playlist.setVisible (true); if (! isDetached (1)) rollPanel.setVisible (false); };
     addAndMakeVisible (windowsBtn);
+    addAndMakeVisible (browserBtn);
+    browserBtn.setTooltip ("Navegador de samples: tus carpetas, buscar, escuchar y arrastrar al rack o a los pads");
+    browserBtn.onClick = [this] { showSampleBrowser(); };
     addChildComponent (dockedNote);
     dockedNote.setJustificationType (Justification::centred);
     dockedNote.setColour (Label::textColourId, theme::textDim);
@@ -2034,6 +2060,43 @@ void CreateView::layoutRack (Rectangle<int> r)
         dockedNote.setBounds (isDetached (0) ? rackArea.withHeight (40) : bottomArea.withHeight (40));
         if (bottomEmpty && ! isDetached (0)) dockedNote.setBounds (bottomArea.withHeight (40));
     }
+}
+
+int CreateView::newSamplerChannel (const File& f)
+{
+    if (engine.getNumInstruments() >= SequencerEngine::maxChannels) { lcd.flash ("RACK LLENO"); return -1; }
+    auto sc = std::make_unique<SampleChannel>();
+    auto* raw = sc.get();
+    const int c = engine.addInstrument (std::move (sc));
+    engine.ensureTracks();
+    engine.commit();
+    if (! setChannelSample (c, f)) raw->sampleName = f.getFileNameWithoutExtension();
+    selectChannel (c);
+    refreshAll();
+    revealChannel (c);
+    return c;
+}
+
+bool CreateView::setChannelSample (int channel, const File& f)
+{
+    auto* sc = dynamic_cast<SampleChannel*> (engine.getInstrument (channel));
+    if (sc == nullptr) return newSamplerChannel (f) > 0;
+    if (formats == nullptr) return false;
+    std::unique_ptr<AudioFormatReader> r (formats->createReaderFor (f));
+    if (r == nullptr) { lcd.flash ("FORMATO NO SOPORTADO"); return false; }
+    const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 600.0));
+    AudioBuffer<float> b ((int) jlimit (1u, 2u, r->numChannels), len);
+    r->read (&b, 0, len, 0, true, true);
+    sc->setSample (std::move (b), r->sampleRate, f.getFileNameWithoutExtension(), f.getFullPathName());
+    rack.repaint();
+    lcd.flash ("CANAL " + String (channel) + ": " + f.getFileNameWithoutExtension().toUpperCase());
+    return true;
+}
+
+void CreateView::showSampleBrowser()
+{
+    if (browserWindow != nullptr) { browserWindow->toFront (true); return; }
+    browserWindow = ToolWindow::show ("Navegador de samples", new SampleBrowser (engine, *this), this);
 }
 
 void CreateView::detachPanel (int which)
@@ -2920,6 +2983,7 @@ void CreateView::resized()
     rollTab.setBounds (tabs.removeFromLeft (120).reduced (1, 0));
     playlistTab.setBounds (tabs.removeFromLeft (170).reduced (1, 0));
     windowsBtn.setBounds (tabs.removeFromLeft (90).reduced (1, 0));
+    browserBtn.setBounds (tabs.removeFromLeft (80).reduced (1, 0));
     redoBtn.setBounds (tabs.removeFromRight (90).reduced (1, 0));
     undoBtn.setBounds (tabs.removeFromRight (96).reduced (1, 0));
     tabs.removeFromRight (12);
