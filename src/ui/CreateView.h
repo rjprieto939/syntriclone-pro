@@ -320,6 +320,8 @@ namespace syntri
         /** Cambia la muestra de un canal Sampler (si el canal no es Sampler, crea uno nuevo). */
         bool setChannelSample (int channel, const juce::File&);
         void showSampleBrowser();
+        /** Clonador de loops de bateria (opcionalmente con un loop ya cargado). */
+        void showDrumCloner (const juce::AudioBuffer<float>* loop = nullptr, double rate = 44100.0, const juce::String& name = {});
         juce::PopupMenu programMenu();
         void attachPanel (int which);
         bool isDetached (int which) const { return detached[(size_t) which] != nullptr; }
@@ -337,7 +339,7 @@ namespace syntri
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },
-                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, fillsBtn { "Fills..." }, importMidiBtn { "Importar .mid" };
+                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, fillsBtn { "Fills..." }, clonerBtn { "Clonar loop..." }, importMidiBtn { "Importar .mid" };
         juce::ComboBox arpModeBox, arpOctBox, arpDivBox, rootBox, scaleBox;
         juce::Slider arpGate { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         int ensureMelodicChannel();

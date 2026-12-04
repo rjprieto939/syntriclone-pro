@@ -5,6 +5,7 @@
 #include "ui/FM6Editor.h"
 #include "ui/SampleBrowser.h"
 #include "ui/TruncateEditor.h"
+#include "ui/DrumCloner.h"
 #include "seq/FM6Synth.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
@@ -1952,7 +1953,7 @@ CreateView::CreateView (SequencerEngine& e)
     };
 
     // ---- Arpegiador / escala / generador
-    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &fillsBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &fillsBtn, &clonerBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
         addAndMakeVisible (b);
     for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
         b->setClickingTogglesState (true);
@@ -1990,6 +1991,9 @@ CreateView::CreateView (SequencerEngine& e)
     };
     melodyBtn.onClick = [this] { showMelodyGenerator(); };
     fillsBtn.setTooltip ("Generador de fills y redobles: presets por estilo, crea los tuyos y guardalos");
+    clonerBtn.setTooltip ("Clonador de loops de bateria: detecta bombo, caja, charles... y recrea el loop con otros sonidos en canales del rack");
+    clonerBtn.setColour (TextButton::buttonColourId, Colour (0xff5a3a1e));
+    clonerBtn.onClick = [this] { showDrumCloner(); };
     fillsBtn.onClick = [this] { ToolWindow::show ("Fills y redobles", new FillGenerator (engine, *this), this); };
     chordGenBtn.onClick = [this] { showChordGenerator(); };
     chordFixBtn.setTooltip ("Corrige los acordes de la pista del piano roll (notas que empiezan juntas)");
@@ -2194,6 +2198,14 @@ bool CreateView::setChannelSample (int channel, const File& f)
     rack.repaint();
     lcd.flash ("CANAL " + String (channel) + ": " + f.getFileNameWithoutExtension().toUpperCase());
     return true;
+}
+
+void CreateView::showDrumCloner (const AudioBuffer<float>* loopData, double rate, const String& name)
+{
+    if (formats == nullptr) return;
+    auto* dc = new DrumCloner (engine, *this, *formats);
+    if (loopData != nullptr) dc->setLoop (*loopData, rate, name);
+    ToolWindow::show ("Clonador de loops de bateria", dc, this);
 }
 
 void CreateView::showSampleBrowser()
@@ -2458,6 +2470,9 @@ void CreateView::showChannelMenu (int channel)
         m.addItem ("Editar la muestra en la vista de Onda...", sc->getSample() != nullptr, false,
                    [this, channel] { if (onEditChannelInWave) onEditChannelInWave (channel); });
         m.addItem ("Escuchar la muestra", sc->getSample() != nullptr, false, [this, sc] { engine.previewAudio (sc->getSample(), sc->getSampleRate()); });
+        m.addItem ("Clonar este loop (separar bombo, caja, charles... en canales)...", sc->getSample() != nullptr, false, [this, sc] {
+            if (auto smp = sc->getSample()) showDrumCloner (smp.get(), sc->getSampleRate(), sc->sampleName);
+        });
     }
     if (auto* dm = dynamic_cast<DrumMachine*> (inst))
     {
@@ -2505,6 +2520,10 @@ void CreateView::showPadMenu (int pad)
         lcd.flash ("CANAL " + String (c) + ": " + p.name.toUpperCase());
     });
     m.addItem ("Anadir instrumento en un canal nuevo...", [this] { showInstrumentPicker (-1); });
+    m.addItem ("Clonar este loop (separar bombo, caja, charles... en canales)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] {
+        const auto p = engine.getDrumSampler().getPad (pad);
+        if (p.original != nullptr) showDrumCloner (p.original.get(), p.originalRate, p.name);
+    });
     m.addItem ("Editar en la vista de Onda (todos los efectos de Cool Edit)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
                [this, pad] { if (onEditPadInWave) onEditPadInWave (pad); });
     m.addItem ("Editar muestra (recortar / normalizar / invertir)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] { editPadSample (pad); });
@@ -3158,7 +3177,7 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, clonerBtn, 100); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);

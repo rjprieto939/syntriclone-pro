@@ -15,6 +15,7 @@
 #include "seq/SongStructures.h"
 #include "seq/FM6Synth.h"
 #include "seq/KitImport.h"
+#include "seq/LoopCloner.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -986,6 +987,46 @@ int main()
         check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
         e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- Clonador de loops de bateria
+    {
+        const double sr = 44100.0;
+        const int len = (int) (sr * 2.0);   // 1 compas a 120 BPM
+        AudioBuffer<float> loop (1, len);
+        loop.clear();
+        Random rng (7);
+        auto addKick = [&] (int at) { for (int i = 0; i < (int) (sr * 0.35) && at + i < len; ++i) { const float t = i / (float) sr; loop.addSample (0, at + i, 0.9f * std::exp (-t * 9.0f) * std::sin (MathConstants<float>::twoPi * (50.0f + 90.0f * std::exp (-t * 30.0f)) * t)); } };
+        auto addSnare = [&] (int at) {
+            IIRFilter hp; hp.setCoefficients (IIRCoefficients::makeHighPass (sr, 1500.0));
+            for (int i = 0; i < (int) (sr * 0.2) && at + i < len; ++i) { const float t = i / (float) sr;
+                loop.addSample (0, at + i, 0.6f * std::exp (-t * 18.0f) * (0.5f * std::sin (MathConstants<float>::twoPi * 190.0f * t) + hp.processSingleSampleRaw (rng.nextFloat() * 2.0f - 1.0f))); } };
+        auto addHat = [&] (int at, float decay) {
+            IIRFilter hp; hp.setCoefficients (IIRCoefficients::makeHighPass (sr, 7000.0));
+            for (int i = 0; i < (int) (sr * 0.4) && at + i < len; ++i) { const float t = i / (float) sr;
+                loop.addSample (0, at + i, 0.35f * std::exp (-t * decay) * hp.processSingleSampleRaw (rng.nextFloat() * 2.0f - 1.0f)); } };
+        const int beat = (int) (sr * 0.5);
+        addKick (0); addKick (2 * beat + beat / 2);
+        addSnare (beat); addSnare (3 * beat);
+        addHat (beat / 2, 60.0f); addHat (3 * beat / 2, 60.0f); addHat (5 * beat / 2 + beat / 4, 60.0f); addHat (7 * beat / 2, 8.0f);
+        CloneSettings cs;
+        cs.bars = guessLoopBars (len, sr);
+        cs.layeredHats = false;
+        auto hits = cloneDrumLoop (loop, sr, cs);
+        int kicks = 0, snares = 0, ch = 0, oh = 0;
+        String desc;
+        for (auto& h : hits)
+        {
+            kicks += h.role == CloneRole::kick; snares += h.role == CloneRole::snare || h.role == CloneRole::clap;
+            ch += h.role == CloneRole::closedHat; oh += h.role == CloneRole::openHat || h.role == CloneRole::cymbal;
+            desc << cloneRoleNames()[(int) h.role] << "@" << (int) h.tick << " ";
+        }
+        check (cs.bars == 1 && std::abs (cloneLoopBpm (len, sr, cs.bars) - 120.0) < 0.1, "Clonador: tempo del loop (120 BPM, 1 compas)");
+        check (kicks == 2 && snares == 2 && ch == 3 && oh == 1, "Clonador: clasifica bombo/caja/charles: " + desc);
+        bool timing = true;
+        for (auto& h : hits)
+            if (h.role == CloneRole::kick && ! (std::abs ((int) h.tick - 0) <= 2 || std::abs ((int) h.tick - 240) <= 2)) timing = false;
+        check (timing, "Clonador: conserva el tiempo exacto (bombo en 0 y en 2.2)");
     }
 
     // ---- Importar kits (xpm de MPC, carpetas, kits clasicos)
