@@ -5,6 +5,7 @@
 #include "fx/NativeInserts.h"
 #include "seq/Sequencer.h"
 #include "seq/PluginInstrument.h"
+#include "seq/PluginSafety.h"
 
 using namespace juce;
 using namespace syntri;
@@ -36,6 +37,26 @@ int main (int argc, char** argv)
     PropertiesFile props (o);
     PluginHost host (props);
     check (host.getFormatNames().contains ("VST3"), "Formato VST3 disponible");
+    {
+        // proteccion: un fallo dentro del plugin no cierra la aplicacion; el plugin queda desactivado
+        const bool caught = ! syntri::pluginsafety::guarded ([] { throw std::runtime_error ("fallo del plugin"); });
+        check (caught && syntri::pluginsafety::guarded ([] {}), "Proteccion: un fallo dentro de un plugin se captura");
+        PluginDescription bad;
+        bad.name = "Plugin Roto"; bad.fileOrIdentifier = "/no/existe/Roto.vst3"; bad.pluginFormatName = "VST3";
+        host.disable (bad, "prueba");
+        String err;
+        const bool blocked = host.isDisabled (bad) && host.create (bad, 44100.0, 512, err) == nullptr && err.contains ("desactivado");
+        host.enableAllDisabled();
+        check (blocked && ! host.isDisabled (bad), "Proteccion: plugin que fallo queda desactivado y se puede reactivar");
+        {
+            syntri::pluginsafety::Marker mk ("cargar", bad);   // simula un cierre durante la carga
+            props.getFile().getSiblingFile ("PluginEnUso.txt").copyFileTo (props.getFile().getSiblingFile ("copia.txt"));
+        }
+        props.getFile().getSiblingFile ("copia.txt").moveFileTo (props.getFile().getSiblingFile ("PluginEnUso.txt"));
+        const auto msg = host.checkPreviousCrash();
+        check (msg.contains ("Plugin Roto") && host.isDisabled (bad), "Proteccion: tras un cierre se sabe que plugin fue y se desactiva");
+        host.enableAllDisabled();
+    }
 
     OwnedArray<PluginDescription> found;
     for (auto* f : host.formats.getFormats())

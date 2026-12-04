@@ -2,6 +2,8 @@
 #include "core/PluginPresets.h"
 #include "ui/Theme.h"
 #include "fx/NativeInserts.h"
+#include "seq/PluginSafety.h"
+#include "seq/PluginInstrument.h"
 
 namespace syntri
 {
@@ -19,6 +21,7 @@ PluginHost::PluginHost (PropertiesFile& s) : settings (s)
     formats.addFormat (std::make_unique<VSTPluginFormat>());
    #endif
     deadMansPedal = s.getFile().getSiblingFile ("PluginsQueFallaron.txt");
+    pluginsafety::setMarkerFile (s.getFile().getSiblingFile ("PluginEnUso.txt"));
     if (auto xml = settings.getXmlValue ("knownPlugins"))
         known.recreateFromXml (*xml);
     midi.reset (44100.0);
@@ -28,9 +31,42 @@ int PluginHost::scanTimeoutMs = 20000;
 
 namespace
 {
+    /** Escaneo dentro de la aplicacion, en el hilo principal y protegido: si el plugin se cae al
+        examinarlo, se desactiva y el escaneo sigue con el siguiente. */
+    bool guardedScan (PluginHost& host, AudioPluginFormat& format, OwnedArray<PluginDescription>& result, const String& id)
+    {
+        struct Ctx { PluginHost* h; AudioPluginFormat* f; OwnedArray<PluginDescription>* r; const String* id; bool ok; } ctx { &host, &format, &result, &id, true };
+        MessageManager::getInstance()->callFunctionOnMessageThread ([] (void* p) -> void* {
+            auto* c = static_cast<Ctx*> (p);
+            PluginDescription d;
+            d.fileOrIdentifier = *c->id;
+            d.name = File::createFileWithoutCheckingPath (*c->id).getFileNameWithoutExtension();
+            d.pluginFormatName = c->f->getName();
+            pluginsafety::Marker mk ("escanear", d);
+            c->ok = pluginsafety::guarded ([c] { c->f->findAllTypesForFile (*c->r, *c->id); });
+            if (! c->ok)
+            {
+                c->r->clear();
+                c->h->disable (d, "fallo al escanearlo");
+            }
+            return nullptr;
+        }, &ctx);
+        return ctx.ok && ! result.isEmpty();
+    }
+
+    struct GuardedScanner : public KnownPluginList::CustomScanner
+    {
+        explicit GuardedScanner (PluginHost& h) : host (h) {}
+        bool findPluginTypesFor (AudioPluginFormat& format, OwnedArray<PluginDescription>& result, const String& id) override
+        {
+            return guardedScan (host, format, result, id);
+        }
+        PluginHost& host;
+    };
+
     struct ChildScanner : public KnownPluginList::CustomScanner
     {
-        explicit ChildScanner (File e) : exe (std::move (e)) {}
+        ChildScanner (PluginHost& h, File e) : host (h), exe (std::move (e)) {}
         bool findPluginTypesFor (AudioPluginFormat& format, OwnedArray<PluginDescription>& result, const String& id) override
         {
             if (PluginHost::scanInChildProcess (exe, format.getName(), id, result, PluginHost::scanTimeoutMs, [this] { return shouldExit(); }))
@@ -38,14 +74,9 @@ namespace
             // El proceso aparte no pudo (plugin que espera una ventana de licencia, protecciones que no
             // aceptan otro proceso...): se prueba dentro de la aplicacion, como hacen otros DAW.
             if (shouldExit()) return false;
-            struct Ctx { AudioPluginFormat* f; OwnedArray<PluginDescription>* r; const String* id; } ctx { &format, &result, &id };
-            MessageManager::getInstance()->callFunctionOnMessageThread ([] (void* p) -> void* {
-                auto* c = static_cast<Ctx*> (p);
-                c->f->findAllTypesForFile (*c->r, *c->id);
-                return nullptr;
-            }, &ctx);
-            return ! result.isEmpty();
+            return guardedScan (host, format, result, id);
         }
+        PluginHost& host;
         File exe;
     };
 }
@@ -124,9 +155,83 @@ void PluginHost::applyScanMode()
     // asi los sistemas de licencia (iLok, Native Access, Waves, Arturia, IK, AIR...) ven el mismo
     // proceso que luego carga el plugin. El escaneo rapido en procesos aparte es opcional.
     if (isOutOfProcessScanning() && scannerExe.existsAsFile())
-        known.setCustomScanner (std::make_unique<ChildScanner> (scannerExe));
+        known.setCustomScanner (std::make_unique<ChildScanner> (*this, scannerExe));
     else
-        known.setCustomScanner (nullptr);
+        known.setCustomScanner (std::make_unique<GuardedScanner> (*this));
+}
+
+static String disabledKey (const PluginDescription& d) { return d.pluginFormatName + "|" + d.fileOrIdentifier + "|" + d.name; }
+
+bool PluginHost::isDisabled (const PluginDescription& d) const
+{
+    const auto list = StringArray::fromLines (settings.getValue ("disabledPlugins"));
+    for (auto& l : list)
+    {
+        const auto parts = StringArray::fromTokens (l, "|", "");
+        if (parts.size() >= 2 && parts[1] == d.fileOrIdentifier && (parts.size() < 3 || parts[2].isEmpty() || parts[2] == d.name
+                                                                    || parts[2] == File::createFileWithoutCheckingPath (d.fileOrIdentifier).getFileNameWithoutExtension()))
+            return true;
+    }
+    return false;
+}
+
+void PluginHost::disable (const PluginDescription& d, const String& reason)
+{
+    auto list = StringArray::fromLines (settings.getValue ("disabledPlugins"));
+    list.removeEmptyStrings();
+    if (! isDisabled (d)) list.add (disabledKey (d) + "|" + reason);
+    settings.setValue ("disabledPlugins", list.joinIntoString ("\n"));
+    // se quita de la lista de plugins y no se vuelve a escanear hasta reactivarlo
+    for (auto& t : known.getTypes())
+        if (t.fileOrIdentifier == d.fileOrIdentifier && (t.name == d.name || d.name == File::createFileWithoutCheckingPath (d.fileOrIdentifier).getFileNameWithoutExtension()))
+            known.removeType (t);
+    known.addToBlacklist (d.fileOrIdentifier);
+    settings.saveIfNeeded();
+}
+
+StringArray PluginHost::getDisabledNames() const
+{
+    StringArray out;
+    for (auto& l : StringArray::fromLines (settings.getValue ("disabledPlugins")))
+    {
+        const auto parts = StringArray::fromTokens (l, "|", "");
+        if (parts.size() >= 3) out.add (parts[2] + (parts.size() >= 4 ? " (" + parts[3] + ")" : String()));
+    }
+    return out;
+}
+
+void PluginHost::enableAllDisabled()
+{
+    for (auto& l : StringArray::fromLines (settings.getValue ("disabledPlugins")))
+    {
+        const auto parts = StringArray::fromTokens (l, "|", "");
+        if (parts.size() >= 2) known.removeFromBlacklist (parts[1]);
+    }
+    settings.setValue ("disabledPlugins", String());
+    settings.saveIfNeeded();
+}
+
+String PluginHost::checkPreviousCrash()
+{
+    const auto s = pluginsafety::takeLastCrash();
+    if (s.isEmpty()) return {};
+    const auto parts = StringArray::fromTokens (s, "|", "");
+    if (parts.size() < 3) return {};
+    PluginDescription d;
+    d.name = parts[1];
+    d.fileOrIdentifier = parts[2];
+    d.pluginFormatName = parts.size() > 3 ? parts[3] : String ("VST3");
+    disable (d, "cerro la aplicacion al " + parts[0]);
+    return "La ultima vez la aplicacion se cerro al " + parts[0] + " el plugin \"" + d.name + "\".\n\n"
+           "Se desactivo para que no vuelva a pasar. Puedes reactivarlo en el Gestor de plugins (boton \"Reactivar desactivados\").";
+}
+
+StringArray PluginHost::takeRuntimeFaults()
+{
+    const SpinLock::ScopedLockType l (seq::PluginInstrument::faultLock());
+    auto out = seq::PluginInstrument::faultLog();
+    seq::PluginInstrument::faultLog().clear();
+    return out;
 }
 
 PluginHost::~PluginHost()
@@ -157,7 +262,21 @@ std::unique_ptr<AudioPluginInstance> PluginHost::create (const PluginDescription
         if (p == nullptr) error = "Insert nativo desconocido: " + d.fileOrIdentifier;
         return p;
     }
-    return formats.createPluginInstance (d, sr, block, error);
+    if (isDisabled (d))
+    {
+        error = "Este plugin esta desactivado porque antes cerro la aplicacion. Reactivalo en el Gestor de plugins si quieres probarlo otra vez.";
+        return nullptr;
+    }
+    std::unique_ptr<AudioPluginInstance> p;
+    pluginsafety::Marker mk ("cargar", d);
+    if (! pluginsafety::guarded ([&] { p = formats.createPluginInstance (d, sr, block, error); }))
+    {
+        p.release();   // estado desconocido tras el fallo: no se toca
+        disable (d, "fallo al cargarlo");
+        error = "El plugin fallo al cargarse y se desactivo para proteger la aplicacion.";
+        return nullptr;
+    }
+    return p;
 }
 
 void PluginHost::showScanner (Component* centreAround)
@@ -179,6 +298,16 @@ void PluginHost::showScanner (Component* centreAround)
                 host.setOutOfProcessScanning (fastScan.getToggleState());
                 list.setNumberOfThreadsForScanning (fastScan.getToggleState() ? jlimit (2, 8, SystemStats::getNumCpus()) : 0);
             };
+            addAndMakeVisible (reenable);
+            reenable.setTooltip ("Plugins desactivados porque se cayeron: " + host.getDisabledNames().joinIntoString (", "));
+            reenable.setEnabled (! host.getDisabledNames().isEmpty());
+            reenable.onClick = [this] {
+                const auto names = host.getDisabledNames();
+                host.enableAllDisabled();
+                reenable.setEnabled (false);
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Plugins",
+                    "Reactivados: " + names.joinIntoString (", ") + ".\nVuelve a escanear para que aparezcan en la lista.", {}, this);
+            };
             addAndMakeVisible (info);
             info.setText ("Usa \"Opciones...\" para elegir las carpetas y escanear plugins "
                           + host.getFormatNames().joinIntoString (" / ") + ". Por defecto se buscan en las carpetas estandar de Windows "
@@ -193,13 +322,16 @@ void PluginHost::showScanner (Component* centreAround)
         {
             auto r = getLocalBounds().reduced (8);
             info.setBounds (r.removeFromTop (40));
-            fastScan.setBounds (r.removeFromTop (24));
+            auto row = r.removeFromTop (24);
+            reenable.setBounds (row.removeFromRight (180));
+            fastScan.setBounds (row);
             list.setBounds (r);
         }
         PluginHost& host;
         PluginListComponent list;
         Label info;
         ToggleButton fastScan { "Escaneo rapido en procesos aparte (opcional)" };
+        TextButton reenable { "Reactivar desactivados" };
     };
 
     DialogWindow::LaunchOptions o;
@@ -252,7 +384,12 @@ namespace
             : DocumentWindow (title, theme::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
         {
             setUsingNativeTitleBar (true);
-            AudioProcessorEditor* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+            AudioProcessorEditor* ed = nullptr;
+            PluginDescription d;
+            p.fillInPluginDescription (d);
+            pluginsafety::Marker mk ("abrir la ventana de", d);
+            if (! pluginsafety::guarded ([&] { ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr; }))
+                ed = nullptr;
             if (ed == nullptr)
                 ed = new GenericAudioProcessorEditor (p);
             setContentOwned (ed, true);
@@ -307,9 +444,20 @@ bool PluginRack::add (const PluginDescription& d, String& error)
     auto p = host.create (d, sampleRate, blockSize, error);
     if (p == nullptr)
         return false;
-    configureBuses (*p);
-    p->setRateAndBufferSizeDetails (sampleRate, blockSize);
-    p->prepareToPlay (sampleRate, blockSize);
+    {
+        pluginsafety::Marker mk ("preparar", d);
+        if (! pluginsafety::guarded ([&] {
+                configureBuses (*p);
+                p->setRateAndBufferSizeDetails (sampleRate, blockSize);
+                p->prepareToPlay (sampleRate, blockSize);
+            }))
+        {
+            p.release();
+            host.disable (d, "fallo al prepararlo");
+            error = "El plugin fallo al prepararse y se desactivo para proteger la aplicacion.";
+            return false;
+        }
+    }
     auto slot = std::make_unique<Slot>();
     slot->desc = d;
     slot->plugin = std::move (p);
@@ -406,9 +554,14 @@ void PluginRack::prepare (double sr, int bs)
     midiBuf.ensureSize (2048);
     for (auto& s : slots)
     {
-        s->plugin->releaseResources();
-        s->plugin->setRateAndBufferSizeDetails (sampleRate, blockSize);
-        s->plugin->prepareToPlay (sampleRate, blockSize);
+        if (s->faulted) continue;
+        auto* pl = s->plugin.get();
+        if (! pluginsafety::guarded ([&] {
+                pl->releaseResources();
+                pl->setRateAndBufferSizeDetails (sampleRate, blockSize);
+                pl->prepareToPlay (sampleRate, blockSize);
+            }))
+            s->faulted = true;
     }
 }
 
@@ -437,7 +590,17 @@ void PluginRack::processSlot (Slot& s, AudioBuffer<float>& io, int n, MidiBuffer
                 buf.copyFrom (ch, 0, io, ch, 0, n);
     }
 
-    p.processBlock (buf, m);
+    if (s.faulted.load()) return;   // plugin que fallo: queda puenteado
+    if (! pluginsafety::guarded ([&] { p.processBlock (buf, m); }))
+    {
+        // fallo dentro del plugin: se puentea y se avisa, la aplicacion sigue funcionando
+        if (! s.faulted.exchange (true))
+        {
+            const SpinLock::ScopedLockType l (seq::PluginInstrument::faultLock());
+            seq::PluginInstrument::faultLog().add (s.desc.name);
+        }
+        return;
+    }
 
     if (outs == 0)
         return;

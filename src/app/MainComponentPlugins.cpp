@@ -11,6 +11,13 @@ void MainComponent::initPlugins()
 {
     pluginHost = std::make_unique<PluginHost> (*props->getUserSettings());
     pluginHost->enableOutOfProcessScanning (File::getSpecialLocation (File::currentExecutableFile));
+    {
+        const auto crash = pluginHost->checkPreviousCrash();
+        if (crash.isNotEmpty())
+            Timer::callAfterDelay (1500, [this, crash] {
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Plugin desactivado", crash, {}, this);
+            });
+    }
     waveRack = std::make_unique<PluginRack> (*pluginHost, "Vista de onda");
 
     // MIDI en vivo: todas las entradas MIDI van al rack seleccionado (instrumentos VSTi)

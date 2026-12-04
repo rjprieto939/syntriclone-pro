@@ -40,6 +40,16 @@ namespace syntri
         bool isOutOfProcessScanning() const;
         void setOutOfProcessScanning (bool);
 
+        /** Plugins desactivados porque se cayeron (al escanear, cargar o procesar). */
+        bool isDisabled (const juce::PluginDescription&) const;
+        void disable (const juce::PluginDescription&, const juce::String& reason);
+        juce::StringArray getDisabledNames() const;
+        void enableAllDisabled();
+        /** Si la sesion anterior se cerro dentro de un plugin, lo desactiva y devuelve un aviso. */
+        juce::String checkPreviousCrash();
+        /** Nombres de plugins que fallaron procesando audio desde la ultima llamada. */
+        juce::StringArray takeRuntimeFaults();
+
     private:
         juce::PropertiesFile& settings;
         juce::File deadMansPedal, scannerExe;
@@ -89,6 +99,7 @@ namespace syntri
             juce::PluginDescription desc; // descripcion original (escaneada), usada al guardar
             std::unique_ptr<juce::AudioPluginInstance> plugin;
             bool bypass = false;
+            std::atomic<bool> faulted { false };
             std::unique_ptr<juce::DocumentWindow> window;
         };
         PluginHost& host;

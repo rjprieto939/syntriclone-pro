@@ -1,4 +1,5 @@
 #include "seq/BeatProject.h"
+#include "seq/PluginSafety.h"
 #include "seq/NativeSynths2.h"
 #include "seq/Synth.h"
 #include "seq/NativeSynths.h"
@@ -486,7 +487,11 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 }
                 MemoryBlock mb;
                 if (mb.fromBase64Encoding (x->getStringAttribute ("state")))
-                    inst->setStateInformation (mb.getData(), (int) mb.getSize());
+                {
+                    pluginsafety::Marker mk ("restaurar el estado de", d);
+                    if (! pluginsafety::guarded ([&] { inst->setStateInformation (mb.getData(), (int) mb.getSize()); }))
+                        problems.add ("El VSTi " + d.name + " fallo al restaurar su estado (se cargo con sus valores por defecto)");
+                }
                 eng.addInstrument (std::make_unique<PluginInstrument> (std::move (inst)));
             }
         }

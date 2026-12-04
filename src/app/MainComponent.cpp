@@ -926,6 +926,18 @@ void MainComponent::onTick()
         transport.timeDisplay.setState (pausedAt >= 0 ? "PAUSA" : "");
     }
     pollControllerButtons();
+    if (pluginHost != nullptr)
+    {
+        static int faultTick = 0;
+        if (++faultTick % 15 == 0)
+        {
+            const auto faults = pluginHost->takeRuntimeFaults();
+            if (! faults.isEmpty())
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Plugin con fallo",
+                    "El plugin " + faults.joinIntoString (", ") + " fallo mientras sonaba. Se silencio para que la aplicacion siga funcionando.\n"
+                    "Guarda tu proyecto; puedes quitarlo del canal o del rack y volver a cargarlo.", {}, this);
+        }
+    }
     static int n = 0;
     if (++n % 10 == 0)
         updateStatus();

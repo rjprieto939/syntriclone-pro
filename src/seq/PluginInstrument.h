@@ -1,5 +1,6 @@
 #pragma once
 #include "seq/Instruments.h"
+#include "seq/PluginSafety.h"
 
 namespace syntri::seq
 {
@@ -15,9 +16,15 @@ namespace syntri::seq
         void prepare (double rate, int maxBlock) override
         {
             const juce::ScopedLock sl (lock);
-            plugin->releaseResources();
-            plugin->setRateAndBufferSizeDetails (rate, maxBlock);
-            plugin->prepareToPlay (rate, maxBlock);
+            if (faulted) return;
+            juce::PluginDescription d; plugin->fillInPluginDescription (d);
+            pluginsafety::Marker mk ("preparar", d);
+            if (! pluginsafety::guarded ([&] {
+                    plugin->releaseResources();
+                    plugin->setRateAndBufferSizeDetails (rate, maxBlock);
+                    plugin->prepareToPlay (rate, maxBlock);
+                }))
+                markFaulted();
             work.setSize (juce::jmax (2, plugin->getTotalNumOutputChannels(), plugin->getTotalNumInputChannels()), maxBlock);
             blockSize = maxBlock;
         }
@@ -32,13 +39,19 @@ namespace syntri::seq
         void render (juce::AudioBuffer<float>& out, int start, int n) override
         {
             const juce::ScopedTryLock sl (lock);
-            if (! sl.isLocked()) { pending.clear(); return; }
+            if (! sl.isLocked() || faulted) { pending.clear(); return; }
             for (int pos = 0; pos < n; pos += blockSize)
             {
                 const int len = juce::jmin (blockSize, n - pos);
                 juce::AudioBuffer<float> buf (work.getArrayOfWritePointers(), work.getNumChannels(), len);
                 buf.clear();
-                plugin->processBlock (buf, pending);
+                if (! pluginsafety::guarded ([&] { plugin->processBlock (buf, pending); }))
+                {
+                    // el plugin fallo procesando: se silencia en lugar de cerrar la aplicacion
+                    markFaulted();
+                    pending.clear();
+                    return;
+                }
                 pending.clear();
                 const int outs = plugin->getTotalNumOutputChannels();
                 for (int ch = 0; ch < 2 && outs > 0; ++ch)
@@ -46,6 +59,10 @@ namespace syntri::seq
             }
         }
         juce::AudioPluginInstance& getPlugin() { return *plugin; }
+        /** El plugin fallo (se silencio para no cerrar la aplicacion). */
+        bool hasFaulted() const { return faulted.load(); }
+        static juce::StringArray& faultLog() { static juce::StringArray s; return s; }
+        static juce::SpinLock& faultLock() { static juce::SpinLock l; return l; }
         void showEditor()
         {
             if (editor == nullptr)
@@ -55,7 +72,11 @@ namespace syntri::seq
                     W (juce::AudioPluginInstance& p) : DocumentWindow (p.getName(), juce::Colours::darkgrey, DocumentWindow::closeButton)
                     {
                         setUsingNativeTitleBar (true);
-                        auto* ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+                        juce::AudioProcessorEditor* ed = nullptr;
+                        juce::PluginDescription d; p.fillInPluginDescription (d);
+                        pluginsafety::Marker mk ("abrir la ventana de", d);
+                        if (! pluginsafety::guarded ([&] { ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr; }))
+                            ed = nullptr;
                         setContentOwned (ed != nullptr ? ed : new juce::GenericAudioProcessorEditor (p), true);
                         centreWithSize (getWidth(), getHeight());
                     }
@@ -68,6 +89,13 @@ namespace syntri::seq
         }
 
     private:
+        void markFaulted()
+        {
+            if (faulted.exchange (true)) return;
+            const juce::SpinLock::ScopedLockType l (faultLock());
+            faultLog().add (plugin->getName());
+        }
+        std::atomic<bool> faulted { false };
         std::unique_ptr<juce::AudioPluginInstance> plugin;
         std::unique_ptr<juce::DocumentWindow> editor;
         juce::AudioBuffer<float> work;
