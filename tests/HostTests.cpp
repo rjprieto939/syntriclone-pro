@@ -164,7 +164,7 @@ int main (int argc, char** argv)
     // ---- Inserts nativos en tiempo real
     {
         const auto descs = fx::nativeInsertDescriptions();
-        check (descs.size() == 12, "Inserts nativos disponibles: " + String (descs.size()));
+        check (descs.size() == 17, "Inserts nativos disponibles: " + String (descs.size()));
         bool allOk = true;
         for (auto& d : descs)
         {
@@ -208,6 +208,65 @@ int main (int argc, char** argv)
             }
             return Decibels::gainToDecibels (pk);
         };
+        auto measureF = [&] (const String& id, const fx::InsertPreset& preset, float inLevel, double hz, int blocks, bool silenceAfter, float* tailOut) {
+            PluginDescription d;
+            for (auto& x : descs) if (x.fileOrIdentifier == "native:" + id) d = x;
+            PluginRack r (host, id);
+            r.prepare (44100.0, 512);
+            String e;
+            r.add (d, e);
+            fx::applyInsertPreset (*r.getPlugin (0), preset);
+            AudioBuffer<float> b (2, 512);
+            float pk = 0, tl = 0;
+            bool finite = true;
+            for (int blk = 0; blk < blocks; ++blk)
+            {
+                const bool on = ! silenceAfter || blk < blocks / 2;
+                for (int i = 0; i < 512; ++i) for (int ch = 0; ch < 2; ++ch)
+                    b.setSample (ch, i, on ? inLevel * (float) std::sin (MathConstants<double>::twoPi * hz * (blk * 512 + i) / 44100.0) : 0.0f);
+                r.process (b, 512);
+                for (int i = 0; i < 512; ++i) finite = finite && std::isfinite (b.getSample (0, i));
+                if (on && blk > blocks / 4) pk = jmax (pk, b.getMagnitude (0, 0, 512));
+                if (! on && blk == blocks / 2 + 4) tl = b.getMagnitude (0, 0, 512);
+            }
+            if (tailOut != nullptr) *tailOut = tl;
+            return finite ? Decibels::gainToDecibels (pk, -200.0f) : 999.0f;
+        };
+        {
+            fx::InsertPreset o { "t", { { "peak", 70 }, { "gain", 0 }, { "mode", 0 }, { "mix", 100 } } };
+            const float loud = measureF ("opto3a", o, 0.9f, 500, 160, false, nullptr) - Decibels::gainToDecibels (0.9f);
+            const float quiet = measureF ("opto3a", o, 0.02f, 500, 160, false, nullptr) - Decibels::gainToDecibels (0.02f);
+            check (loud < quiet - 4.0f && loud > -40.0f, "Opto 3A comprime mas la senal fuerte (" + String (loud, 1) + " dB) que la debil (" + String (quiet, 1) + " dB)");
+            fx::InsertPreset hp { "t", { { "hp", 100 }, { "hpslope", 4 } } };
+            const float at50 = measureF ("precfilter", hp, 0.5f, 50, 120, false, nullptr) - Decibels::gainToDecibels (0.5f);
+            const float at100 = measureF ("precfilter", hp, 0.5f, 100, 120, false, nullptr) - Decibels::gainToDecibels (0.5f);
+            const float at1k = measureF ("precfilter", hp, 0.5f, 1000, 120, false, nullptr) - Decibels::gainToDecibels (0.5f);
+            check (std::abs (at100 + 3.0f) < 0.6f && std::abs (at50 + 24.1f) < 1.5f && std::abs (at1k) < 0.2f,
+                   "Filtro preciso: paso alto 100 Hz 24 dB/oct (-3 dB a 100 Hz: " + String (at100, 2) + ", 50 Hz: " + String (at50, 1) + ", 1 kHz: " + String (at1k, 2) + ")");
+            fx::InsertPreset hp3 { "t", { { "hp", 100 }, { "hpslope", 3 } } };
+            const float odd100 = measureF ("precfilter", hp3, 0.5f, 100, 120, false, nullptr) - Decibels::gainToDecibels (0.5f);
+            check (std::abs (odd100 + 3.0f) < 0.6f, "Filtro preciso: 18 dB/oct tambien -3 dB en la frecuencia (" + String (odd100, 2) + ")");
+            for (auto id : { "nanoverb", "machinefx" })
+            {
+                float tail = 0;
+                fx::InsertPreset rv { "t", { { "mix", 100 } } };
+                const float lv = measureF (id, rv, 0.5f, 440, 200, true, &tail);
+                check (lv < 50.0f && tail > 0.001f, String ("Reverb ") + id + ": suena y deja cola (" + String (tail, 4) + ")");
+            }
+            for (auto pr : fx::insertPresets ("nanoverb")) { (void) pr; }
+            fx::InsertPreset lf { "t", { { "type", 6 }, { "noise", 50 }, { "wow", 50 } } };
+            const float lfDb = measureF ("lofi404", lf, 0.5f, 440, 120, false, nullptr);
+            check (lfDb < 20.0f && lfDb > -30.0f, "Lo-Fi 404 procesa con nivel sano (" + String (lfDb, 1) + " dB)");
+            bool allProgs = true;
+            for (int prog = 0; prog < 16; ++prog)
+            {
+                fx::InsertPreset np { "t", { { "prog", (float) prog }, { "mix", 100 }, { "adjust", 10 } } };
+                float tail = 0;
+                const float lv = measureF ("nanoverb", np, 0.5f, 440, 60, true, &tail);
+                if (! (lv < 20.0f && lv > -80.0f)) { allProgs = false; std::cout << "  programa " << prog << ": " << lv << " dB" << std::endl; }
+            }
+            check (allProgs, "Nano Verb: los 16 programas suenan sin desbordes");
+        }
         fx::InsertPreset lim { "t", { { "input", 12 }, { "ceiling", -1 }, { "release", 80 } } };
         const float limDb = measure ("limiter", &lim, 0.9f);
         check (limDb <= -0.99f && limDb > -2.0f, "Limitador nativo: +12 dB de entrada no superan el techo de -1 dB (" + String (limDb, 2) + " dB)");

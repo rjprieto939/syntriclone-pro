@@ -1,5 +1,6 @@
 #include "fx/NativeInsertBase.h"
 #include "fx/ProInserts.h"
+#include "fx/VintageInserts.h"
 
 namespace syntri::fx
 {
@@ -442,14 +443,19 @@ namespace
             { "eq", "EQ de canal (4 bandas + HPF)", "Ecualizador", [] { return std::make_unique<ChannelEq>(); } },
             { "mbcomp", "Compresor multibanda (3 bandas)", "Dinamica", [] { return std::make_unique<MultibandComp>(); } },
             { "comp", "Compresor", "Dinamica", [] { return std::make_unique<Compressor>(); } },
+            { "opto3a", "Opto 3A (compresor optico estilo LA-3A)", "Dinamica", [] { return makeOpto3A(); } },
             { "gate", "Puerta de ruido", "Dinamica", [] { return std::make_unique<Gate>(); } },
             { "limiter", "Limitador (look-ahead)", "Dinamica", [] { return std::make_unique<Limiter>(); } },
             { "saturation", "Saturacion / Cinta", "Calidez", [] { return std::make_unique<Saturator> (false); } },
             { "preamp", "Previo analogico", "Calidez", [] { return std::make_unique<Saturator> (true); } },
             { "reverb", "Reverb", "Espacio", [] { return std::make_unique<ReverbInsert>(); } },
+            { "nanoverb", "Nano Verb (estilo Alesis NanoVerb)", "Espacio", [] { return makeNanoVerb(); } },
+            { "machinefx", "Efectos de las maquinas (ASR-10, Triton, M1, SP-1200, MPC)", "Espacio", [] { return makeMachineFx(); } },
+            { "lofi404", "Lo-Fi 404 (vinilo + lo-fi estilo SP-404)", "Calidez", [] { return makeLoFi404(); } },
             { "delay", "Delay estereo", "Espacio", [] { return std::make_unique<DelayInsert>(); } },
             { "chorus", "Chorus", "Modulacion", [] { return std::make_unique<ChorusInsert>(); } },
             { "filter", "Filtro (paso bajo / alto / banda)", "Filtro", [] { return std::make_unique<FilterInsert>(); } },
+            { "precfilter", "Filtro por frecuencias (preciso)", "Filtro", [] { return makePrecisionFilter(); } },
         };
         return r;
     }
@@ -481,6 +487,8 @@ std::vector<InsertPreset> insertPresets (const String& id)
 {
     if (auto pro = proInsertPresets (id); ! pro.empty())
         return pro;
+    if (auto vin = vintageInsertPresets (id); ! vin.empty())
+        return vin;
     if (id == "comp")
         return { { "Voz (4:1, rapido)", { { "thresh", -20 }, { "ratio", 4 }, { "attack", 5 }, { "release", 100 }, { "knee", 6 }, { "makeup", 6 }, { "mix", 100 } } },
                  { "Bateria con pegada", { { "thresh", -18 }, { "ratio", 4 }, { "attack", 25 }, { "release", 80 }, { "knee", 3 }, { "makeup", 5 }, { "mix", 100 } } },

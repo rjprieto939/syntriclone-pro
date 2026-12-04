@@ -37,10 +37,13 @@ namespace syntri
                                         juce::OwnedArray<juce::PluginDescription>& result, int timeoutMs,
                                         std::function<bool()> shouldExit = {});
         void enableOutOfProcessScanning (const juce::File& exe);
+        bool isOutOfProcessScanning() const;
+        void setOutOfProcessScanning (bool);
 
     private:
         juce::PropertiesFile& settings;
-        juce::File deadMansPedal;
+        juce::File deadMansPedal, scannerExe;
+        void applyScanMode();
     };
 
     /** Rack de insercion: cadena de plugins (efectos o instrumentos) con bypass y editores. */

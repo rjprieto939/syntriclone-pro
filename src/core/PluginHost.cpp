@@ -106,8 +106,27 @@ bool PluginHost::scanInChildProcess (const File& exe, const String& formatName, 
 
 void PluginHost::enableOutOfProcessScanning (const File& exe)
 {
-    if (exe.existsAsFile())
-        known.setCustomScanner (std::make_unique<ChildScanner> (exe));
+    scannerExe = exe;
+    applyScanMode();
+}
+
+bool PluginHost::isOutOfProcessScanning() const { return settings.getBoolValue ("scanOutOfProcess", false); }
+
+void PluginHost::setOutOfProcessScanning (bool on)
+{
+    settings.setValue ("scanOutOfProcess", on);
+    applyScanMode();
+}
+
+void PluginHost::applyScanMode()
+{
+    // Por defecto se escanea dentro de la aplicacion y en el hilo principal, como la mayoria de los DAW:
+    // asi los sistemas de licencia (iLok, Native Access, Waves, Arturia, IK, AIR...) ven el mismo
+    // proceso que luego carga el plugin. El escaneo rapido en procesos aparte es opcional.
+    if (isOutOfProcessScanning() && scannerExe.existsAsFile())
+        known.setCustomScanner (std::make_unique<ChildScanner> (scannerExe));
+    else
+        known.setCustomScanner (nullptr);
 }
 
 PluginHost::~PluginHost()
@@ -148,13 +167,22 @@ void PluginHost::showScanner (Component* centreAround)
         ScannerWindow (PluginHost& h)
             : host (h), list (h.formats, h.known, h.deadMansPedal, &h.settings, true)
         {
-            // Varios plugins a la vez, cada uno en su propio proceso con limite de tiempo
-            list.setNumberOfThreadsForScanning (jlimit (2, 8, SystemStats::getNumCpus()));
+            // Varios plugins a la vez solo en el modo de procesos aparte; si no, en el hilo principal
+            if (host.isOutOfProcessScanning())
+                list.setNumberOfThreadsForScanning (jlimit (2, 8, SystemStats::getNumCpus()));
             addAndMakeVisible (list);
+            addAndMakeVisible (fastScan);
+            fastScan.setToggleState (host.isOutOfProcessScanning(), dontSendNotification);
+            fastScan.setTooltip ("Escanea varios plugins a la vez, cada uno en un proceso aparte (mas rapido y un plugin colgado no atasca). "
+                                 "Algunos plugins con licencia (iLok, Native Access, Waves...) pueden pedir registro en ese modo: dejalo apagado si pasa.");
+            fastScan.onClick = [this] {
+                host.setOutOfProcessScanning (fastScan.getToggleState());
+                list.setNumberOfThreadsForScanning (fastScan.getToggleState() ? jlimit (2, 8, SystemStats::getNumCpus()) : 0);
+            };
             addAndMakeVisible (info);
             info.setText ("Usa \"Opciones...\" para elegir las carpetas y escanear plugins "
                           + host.getFormatNames().joinIntoString (" / ") + ". Por defecto se buscan en las carpetas estandar de Windows "
-                          "(C:\\Program Files\\Common Files\\VST3). Cada plugin se analiza en un proceso aparte (varios a la vez, max. 20 s cada uno): si uno se cuelga o se cae se omite y el escaneo sigue.",
+                          "(C:\\Program Files\\Common Files\\VST3). Los plugins se escanean dentro de la aplicacion (compatible con sus licencias). Opcional: escaneo rapido en procesos aparte.",
                           dontSendNotification);
             info.setFont (theme::uiFont (12.0f));
             info.setJustificationType (Justification::topLeft);
@@ -165,11 +193,13 @@ void PluginHost::showScanner (Component* centreAround)
         {
             auto r = getLocalBounds().reduced (8);
             info.setBounds (r.removeFromTop (40));
+            fastScan.setBounds (r.removeFromTop (24));
             list.setBounds (r);
         }
         PluginHost& host;
         PluginListComponent list;
         Label info;
+        ToggleButton fastScan { "Escaneo rapido en procesos aparte (opcional)" };
     };
 
     DialogWindow::LaunchOptions o;
