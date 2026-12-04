@@ -64,6 +64,10 @@ public:
         commandManager = std::make_unique<juce::ApplicationCommandManager>();
         mainWindow = std::make_unique<MainWindow> ("XStudio Suite", *commandManager);
 
+        const auto snaps = juce::SystemStats::getEnvironmentVariable ("XSTUDIO_SNAPSHOTS", {});
+        if (snaps.isNotEmpty())
+            juce::Timer::callAfterDelay (2500, [this, snaps] { if (mainWindow != nullptr) mainWindow->content->runUiSnapshots (juce::File (snaps)); });
+
         auto arg = commandLine.unquoted().trim();
         if (arg.isNotEmpty() && juce::File::isAbsolutePath (arg) && juce::File (arg).existsAsFile())
             mainWindow->content->openAny (juce::File (arg));

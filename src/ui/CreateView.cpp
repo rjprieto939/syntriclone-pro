@@ -696,10 +696,10 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         }
         else if (e.mods.isPopupMenu())
             owner.showChannelMenu (row.channel);
-        else if (e.getNumberOfClicks() > 1)
-            owner.openChannelEditor (row.channel);   // doble clic: ventana del instrumento (como FL Studio)
-        else
-            owner.openInPianoRoll (row.channel);     // clic: el canal se abre en el piano roll
+        else if (e.mods.isCtrlDown() || e.mods.isCommandDown())
+            owner.openInPianoRoll (row.channel);     // Ctrl+clic: el canal se abre en el piano roll
+        else if (e.getNumberOfClicks() == 1)
+            owner.openChannelEditor (row.channel);   // clic: ventana del canal con sus parametros (como FL Studio)
         repaint();
         return;
     }
@@ -935,7 +935,7 @@ void PianoRoll::paint (Graphics& g)
     g.drawText ("PIANO", 2, 2, keysW - 4, 14, Justification::centred);
     {
         // canal que se esta editando
-        const String nm = "Editando: " + owner.channelName (engine.selectedChannel.load()) + "   (clic en un canal del rack para abrirlo aqui)";
+        const String nm = "Editando: " + owner.channelName (engine.selectedChannel.load()) + "   (Ctrl+clic en un canal del rack para abrirlo aqui; clic = ventana del canal)";
         g.setFont (theme::uiFont (11.0f, true));
         const int w = jmin (getWidth() / 2, GlyphArrangement::getStringWidthInt (g.getCurrentFont(), nm) + 16);
         auto r = Rectangle<int> (getWidth() - w - 4, 1, w, 16);
@@ -2811,38 +2811,65 @@ void CreateView::revealChannel (int channel)
         scrollRack (y - rack.getHeight() / 2 - rack.scroll);
 }
 
-void CreateView::showSynthEditor (int channel)
+Component* CreateView::createInstrumentPanel (int channel)
 {
-    if (dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)) == nullptr) return;
-    if (dynamic_cast<FM6Synth*> (engine.getInstrument (channel)) != nullptr)
-    {
-        auto* fe = new FM6Editor (engine, channel);
-        fe->onChanged = [this] { rack.repaint(); };
-        fe->onParamMoved = [this, channel] (int index, float norm) {
-            if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)))
-                recordAutomation (channel, "p:" + ps->getParamInfo()[(size_t) index].id, norm);
-        };
-        ToolWindow::show ("FM-6 - canal " + String (channel), fe, this, false);
-        return;
-    }
-    if (dynamic_cast<OB8Synth*> (engine.getInstrument (channel)) != nullptr)
-    {
-        auto* oe = new OB8Editor (engine, channel);
-        oe->onChanged = [this] { rack.repaint(); };
-        oe->onParamMoved = [this, channel] (int index, float norm) {
-            if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)))
-                recordAutomation (channel, "p:" + ps->getParamInfo()[(size_t) index].id, norm);
-        };
-        ToolWindow::show ("OB-8 - canal " + String (channel), oe, this, false);
-        return;
-    }
-    auto* ed = new SynthEditor (engine, channel);
-    ed->onChanged = [this] { rack.repaint(); };
-    ed->onParamMoved = [this, channel] (int index, float norm) {
+    auto* inst = engine.getInstrument (channel);
+    auto record = [this, channel] (int index, float norm) {
         if (auto* ps = dynamic_cast<ParamInstrument*> (engine.getInstrument (channel)))
             recordAutomation (channel, "p:" + ps->getParamInfo()[(size_t) index].id, norm);
     };
-    ToolWindow::show ("Editar sonido - canal " + String (channel) + " (" + engine.getInstrument (channel)->getTypeName() + ")", ed, this, false);
+    if (dynamic_cast<FM6Synth*> (inst) != nullptr)
+    {
+        auto* fe = new FM6Editor (engine, channel);
+        fe->onChanged = [this] { rack.repaint(); };
+        fe->onParamMoved = record;
+        return fe;
+    }
+    if (dynamic_cast<ParamInstrument*> (inst) != nullptr)
+    {
+        auto* ed = new SynthEditor (engine, channel);
+        ed->onChanged = [this] { rack.repaint(); };
+        ed->onParamMoved = record;
+        return ed;
+    }
+    if (auto* sub = dynamic_cast<SubSynth*> (inst))
+    {
+        auto* ed = SynthEditor::forSubSynth (engine, channel, *sub);
+        ed->onChanged = [this] { rack.repaint(); };
+        return ed;
+    }
+    if (auto* pi = dynamic_cast<PluginInstrument*> (inst))
+    {
+        // VSTi: su interfaz va en la ventana propia del plugin; aqui un acceso directo
+        struct VstPage : public Component
+        {
+            VstPage (PluginInstrument& p) : plugin (p)
+            {
+                addAndMakeVisible (open);
+                open.onClick = [this] { plugin.showEditor(); };
+                setSize (640, 300);
+            }
+            void paint (Graphics& g) override
+            {
+                g.setColour (Colours::white.withAlpha (0.85f));
+                g.setFont (Font (FontOptions (16.0f, Font::bold)));
+                g.drawText (plugin.getPlugin().getName(), getLocalBounds().reduced (20).removeFromTop (30), Justification::centredLeft);
+                g.setFont (Font (FontOptions (13.0f)));
+                g.setColour (Colours::white.withAlpha (0.6f));
+                g.drawText (plugin.getPlugin().getPluginDescription().manufacturerName + "  -  VST3", getLocalBounds().reduced (20).withTrimmedTop (30).removeFromTop (22), Justification::centredLeft);
+            }
+            void resized() override { open.setBounds (20, 90, 260, 34); }
+            PluginInstrument& plugin;
+            TextButton open { "MOSTRAR LA INTERFAZ DEL PLUGIN" };
+        };
+        return new VstPage (*pi);
+    }
+    return nullptr;
+}
+
+void CreateView::showSynthEditor (int channel)
+{
+    openChannelEditor (channel);
 }
 
 int CreateView::ensureMelodicChannel()
@@ -3306,12 +3333,18 @@ String CreateView::channelName (int channel) const
 
 void CreateView::openChannelEditor (int channel)
 {
+    // como FL Studio: el boton del canal abre (o cierra) su ventana de ajustes con el instrumento
+    for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+        if (auto* w = dynamic_cast<ToolWindow*> (Desktop::getInstance().getComponent (i)))
+            if (auto* cs = dynamic_cast<ChannelSettings*> (w->getContentComponent()); cs != nullptr && cs->getChannel() == channel)
+            {
+                delete w;
+                return;
+            }
     auto* inst = engine.getInstrument (channel);
-    if (dynamic_cast<SampleChannel*> (inst) != nullptr)
-        ToolWindow::show ("Ajustes del canal " + String (channel), new ChannelSettings (engine, *this, channel), this);
-    else if (dynamic_cast<ParamInstrument*> (inst) != nullptr) showSynthEditor (channel);
-    else if (auto* pi = dynamic_cast<PluginInstrument*> (inst)) pi->showEditor();
-    else showChannelMenu (channel);
+    if (inst == nullptr) return;
+    ToolWindow::show ("Ajustes del canal - " + channelName (channel), new ChannelSettings (engine, *this, channel), this, false);
+    if (auto* pi = dynamic_cast<PluginInstrument*> (inst)) pi->showEditor();
 }
 
 void CreateView::stepPreset (int channel, int delta, int absoluteIndex)

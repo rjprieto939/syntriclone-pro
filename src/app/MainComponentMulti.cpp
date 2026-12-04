@@ -1,3 +1,7 @@
+#include "seq/Synth.h"
+#include "seq/NativeSynths2.h"
+#include "ui/MpcMixer.h"
+#include "ui/ChannelSettings.h"
 #include "ui/ToolWindow.h"
 #include "ui/MixerConsole.h"
 // Vista multipista: comandos, grabacion multipista, mezcla final y proyectos (Hito 4)
@@ -635,5 +639,53 @@ void MainComponent::showExportStems()
         });
     };
     ParamDialog::launch (this, "Exportar pistas por separado (stems)", std::make_unique<ParamDialog> (specs, loadParams ("exportTracks"), cb, nullptr, 0, false));
+}
+void MainComponent::runUiSnapshots (const File& dir)
+{
+    dir.createDirectory();
+    auto save = [&dir] (Component& c, const String& name) {
+        auto img = c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f);
+        File f = dir.getChildFile (name + ".png");
+        f.deleteFile();
+        FileOutputStream os (f);
+        PNGImageFormat().writeImageToStream (img, os);
+    };
+    if (createView == nullptr) return;
+    auto& eng = sequencer;
+    StringArray ids { "bass303", "fm4", "pluck" };
+    ids.addArray (seq::extraSynthIds());
+    for (auto& id : ids)
+    {
+        std::unique_ptr<seq::Instrument> inst;
+        if (auto p = seq::createNativeSynth (id)) inst = std::move (p);
+        else if (auto q = seq::createExtraSynth (id)) inst = std::move (q);
+        if (inst == nullptr) continue;
+        const int ch = eng.addInstrument (std::move (inst));
+        eng.ensureTracks();
+        eng.commit();
+        std::unique_ptr<ChannelSettings> cs (new ChannelSettings (eng, *createView, ch));
+        cs->setVisible (true);
+        save (*cs, "canal_" + id);
+    }
+    {
+        const int ch = eng.addInstrument (std::make_unique<seq::SubSynth>());
+        eng.ensureTracks();
+        eng.commit();
+        std::unique_ptr<ChannelSettings> cs (new ChannelSettings (eng, *createView, ch));
+        save (*cs, "canal_analog");
+    }
+    {
+        std::unique_ptr<MpcMixer> mx (new MpcMixer (eng, *createView));
+        mx->setSize (1300, 640);
+        save (*mx, "mixer_mpc");
+    }
+    {
+        session.addTrack();
+        session.addTrack();
+        std::unique_ptr<MixerConsole> mc (new MixerConsole (session, *pluginHost));
+        mc->setSize (900, 700);
+        save (*mc, "mixer_consola");
+    }
+    JUCEApplication::quit();
 }
 }

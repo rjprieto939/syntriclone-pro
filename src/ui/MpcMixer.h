@@ -1,6 +1,7 @@
 #pragma once
 #include "seq/Sequencer.h"
 #include "ui/Theme.h"
+#include "ui/HardwareLook.h"
 
 namespace syntri
 {
@@ -12,7 +13,7 @@ namespace syntri
     {
     public:
         MpcMixer (seq::SequencerEngine&, CreateView&);
-        ~MpcMixer() override { stopTimer(); }
+        ~MpcMixer() override { stopTimer(); strips.clear(); setLookAndFeel (nullptr); }
         void paint (juce::Graphics&) override;
         void resized() override;
 
@@ -27,13 +28,18 @@ namespace syntri
             bool hasFx = false;
             juce::Label eqLbl[4];
             bool hasEq = true;
-            float meter = 0;
+            float meter = 0, hold = 0;
+            int holdTicks = 0;
+            const hw::Skin* skin = nullptr;
+            juce::Colour stripColour;
             std::function<float()> peak;
             void resized() override;
             void paint (juce::Graphics&) override;
         };
         seq::SequencerEngine& engine;
         CreateView& owner;
+        hw::Skin skin;
+        hw::Look look;
         juce::TextButton channelsTab { "CANALES DEL RACK" }, padsTab { "PADS (PROGRAMA)" }, resetBtn { "Mixer a cero" }, masterFxBtn { "FX MAESTRO" };
         juce::Viewport viewport;
         juce::Component holder;

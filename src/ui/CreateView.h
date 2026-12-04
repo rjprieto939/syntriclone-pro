@@ -348,6 +348,8 @@ namespace syntri
         void showChordGenerator();
         void addLivePreview (ParamDialog::Callbacks&);
         void showSynthEditor (int channel);
+        /** Panel del instrumento del canal (sinte nativo, caja de ritmos...) para la ventana del canal; nullptr si no tiene. */
+        juce::Component* createInstrumentPanel (int channel);
         friend class ChannelSettings;
         juce::Component::SafePointer<juce::Component> browserWindow;
     public:

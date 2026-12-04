@@ -2,6 +2,7 @@
 #include "core/Session.h"
 #include "core/PluginHost.h"
 #include "ui/Theme.h"
+#include "ui/HardwareLook.h"
 
 namespace syntri
 {
@@ -68,7 +69,9 @@ namespace syntri
 
         static constexpr int stripW = 92;
 
+        hw::Skin skin { hw::skinFor ("mixer") };
     private:
+        hw::Look look { skin };
         Session& session;
         PluginHost& host;
         juce::Viewport viewport;

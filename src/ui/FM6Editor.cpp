@@ -1,4 +1,5 @@
 #include "ui/FM6Editor.h"
+#include "ui/HardwareLook.h"
 
 namespace syntri
 {
@@ -49,7 +50,7 @@ namespace
             g.drawHorizontalLine ((int) pos, cap.getX() + 2, cap.getRight() - 2);
         }
     };
-    FMLook& look() { static FMLook l; return l; }
+    hw::Look& look() { static hw::Look l (hw::skinFor ("fm6")); return l; }
 }
 
 FM6Editor::FM6Editor (SequencerEngine& e, int ch) : engine (e), channel (ch)
@@ -271,37 +272,32 @@ void FM6Editor::drawAlgorithm (Graphics& g, Rectangle<int> r) const
 
 void FM6Editor::paint (Graphics& g)
 {
-    // chasis
-    g.fillAll (panelBody);
+    // chasis de metal con tornillos y franja superior
+    const auto skin = hw::skinFor ("fm6");
+    hw::drawPanel (g, getLocalBounds(), skin);
     auto top = getLocalBounds().removeFromTop (150);
-    ColourGradient metal (Colour (0xff3b3e44), 0, 0, Colour (0xff23252a), 0, (float) top.getBottom(), false);
-    g.setGradientFill (metal);
+    g.setColour (Colours::black.withAlpha (0.25f));
     g.fillRect (top);
-    g.setColour (Colours::white.withAlpha (0.03f));
-    for (int y = 0; y < top.getBottom(); y += 2) g.drawHorizontalLine (y, 0, (float) getWidth());   // cepillado
     g.setColour (Colours::black);
     g.drawHorizontalLine (top.getBottom(), 0, (float) getWidth());
+    for (auto p : { Point<float> (9, 9), Point<float> ((float) getWidth() - 9, 9), Point<float> (9, (float) top.getBottom() - 9), Point<float> ((float) getWidth() - 9, (float) top.getBottom() - 9) })
+        hw::drawScrew (g, p, 4.5f);
     // nombre del instrumento
     g.setColour (accent);
-    g.setFont (Font (FontOptions (30.0f, Font::bold)).withExtraKerningFactor (0.08f));
-    g.drawText ("FM-6", 16, 10, 140, 34, Justification::centredLeft);
-    g.setColour (Colour (0xffb0b0b0));
+    g.setFont (Font (FontOptions (30.0f, Font::bold)).withExtraKerningFactor (0.1f));
+    g.drawText ("FM-6", 22, 10, 140, 34, Justification::centredLeft);
+    g.fillRect (22, 46, 300, 3);
+    g.setColour (Colour (0xffd0d0d0));
     g.setFont (theme::uiFont (10.5f, true));
-    g.drawText ("SINTETIZADOR FM DE 6 OPERADORES  -  32 ALGORITMOS", 16, 44, 330, 14, Justification::centredLeft);
-    // LCD
-    g.setColour (Colours::black);
-    g.fillRoundedRectangle (lcdArea.expanded (4).toFloat(), 4.0f);
-    g.setColour (lcdBg);
-    g.fillRect (lcdArea);
-    g.setColour (lcdText);
-    g.setFont (theme::monoFont (16.0f, true));
-    const auto name = fm->presetName.fromFirstOccurrenceOf (" - ", false, false).isNotEmpty() ? fm->presetName.fromFirstOccurrenceOf (" - ", false, false) : fm->presetName;
-    g.drawText (name.toUpperCase(), lcdArea.reduced (8, 4).removeFromTop (22), Justification::centredLeft, true);
-    g.setFont (theme::monoFont (12.0f, false));
-    g.drawText ("CAT: " + (ParamInstrument::isUserPreset (fm->presetName) ? String ("PROPIOS") : FM6Synth::categoryOf (fm->presetName))
-                    + "   ALG " + String ((int) fm->get ("alg") + 1).paddedLeft ('0', 2) + "   FB " + String (fm->get ("fb"), 1)
-                    + "   " + (fm->get ("mono") > 0.5f ? "MONO" : "POLI 16"),
-                lcdArea.reduced (8, 4).withTrimmedTop (24).removeFromTop (18), Justification::centredLeft);
+    g.drawText ("SINTETIZADOR FM DE 6 OPERADORES  -  32 ALGORITMOS", 22, 52, 330, 14, Justification::centredLeft);
+    // pantalla LCD
+    {
+        const auto name = fm->presetName.fromFirstOccurrenceOf (" - ", false, false).isNotEmpty() ? fm->presetName.fromFirstOccurrenceOf (" - ", false, false) : fm->presetName;
+        hw::drawDisplay (g, lcdArea.expanded (6), hw::DisplayType::lcdGreen, name.toUpperCase(),
+                         "CAT: " + (ParamInstrument::isUserPreset (fm->presetName) ? String ("PROPIOS") : FM6Synth::categoryOf (fm->presetName))
+                             + "   ALG " + String ((int) fm->get ("alg") + 1).paddedLeft ('0', 2) + "   FB " + String (fm->get ("fb"), 1)
+                             + "   " + (fm->get ("mono") > 0.5f ? "MONO" : "POLI 16"));
+    }
     // diagrama del algoritmo
     g.setColour (Colours::black);
     g.fillRoundedRectangle (algArea.expanded (4).toFloat(), 4.0f);
@@ -317,8 +313,10 @@ void FM6Editor::paint (Graphics& g)
     for (int o = 0; o < 6; ++o)
     {
         auto row = opRows[(size_t) o];
-        g.setColour (o % 2 ? stripCol : stripCol.brighter (0.04f));
+        g.setColour (Colours::black.withAlpha (o % 2 ? 0.28f : 0.18f));
         g.fillRect (row);
+        g.setColour (Colours::white.withAlpha (0.08f));
+        g.drawHorizontalLine (row.getY(), (float) row.getX(), (float) row.getRight());
         const bool carrier = std::find (al.carriers.begin(), al.carriers.end(), o) != al.carriers.end();
         auto tag = row.removeFromLeft (54);
         g.setColour (carrier ? accent : Colour (0xff6d8fb3));
@@ -329,12 +327,8 @@ void FM6Editor::paint (Graphics& g)
         g.setFont (theme::uiFont (9.0f, true));
         g.drawText (carrier ? "SALIDA" : "MOD", tag.reduced (4).removeFromBottom (16), Justification::centred);
         // medidor del operador
-        auto m = meterAreas[(size_t) o];
-        g.setColour (Colours::black);
-        g.fillRect (m);
         const float lv = jlimit (0.0f, 1.0f, fm->opMeter[(size_t) o].load());
-        g.setColour (lv > 0.85f ? Colours::red : accent);
-        g.fillRect (m.withTop (m.getBottom() - (int) (lv * m.getHeight())));
+        hw::drawLedMeter (g, meterAreas[(size_t) o], lv, lv);
         // envolvente
         auto ea = envAreas[(size_t) o].toFloat();
         g.setColour (lcdBg);

@@ -13,7 +13,6 @@ namespace
         r.setSkewForCentre (-12.0);
         return r;
     }();
-    const Colour stripBg (0xff3a414a), stripDark (0xff23282e), lcdGreen (0xff8dff8d);
 }
 
 // ============================================================================
@@ -96,7 +95,15 @@ ChannelStrip::ChannelStrip (MixerConsole& o, Kind k, int i) : kind (k), index (i
 
     addAndMakeVisible (name);
     name.setJustificationType (Justification::centred);
-    name.setFont (theme::uiFont (12.0f, true));
+    name.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 11.5f, Font::bold)));
+    name.setColour (Label::textColourId, hw::displayInk (hw::DisplayType::vfdBlue));
+    fader.getProperties().set ("noNumbers", true);
+    fader.getProperties().set ("noScale", true);
+    fader.getProperties().set ("capColour", (kind == Kind::master ? Colour (0xffd23a2e) : kind == Kind::bus ? Colour (0xff3a7bd5) : Colour (0xffe2e2e2)).toString());
+    pan.getProperties().set ("capColour", Colour (0xffe6e6e6).toString());
+    solo.getProperties().set ("litColour", Colour (0xffffd23a).toString());
+    mute.getProperties().set ("litColour", Colour (0xffff8f2a).toString());
+    arm.getProperties().set ("litColour", Colour (0xffff3030).toString());
     name.setEditable (false, kind != Kind::master);
     name.onTextChange = [this] {
         const auto t = name.getText();
@@ -312,95 +319,80 @@ void ChannelStrip::resized()
 void ChannelStrip::paint (Graphics& g)
 {
     auto r = getLocalBounds();
-    // Cuerpo metalico con biselado
-    ColourGradient grad (stripBg.brighter (0.08f), 0, 0, stripBg.darker (0.15f), (float) getWidth(), 0, false);
-    g.setGradientFill (grad);
-    g.fillRect (r);
-    theme::drawBevel (g, r, false);
+    // modulo de canal de consola: chapa cepillada, borde y tornillos
+    hw::Skin s = owner.skin;
+    const Colour base = kind == Kind::master ? Colour (0xff5a4a4a) : kind == Kind::bus ? Colour (0xff3f4a5a) : Colour (0xff4a4f55);
+    s.panel = base.brighter (0.15f);
+    s.panel2 = base.darker (0.35f);
+    hw::drawPanel (g, r, s);
+    g.setColour (Colours::black.withAlpha (0.75f));
+    g.drawRect (r, 1);
+    g.setColour (Colours::white.withAlpha (0.12f));
+    g.drawVerticalLine (1, 0, (float) getHeight());
+    for (auto p : { Point<float> (8, 6), Point<float> ((float) getWidth() - 8, 6), Point<float> (8, (float) getHeight() - 6), Point<float> ((float) getWidth() - 8, (float) getHeight() - 6) })
+        hw::drawScrew (g, p, 3.0f);
 
-    g.setColour (theme::textDim);
-    g.setFont (theme::uiFont (10.0f, true));
+    g.setColour (s.silk.withAlpha (0.8f));
+    g.setFont (Font (FontOptions ("Arial", 9.5f, Font::bold)));
     g.drawText (kind == Kind::master ? "MASTER" : kind == Kind::bus ? "BUS" : "I/O", 4, 4, getWidth() - 8, 12, Justification::centred);
     if (kind != Kind::track)
-    {
-        g.setColour (theme::textDim);
-        g.drawText ("-> Maestro", 4, 22, getWidth() - 8, 16, Justification::centred);
-    }
+        g.drawText ("-> MAESTRO", 4, 22, getWidth() - 8, 16, Justification::centred);
 
-    // Inserts (5 ranuras, como Pro Tools)
-    g.setColour (theme::textDim);
+    // Inserts (5 ranuras, como Pro Tools): ventanitas oscuras embutidas
     g.drawText ("INSERTS", insertArea.getX(), insertArea.getY() - 14, insertArea.getWidth(), 12, Justification::centred);
     PluginRack* rack = owner.rackFor ? owner.rackFor (insertKey(), title(), false) : nullptr;
     for (int i = 0; i < 5; ++i)
     {
         auto slot = Rectangle<int> (insertArea.getX(), insertArea.getY() + i * 15, insertArea.getWidth(), 14);
-        g.setColour (stripDark);
-        g.fillRect (slot);
-        theme::drawBevel (g, slot, true);
+        g.setColour (Colour (0xff0a0c0e));
+        g.fillRoundedRectangle (slot.toFloat(), 2.0f);
+        g.setColour (Colours::white.withAlpha (0.1f));
+        g.drawHorizontalLine (slot.getBottom(), (float) slot.getX() + 1, (float) slot.getRight() - 1);
         if (rack != nullptr && i < rack->size())
         {
-            g.setColour (rack->isBypassed (i) ? theme::textDim : Colour (0xff9fd3ff));
-            g.setFont (theme::uiFont (10.0f));
+            g.setColour (rack->isBypassed (i) ? Colour (0xff5a6670) : hw::displayInk (hw::DisplayType::vfdBlue));
+            g.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 9.5f, Font::plain)));
             g.drawText (rack->getSlotName (i), slot.reduced (3, 0), Justification::centredLeft, true);
         }
     }
 
-    // Escala de dB junto al fader
-    g.setFont (theme::monoFont (9.0f));
+    // Escala de dB serigrafiada junto al fader
+    g.setFont (Font (FontOptions ("Arial", 8.5f, Font::bold)));
     const auto fb = fader.getBounds();
     const int top = fb.getY() + 10, bottom = fb.getBottom() - 10;
     for (double db : { 12.0, 6.0, 0.0, -5.0, -10.0, -20.0, -30.0, -40.0, -60.0, -90.0 })
     {
         const double prop = faderRange.convertTo0to1 (db);
         const int y = bottom - (int) (prop * (bottom - top));
-        g.setColour (db == 0.0 ? theme::text : theme::textDim);
+        g.setColour (db == 0.0 ? s.silk : s.silk.withAlpha (0.7f));
         g.drawText (db <= -90.0 ? String (CharPointer_UTF8 ("\xe2\x88\x9e")) : String ((int) db), scaleArea.getX(), y - 5, scaleArea.getWidth(), 10, Justification::centredRight);
         g.drawHorizontalLine (y, (float) scaleArea.getRight() + 1, (float) scaleArea.getRight() + 5);
     }
 
-    // Medidor estereo (verde / amarillo / rojo) con retencion de pico
-    g.setColour (Colours::black);
-    g.fillRect (meterArea);
+    // Medidores de LED estereo con retencion de pico y LED de saturacion
     const int mw = meterArea.getWidth() / 2;
     for (int ch = 0; ch < 2; ++ch)
+        hw::drawLedMeter (g, { meterArea.getX() + ch * mw, meterArea.getY(), mw - 1, meterArea.getHeight() }, peak[ch], hold[ch]);
     {
-        auto bar = Rectangle<int> (meterArea.getX() + ch * mw + 1, meterArea.getY() + 1, mw - 2, meterArea.getHeight() - 2);
-        auto toY = [&] (float lin) {
-            const double db = Decibels::gainToDecibels (lin, -90.0f);
-            return bar.getBottom() - (int) (faderRange.convertTo0to1 (jlimit (-90.0, 12.0, db)) * bar.getHeight());
-        };
-        const int y = toY (peak[ch]);
-        for (int yy = bar.getBottom(); yy > y; yy -= 2)
-        {
-            const double db = faderRange.convertFrom0to1 ((double) (bar.getBottom() - yy) / bar.getHeight());
-            g.setColour (db > -3 ? theme::meterRed : db > -12 ? theme::meterYellow : Colour (0xff3ad84f));
-            g.fillRect (bar.getX(), yy - 1, bar.getWidth(), 1);
-        }
-        if (hold[ch] > 0.0001f)
-        {
-            g.setColour (Colours::white);
-            g.fillRect (bar.getX(), toY (hold[ch]), bar.getWidth(), 1);
-        }
+        auto led = Rectangle<float> ((float) meterArea.getCentreX() - 4.0f, (float) meterArea.getY() - 10.0f, 8.0f, 8.0f);
+        if (clip) { g.setColour (Colour (0xffff2a1a).withAlpha (0.4f)); g.fillEllipse (led.expanded (3.0f)); }
+        g.setColour (clip ? Colour (0xffff2a1a) : Colour (0xff3a0c08));
+        g.fillEllipse (led);
     }
-    g.setColour (clip ? theme::meterRed : theme::meterRed.withAlpha (0.2f));
-    g.fillRect (meterArea.getX(), meterArea.getY() - 6, meterArea.getWidth(), 4);
 
-    // Lectura numerica (estilo LCD)
-    g.setColour (Colours::black);
-    g.fillRect (readoutArea);
-    g.setColour (lcdGreen);
-    g.setFont (theme::monoFont (11.0f, true));
+    // Lectura numerica en pantalla
     const double v = fader.getValue();
-    g.drawText (v <= -89.9 ? String ("-inf") : String (v, 1), readoutArea, Justification::centred);
+    hw::drawDisplay (g, readoutArea.expanded (2, 3), hw::DisplayType::ledRed, v <= -89.9 ? String ("-inf") : String (v, 1));
 
-    // Color de la pista
+    // Franja de nombre (scribble strip) con el color de la pista
+    hw::drawDisplay (g, name.getBounds().expanded (2), hw::DisplayType::vfdBlue, {});
     if (kind == Kind::track)
     {
         const auto& st = owner.getSession().getState();
         if (isPositiveAndBelow (index, (int) st.tracks.size()))
         {
             g.setColour (Colour (st.tracks[(size_t) index].colour));
-            g.fillRect (name.getBounds().getX(), name.getBounds().getBottom(), name.getWidth(), 3);
+            g.fillRect (name.getBounds().getX(), name.getBounds().getBottom() + 3, name.getWidth(), 3);
         }
     }
 }
@@ -408,6 +400,7 @@ void ChannelStrip::paint (Graphics& g)
 // ============================================================================
 MixerConsole::MixerConsole (Session& s, PluginHost& h) : session (s), host (h)
 {
+    setLookAndFeel (&look);
     addAndMakeVisible (viewport);
     viewport.setViewedComponent (&content, false);
     viewport.setScrollBarsShown (false, true);
@@ -417,7 +410,7 @@ MixerConsole::MixerConsole (Session& s, PluginHost& h) : session (s), host (h)
     setSize (1100, 640);
 }
 
-MixerConsole::~MixerConsole() { session.removeChangeListener (this); }
+MixerConsole::~MixerConsole() { session.removeChangeListener (this); strips.clear(); setLookAndFeel (nullptr); }
 
 void MixerConsole::rebuild()
 {
@@ -433,7 +426,11 @@ void MixerConsole::rebuild()
     resized();
 }
 
-void MixerConsole::paint (Graphics& g) { g.fillAll (Colour (0xff15191d)); }
+void MixerConsole::paint (Graphics& g)
+{
+    // bastidor de la consola: madera a los lados como las mesas de estudio
+    hw::drawPanel (g, getLocalBounds(), skin);
+}
 
 void MixerConsole::resized()
 {

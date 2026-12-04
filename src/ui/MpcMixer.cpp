@@ -8,54 +8,78 @@ using namespace syntri::seq;
 
 namespace
 {
-    constexpr int stripW = 92;
+    constexpr int stripW = 96;
     float volToDb (float v) { return v <= 0.0001f ? -70.0f : 20.0f * std::log10 (v); }
 }
 
 void MpcMixer::Strip::resized()
 {
-    auto r = getLocalBounds().reduced (4);
-    name.setBounds (r.removeFromTop (30));
+    auto r = getLocalBounds().reduced (6, 8);
+    name.setBounds (r.removeFromTop (34));
+    r.removeFromTop (6);
     if (hasEq)
     {
         Slider* eq[4] = { &eqHi, &eqMid, &eqHz, &eqLo };
         for (int i = 0; i < 4; ++i)
         {
-            auto row = r.removeFromTop (40);
+            auto row = r.removeFromTop (46);
             eqLbl[i].setBounds (row.removeFromTop (12));
-            eq[i]->setBounds (row.withSizeKeepingCentre (40, 28));
+            eq[i]->setBounds (row.withSizeKeepingCentre (44, 34));
         }
         r.removeFromTop (4);
     }
-    if (hasFx) fx.setBounds (r.removeFromTop (22).reduced (6, 0));
-    pan.setBounds (r.removeFromTop (40).withSizeKeepingCentre (40, 36));
-    auto ms = r.removeFromTop (24);
-    mute.setBounds (ms.removeFromLeft (ms.getWidth() / 2).reduced (2, 0));
-    solo.setBounds (ms.reduced (2, 0));
-    r.removeFromTop (6);
-    fader.setBounds (r.withTrimmedRight (18));
+    if (hasFx) fx.setBounds (r.removeFromTop (24).reduced (8, 1));
+    r.removeFromTop (2);
+    pan.setBounds (r.removeFromTop (46).withSizeKeepingCentre (46, 42));
+    auto ms = r.removeFromTop (26);
+    mute.setBounds (ms.removeFromLeft (ms.getWidth() / 2).reduced (2, 1));
+    solo.setBounds (ms.reduced (2, 1));
+    r.removeFromTop (8);
+    r.removeFromBottom (6);
+    fader.setBounds (r.withTrimmedRight (20));
 }
 
 void MpcMixer::Strip::paint (Graphics& g)
 {
     auto r = getLocalBounds();
-    g.setColour (Colour (0xff232a33));
-    g.fillRoundedRectangle (r.toFloat().reduced (1.5f), 4.0f);
-    g.setColour (Colour (0xff3a4452));
-    g.drawRoundedRectangle (r.toFloat().reduced (1.5f), 4.0f, 1.0f);
-    // medidor
+    // modulo de canal: chapa cepillada con borde, tornillos y bandas separadoras
+    hw::Skin s = *skin;
+    s.panel = stripColour.brighter (0.15f);
+    s.panel2 = stripColour.darker (0.35f);
+    hw::drawPanel (g, r, s);
+    g.setColour (Colours::black.withAlpha (0.7f));
+    g.drawRect (r, 1);
+    g.setColour (Colours::white.withAlpha (0.12f));
+    g.drawVerticalLine (1, 0, (float) getHeight());
+    hw::drawScrew (g, { 9.0f, 5.0f }, 3.0f);
+    hw::drawScrew (g, { getWidth() - 9.0f, 5.0f }, 3.0f);
+    hw::drawScrew (g, { 9.0f, getHeight() - 5.0f }, 3.0f);
+    hw::drawScrew (g, { getWidth() - 9.0f, getHeight() - 5.0f }, 3.0f);
+    // franja de nombre (scribble strip)
+    auto nb = name.getBounds().expanded (2);
+    hw::drawDisplay (g, nb, hw::DisplayType::vfdBlue, {});
+    if (hasEq)
+    {
+        g.setColour (Colours::black.withAlpha (0.4f));
+        auto eqArea = Rectangle<int> (4, eqHi.getY() - 16, getWidth() - 8, eqLo.getBottom() - eqHi.getY() + 20);
+        g.drawRoundedRectangle (eqArea.toFloat(), 3.0f, 1.0f);
+        g.setColour (s.silk.withAlpha (0.6f));
+        g.setFont (Font (FontOptions ("Arial", 8.5f, Font::bold)));
+        g.drawText ("EQ", eqArea.getX() + 4, eqArea.getY() + 1, 20, 10, Justification::centredLeft);
+    }
+    g.setColour (s.silk.withAlpha (0.7f));
+    g.setFont (Font (FontOptions ("Arial", 8.5f, Font::bold)));
+    g.drawText ("PAN", pan.getBounds().withHeight (10).translated (0, -6), Justification::centred);
+    g.drawText ("L", pan.getX() - 2, pan.getBottom() - 12, 10, 10, Justification::centred);
+    g.drawText ("R", pan.getRight() - 8, pan.getBottom() - 12, 10, 10, Justification::centred);
+    // medidor de LED con retencion de pico
     const auto fb = fader.getBounds();
-    auto m = Rectangle<int> (fb.getRight() + 4, fb.getY() + 4, 8, fb.getHeight() - 26);
-    g.setColour (Colours::black);
-    g.fillRect (m);
-    const float db = jlimit (-60.0f, 6.0f, volToDb (meter));
-    const int h = (int) (m.getHeight() * (db + 60.0f) / 66.0f);
-    g.setColour (db > -1.0f ? Colour (0xffff4040) : db > -9.0f ? Colour (0xffffd040) : Colour (0xff00ff66));
-    g.fillRect (m.withTop (m.getBottom() - h));
+    hw::drawLedMeter (g, { fb.getRight() + 3, fb.getY() + 2, 10, fb.getHeight() - 28 }, meter, hold);
 }
 
-MpcMixer::MpcMixer (SequencerEngine& e, CreateView& o) : engine (e), owner (o)
+MpcMixer::MpcMixer (SequencerEngine& e, CreateView& o) : engine (e), owner (o), skin (hw::skinFor ("mixer")), look (skin)
 {
+    setLookAndFeel (&look);
     for (auto* b : { &channelsTab, &padsTab })
     {
         b->setClickingTogglesState (true);
@@ -87,7 +111,7 @@ MpcMixer::MpcMixer (SequencerEngine& e, CreateView& o) : engine (e), owner (o)
     addAndMakeVisible (viewport);
     rebuild();
     startTimerHz (25);
-    setSize (980, 640);
+    setSize (1000, 720);
 }
 
 void MpcMixer::changed()
@@ -116,6 +140,7 @@ void MpcMixer::rebuild()
         {
             auto s = std::make_unique<Strip>();
             s->name.setText (owner.channelName (c), dontSendNotification);
+            s->stripColour = Colour (0xff4a4f55);
             s->name.setJustificationType (Justification::centred);
             s->name.setFont (theme::uiFont (11.0f, true));
             s->name.setMinimumHorizontalScale (0.6f);
@@ -127,7 +152,8 @@ void MpcMixer::rebuild()
                 s->eqLbl[i].setText (lbls[i], dontSendNotification);
                 s->eqLbl[i].setFont (theme::uiFont (9.5f, true));
                 s->eqLbl[i].setJustificationType (Justification::centred);
-                s->eqLbl[i].setColour (Label::textColourId, theme::textDim);
+                s->eqLbl[i].setColour (Label::textColourId, Colour (0xffe6e9ec));
+                eq[i]->getProperties().set ("capColour", (i == 0 ? Colour (0xffd8463b) : i == 1 ? Colour (0xff3fae5a) : i == 2 ? Colour (0xff2f8f4a) : Colour (0xff3a7bd5)).toString());
                 if (i == 2) makeKnob (*eq[i], 200.0, 8000.0, 1000.0, " Hz", 1200.0);
                 else makeKnob (*eq[i], -15.0, 15.0, 0.0, " dB", 0);
                 s->addAndMakeVisible (s->eqLbl[i]);
@@ -187,6 +213,7 @@ void MpcMixer::rebuild()
             s->hasEq = false;
             const auto pd = smp.getPad (pad);
             s->name.setText (padLabel (pad) + "\n" + pd.name, dontSendNotification);
+            s->stripColour = Colour (0xff3e444b);
             s->name.setJustificationType (Justification::centred);
             s->name.setFont (theme::uiFont (11.0f, true));
             s->name.setMinimumHorizontalScale (0.6f);
@@ -233,6 +260,20 @@ void MpcMixer::rebuild()
     }
     for (auto& s : strips)
     {
+        s->skin = &skin;
+        s->name.setColour (Label::textColourId, hw::displayInk (hw::DisplayType::vfdBlue));
+        s->name.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 11.0f, Font::bold)));
+        s->pan.getProperties().set ("capColour", Colour (0xffe6e6e6).toString());
+        s->mute.getProperties().set ("litColour", Colour (0xffffb020).toString());
+        s->solo.getProperties().set ("litColour", Colour (0xff35c8ff).toString());
+        s->fx.getProperties().set ("litColour", Colour (0xff4cd964).toString());
+        s->fx.setClickingTogglesState (false);
+        s->fx.setToggleState (s->hasFx && s->fx.findColour (TextButton::buttonColourId) == Colour (0xff3a6a2a), dontSendNotification);
+        s->fader.setTextBoxStyle (Slider::TextBoxBelow, false, 62, 18);
+        s->fader.getProperties().set ("noNumbers", true);
+        s->fader.setColour (Slider::textBoxTextColourId, hw::displayInk (hw::DisplayType::ledRed));
+        s->fader.setColour (Slider::textBoxBackgroundColourId, hw::displayBack (hw::DisplayType::ledRed));
+        s->fader.setColour (Slider::textBoxOutlineColourId, Colours::black);
         for (Component* c : { (Component*) &s->name, (Component*) &s->fader, (Component*) &s->pan, (Component*) &s->mute, (Component*) &s->solo })
             s->addAndMakeVisible (c);
         holder.addAndMakeVisible (*s);
@@ -248,14 +289,19 @@ void MpcMixer::timerCallback()
     {
         const float p = s->peak ? s->peak() : 0.0f;
         s->meter = jmax (p, s->meter * 0.85f);
+        if (s->meter >= s->hold) { s->hold = s->meter; s->holdTicks = 30; }
+        else if (--s->holdTicks <= 0) s->hold *= 0.9f;
         s->repaint();
     }
 }
 
 void MpcMixer::paint (Graphics& g)
 {
-    g.fillAll (theme::background);
-    g.setColour (theme::textDim);
+    hw::drawPanel (g, getLocalBounds(), skin);
+    auto head = getLocalBounds().removeFromTop (76);
+    g.setColour (Colours::black.withAlpha (0.35f));
+    g.fillRect (head);
+    g.setColour (skin.silk.withAlpha (0.75f));
     g.setFont (theme::uiFont (11.0f));
     g.drawText (showPads ? "Pads del banco actual: nivel, paneo, mute y solo (como el mixer de programa de la MPC)"
                          : "Canales del rack: EQ de 3 bandas (agudos 8 kHz, medios ajustables, graves 100 Hz), paneo, mute, solo y volumen",
@@ -277,6 +323,6 @@ void MpcMixer::resized()
     const int h = r.getHeight() - 12;
     holder.setSize (jmax (r.getWidth(), (int) strips.size() * stripW), h);
     for (size_t i = 0; i < strips.size(); ++i)
-        strips[i]->setBounds ((int) i * stripW, 0, stripW - 4, h);
+        strips[i]->setBounds ((int) i * stripW, 0, stripW - 2, h);
 }
 }

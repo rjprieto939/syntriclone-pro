@@ -14,7 +14,7 @@ SequencerEngine::SequencerEngine()
     for (auto& p : padActivity) p = 0;
     for (int i = 0; i < maxChannels; ++i)
     {
-        channelVolume[(size_t) i] = 1.0f; channelPan[(size_t) i] = 0.0f; channelPeak[(size_t) i] = 0.0f;
+        channelVolume[(size_t) i] = 1.0f; channelPan[(size_t) i] = 0.0f; channelPitch[(size_t) i] = 0; channelPeak[(size_t) i] = 0.0f;
         liveVol[(size_t) i] = 1.0f; livePan[(size_t) i] = 0.0f; autoTouched[(size_t) i] = 0;
         lastChanGain[(size_t) i] = -1.0f;
     }
@@ -1261,7 +1261,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                 continue;
             if (e.type == evOn)
             {
-                inst->noteOn (e.note, e.velocity, e.tune);
+                inst->noteOn (e.note, e.velocity, e.tune + channelPitch[(size_t) jlimit (0, maxChannels - 1, e.channel)].load());
                 chanAwake[(size_t) jlimit (0, maxChannels - 1, e.channel)] = true;
             }
             else

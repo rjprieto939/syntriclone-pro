@@ -270,6 +270,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             x->setAttribute ("vol", (double) eng.channelVolume[(size_t) i].load());
             x->setAttribute ("pan", (double) eng.channelPan[(size_t) i].load());
             x->setAttribute ("mixTrack", eng.channelMixTrack[(size_t) i].load());
+            if (eng.channelPitch[(size_t) i].load() != 0) x->setAttribute ("pitch", eng.channelPitch[(size_t) i].load());
             if (eng.fxText[(size_t) i].isNotEmpty()) x->setAttribute ("fx", eng.fxText[(size_t) i]);
         }
         if (auto* s = dynamic_cast<SubSynth*> (inst))
@@ -495,7 +496,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.addInstrument (std::make_unique<PluginInstrument> (std::move (inst)));
             }
         }
-    for (int i = 0; i < SequencerEngine::maxChannels; ++i) { eng.channelVolume[(size_t) i] = 1.0f; eng.channelPan[(size_t) i] = 0.0f; eng.channelMixTrack[(size_t) i] = 0; }
+    for (int i = 0; i < SequencerEngine::maxChannels; ++i) { eng.channelVolume[(size_t) i] = 1.0f; eng.channelPan[(size_t) i] = 0.0f; eng.channelMixTrack[(size_t) i] = 0; eng.channelPitch[(size_t) i] = 0; }
     if (auto* chans = root->getChildByName ("CHANNELS"))
     {
         int ci = 1;
@@ -506,6 +507,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.channelVolume[(size_t) ci] = (float) x->getDoubleAttribute ("vol", 1.0);
                 eng.channelPan[(size_t) ci] = (float) x->getDoubleAttribute ("pan", 0.0);
                 eng.channelMixTrack[(size_t) ci] = x->getIntAttribute ("mixTrack", 0);
+                eng.channelPitch[(size_t) ci] = jlimit (-24, 24, x->getIntAttribute ("pitch", 0));
                 eng.fxText[(size_t) ci] = x->getStringAttribute ("fx");
             }
             ++ci;

@@ -375,62 +375,65 @@ namespace
 
 }
 
-ChannelSettings::ChannelSettings (SequencerEngine& e, CreateView& o, int ch) : engine (e), owner (o), channel (ch)
+ChannelSettings::ChannelSettings (SequencerEngine& e, CreateView& o, int ch)
+    : engine (e), owner (o), channel (ch), skin (hw::skinFor ("channel")), look (skin)
 {
-    sampler = dynamic_cast<SampleChannel*> (engine.getInstrument (channel));
-    title.setText (owner.channelName (channel), dontSendNotification);
-    title.setFont (theme::monoFont (15.0f, true));
-    title.setColour (Label::textColourId, theme::cursor);
-    for (Component* c : { (Component*) &title, (Component*) &volKnob, (Component*) &panKnob, (Component*) &volLbl, (Component*) &panLbl,
-                          (Component*) &mixLbl, (Component*) &mixBox, (Component*) &editorBtn, (Component*) &rollBtn })
-        addAndMakeVisible (c);
-    styleKnob (volKnob);
-    styleKnob (panKnob);
+    setLookAndFeel (&look);
+    auto* inst = engine.getInstrument (channel);
+    instrument = inst;
+    sampler = dynamic_cast<SampleChannel*> (inst);
+
+    // ---- franja superior: PAN, VOL, PITCH y pista FX (como FL Studio)
+    for (auto* k : { &panKnob, &volKnob, &pitchKnob })
+    {
+        k->setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
+        k->setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+        k->setRotaryParameters (MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
+        addAndMakeVisible (k);
+    }
     volKnob.setRange (0.0, 1.0, 0.001);
     panKnob.setRange (-1.0, 1.0, 0.01);
+    pitchKnob.setRange (-24.0, 24.0, 1.0);
     volKnob.setValue (SequencerEngine::normFromVol (engine.channelVolume[(size_t) channel].load()), dontSendNotification);
     panKnob.setValue (engine.channelPan[(size_t) channel].load(), dontSendNotification);
-    volKnob.textFromValueFunction = [] (double v) { return String (Decibels::gainToDecibels (SequencerEngine::volFromNorm ((float) v), -60.0f), 1) + " dB"; };
-    panKnob.textFromValueFunction = [] (double v) { return std::abs (v) < 0.01 ? String ("C") : (v < 0 ? "L" : "R") + String (roundToInt (std::abs (v) * 100)); };
-    volKnob.updateText();
-    panKnob.updateText();
+    pitchKnob.setValue (engine.channelPitch[(size_t) channel].load(), dontSendNotification);
     volKnob.setDoubleClickReturnValue (true, SequencerEngine::normFromVol (1.0f));
     panKnob.setDoubleClickReturnValue (true, 0.0);
+    pitchKnob.setDoubleClickReturnValue (true, 0.0);
+    volKnob.setTooltip ("Volumen del canal (doble clic = 0 dB)");
+    panKnob.setTooltip ("Paneo del canal (doble clic = centro)");
+    pitchKnob.setTooltip ("Transposicion del canal en semitonos (doble clic = 0)");
     volKnob.onValueChange = [this] {
         engine.channelVolume[(size_t) channel] = SequencerEngine::volFromNorm ((float) volKnob.getValue());
         owner.recordAutomation (channel, "vol", (float) volKnob.getValue());
         owner.rack.repaint();
+        repaint (topArea);
     };
     panKnob.onValueChange = [this] {
         engine.channelPan[(size_t) channel] = (float) panKnob.getValue();
         owner.recordAutomation (channel, "pan", (float) panKnob.getValue() * 0.5f + 0.5f);
         owner.rack.repaint();
+        repaint (topArea);
     };
-    for (auto* l : { &volLbl, &panLbl, &mixLbl })
-    {
-        l->setJustificationType (Justification::centred);
-        l->setFont (theme::uiFont (11.0f, true));
-    }
-    mixBox.addItem ("Automatica (pista propia)", 1);
-    for (int i = 1; i <= 32; ++i) mixBox.addItem ("Pista " + String (i) + " del multipista", i + 1);
-    mixBox.setSelectedId (engine.channelMixTrack[(size_t) channel].load() + 1, dontSendNotification);
-    mixBox.onChange = [this] { engine.channelMixTrack[(size_t) channel] = mixBox.getSelectedId() - 1; };
-    mixBox.setTooltip ("Pista de la mezcladora del multipista a la que va este canal al exportar \"Canales -> Multipista\" (varias canales pueden ir a la misma pista)");
+    pitchKnob.onValueChange = [this] { engine.channelPitch[(size_t) channel] = (int) pitchKnob.getValue(); repaint (topArea); };
+    pitchKnob.onDragEnd = [this] {
+        if (engine.isPlaying()) return;
+        engine.selectedChannel = channel;
+        engine.keyInput (60, 100);
+        SafePointer<ChannelSettings> safe (this);
+        Timer::callAfterDelay (400, [safe] { if (safe != nullptr) safe->engine.keyInput (60, 0); });
+    };
+    fxBtn.setTooltip ("Efectos de este canal (VST3 o nativos)");
+    fxBtn.onClick = [this] { if (owner.onOpenChannelFx) owner.onOpenChannelFx (channel); };
+    rollBtn.setTooltip ("Abre las notas de este canal en el piano roll");
     rollBtn.onClick = [this] { owner.openInPianoRoll (channel); };
-    editorBtn.onClick = [this] {
-        auto* inst = engine.getInstrument (channel);
-        if (auto* pi = dynamic_cast<PluginInstrument*> (inst)) pi->showEditor();
-        else if (dynamic_cast<ParamInstrument*> (inst) != nullptr) owner.showSynthEditor (channel);
-        else owner.showChannelMenu (channel);
-    };
-    editorBtn.setVisible (sampler == nullptr);
+    addAndMakeVisible (fxBtn);
+    addAndMakeVisible (rollBtn);
 
+    // ---- pestanas
     if (sampler != nullptr)
     {
         auto& sc = *sampler;
-        tabs = std::make_unique<TabbedComponent> (TabbedButtonBar::TabsAtTop);
-        tabs->setTabBarDepth (26);
-        // Muestra
         auto* view = new SampleView (sc);
         auto* middle = new SampleMiddle (sc, engine, channel);
         auto* btns = &middle->btns;
@@ -442,7 +445,7 @@ ChannelSettings::ChannelSettings (SequencerEngine& e, CreateView& o, int ch) : e
         sp->onChanged = [view, kb] { view->repaint(); kb->repaint(); };
         // escucha en tiempo real: al soltar un control suena la nota raiz con el sonido nuevo
         auto audition = [this] {
-            if (engine.isPlaying()) return;   // si el patron suena ya se oye el cambio
+            if (engine.isPlaying()) return;
             const int root = (int) sampler->get ("root");
             engine.selectedChannel = channel;
             engine.keyInput (root, 100);
@@ -472,30 +475,130 @@ ChannelSettings::ChannelSettings (SequencerEngine& e, CreateView& o, int ch) : e
                 AudioBuffer<float> b ((int) jlimit (1u, 2u, r->numChannels), len);
                 r->read (&b, 0, len, 0, true, true);
                 sampler->setSample (std::move (b), r->sampleRate, f.getFileNameWithoutExtension(), f.getFullPathName());
-                title.setText (owner.channelName (channel), dontSendNotification);
                 view->repaint();
                 owner.rack.repaint();
+                repaint (topArea);
             });
         };
-        tabs->addTab ("MUESTRA", theme::panel, page, true);
-        // Envolvente / instrumento
+        addPage ("SMP", page);
         auto* env = new EnvelopeView (sc);
         auto* ep = new ParamPanel (sc, { "attack", "hold", "decay", "sustain", "release", "poly", "ftype", "cutoff", "reso", "fenv" }, 5);
         ep->onAudition = audition;
-        tabs->addTab ("ENVOLVENTE / FILTRO", theme::panel, new TabPage (env, nullptr, ep, 170, 0), true);
-        // Efectos y arpegiador
+        addPage ("INS", new TabPage (env, nullptr, ep, 170, 0));
         auto* fx = new ParamPanel (sc, { "echomix", "echotime", "echofb", "echoping", "arp", "arprate", "arpoct", "arpgate", "vol", "pan" }, 4);
         fx->onAudition = audition;
-        tabs->addTab ("ECO / ARPEGIADOR", theme::panel, new TabPage (nullptr, nullptr, fx, 0, 0), true);
-        addAndMakeVisible (*tabs);
+        addPage ("FUNC", new TabPage (nullptr, nullptr, fx, 0, 0));
     }
-    setSize (760, sampler != nullptr ? 600 : 170);
-    startTimerHz (6);
+    else if (auto* panel = owner.createInstrumentPanel (channel))
+    {
+        // panel del instrumento nativo (OB-8, FM-6, 303, cajas de ritmos...) dentro de la ventana del canal
+        String tabName = "PLUGIN";
+        if (auto* ps = dynamic_cast<ParamInstrument*> (inst)) tabName = ps->getTypeName().toUpperCase().substring (0, 14);
+        addPage (tabName, panel);
+    }
+    addPage ("MISC", makeMiscPage());
+
+    int w = 640, h = 380;
+    for (auto& p : pages)
+        if (p.comp != nullptr && p.name != "MISC")
+        {
+            w = jmax (w, p.comp->getWidth());
+            h = jmax (h, p.comp->getHeight());
+        }
+    if (sampler != nullptr) { w = jmax (w, 780); h = jmax (h, 520); }
+    setSize (w, topH + tabH + h);
+    showPage (0);
+    startTimerHz (8);
 }
 
 ChannelSettings::~ChannelSettings()
 {
-    tabs.reset();
+    pages.clear();
+    setLookAndFeel (nullptr);
+}
+
+void ChannelSettings::addPage (const String& name, Component* c)
+{
+    Page p;
+    p.name = name;
+    p.comp.reset (c);
+    p.tab = std::make_unique<TextButton> (name);
+    p.tab->setClickingTogglesState (false);
+    const int idx = (int) pages.size();
+    p.tab->onClick = [this, idx] { showPage (idx); };
+    addAndMakeVisible (*p.tab);
+    addChildComponent (*p.comp);
+    pages.push_back (std::move (p));
+}
+
+void ChannelSettings::showPage (int i)
+{
+    current = jlimit (0, (int) pages.size() - 1, i);
+    for (int k = 0; k < (int) pages.size(); ++k)
+    {
+        pages[(size_t) k].comp->setVisible (k == current);
+        pages[(size_t) k].tab->setToggleState (k == current, dontSendNotification);
+    }
+    resized();
+}
+
+Component* ChannelSettings::makeMiscPage()
+{
+    struct Misc : public Component
+    {
+        Misc (ChannelSettings& o) : cs (o)
+        {
+            for (auto* b : { &mixBtn, &fxB, &rollB, &changeB, &menuB })
+                addAndMakeVisible (b);
+            mixBtn.onClick = [this] { cs.chooseMixerTrack(); };
+            fxB.onClick = [this] { if (cs.owner.onOpenChannelFx) cs.owner.onOpenChannelFx (cs.channel); };
+            rollB.onClick = [this] { cs.owner.openInPianoRoll (cs.channel); };
+            changeB.onClick = [this] { cs.owner.showInstrumentPicker (cs.channel); };
+            menuB.onClick = [this] { cs.owner.showChannelMenu (cs.channel); };
+        }
+        void paint (Graphics& g) override
+        {
+            hw::drawSection (g, box, "Canal", cs.skin);
+            g.setColour (cs.skin.silk);
+            g.setFont (Font (FontOptions (13.0f)));
+            const int t = cs.engine.channelMixTrack[(size_t) cs.channel].load();
+            g.drawText ("Pista de la mezcladora: " + (t == 0 ? String ("automatica (propia)") : String (t)), info, Justification::centredLeft);
+        }
+        void resized() override
+        {
+            box = getLocalBounds().reduced (12).withHeight (260);
+            auto r = box.reduced (16).withTrimmedTop (16);
+            info = r.removeFromTop (24);
+            for (auto* b : { &mixBtn, &fxB, &rollB, &changeB, &menuB })
+            {
+                r.removeFromTop (8);
+                b->setBounds (r.removeFromTop (30).withWidth (320));
+            }
+        }
+        ChannelSettings& cs;
+        Rectangle<int> box, info;
+        TextButton mixBtn { "PISTA DE LA MEZCLADORA..." }, fxB { "EFECTOS DEL CANAL (VST3 / NATIVOS)..." }, rollB { "ABRIR EN EL PIANO ROLL" },
+                   changeB { "CAMBIAR INSTRUMENTO..." }, menuB { "MAS OPCIONES DEL CANAL..." };
+    };
+    return new Misc (*this);
+}
+
+void ChannelSettings::chooseMixerTrack()
+{
+    PopupMenu m;
+    const int cur = engine.channelMixTrack[(size_t) channel].load();
+    m.addItem (1, "Automatica (pista propia)", true, cur == 0);
+    for (int i = 1; i <= 32; ++i) m.addItem (i + 1, "Pista " + String (i), true, cur == i);
+    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (fxDisplay)), [sp = SafePointer<ChannelSettings> (this)] (int r) {
+        if (sp == nullptr || r <= 0) return;
+        sp->engine.channelMixTrack[(size_t) sp->channel] = r - 1;
+        sp->repaint();
+    });
+}
+
+void ChannelSettings::mouseDown (const MouseEvent& e)
+{
+    if (fxDisplay.contains (e.getPosition())) chooseMixerTrack();
 }
 
 void ChannelSettings::timerCallback()
@@ -504,36 +607,76 @@ void ChannelSettings::timerCallback()
         volKnob.setValue (SequencerEngine::normFromVol (engine.channelVolume[(size_t) channel].load()), dontSendNotification);
     if (! panKnob.isMouseButtonDown())
         panKnob.setValue (engine.channelPan[(size_t) channel].load(), dontSendNotification);
+    repaint (topArea);
+    // el canal cambio de instrumento o desaparecio: la ventana se cierra
+    if ((const void*) engine.getInstrument (channel) != instrument)
+    {
+        stopTimer();
+        if (auto* dw = findParentComponentOfClass<DocumentWindow>())
+            MessageManager::callAsync ([sp = Component::SafePointer<DocumentWindow> (dw)] { if (sp != nullptr) delete sp.getComponent(); });
+    }
 }
 
 void ChannelSettings::paint (Graphics& g)
 {
-    g.fillAll (theme::background);
-    g.setColour (theme::panel);
-    g.fillRect (getLocalBounds().removeFromTop (110));
+    hw::drawPanel (g, getLocalBounds(), skin);
+    // franja superior oscura con relieve
+    g.setGradientFill (ColourGradient (Colour (0xff5d646c), 0, (float) topArea.getY(), Colour (0xff3a3f45), 0, (float) topArea.getBottom(), false));
+    g.fillRect (topArea);
+    g.setColour (Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine (topArea.getBottom(), 0, (float) getWidth());
+    // nombre del canal en pantalla
+    hw::drawDisplay (g, nameArea, skin.display, owner.channelName (channel).toUpperCase(),
+                     "VOL " + String (Decibels::gainToDecibels (engine.channelVolume[(size_t) channel].load(), -60.0f), 1) + " dB   PAN "
+                         + (std::abs (engine.channelPan[(size_t) channel].load()) < 0.01f ? String ("C") : String (roundToInt (engine.channelPan[(size_t) channel].load() * 100)))
+                         + "   PITCH " + String (engine.channelPitch[(size_t) channel].load()));
+    // display de la pista FX (como el numero de mezcladora de FL)
+    {
+        const int t = engine.channelMixTrack[(size_t) channel].load();
+        hw::drawDisplay (g, fxDisplay, hw::DisplayType::ledRed, t == 0 ? String ("--") : String (t).paddedLeft ('0', 2));
+    }
+    // barra de pestanas
+    g.setColour (Colours::black.withAlpha (0.3f));
+    g.fillRect (tabArea);
+}
+
+void ChannelSettings::paintOverChildren (Graphics& g)
+{
+    g.setColour (skin.silk);
+    g.setFont (Font (FontOptions ("Arial", 10.0f, Font::bold)));
+    g.drawText ("PAN", labelPan, Justification::centred);
+    g.drawText ("VOL", labelVol, Justification::centred);
+    g.drawText ("PITCH", labelPitch, Justification::centred);
+    g.drawText ("FX", fxDisplay.translated (0, -14).withHeight (12), Justification::centred);
 }
 
 void ChannelSettings::resized()
 {
-    auto r = getLocalBounds().reduced (8);
-    auto top = r.removeFromTop (100);
-    title.setBounds (top.removeFromTop (22));
-    auto k = top.removeFromLeft (90);
-    volLbl.setBounds (k.removeFromTop (14));
-    volKnob.setBounds (k);
-    k = top.removeFromLeft (90);
-    panLbl.setBounds (k.removeFromTop (14));
-    panKnob.setBounds (k);
-    top.removeFromLeft (16);
-    auto m = top.removeFromLeft (260);
-    mixLbl.setBounds (m.removeFromTop (18));
-    mixBox.setBounds (m.removeFromTop (28));
-    top.removeFromLeft (12);
-    auto b = top.removeFromLeft (220);
-    rollBtn.setBounds (b.removeFromTop (28));
-    b.removeFromTop (6);
-    editorBtn.setBounds (b.removeFromTop (28));
-    r.removeFromTop (6);
-    if (tabs != nullptr) tabs->setBounds (r);
+    auto r = getLocalBounds();
+    topArea = r.removeFromTop (topH);
+    auto t = topArea.reduced (8, 6);
+    auto knobCell = [&] (Slider& s, Rectangle<int>& label) {
+        auto c = t.removeFromLeft (52);
+        label = c.removeFromBottom (14);
+        s.setBounds (c);
+    };
+    knobCell (panKnob, labelPan);
+    knobCell (volKnob, labelVol);
+    t.removeFromLeft (6);
+    knobCell (pitchKnob, labelPitch);
+    t.removeFromLeft (10);
+    auto right = t.removeFromRight (230);
+    fxDisplay = right.removeFromRight (56).withTrimmedTop (16).withTrimmedBottom (4);
+    right.removeFromRight (8);
+    auto btns = right.reduced (0, 6);
+    fxBtn.setBounds (btns.removeFromTop (btns.getHeight() / 2).reduced (0, 2));
+    rollBtn.setBounds (btns.reduced (0, 2));
+    nameArea = t.reduced (4, 4);
+    tabArea = r.removeFromTop (tabH);
+    auto tr = tabArea.reduced (6, 3);
+    for (auto& p : pages)
+        p.tab->setBounds (tr.removeFromLeft (jmax (64, (int) (p.name.length() * 9 + 24))).reduced (2, 0));
+    for (auto& p : pages)
+        if (p.comp != nullptr) p.comp->setBounds (r);
 }
 }

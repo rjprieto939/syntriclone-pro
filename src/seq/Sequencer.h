@@ -132,6 +132,8 @@ namespace syntri::seq
         std::vector<Groove> grooves = factoryGrooves();
         std::array<GrooveSetting, maxChannels> channelGroove {};
         std::array<std::atomic<float>, maxChannels> channelVolume, channelPan;
+        /** Transposicion del canal en semitonos (perilla PITCH de los ajustes del canal). */
+        std::array<std::atomic<int>, maxChannels> channelPitch {};
         std::array<std::atomic<float>, maxChannels> channelPeak;
         /** Mixer de la MPC: mute / solo y ecualizador de 3 bandas por canal (graves 100 Hz, medios
             con frecuencia ajustable, agudos 8 kHz; ganancias en dB, 0 = plano). */

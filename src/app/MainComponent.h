@@ -32,6 +32,8 @@ namespace syntri
                           private juce::ChangeListener
     {
     public:
+        /** Modo de comprobacion: guarda capturas de los paneles (variable XSTUDIO_SNAPSHOTS = carpeta). */
+        void runUiSnapshots (const juce::File& dir);
         explicit MainComponent (juce::ApplicationCommandManager&);
         ~MainComponent() override;
 
