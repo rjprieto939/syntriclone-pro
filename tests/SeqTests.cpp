@@ -14,6 +14,7 @@
 #include "seq/Fills.h"
 #include "seq/SongStructures.h"
 #include "seq/FM6Synth.h"
+#include "seq/KitImport.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -985,6 +986,44 @@ int main()
         check (e.type == MappedEvent::program && e.index == 5, "Pads en modo PROG CH -> cambio de preset");
         e = m.map (MidiMessage::controllerEvent (10, 18, 90), 1);
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
+    }
+
+    // ---- Importar kits (xpm de MPC, carpetas, kits clasicos)
+    {
+        check (roleFromName ("Kick_Hard_01") == 0 && roleFromName ("SNR tight") == 1 && roleFromName ("Open Hat 2") == 3 && roleFromName ("hh_closed") == 2
+               && roleFromName ("Clap 909") == 4 && roleFromName ("808 Bass C") == 14, "Kits: papeles por nombre de archivo");
+        auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("kit_" + String (Random::getSystemRandom().nextInt()));
+        dir.createDirectory();
+        AudioBuffer<float> b (1, 2000);
+        for (int i = 0; i < 2000; ++i) b.setSample (0, i, 0.4f * std::sin (i * 0.05f));
+        auto writeWav = [&b] (const File& f) {
+            f.deleteFile();
+            WavAudioFormat w;
+            std::unique_ptr<OutputStream> os (f.createOutputStream());
+            std::unique_ptr<AudioFormatWriter> wr (w.createWriterFor (os.get(), 44100.0, 1, 16, {}, 0));
+            if (wr) { os.release(); wr->writeFromAudioSampleBuffer (b, 0, 2000); }
+        };
+        for (auto n : { "MyKick", "MySnare", "Hat Closed", "Rim Shot" }) writeWav (dir.getChildFile (String (n) + ".wav"));
+        dir.getChildFile ("Kit.xpm").replaceWithText ("<?xml version=\"1.0\"?><MPCVObject><Program type=\"Drum\"><Instruments>"
+            "<Instrument number=\"1\"><MuteGroup>0</MuteGroup><Layers><Layer number=\"1\"><SampleName>MyKick</SampleName><Volume>0.8</Volume><Pan>0.5</Pan></Layer></Layers></Instrument>"
+            "<Instrument number=\"2\"><MuteGroup>3</MuteGroup><OneShot>False</OneShot><Layers><Layer number=\"1\"><SampleName>MySnare</SampleName></Layer></Layers></Instrument>"
+            "<Instrument number=\"3\"><Layers><Layer number=\"1\"><SampleName>Missing</SampleName></Layer></Layers></Instrument>"
+            "</Instruments></Program></MPCVObject>");
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        SequencerEngine e;
+        e.prepare (44100.0, 512);
+        auto r = importMpcProgram (e, dir.getChildFile ("Kit.xpm"), fm, 16);
+        const auto p1 = e.getDrumSampler().getPad (16), p2 = e.getDrumSampler().getPad (17);
+        check (r.loaded == 2 && r.missing.size() == 1 && p1.name == "MyKick" && std::abs (p1.level - 0.8f) < 0.01f && p2.muteGroup == 3 && ! p2.oneShot,
+               "Kits: importar programa .xpm de MPC (pads, nivel, choke, note on)");
+        auto r2 = importFolderKit (e, dir, fm, 32);
+        check (r2.loaded == 4 && e.getDrumSampler().getPad (32).name == "MyKick" && e.getDrumSampler().getPad (33).name == "MySnare"
+               && e.getDrumSampler().getPad (34).name == "Hat Closed" && e.getDrumSampler().getPad (37).name == "Rim Shot",
+               "Kits: carpeta con mapeo automatico (bombo A01, caja A02, charles A03, aro A06)");
+        loadClassicKit (e, 0, 48);
+        check (e.getDrumSampler().getPad (48).original != nullptr && e.getDrumSampler().getPad (48).bits == 8, "Kits clasicos (estilo LinnDrum 8 bits)");
+        dir.deleteRecursively();
     }
 
     // ---- Efectos por canal y en la salida maestra

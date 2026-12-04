@@ -14,6 +14,7 @@
 #include "seq/Chords.h"
 #include "seq/NativeSynths.h"
 #include "seq/BeatProject.h"
+#include "seq/KitImport.h"
 #include "seq/NativeSynths2.h"
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
@@ -2102,6 +2103,52 @@ PopupMenu CreateView::programMenu()
     for (auto& f : BeatProject::programDir().findChildFiles (File::findFiles, false, "*.xsprog"))
         mine.addItem (f.getFileNameWithoutExtension(), [load, f] { load (f); });
     m.addSubMenu ("Mis programas", mine, mine.getNumItems() > 0);
+    m.addSeparator();
+    const int bankPad = engine.padBank.load() * 16;
+    auto report = [this] (const KitImportResult& r) {
+        lcd.flash ("KIT: " + r.name.toUpperCase() + " (" + String (r.loaded) + " PADS)");
+        refreshAll();
+        if (! r.missing.isEmpty())
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Importar kit",
+                                              "No se encontraron estas muestras (pueden estar cifradas o en otra carpeta):\n" + r.missing.joinIntoString (", "), {}, this);
+    };
+    m.addItem ("Importar programa de MPC (.xpm) al banco actual...", [this, bankPad, report] {
+        auto fc = std::make_shared<FileChooser> ("Programa de MPC", File(), "*.xpm");
+        fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc, bankPad, report] (const FileChooser& c) {
+            if (c.getResult().existsAsFile() && formats != nullptr) report (importMpcProgram (engine, c.getResult(), *formats, bankPad));
+        });
+    });
+    PopupMenu exps;
+    {
+        std::map<String, PopupMenu> byFolder;
+        for (auto& f : findMpcPrograms (600))
+            byFolder[f.getParentDirectory().getFileName()].addItem (f.getFileNameWithoutExtension(), [this, f, bankPad, report] {
+                if (formats != nullptr) report (importMpcProgram (engine, f, *formats, bankPad));
+            });
+        for (auto& [name, sub] : byFolder) exps.addSubMenu (name, sub);
+        exps.addSeparator();
+        exps.addItem ("Anadir carpeta de expansiones...", [this] {
+            auto fc = std::make_shared<FileChooser> ("Carpeta de expansiones (Akai / Native Instruments)", File::getSpecialLocation (File::userDocumentsDirectory));
+            fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [fc] (const FileChooser& c) {
+                if (! c.getResult().isDirectory()) return;
+                auto file = expansionFoldersFile();
+                file.getParentDirectory().createDirectory();
+                file.appendText (c.getResult().getFullPathName() + "\n");
+            });
+        });
+    }
+    m.addSubMenu ("Expansiones instaladas (programas .xpm)", exps);
+    m.addItem ("Importar kit desde carpeta (mapeo automatico: kick, snare, hat...)...", [this, bankPad, report] {
+        auto fc = std::make_shared<FileChooser> ("Carpeta del kit", File::getSpecialLocation (File::userDocumentsDirectory));
+        fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this, fc, bankPad, report] (const FileChooser& c) {
+            if (c.getResult().isDirectory() && formats != nullptr) report (importFolderKit (engine, c.getResult(), *formats, bankPad));
+        });
+    });
+    PopupMenu classics;
+    const auto names = classicKitNames();
+    for (int i = 0; i < names.size(); ++i)
+        classics.addItem (names[i], [this, i, bankPad] { loadClassicKit (engine, i, bankPad); lcd.flash ("KIT CLASICO CARGADO"); refreshAll(); });
+    m.addSubMenu ("Kits clasicos (estilo, sintetizados)", classics);
     m.addSeparator();
     m.addItem ("Programa nuevo (vaciar los 64 pads)", [this] {
         auto& s = engine.getDrumSampler();
