@@ -14,6 +14,7 @@
 #include "seq/Fills.h"
 #include "seq/SongStructures.h"
 #include "seq/FM6Synth.h"
+#include "seq/OB8Synth.h"
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
 
@@ -1198,6 +1199,61 @@ int main()
         AudioBuffer<float> b (2, 512);
         for (int k = 0; k < 400 && fm.getActiveVoices() > 0; ++k) { b.clear(); fm.render (b, 0, 512); if (k == 2) fm.noteOff (60); }
         check (fm.getActiveVoices() == 0, "FM-6: las voces terminan tras soltar la nota");
+    }
+
+    // ---- OB-8 (estilo Oberheim)
+    {
+        OB8Synth ob;
+        ob.prepare (44100.0, 512);
+        const auto presets = ob.getPresets();
+        bool allSound = true, finite = true;
+        String bad;
+        for (auto& p : presets)
+        {
+            ob.allNotesOff();
+            ob.applyPreset (p.name);
+            AudioBuffer<float> b (2, 512);
+            float peak = 0;
+            ob.noteOn (48, 110); ob.noteOn (55, 100); ob.noteOn (64, 100);
+            for (int k = 0; k < 60; ++k)
+            {
+                b.clear(); ob.render (b, 0, 512);
+                peak = jmax (peak, b.getMagnitude (0, 0, 512), b.getMagnitude (1, 0, 512));
+                for (int i = 0; i < 512; ++i) finite = finite && std::isfinite (b.getSample (0, i)) && std::isfinite (b.getSample (1, i));
+            }
+            if (peak < 0.01f || peak > 2.5f) { allSound = false; bad << p.name << " (" << String (peak, 3) << ") "; }
+        }
+        check (presets.size() >= 15 && allSound && finite, "OB-8: " + String ((int) presets.size()) + " presets suenan con nivel sano " + bad);
+        // voces: modo simple = 1 voz por nota, unisono = 8
+        ob.allNotesOff(); ob.applyPreset ("Init");
+        AudioBuffer<float> b (2, 512);
+        ob.noteOn (60, 100); ob.noteOn (64, 100); b.clear(); ob.render (b, 0, 512);
+        const int simple = ob.getActiveVoices();
+        ob.allNotesOff(); ob.set ("mode", 2); ob.noteOn (60, 100); b.clear(); ob.render (b, 0, 512);
+        const int uni = ob.getActiveVoices();
+        ob.allNotesOff(); ob.set ("mode", 1); ob.noteOn (60, 100); b.clear(); ob.render (b, 0, 512);
+        const int dbl = ob.getActiveVoices();
+        check (simple == 2 && uni == 8 && dbl == 2, "OB-8: modos simple/unisono/doble (" + String (simple) + "/" + String (uni) + "/" + String (dbl) + ")");
+        // filtro de 4 polos mas pronunciado que el de 2 polos
+        auto hfRatio = [&] (int poles) {
+            ob.allNotesOff(); ob.applyPreset ("Init");
+            ob.set ("poles", (float) poles); ob.set ("cutoff", 500); ob.set ("reso", 0); ob.set ("fenv", 0); ob.set ("ktrack", 0); ob.set ("drift", 0); ob.set ("lvl2", 0);
+            ob.noteOn (45, 127);
+            double total = 0, diff = 0;
+            for (int k = 0; k < 20; ++k)
+            {
+                b.clear(); ob.render (b, 0, 512);
+                if (k < 4) continue;
+                for (int i = 1; i < 512; ++i) { const float x = b.getSample (0, i); total += x * x; const float d = x - b.getSample (0, i - 1); diff += d * d; }
+            }
+            return diff / jmax (1.0e-12, total);
+        };
+        const double r2 = hfRatio (0), r4 = hfRatio (1);
+        check (r4 < r2 * 0.7, "OB-8: el filtro de 4 polos corta mas agudos que el de 2 (" + String (r4, 5) + " < " + String (r2, 5) + ")");
+        ob.allNotesOff(); ob.applyPreset ("POLY - Acordes OB (estilo 80s)");
+        ob.noteOn (60, 100);
+        for (int k = 0; k < 600 && (k < 3 || ob.getActiveVoices() > 0); ++k) { b.clear(); ob.render (b, 0, 512); if (k == 2) ob.noteOff (60); }
+        check (ob.getActiveVoices() == 0, "OB-8: las voces terminan tras soltar la nota");
     }
 
     // ---- Estructuras de cancion por genero

@@ -1,6 +1,7 @@
 #include "seq/NativeSynths2.h"
 #include "seq/SampleChannel.h"
 #include "seq/FM6Synth.h"
+#include "seq/OB8Synth.h"
 
 namespace syntri::seq
 {
@@ -889,13 +890,15 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "cs01") return std::make_unique<CS01Synth>();
     if (id == "sampler") return std::make_unique<SampleChannel>();
     if (id == "fm6") return std::make_unique<FM6Synth>();
+    if (id == "ob8") return std::make_unique<OB8Synth>();
     return nullptr;
 }
 
-StringArray extraSynthIds() { return { "sampler", "fm6", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
+StringArray extraSynthIds() { return { "sampler", "fm6", "ob8", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
 
 String extraSynthName (const String& id)
 {
+    if (id == "ob8") return "OB-8 (8 voces analogicas, estilo Oberheim OB-8)";
     if (id == "fm6") return "FM-6 (6 operadores, 32 algoritmos, estilo FM7/DX7)";
     if (id == "sampler") return "Sampler (muestra propia por canal, como FL)";
     if (id == "ws") return "Workstation (pianos, cuerdas, pads, coros...)";
