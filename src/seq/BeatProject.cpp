@@ -4,6 +4,7 @@
 #include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
 #include "seq/SampleChannel.h"
+#include "seq/DrumKit.h"
 
 namespace syntri::seq
 {
@@ -67,6 +68,110 @@ namespace
         if (rel.isNotEmpty()) return projectFile.getParentDirectory().getChildFile (rel);
         return f;
     }
+}
+
+void BeatProject::writePads (SequencerEngine& eng, XmlElement& pads, const File& f, bool forceCopy)
+{
+    auto& sampler = eng.getDrumSampler();
+    pads.setAttribute ("reverbSize", (double) sampler.reverbSize.load());
+    pads.setAttribute ("reverbDamp", (double) sampler.reverbDamp.load());
+    for (int i = 0; i < PadSampler::numPads; ++i)
+    {
+        const auto p = sampler.getPad (i);
+        auto* x = pads.createNewChildElement ("PAD");
+        x->setAttribute ("index", i);
+        x->setAttribute ("name", p.name);
+        String src = p.sourcePath;
+        const bool generated = src.startsWith ("synth:") || src.startsWith ("kit:");
+        if (p.original == nullptr) x->setAttribute ("empty", true);
+        if (p.original != nullptr && ! generated && (forceCopy || src.isEmpty() || ! File (src).existsAsFile()))
+        {
+            // muestra sin archivo (chop, grabacion, editada) o programa: se guarda junto al archivo
+            src = writeProjectSample (*p.original, p.originalRate, f, "pad " + String::charToString ((juce_wchar) ('A' + i / 16)) + String (i % 16 + 1).paddedLeft ('0', 2) + " " + p.name);
+            if (src.isNotEmpty() && ! forceCopy) { auto q = p; q.sourcePath = src; sampler.setPad (i, q); }
+        }
+        x->setAttribute ("file", src);
+        if (src.isNotEmpty() && ! src.startsWith ("synth:") && ! src.startsWith ("kit:"))
+            x->setAttribute ("rel", File (src).getRelativePathFrom (f.getParentDirectory()));
+        x->setAttribute ("tune", (double) p.tune); x->setAttribute ("level", (double) p.level); x->setAttribute ("pan", (double) p.pan);
+        x->setAttribute ("attack", (double) p.attackMs); x->setAttribute ("decay", (double) p.decayMs); x->setAttribute ("oneShot", p.oneShot);
+        x->setAttribute ("muteGroup", p.muteGroup); x->setAttribute ("poly", p.poly); x->setAttribute ("cutoff", (double) p.cutoff);
+        x->setAttribute ("resonance", (double) p.resonance); x->setAttribute ("filterEnv", (double) p.filterEnv); x->setAttribute ("velToLevel", (double) p.velToLevel);
+        x->setAttribute ("srate", (double) p.sampleRateHz); x->setAttribute ("bits", p.bits); x->setAttribute ("reverse", p.reverse);
+        x->setAttribute ("send", (double) p.reverbSend);
+    }
+}
+
+void BeatProject::readPads (SequencerEngine& eng, const XmlElement& pads, const File& f, AudioFormatManager& fm, StringArray& problems)
+{
+    auto& sampler = eng.getDrumSampler();
+    sampler.reverbSize = (float) pads.getDoubleAttribute ("reverbSize", 0.55);
+    sampler.reverbDamp = (float) pads.getDoubleAttribute ("reverbDamp", 0.45);
+    std::vector<KitSound> kitCache;
+    for (auto* x : pads.getChildIterator())
+    {
+        const int i = x->getIntAttribute ("index");
+        if (! isPositiveAndBelow (i, PadSampler::numPads)) continue;
+        const auto file = x->getStringAttribute ("file");
+        if (file.startsWith ("synth:"))
+            loadSynthPad (eng, i, file);
+        else if (file.startsWith ("kit:"))
+        {
+            if (kitCache.empty()) kitCache = makeDefaultKit (44100.0);
+            for (auto k : kitCache)
+                if (k.pad == i) { sampler.setPadSample (i, std::move (k.data), 44100.0, k.name); auto q = sampler.getPad (i); q.sourcePath = file; sampler.setPad (i, q); }
+        }
+        else if (file.isNotEmpty())
+        {
+            String err;
+            if (! loadPadSample (eng, i, resolveSample (file, x->getStringAttribute ("rel"), f), fm, err))
+                problems.add ("Pad " + String (i + 1) + ": " + file);
+        }
+        else if (x->getBoolAttribute ("empty"))
+        {
+            auto e = sampler.getPad (i);
+            e.original = nullptr; e.engineData = nullptr; e.sourcePath = {};
+            sampler.setPad (i, e);
+        }
+        auto p = sampler.getPad (i);
+        p.name = x->getStringAttribute ("name", p.name);
+        p.tune = (float) x->getDoubleAttribute ("tune"); p.level = (float) x->getDoubleAttribute ("level", 1.0);
+        p.pan = (float) x->getDoubleAttribute ("pan"); p.attackMs = (float) x->getDoubleAttribute ("attack");
+        p.decayMs = (float) x->getDoubleAttribute ("decay"); p.oneShot = x->getBoolAttribute ("oneShot", true);
+        p.muteGroup = x->getIntAttribute ("muteGroup"); p.poly = x->getBoolAttribute ("poly", true);
+        p.cutoff = (float) x->getDoubleAttribute ("cutoff", 20000.0); p.resonance = (float) x->getDoubleAttribute ("resonance");
+        p.filterEnv = (float) x->getDoubleAttribute ("filterEnv"); p.velToLevel = (float) x->getDoubleAttribute ("velToLevel", 1.0);
+        p.sampleRateHz = (float) x->getDoubleAttribute ("srate"); p.bits = x->getIntAttribute ("bits"); p.reverse = x->getBoolAttribute ("reverse");
+        p.reverbSend = (float) x->getDoubleAttribute ("send");
+        sampler.setPad (i, p);
+    }
+}
+
+bool BeatProject::saveProgram (SequencerEngine& eng, const File& f, String& error)
+{
+    XmlElement root ("XSTUDIO_PROGRAM");
+    root.setAttribute ("version", 1);
+    root.setAttribute ("name", f.getFileNameWithoutExtension());
+    // el programa lleva sus propias copias de las muestras (carpeta "<nombre> - muestras")
+    f.getSiblingFile (f.getFileNameWithoutExtension() + " - muestras").deleteRecursively();
+    writePads (eng, *root.createNewChildElement ("PADS"), f, true);
+    if (! root.writeTo (f)) { error = "No se pudo escribir " + f.getFullPathName(); return false; }
+    return true;
+}
+
+bool BeatProject::loadProgram (SequencerEngine& eng, const File& f, AudioFormatManager& fm, String& error)
+{
+    auto root = parseXML (f);
+    if (root == nullptr || ! root->hasTagName ("XSTUDIO_PROGRAM")) { error = "No es un programa de XStudio: " + f.getFileName(); return false; }
+    StringArray problems;
+    if (auto* pads = root->getChildByName ("PADS")) readPads (eng, *pads, f, fm, problems);
+    if (! problems.isEmpty()) error = "Muestras no encontradas:\n" + problems.joinIntoString ("\n");
+    return true;
+}
+
+File BeatProject::programDir()
+{
+    return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("SyntriClonePro").getChildFile ("Programas");
 }
 
 bool BeatProject::loadPadSample (SequencerEngine& eng, int pad, const File& f, AudioFormatManager& fm, String& error)
@@ -199,29 +304,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
         }
     }
 
-    auto* pads = root.createNewChildElement ("PADS");
-    auto& sampler = const_cast<SequencerEngine&> (eng).getDrumSampler();
-    for (int i = 0; i < PadSampler::numPads; ++i)
-    {
-        const auto p = sampler.getPad (i);
-        auto* x = pads->createNewChildElement ("PAD");
-        x->setAttribute ("index", i);
-        x->setAttribute ("name", p.name);
-        String src = p.sourcePath;
-        if (p.original != nullptr && (src.isEmpty() || (! src.startsWith ("synth:") && ! File (src).existsAsFile())))
-        {
-            // muestra sin archivo (chop, grabacion o editada en Onda): se guarda junto al proyecto
-            src = writeProjectSample (*p.original, p.originalRate, f, "pad " + String::charToString ((juce_wchar) ('A' + i / 16)) + String (i % 16 + 1).paddedLeft ('0', 2) + " " + p.name);
-            if (src.isNotEmpty()) { auto q = p; q.sourcePath = src; sampler.setPad (i, q); }
-        }
-        x->setAttribute ("file", src);
-        if (src.isNotEmpty() && ! src.startsWith ("synth:"))
-            x->setAttribute ("rel", File (src).getRelativePathFrom (f.getParentDirectory()));
-        x->setAttribute ("tune", (double) p.tune); x->setAttribute ("level", (double) p.level); x->setAttribute ("pan", (double) p.pan);
-        x->setAttribute ("attack", (double) p.attackMs); x->setAttribute ("decay", (double) p.decayMs); x->setAttribute ("oneShot", p.oneShot);
-        x->setAttribute ("muteGroup", p.muteGroup); x->setAttribute ("poly", p.poly); x->setAttribute ("cutoff", (double) p.cutoff);
-        x->setAttribute ("resonance", (double) p.resonance); x->setAttribute ("filterEnv", (double) p.filterEnv); x->setAttribute ("velToLevel", (double) p.velToLevel);
-    }
+    writePads (const_cast<SequencerEngine&> (eng), *root.createNewChildElement ("PADS"), f, false);
 
     auto* seqs = root.createNewChildElement ("SEQUENCES");
     for (auto& s : eng.getSequences())
@@ -448,28 +531,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
     }
 
     if (auto* pads = root->getChildByName ("PADS"))
-        for (auto* x : pads->getChildIterator())
-        {
-            const int i = x->getIntAttribute ("index");
-            const auto file = x->getStringAttribute ("file");
-            if (file.startsWith ("synth:"))
-                loadSynthPad (eng, i, file);
-            else if (file.isNotEmpty())
-            {
-                String err;
-                if (! loadPadSample (eng, i, resolveSample (file, x->getStringAttribute ("rel"), f), fm, err))
-                    problems.add ("Pad " + String (i + 1) + ": " + file);
-            }
-            auto p = eng.getDrumSampler().getPad (i);
-            p.name = x->getStringAttribute ("name", p.name);
-            p.tune = (float) x->getDoubleAttribute ("tune"); p.level = (float) x->getDoubleAttribute ("level", 1.0);
-            p.pan = (float) x->getDoubleAttribute ("pan"); p.attackMs = (float) x->getDoubleAttribute ("attack");
-            p.decayMs = (float) x->getDoubleAttribute ("decay"); p.oneShot = x->getBoolAttribute ("oneShot", true);
-            p.muteGroup = x->getIntAttribute ("muteGroup"); p.poly = x->getBoolAttribute ("poly", true);
-            p.cutoff = (float) x->getDoubleAttribute ("cutoff", 20000.0); p.resonance = (float) x->getDoubleAttribute ("resonance");
-            p.filterEnv = (float) x->getDoubleAttribute ("filterEnv"); p.velToLevel = (float) x->getDoubleAttribute ("velToLevel", 1.0);
-            eng.getDrumSampler().setPad (i, p);
-        }
+        readPads (eng, *pads, f, fm, problems);
 
     auto& v = eng.edit();
     v.clear();

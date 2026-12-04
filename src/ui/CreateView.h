@@ -317,6 +317,7 @@ namespace syntri
         /** Cambia la muestra de un canal Sampler (si el canal no es Sampler, crea uno nuevo). */
         bool setChannelSample (int channel, const juce::File&);
         void showSampleBrowser();
+        juce::PopupMenu programMenu();
         void attachPanel (int which);
         bool isDetached (int which) const { return detached[(size_t) which] != nullptr; }
     private:

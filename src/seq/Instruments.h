@@ -45,6 +45,11 @@ namespace syntri::seq
         bool poly = true;           // POLY / MONO
         float cutoff = 20000.0f, resonance = 0.0f, filterEnv = 0.0f, velToFilter = 0.0f; // solo modelo 3000 / moderno
         float velToLevel = 1.0f;
+        // Efectos por pad (programa de la MPC)
+        float sampleRateHz = 0.0f;  // 0 = la del motor; si no, se reduce (efecto lo-fi / "sample rate")
+        int bits = 0;               // 0 = los del motor; 4..16 = reduccion de bits
+        bool reverse = false;       // reproducir al reves
+        float reverbSend = 0.0f;    // envio a la reverb del programa (0..1)
         juce::String sourcePath;    // archivo de origen (vacio = kit sintetizado)
         bool hasSound() const { return engineData != nullptr && engineData->getNumSamples() > 0; }
     };
@@ -65,7 +70,7 @@ namespace syntri::seq
         void render (juce::AudioBuffer<float>& out, int start, int n) override;
         void setEngine (const EngineSpec&) override;
         int getActiveVoices() const override { return activeVoices.load(); }
-        bool isIdle() const override { return activeVoices.load() == 0; }
+        bool isIdle() const override { return activeVoices.load() == 0 && reverbTail <= 0; }
         /** Mixer de pads (MPC): mute / solo por pad. */
         std::array<std::atomic<bool>, 64> padMute {}, padSolo {};
 
@@ -88,6 +93,9 @@ namespace syntri::seq
             float releaseMul = 0.999f;
             VoiceFilter filter[2];
             bool useFilter = false;
+            bool reverse = false;
+            double holdStep = 1.0, holdPh = 1.0;
+            float heldA = 0, heldB = 0, quant = 0, send = 0;
             juce::uint64 age = 0;
         };
 
@@ -98,6 +106,13 @@ namespace syntri::seq
         juce::uint64 counter = 0;
         std::atomic<int> activeVoices { 0 };
         mutable juce::SpinLock padLock;
+        juce::Reverb reverb;
+        juce::AudioBuffer<float> sendBuf;
+        int reverbTail = 0;
+    public:
+        /** Reverb del programa (envios por pad): tamano 0..1 y amortiguacion. */
+        std::atomic<float> reverbSize { 0.55f }, reverbDamp { 0.45f };
+    private:
 
         void startVoice (Voice&, int pad, int note, int velocity, int tuneSemis);
     };

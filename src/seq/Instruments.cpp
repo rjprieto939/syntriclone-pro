@@ -12,9 +12,12 @@ PadSampler::PadSampler()
         pads[(size_t) i].name = String::charToString ((juce_wchar) ('A' + i / 16)) + String (i % 16 + 1).paddedLeft ('0', 2);
 }
 
-void PadSampler::prepare (double rate, int)
+void PadSampler::prepare (double rate, int maxBlock)
 {
     deviceRate = rate;
+    reverb.setSampleRate (rate);
+    reverb.reset();
+    sendBuf.setSize (2, jmax (4096, maxBlock));
     allNotesOff();
 }
 
@@ -48,6 +51,7 @@ void PadSampler::setPadSample (int pad, AudioBuffer<float> data, double rate, co
     p.engineData = conv;
     p.engineRate = spec.sampleRate > 0 ? spec.sampleRate : rate;
     p.name = name;
+    p.sourcePath = {};   // muestra nueva: el que la carga desde archivo pone la ruta despues
 }
 
 Pad PadSampler::getPad (int pad) const
@@ -67,7 +71,13 @@ void PadSampler::setPad (int pad, const Pad& p)
 void PadSampler::loadDefaultKit()
 {
     for (auto& s : makeDefaultKit (44100.0))
-        setPadSample (s.pad, std::move (s.data), 44100.0, s.name);
+    {
+        const int pad = s.pad;
+        setPadSample (pad, std::move (s.data), 44100.0, s.name);
+        auto pd = getPad (pad);
+        pd.sourcePath = "kit:default";   // se regenera al abrir el proyecto (no hace falta guardar el audio)
+        setPad (pad, pd);
+    }
     // Charles cerrado/abierto en el mismo grupo de silencio (como en la MPC)
     for (int p : { 2, 3 })
     {
@@ -84,8 +94,13 @@ void PadSampler::startVoice (Voice& v, int pad, int note, int velocity, int tune
     v.pad = pad;
     v.note = note;
     v.data = p.engineData;
-    v.pos = 0.0;
+    v.reverse = p.reverse;
+    v.pos = p.reverse && p.engineData != nullptr ? (double) jmax (0, p.engineData->getNumSamples() - 2) : 0.0;
     v.inc = p.engineRate / deviceRate * std::pow (2.0, (p.tune + tuneSemis) / 12.0);
+    v.holdStep = p.sampleRateHz > 0.0f && p.sampleRateHz < deviceRate ? p.sampleRateHz / deviceRate : 1.0;
+    v.holdPh = 1.0;
+    v.quant = p.bits > 0 && p.bits < 24 ? (float) (1 << (jlimit (2, 16, p.bits) - 1)) : 0.0f;
+    v.send = jlimit (0.0f, 1.0f, p.reverbSend);
     const float vel = jlimit (1, 127, velocity) / 127.0f;
     const float lvl = p.level * (1.0f - p.velToLevel + p.velToLevel * vel);
     v.gainL = lvl * jmin (1.0f, 1.0f - p.pan);
@@ -167,6 +182,9 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
 {
     int count = 0;
     const bool linear = spec.model != EngineModel::modern;
+    bool anySend = false;
+    if (sendBuf.getNumSamples() < n) sendBuf.setSize (2, n, false, false, true);
+    sendBuf.clear (0, n);
     float* L = out.getWritePointer (0) + start;
     float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
     for (auto& v : voices)
@@ -178,10 +196,13 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
         const int len = d.getNumSamples();
         const float* s0 = d.getReadPointer (0);
         const float* s1 = d.getReadPointer (jmin (1, d.getNumChannels() - 1));
+        float* sl = sendBuf.getWritePointer (0);
+        float* sr = sendBuf.getWritePointer (1);
+        if (v.send > 0.0f) anySend = true;
         for (int i = 0; i < n; ++i)
         {
             const int idx = (int) v.pos;
-            if (idx >= len - 1)
+            if (idx >= len - 1 || idx < 0)
             {
                 v.active = false;
                 break;
@@ -204,6 +225,18 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
                 };
                 a = herm (s0, idx);
                 b = herm (s1, idx);
+            }
+            if (v.holdStep < 1.0)
+            {
+                // reduccion de frecuencia de muestreo por pad (retencion, sin filtro: el "crunch" lo-fi)
+                v.holdPh += v.holdStep;
+                if (v.holdPh >= 1.0) { v.holdPh -= 1.0; v.heldA = a; v.heldB = b; }
+                a = v.heldA; b = v.heldB;
+            }
+            if (v.quant > 0.0f)
+            {
+                a = std::round (a * v.quant) / v.quant;
+                b = std::round (b * v.quant) / v.quant;
             }
             if (v.useFilter)
             {
@@ -230,9 +263,24 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
             }
             L[i] += a * v.env * v.gainL;
             R[i] += b * v.env * v.gainR;
-            v.pos += v.inc;
+            if (v.send > 0.0f) { sl[i] += a * v.env * v.gainL * v.send; sr[i] += b * v.env * v.gainR * v.send; }
+            v.pos += v.reverse ? -v.inc : v.inc;
         }
     }
     activeVoices = count;
+    if (anySend || reverbTail > 0)
+    {
+        Reverb::Parameters rp;
+        rp.roomSize = reverbSize.load();
+        rp.damping = reverbDamp.load();
+        rp.wetLevel = 1.0f;
+        rp.dryLevel = 0.0f;
+        rp.width = 1.0f;
+        reverb.setParameters (rp);
+        reverb.processStereo (sendBuf.getWritePointer (0), sendBuf.getWritePointer (1), n);
+        out.addFrom (0, start, sendBuf, 0, 0, n);
+        out.addFrom (out.getNumChannels() > 1 ? 1 : 0, start, sendBuf, 1, 0, n);
+        reverbTail = anySend ? (int) (deviceRate * 4.0) : reverbTail - n;
+    }
 }
 }

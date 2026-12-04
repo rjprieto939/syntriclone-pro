@@ -96,4 +96,18 @@ AudioBuffer<float> slice (const AudioBuffer<float>& b, int start, int end, doubl
     }
     return out;
 }
+AudioBuffer<float> truncate (const AudioBuffer<float>& src, int s, int e, double sr, float fadeMs)
+{
+    s = jlimit (0, jmax (0, src.getNumSamples() - 1), s);
+    e = jlimit (s + 1, jmax (s + 1, src.getNumSamples()), e);
+    AudioBuffer<float> b (src.getNumChannels(), e - s);
+    for (int c = 0; c < src.getNumChannels(); ++c) b.copyFrom (c, 0, src, c, s, e - s);
+    const int f = jmin (b.getNumSamples() / 2, (int) (fadeMs * 0.001 * sr));
+    if (f > 0)
+    {
+        b.applyGainRamp (0, f, 0.0f, 1.0f);
+        b.applyGainRamp (b.getNumSamples() - f, f, 1.0f, 0.0f);
+    }
+    return b;
+}
 }

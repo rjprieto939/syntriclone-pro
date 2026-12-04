@@ -15,5 +15,13 @@ namespace syntri::seq
         static void loadDrumKitToPads (SequencerEngine&, const juce::String& typeId, const juce::String& preset, int firstPad);
         /** Carga en un pad un sonido de caja de ritmos descrito como "synth:<tipo>|<preset>|<sonido>". */
         static bool loadSynthPad (SequencerEngine&, int pad, const juce::String& source);
+        /** Programa de la MPC (.xsprog): los 64 pads con sus muestras y ajustes (afinacion, nivel, paneo,
+            envolvente, ONE SHOT / NOTE ON, POLY / MONO, grupos de silencio (choke), filtro, sample rate,
+            bits, reverse y envio a reverb). Las muestras se copian junto al programa. */
+        static bool saveProgram (SequencerEngine&, const juce::File&, juce::String& error);
+        static bool loadProgram (SequencerEngine&, const juce::File&, juce::AudioFormatManager&, juce::String& error);
+        static juce::File programDir();
+        static void writePads (SequencerEngine&, juce::XmlElement& pads, const juce::File& anchor, bool copySamples);
+        static void readPads (SequencerEngine&, const juce::XmlElement& pads, const juce::File& anchor, juce::AudioFormatManager&, juce::StringArray& problems);
     };
 }

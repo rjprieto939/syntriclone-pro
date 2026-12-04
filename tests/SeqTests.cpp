@@ -987,6 +987,48 @@ int main()
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
     }
 
+    // ---- Programas de la MPC (kits propios) y efectos por pad
+    {
+        const double sr = 44100.0;
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        AudioBuffer<float> tone (1, 8820);
+        for (int i = 0; i < tone.getNumSamples(); ++i) tone.setSample (0, i, 0.5f * std::sin (MathConstants<float>::twoPi * 440.0f * i / 44100.0f));
+        auto& smp = eng.getDrumSampler();
+        smp.setPadSample (20, tone, sr, "tono");
+        auto p = smp.getPad (20);
+        p.tune = 3; p.oneShot = false; p.muteGroup = 4; p.poly = false; p.sampleRateHz = 12000; p.bits = 8; p.reverse = true; p.reverbSend = 0.3f; p.level = 0.7f;
+        smp.setPad (20, p);
+        smp.reverbSize = 0.8f;
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("prog_" + String (Random::getSystemRandom().nextInt()) + ".xsprog");
+        String err;
+        const bool saved = BeatProject::saveProgram (eng, f, err);
+        SequencerEngine e2;
+        e2.prepare (sr, 512);
+        AudioFormatManager fm;
+        fm.registerBasicFormats();
+        const bool loaded = BeatProject::loadProgram (e2, f, fm, err);
+        const auto q = e2.getDrumSampler().getPad (20);
+        check (saved && loaded && q.original != nullptr && q.original->getNumSamples() == 8820 && std::abs (q.tune - 3) < 0.01f && ! q.oneShot
+               && q.muteGroup == 4 && ! q.poly && std::abs (q.sampleRateHz - 12000) < 1 && q.bits == 8 && q.reverse && std::abs (q.reverbSend - 0.3f) < 0.01f
+               && std::abs (e2.getDrumSampler().reverbSize.load() - 0.8f) < 0.01f && e2.getDrumSampler().getPad (0).original != nullptr,
+               "Programa MPC: guarda y carga muestras y ajustes por pad (pitch, note on, choke, mono, sample rate, bits, reverse, reverb) " + err);
+        f.getSiblingFile (f.getFileNameWithoutExtension() + " - muestras").deleteRecursively();
+        f.deleteFile();
+        // el pad suena con sus efectos y la reverb deja cola
+        AudioBuffer<float> out (2, 512);
+        e2.getDrumSampler().prepare (sr, 512);
+        e2.getDrumSampler().noteOn (PadSampler::baseNote + 20, 120);
+        float peak = 0;
+        bool finite = true;
+        for (int k = 0; k < 30; ++k) { out.clear(); e2.getDrumSampler().render (out, 0, 512); peak = jmax (peak, out.getMagnitude (0, 0, 512)); for (int i = 0; i < 512; ++i) finite = finite && std::isfinite (out.getSample (0, i)); }
+        e2.getDrumSampler().noteOff (PadSampler::baseNote + 20);
+        check (peak > 0.05f && finite, "Pad con reverse, 12 kHz, 8 bits y reverb suena");
+        // TRUNCATE
+        auto t = chop::truncate (tone, 1000, 5000, sr, 2.0f);
+        check (t.getNumSamples() == 4000 && std::abs (t.getSample (0, 0)) < 1e-4f && std::abs (t.getSample (0, 3999)) < 0.01f, "TRUNCATE recorta con fundidos");
+    }
+
     // ---- FM-6 (6 operadores)
     {
         FM6Synth fm;

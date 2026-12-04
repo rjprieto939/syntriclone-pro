@@ -4,6 +4,7 @@
 #include "ui/ChannelSettings.h"
 #include "ui/FM6Editor.h"
 #include "ui/SampleBrowser.h"
+#include "ui/TruncateEditor.h"
 #include "seq/FM6Synth.h"
 #include "ui/ControllerLearn.h"
 #include "ui/ToolWindow.h"
@@ -1935,6 +1936,8 @@ CreateView::CreateView (SequencerEngine& e)
         m.addItem ("Abrir proyecto (.scbeat)...", [this] { if (onOpenProject) onOpenProject(); });
         m.addItem ("Guardar proyecto", [this] { if (onSaveProject) onSaveProject(); });
         m.addItem ("Guardar proyecto como...", [this] { if (onSaveProjectAs) onSaveProjectAs(); });
+        m.addSeparator();
+        m.addSubMenu ("Programa / kit de la MPC", programMenu());
         m.showMenuAsync ({});
     };
     renderBtn.onClick = [this] {
@@ -2060,6 +2063,58 @@ void CreateView::layoutRack (Rectangle<int> r)
         dockedNote.setBounds (isDetached (0) ? rackArea.withHeight (40) : bottomArea.withHeight (40));
         if (bottomEmpty && ! isDetached (0)) dockedNote.setBounds (bottomArea.withHeight (40));
     }
+}
+
+PopupMenu CreateView::programMenu()
+{
+    PopupMenu m;
+    m.addItem ("Guardar programa (todos los pads y sus ajustes)...", [this] {
+        BeatProject::programDir().createDirectory();
+        auto fc = std::make_shared<FileChooser> ("Guardar programa", BeatProject::programDir().getChildFile ("Mi kit.xsprog"), "*.xsprog");
+        fc->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this, fc] (const FileChooser& c) {
+            auto f = c.getResult();
+            if (f == File()) return;
+            f = f.withFileExtension ("xsprog");
+            String err;
+            if (BeatProject::saveProgram (engine, f, err)) lcd.flash ("PROGRAMA GUARDADO: " + f.getFileNameWithoutExtension().toUpperCase());
+            else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Programa", err, {}, this);
+        });
+    });
+    auto load = [this] (const File& f) {
+        if (formats == nullptr) return;
+        String err;
+        if (BeatProject::loadProgram (engine, f, *formats, err))
+        {
+            lcd.flash ("PROGRAMA: " + f.getFileNameWithoutExtension().toUpperCase());
+            refreshAll();
+            if (err.isNotEmpty()) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Programa", err, {}, this);
+        }
+        else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Programa", err, {}, this);
+    };
+    m.addItem ("Cargar programa...", [this, load] {
+        auto fc = std::make_shared<FileChooser> ("Cargar programa", BeatProject::programDir(), "*.xsprog");
+        fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [load, fc] (const FileChooser& c) {
+            if (c.getResult().existsAsFile()) load (c.getResult());
+        });
+    });
+    PopupMenu mine;
+    for (auto& f : BeatProject::programDir().findChildFiles (File::findFiles, false, "*.xsprog"))
+        mine.addItem (f.getFileNameWithoutExtension(), [load, f] { load (f); });
+    m.addSubMenu ("Mis programas", mine, mine.getNumItems() > 0);
+    m.addSeparator();
+    m.addItem ("Programa nuevo (vaciar los 64 pads)", [this] {
+        auto& s = engine.getDrumSampler();
+        for (int i = 0; i < PadSampler::numPads; ++i)
+        {
+            Pad e;
+            e.name = padLabel (i);
+            s.setPad (i, e);
+        }
+        lcd.flash ("PROGRAMA NUEVO");
+        refreshAll();
+    });
+    m.addItem ("Restaurar el kit por defecto", [this] { engine.getDrumSampler().loadDefaultKit(); refreshAll(); });
+    return m;
 }
 
 int CreateView::newSamplerChannel (const File& f)
@@ -2383,12 +2438,15 @@ void CreateView::showPadMenu (int pad)
     PopupMenu m;
     m.addSectionHeader ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name);
     m.addItem ("Cargar muestra (WAV/AIFF/FLAC/MP3)...", [this, pad] { if (onLoadPadSample) onLoadPadSample (pad); });
-    m.addItem ("Parametros del pad...", [this, pad] { showPadParams (pad); });
+    m.addItem ("Parametros del pad (afinacion, choke, one shot / note on, sample rate, reverb...)...", [this, pad] { showPadParams (pad); });
+    m.addItem ("TRUNCATE (recortar inicio y final)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
+               [this, pad] { ToolWindow::show ("TRUNCATE - pad " + padLabel (pad), new TruncateEditor (engine, *this, pad), this); });
+    m.addSubMenu ("Programa / kit de la MPC", programMenu());
     m.addItem ("Abrir esta muestra en un canal nuevo del rack (Sampler)", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] {
         const auto p = engine.getDrumSampler().getPad (pad);
         if (p.original == nullptr || engine.getNumInstruments() >= SequencerEngine::maxChannels) return;
         auto sc = std::make_unique<SampleChannel>();
-        sc->setSample (AudioBuffer<float> (*p.original), p.originalRate, p.name, p.sourcePath.startsWith ("synth:") ? String() : p.sourcePath);
+        sc->setSample (AudioBuffer<float> (*p.original), p.originalRate, p.name, (p.sourcePath.startsWith ("synth:") || p.sourcePath.startsWith ("kit:")) ? String() : p.sourcePath);
         const int c = engine.addInstrument (std::move (sc));
         engine.ensureTracks();
         engine.commit();
@@ -2514,10 +2572,21 @@ void CreateView::showPadParams (int pad)
         ParamSpec::slider ("vel", "Velocidad -> nivel", 0, 100, 100, "%", 0, 0, 1),
         ParamSpec::slider ("cutoff", "Filtro: corte (3000/moderno)", 50, 20000, 20000, "Hz", 1500, 0, 1),
         ParamSpec::slider ("res", "Filtro: resonancia", 0, 100, 0, "%", 0, 0, 1),
-        ParamSpec::slider ("fenv", "Filtro: envolvente", -100, 100, 0, "%", 0, 0, 1) };
+        ParamSpec::slider ("fenv", "Filtro: envolvente", -100, 100, 0, "%", 0, 0, 1),
+        ParamSpec::choice ("srate", "Sample rate del pad", { "Del motor", "44,1 kHz", "32 kHz", "26 kHz (SP)", "22 kHz", "16 kHz", "12 kHz", "8 kHz", "6 kHz" }, 0),
+        ParamSpec::choice ("bits", "Bits del pad", { "Del motor", "16", "12", "10", "8", "6", "4" }, 0),
+        ParamSpec::choice ("rev", "Reproduccion", { "Normal", "Al reves (reverse)" }, 0),
+        ParamSpec::slider ("send", "Envio a reverb", 0, 100, 0, "%", 0, 0, 1),
+        ParamSpec::slider ("rsize", "Reverb del programa: tamano", 0, 100, 55, "%", 0, 0, 1) };
+    static const float srates[] = { 0, 44100, 32000, 26040, 22050, 16000, 12000, 8000, 6000 };
+    static const int bitsV[] = { 0, 16, 12, 10, 8, 6, 4 };
+    int sri = 0, bi = 0;
+    for (int k = 0; k < 9; ++k) if (std::abs (srates[k] - p.sampleRateHz) < 1.0f) sri = k;
+    for (int k = 0; k < 7; ++k) if (bitsV[k] == p.bits) bi = k;
     ParamValues init { { "tune", p.tune }, { "level", p.level * 100 }, { "pan", p.pan * 100 }, { "attack", p.attackMs }, { "decay", p.decayMs },
                        { "mode", p.oneShot ? 0 : 1 }, { "poly", p.poly ? 0 : 1 }, { "mute", p.muteGroup }, { "vel", p.velToLevel * 100 },
-                       { "cutoff", p.cutoff }, { "res", p.resonance * 100 }, { "fenv", p.filterEnv * 100 } };
+                       { "cutoff", p.cutoff }, { "res", p.resonance * 100 }, { "fenv", p.filterEnv * 100 },
+                       { "srate", sri }, { "bits", bi }, { "rev", p.reverse ? 1 : 0 }, { "send", p.reverbSend * 100 }, { "rsize", s.reverbSize.load() * 100 } };
     auto apply = [this, pad] (const ParamValues& v) {
         auto& sm = engine.getDrumSampler();
         auto q = sm.getPad (pad);
@@ -2525,6 +2594,9 @@ void CreateView::showPadParams (int pad)
         q.attackMs = (float) v.at ("attack"); q.decayMs = (float) v.at ("decay"); q.oneShot = v.at ("mode") < 0.5;
         q.poly = v.at ("poly") < 0.5; q.muteGroup = (int) v.at ("mute"); q.velToLevel = (float) v.at ("vel") / 100.0f;
         q.cutoff = (float) v.at ("cutoff"); q.resonance = (float) v.at ("res") / 100.0f; q.filterEnv = (float) v.at ("fenv") / 100.0f;
+        q.sampleRateHz = srates[jlimit (0, 8, (int) v.at ("srate"))]; q.bits = bitsV[jlimit (0, 6, (int) v.at ("bits"))];
+        q.reverse = v.at ("rev") > 0.5; q.reverbSend = (float) v.at ("send") / 100.0f;
+        sm.reverbSize = (float) v.at ("rsize") / 100.0f;
         sm.setPad (pad, q);
     };
     ParamDialog::Callbacks cb;
@@ -2542,7 +2614,11 @@ void CreateView::showPadParams (int pad)
                        { "Bajo 808 largo (mono)", { { "poly", 1 }, { "mode", 1 }, { "tune", 0 } } },
                        { "Chop vocal (note on)", { { "mode", 1 }, { "attack", 5 } } },
                        { "Filtro lo-fi (3000)", { { "cutoff", 3500 }, { "res", 30 } } },
-                       { "Afinado -12 (una octava abajo)", { { "tune", -12 } } } },
+                       { "Afinado -12 (una octava abajo)", { { "tune", -12 } } },
+                       { "Lo-fi 12 bits / 26 kHz", { { "srate", 3 }, { "bits", 2 } } },
+                       { "Crujiente 8 bits / 12 kHz", { { "srate", 6 }, { "bits", 4 } } },
+                       { "Reverse con reverb", { { "rev", 1 }, { "send", 40 } } },
+                       { "Choke: corta al siguiente (mono)", { { "poly", 1 } } } },
                      {});
     ParamDialog::launch (this, "Parametros del pad " + padLabel (pad), std::move (dlg));
 }
