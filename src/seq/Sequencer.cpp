@@ -1202,8 +1202,11 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
             const int cidx = (int) jmin (ci, (size_t) maxChannels - 1);
             const bool silenced = channelMute[(size_t) cidx].load() || (soloActive && ! channelSolo[(size_t) cidx].load());
             const float vol = silenced ? 0.0f : channelVolume[(size_t) cidx].load(), pn = channelPan[(size_t) cidx].load();
-            // canal en silencio: no se procesa (ahorro de CPU); se despierta con la primera nota
-            if (! chanAwake[(size_t) cidx] && channels[ci]->isIdle())
+            auto* fx = channelFx[(size_t) cidx].load();
+            const bool hasFx = fx != nullptr && ! fx->isEmpty();
+            // canal en silencio: no se procesa (ahorro de CPU); se despierta con la primera nota.
+            // Con efectos (reverb, delay...) se sigue procesando para no cortar las colas.
+            if (! hasFx && ! chanAwake[(size_t) cidx] && channels[ci]->isIdle())
             {
                 lastChanGain[(size_t) cidx] = vol;
                 continue;
@@ -1215,6 +1218,11 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
             chanAwake[(size_t) cidx] = ! channels[ci]->isIdle();
             chanTicks[(size_t) cidx] += Time::getHighResolutionTicks() - t0;
             if (! channelEq[(size_t) cidx].isFlat()) processEq (cidx, chanBuf, pos, len);
+            if (hasFx)
+            {
+                AudioBuffer<float> view (chanBuf.getArrayOfWritePointers(), 2, pos, len);
+                fx->process (view, len);
+            }
             const float g0 = lastChanGain[(size_t) cidx] < 0.0f ? vol : lastChanGain[(size_t) cidx];
             lastChanGain[(size_t) cidx] = vol;
             const float pl = jmin (1.0f, 1.0f - pn), pr = jmin (1.0f, 1.0f + pn);
@@ -1286,6 +1294,8 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         }
     }
 
+    if (auto* mfx = masterFx.load(); mfx != nullptr && ! mfx->isEmpty())
+        mfx->process (mix, n);
     outputStage.setColourAmount (engineColour.load());
     outputStage.process (mix, 0, n);
     const float g = masterLevel.load();

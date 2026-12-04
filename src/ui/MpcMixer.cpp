@@ -27,6 +27,7 @@ void MpcMixer::Strip::resized()
         }
         r.removeFromTop (4);
     }
+    if (hasFx) fx.setBounds (r.removeFromTop (22).reduced (6, 0));
     pan.setBounds (r.removeFromTop (40).withSizeKeepingCentre (40, 36));
     auto ms = r.removeFromTop (24);
     mute.setBounds (ms.removeFromLeft (ms.getWidth() / 2).reduced (2, 0));
@@ -65,6 +66,9 @@ MpcMixer::MpcMixer (SequencerEngine& e, CreateView& o) : engine (e), owner (o)
     channelsTab.onClick = [this] { showPads = false; rebuild(); };
     padsTab.onClick = [this] { showPads = true; rebuild(); };
     addAndMakeVisible (resetBtn);
+    addAndMakeVisible (masterFxBtn);
+    masterFxBtn.setTooltip ("Efectos en la salida maestra de la vista Crear (limitador, EQ, VST3...)");
+    masterFxBtn.onClick = [this] { if (owner.onOpenChannelFx) owner.onOpenChannelFx (64); };
     resetBtn.onClick = [this] {
         for (int c = 0; c < SequencerEngine::maxChannels; ++c)
         {
@@ -163,6 +167,12 @@ void MpcMixer::rebuild()
             s->mute.onClick = [this, c, b = &s->mute] { engine.channelMute[(size_t) c] = b->getToggleState(); changed(); };
             s->solo.onClick = [this, c, b = &s->solo] { engine.channelSolo[(size_t) c] = b->getToggleState(); changed(); };
             s->peak = [this, c] { return engine.channelPeak[(size_t) c].exchange (0.0f); };
+            s->hasFx = true;
+            s->fx.setTooltip ("Efectos del canal: VST3 o nativos en cadena (reverb, compresor, EQ...)");
+            s->fx.setColour (TextButton::buttonColourId, engine.channelFx[(size_t) c].load() != nullptr && ! engine.channelFx[(size_t) c].load()->isEmpty()
+                                                              ? Colour (0xff3a6a2a) : Colour (0xff2a2f36));
+            s->fx.onClick = [this, c] { if (owner.onOpenChannelFx) owner.onOpenChannelFx (c); };
+            s->addAndMakeVisible (s->fx);
             strips.push_back (std::move (s));
         }
     }
@@ -260,6 +270,8 @@ void MpcMixer::resized()
     top.removeFromLeft (6);
     padsTab.setBounds (top.removeFromLeft (170));
     resetBtn.setBounds (top.removeFromRight (130));
+    top.removeFromRight (6);
+    masterFxBtn.setBounds (top.removeFromRight (120));
     r.removeFromTop (30);
     viewport.setBounds (r);
     const int h = r.getHeight() - 12;

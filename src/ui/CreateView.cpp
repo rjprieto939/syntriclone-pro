@@ -1938,6 +1938,7 @@ CreateView::CreateView (SequencerEngine& e)
         m.addItem ("Guardar proyecto como...", [this] { if (onSaveProjectAs) onSaveProjectAs(); });
         m.addSeparator();
         m.addSubMenu ("Programa / kit de la MPC", programMenu());
+    m.addItem ("Efectos del canal de pads (VST3 / nativos)...", [this] { if (onOpenChannelFx) onOpenChannelFx (0); });
         m.showMenuAsync ({});
     };
     renderBtn.onClick = [this] {
@@ -2365,6 +2366,7 @@ void CreateView::showChannelMenu (int channel)
                 if (r == 1 && psv->saveUserPreset (w->getTextEditorContents ("name")).isNotEmpty()) { lcd.flash ("PRESET GUARDADO"); rack.repaint(); }
             }), true);
         });
+    m.addItem ("Efectos del canal (VST3 / nativos)...", [this, channel] { if (onOpenChannelFx) onOpenChannelFx (channel); });
     m.addItem ("Cambiar instrumento...", [this, channel] { showInstrumentPicker (channel); });
     m.addItem ("Anadir instrumento en un canal nuevo...", [this] { showInstrumentPicker (-1); });
     if (auto* s = dynamic_cast<SubSynth*> (inst))

@@ -58,6 +58,7 @@ void MainComponent::devicePrepared()
         return;
     pluginHost->midi.reset (rate);
     sequencer.prepare (rate, block);
+    for (auto& r : channelFxRacks) if (r != nullptr) r->prepare (rate, block);
     waveRack->prepare (rate, block);
     session.prepareInserts (session.getSampleRate(), block);
 }

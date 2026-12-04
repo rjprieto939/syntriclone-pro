@@ -231,6 +231,8 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     root.setAttribute ("linear60", eng.getEngineSpec().model == EngineModel::model60 && ! eng.getEngineSpec().nonLinear);
     root.setAttribute ("tc", (int) eng.timingCorrect.division);
     root.setAttribute ("colour", (double) eng.engineColour.load());
+    if (eng.fxText[0].isNotEmpty()) root.setAttribute ("padsFx", eng.fxText[0]);
+    if (eng.fxText[64].isNotEmpty()) root.setAttribute ("masterFx", eng.fxText[64]);
     root.setAttribute ("swing", eng.timingCorrect.swing);
     root.setAttribute ("strength", eng.timingCorrect.strength);
     root.setAttribute ("current", eng.getCurrentSequence());
@@ -267,6 +269,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             x->setAttribute ("vol", (double) eng.channelVolume[(size_t) i].load());
             x->setAttribute ("pan", (double) eng.channelPan[(size_t) i].load());
             x->setAttribute ("mixTrack", eng.channelMixTrack[(size_t) i].load());
+            if (eng.fxText[(size_t) i].isNotEmpty()) x->setAttribute ("fx", eng.fxText[(size_t) i]);
         }
         if (auto* s = dynamic_cast<SubSynth*> (inst))
         {
@@ -419,6 +422,9 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
     eng.setEngineModel ((EngineModel) root->getIntAttribute ("engine"), root->getBoolAttribute ("linear60"));
     eng.timingCorrect.division = (Division) root->getIntAttribute ("tc", (int) Division::q16);
     eng.engineColour = (float) root->getDoubleAttribute ("colour", 1.0);
+    for (auto& t : eng.fxText) t = {};
+    eng.fxText[0] = root->getStringAttribute ("padsFx");
+    eng.fxText[64] = root->getStringAttribute ("masterFx");
     eng.timingCorrect.swing = root->getIntAttribute ("swing", 50);
     eng.timingCorrect.strength = root->getIntAttribute ("strength", 100);
 
@@ -495,6 +501,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.channelVolume[(size_t) ci] = (float) x->getDoubleAttribute ("vol", 1.0);
                 eng.channelPan[(size_t) ci] = (float) x->getDoubleAttribute ("pan", 0.0);
                 eng.channelMixTrack[(size_t) ci] = x->getIntAttribute ("mixTrack", 0);
+                eng.fxText[(size_t) ci] = x->getStringAttribute ("fx");
             }
             ++ci;
         }

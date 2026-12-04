@@ -987,6 +987,52 @@ int main()
         check (e.type == MappedEvent::pad && e.index == 18 && e.value == 90, "Pads en modo CC (CC16+) -> pad del banco activo");
     }
 
+    // ---- Efectos por canal y en la salida maestra
+    {
+        struct Half : public syntri::TrackInsertProcessor
+        {
+            void prepare (double, int) override {}
+            void process (AudioBuffer<float>& b, int n) override { for (int c = 0; c < b.getNumChannels(); ++c) b.applyGain (c, 0, n, 0.5f); }
+            bool isEmpty() const override { return false; }
+        } half, half2;
+        auto peakOf = [] (SequencerEngine& e) {
+            AudioBuffer<float> out (2, 512);
+            float pk = 0;
+            e.start (0, false);
+            for (int k = 0; k < 20; ++k) { out.clear(); e.renderBlock (out, 512, 0); pk = jmax (pk, out.getMagnitude (0, 512)); }
+            e.stop();
+            return pk;
+        };
+        SequencerEngine eng;
+        eng.prepare (44100.0, 512);
+        eng.setEngineModel (EngineModel::modern);   // sin color de maquina: la medida es lineal
+        eng.metronome = false;
+        eng.ensureTracks();
+        Note n; n.tick = 0; n.length = 96; n.note = 36; n.velocity = 127; n.id = eng.nextNoteId();
+        eng.edit()[0].tracks[0].notes.push_back (n);
+        eng.commit();
+        const float base = peakOf (eng);
+        eng.channelFx[0] = &half;
+        const float withFx = peakOf (eng);
+        eng.masterFx = &half2;
+        const float withMaster = peakOf (eng);
+        eng.channelFx[0] = nullptr;
+        eng.masterFx = nullptr;
+        check (base > 0.05f && withFx < base * 0.62f && withFx > base * 0.38f && withMaster < withFx * 0.62f,
+               "Efectos por canal y maestro se aplican (" + String (base, 3) + " -> " + String (withFx, 3) + " -> " + String (withMaster, 3) + ")");
+        eng.fxText[0] = "rack-pads"; eng.fxText[64] = "rack-master";
+        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("fx_" + String (Random::getSystemRandom().nextInt()) + ".scbeat");
+        String err;
+        BeatProject::save (eng, f, err);
+        SequencerEngine e2;
+        e2.prepare (44100.0, 512);
+        AudioFormatManager fm;
+        BeatProject::load (e2, f, fm, nullptr, err);
+        check (e2.fxText[0] == "rack-pads" && e2.fxText[64] == "rack-master", "Efectos por canal se guardan con el proyecto");
+        f.getSiblingFile (f.getFileNameWithoutExtension() + " - muestras").deleteRecursively();
+        f.deleteFile();
+    }
+
     // ---- Programas de la MPC (kits propios) y efectos por pad
     {
         const double sr = 44100.0;

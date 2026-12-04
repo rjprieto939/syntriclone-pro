@@ -258,6 +258,8 @@ namespace syntri
         std::function<void (int pad)> onEditPadInWave;
         /** Abre la muestra de un canal Sampler en la vista de Onda. */
         std::function<void (int channel)> onEditChannelInWave;
+        /** Abre los efectos (VST3 / nativos) de un canal: 0 pads, 1..63 canales, 64 salida maestra. */
+        std::function<void (int index)> onOpenChannelFx;
         /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */
         std::function<void (int channel)> onReplaceWithVsti;
         void showInstrumentPicker (int channel);   // channel = -1: canal nuevo

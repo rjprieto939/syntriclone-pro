@@ -145,6 +145,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onExportPlaylistTracks = [this] { exportPlaylistTracksToMultitrack(); };
     createView->onEditPadInWave = [this] (int pad) { editPadInWave (pad); };
     createView->onEditChannelInWave = [this] (int ch) { editChannelInWave (ch); };
+    createView->onOpenChannelFx = [this] (int idx) { openChannelFx (idx); };
     padReturnBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
     padReturnBtn.onClick = [this] { returnPadFromWave (true); };
     padCancelBtn.onClick = [this] { returnPadFromWave (false); };
@@ -197,6 +198,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     auto saveBeat = [this] (bool as) {
         auto doSave = [this] (const File& f) {
             String err;
+            syncFxTextFromRacks();
             if (! seq::BeatProject::save (sequencer, f, err) || ! f.existsAsFile())
                 AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar proyecto",
                                                   "No se pudo guardar en " + f.getFullPathName() + "\n" + err, {}, this);
@@ -228,7 +230,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
             String err;
             const bool ok = seq::BeatProject::load (sequencer, fc.getResult(), formatManager,
                 [this] (const PluginDescription& d, String& e) { return pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), e); }, err);
-            if (ok) { props->getUserSettings()->setValue ("beatFile", fc.getResult().getFullPathName()); updateTitle(); }
+            if (ok) { props->getUserSettings()->setValue ("beatFile", fc.getResult().getFullPathName()); updateTitle(); rebuildFxRacksFromText(); }
             if (! ok || err.isNotEmpty())
                 AlertWindow::showMessageBoxAsync (ok ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "Abrir proyecto", err, {}, this);
             createView->refreshAll();
@@ -241,6 +243,8 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onNewProject = [this] {
         sequencer.engineColour = 1.0f;
         engine.stop();
+        for (auto& t : sequencer.fxText) t = {};
+        rebuildFxRacksFromText();
         sequencer.stop();
         sequencer.resetInstruments();
         auto& v = sequencer.edit();
@@ -459,6 +463,58 @@ void MainComponent::exportCreateStems()
         });
     };
     ParamDialog::launch (this, "Exportar canales y pads (stems)", std::make_unique<ParamDialog> (specs, loadParams ("createStems"), cb, nullptr, 0, false));
+}
+
+PluginRack* MainComponent::channelFxRack (int index, bool create)
+{
+    if (! isPositiveAndBelow (index, 65) || pluginHost == nullptr) return nullptr;
+    auto& r = channelFxRacks[(size_t) index];
+    if (r == nullptr && create)
+    {
+        r = std::make_unique<PluginRack> (*pluginHost, index == 64 ? String ("FX maestro") : "FX canal " + String (index));
+        r->prepare (preparedRate > 0 ? preparedRate : 44100.0, jmax (256, preparedBlock));
+        if (index == 64) sequencer.masterFx = r.get();
+        else sequencer.channelFx[(size_t) index] = r.get();
+    }
+    return r.get();
+}
+
+void MainComponent::openChannelFx (int index)
+{
+    auto* rack = channelFxRack (index, true);
+    if (rack == nullptr) return;
+    auto* comp = new PluginRackComponent (*rack, *pluginHost);
+    const String title = index == 64 ? String ("Efectos de la salida maestra (Crear)")
+                                     : "Efectos del canal " + String (index) + " - " + createView->channelName (index);
+    ToolWindow::show (title, comp, this);
+}
+
+void MainComponent::syncFxTextFromRacks()
+{
+    for (int i = 0; i < 65; ++i)
+        sequencer.fxText[(size_t) i] = channelFxRacks[(size_t) i] != nullptr && ! channelFxRacks[(size_t) i]->isEmpty()
+                                           ? channelFxRacks[(size_t) i]->toString() : String();
+}
+
+void MainComponent::rebuildFxRacksFromText()
+{
+    // se sueltan los punteros del motor antes de destruir los racks viejos
+    for (auto& p : sequencer.channelFx) p = nullptr;
+    sequencer.masterFx = nullptr;
+    auto old = std::make_shared<std::array<std::unique_ptr<PluginRack>, 65>> (std::move (channelFxRacks));
+    for (auto& r : *old) if (r != nullptr) r->closeEditors();
+    Timer::callAfterDelay (300, [old] {});   // se destruyen fuera del bloque de audio en curso
+    channelFxRacks = {};
+    StringArray errors;
+    for (int i = 0; i < 65; ++i)
+        if (sequencer.fxText[(size_t) i].isNotEmpty())
+            if (auto* r = channelFxRack (i, true))
+            {
+                r->fromString (sequencer.fxText[(size_t) i], errors);
+                r->prepare (preparedRate > 0 ? preparedRate : 44100.0, jmax (256, preparedBlock));
+            }
+    if (! errors.isEmpty())
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Efectos de los canales", errors.joinIntoString ("\n"), {}, this);
 }
 
 void MainComponent::editPadInWave (int pad)

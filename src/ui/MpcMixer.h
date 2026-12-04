@@ -23,7 +23,8 @@ namespace syntri
             juce::Slider fader { juce::Slider::LinearVertical, juce::Slider::TextBoxBelow };
             juce::Slider pan { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
             juce::Slider eqHi, eqMid, eqHz, eqLo;
-            juce::TextButton mute { "M" }, solo { "S" };
+            juce::TextButton mute { "M" }, solo { "S" }, fx { "FX" };
+            bool hasFx = false;
             juce::Label eqLbl[4];
             bool hasEq = true;
             float meter = 0;
@@ -33,7 +34,7 @@ namespace syntri
         };
         seq::SequencerEngine& engine;
         CreateView& owner;
-        juce::TextButton channelsTab { "CANALES DEL RACK" }, padsTab { "PADS (PROGRAMA)" }, resetBtn { "Mixer a cero" };
+        juce::TextButton channelsTab { "CANALES DEL RACK" }, padsTab { "PADS (PROGRAMA)" }, resetBtn { "Mixer a cero" }, masterFxBtn { "FX MAESTRO" };
         juce::Viewport viewport;
         juce::Component holder;
         std::vector<std::unique_ptr<Strip>> strips;

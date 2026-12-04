@@ -182,6 +182,11 @@ namespace syntri::seq
         std::atomic<float> engineColour { 1.0f };
         /** Pista de la mezcladora (multipista) de cada canal: 0 = automatica (una pista propia). */
         std::array<std::atomic<int>, 64> channelMixTrack {};
+        /** Inserts de efectos (VST3 / nativos) por canal y en la salida maestra. Los posee la ventana
+            principal; aqui solo el puntero (hilo de audio). fxText: estado para guardar el proyecto. */
+        std::array<std::atomic<TrackInsertProcessor*>, 64> channelFx {};
+        std::atomic<TrackInsertProcessor*> masterFx { nullptr };
+        std::array<juce::String, 65> fxText;   // 0..63 canales, 64 = maestro
         std::array<std::atomic<int>, 64> padActivity; // para iluminar pads (velocidad del ultimo golpe)
         std::array<std::atomic<int>, 64> padHits {};  // golpes por pad (medidores del mixer)
         std::atomic<juce::uint32> midiActivity { 0 };
