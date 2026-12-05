@@ -143,13 +143,15 @@ std::vector<ClonedHit> cloneDrumLoop (const AudioBuffer<float>& loop, double sr,
             h.role = (lowR + lmR < 0.06f && dec < 220.0f) ? CloneRole::clap : CloneRole::snare;
         else h.role = CloneRole::perc;
         h.velocity = jlimit (20, 127, (int) std::lround (40.0f + 87.0f * std::sqrt (peaks[k] / maxPeak)));
-        double t = (double) a / len * (double) totalTicks;
+        double t = s.bpm > 0.0 ? (double) (a - s.startSample) * s.bpm * PPQ / (60.0 * sr)
+                               : (double) a / len * (double) totalTicks;
+        if (t < -PPQ / 8.0 || t >= (double) totalTicks + PPQ / 8.0) continue;   // antes del primer tiempo o fuera del loop
         if (s.quantize > 0)
         {
             const double q = std::round (t / s.quantize) * s.quantize;
             t += (q - t) * jlimit (0.0f, 1.0f, s.quantizeStrength);
         }
-        h.tick = jlimit ((int64) 0, totalTicks - 1, (int64) std::llround (t));
+        h.tick = jlimit ((int64) 0, totalTicks - 1, (int64) std::llround (jmax (0.0, t)));
         hits.push_back (h);
         // charles encima de un bombo o caja: agudos fuertes sin dominar
         if (s.layeredHats && (h.role == CloneRole::kick || h.role == CloneRole::snare) && highR > 0.18f)
@@ -161,5 +163,145 @@ std::vector<ClonedHit> cloneDrumLoop (const AudioBuffer<float>& loop, double sr,
         }
     }
     return hits;
+}
+}
+
+namespace syntri::seq
+{
+LoopTempo analyseLoopTempo (const AudioBuffer<float>& loop, double sr)
+{
+    LoopTempo r;
+    const int len = loop.getNumSamples();
+    r.lengthSamples = len;
+    if (len < (int) (sr * 0.25)) { r.bpm = cloneLoopBpm (len, sr, 1); return r; }
+    // 1) inicio: primer golpe por encima de -40 dB del pico
+    float peak = 1.0e-9f;
+    for (int c = 0; c < loop.getNumChannels(); ++c) peak = jmax (peak, loop.getMagnitude (c, 0, len));
+    const float thr = peak * 0.01f;
+    int start = 0;
+    while (start < len)
+    {
+        float m = 0;
+        for (int c = 0; c < loop.getNumChannels(); ++c) m = jmax (m, std::abs (loop.getSample (c, start)));
+        if (m > thr) break;
+        ++start;
+    }
+    // final util: ultima muestra audible (sin la cola de silencio)
+    int end = len;
+    const float thrEnd = peak * 0.003f;
+    while (end > start + 1)
+    {
+        float m = 0;
+        for (int c = 0; c < loop.getNumChannels(); ++c) m = jmax (m, std::abs (loop.getSample (c, end - 1)));
+        if (m > thrEnd) break;
+        --end;
+    }
+    // 2) envolvente de ataques (flujo de energia en tramos de 256 muestras, con enfasis en agudos)
+    const int hop = 256;
+    const int frames = (len - start) / hop;
+    std::vector<float> flux ((size_t) jmax (0, frames), 0.0f);
+    float prevLo = 0, prevHi = 0, hpState = 0, hpPrev = 0;
+    for (int f = 0; f < frames; ++f)
+    {
+        double eLo = 0, eHi = 0;
+        for (int i = 0; i < hop; ++i)
+        {
+            const int k = start + f * hop + i;
+            float x = 0;
+            for (int c = 0; c < loop.getNumChannels(); ++c) x += loop.getSample (c, k);
+            hpState = 0.9f * (hpState + x - hpPrev); hpPrev = x;
+            eLo += (double) x * x;
+            eHi += (double) hpState * hpState;
+        }
+        const float lo = std::log1p ((float) eLo * 100.0f), hi = std::log1p ((float) eHi * 100.0f);
+        flux[(size_t) f] = jmax (0.0f, lo - prevLo) + jmax (0.0f, hi - prevHi);
+        prevLo = lo; prevHi = hi;
+    }
+    // 3) autocorrelacion de la envolvente: el periodo del tiempo (negra) entre 60 y 200 BPM
+    const double fps = sr / hop;
+    double bestScore = -1.0, detected = 0.0;
+    int bestLag = 0;
+    std::vector<double> ac;
+    const int minLag = (int) std::floor (fps * 60.0 / 200.0), maxLag = (int) std::ceil (fps * 60.0 / 60.0);
+    if (frames > maxLag + 4)
+    {
+        ac.assign ((size_t) maxLag + 2, 0.0);
+        double mean = 0;
+        for (float v : flux) mean += v;
+        mean /= frames;
+        for (int lag = minLag; lag <= maxLag + 1; ++lag)
+        {
+            double sum = 0;
+            for (int f = 0; f + lag < frames; ++f) sum += (flux[(size_t) f] - mean) * (flux[(size_t) (f + lag)] - mean);
+            ac[(size_t) lag] = sum / (frames - lag);
+        }
+        for (int lag = minLag + 1; lag <= maxLag; ++lag)
+        {
+            // incluye los multiplos (2 y 4 tiempos) para premiar el periodo que explica el compas
+            double sc = ac[(size_t) lag];
+            if (lag * 2 < (int) ac.size()) sc += 0.5 * ac[(size_t) (lag * 2)];
+            const double bpm = 60.0 * fps / lag;
+            const double w = std::exp (-0.5 * std::pow (std::log2 (bpm / 100.0) / 0.8, 2.0));
+            sc *= w;
+            if (sc > bestScore && ac[(size_t) lag] >= ac[(size_t) (lag - 1)] && ac[(size_t) lag] >= ac[(size_t) (lag + 1)])
+            {
+                bestScore = sc;
+                bestLag = lag;
+                // interpolacion parabolica del pico
+                const double y0 = ac[(size_t) (lag - 1)], y1 = ac[(size_t) lag], y2 = ac[(size_t) (lag + 1)];
+                const double den = y0 - 2 * y1 + y2;
+                const double d = std::abs (den) > 1e-12 ? 0.5 * (y0 - y2) / den : 0.0;
+                detected = 60.0 * fps / (lag + jlimit (-0.5, 0.5, d));
+            }
+        }
+        // si el pulso encontrado no tiene subdivision (no hay nada a doble velocidad), es la corchea:
+        // el tiempo real es la mitad (p. ej. charles en corcheas a 76 BPM, no negras a 152)
+        if (bestLag >= 4 && detected / 2.0 >= 60.0)
+        {
+            auto acAt = [&] (int lag) {
+                double sum = 0;
+                for (int f = 0; f + lag < frames; ++f) sum += (flux[(size_t) f] - mean) * (flux[(size_t) (f + lag)] - mean);
+                return sum / jmax (1, frames - lag);
+            };
+            const double half = jmax (acAt (bestLag / 2), acAt ((bestLag + 1) / 2));
+            if (half < 0.3 * ac[(size_t) bestLag]) detected /= 2.0;
+        }
+        if (ac[0] == 0.0) { double z = 0; for (float v : flux) z += (v - mean) * (v - mean); ac[0] = z / frames; }
+        r.confidence = ac[0] > 0 ? (float) jlimit (0.0, 1.0, bestScore / ac[0]) : 0.0f;
+    }
+    // 4) confirmacion con la duracion: si (inicio..final) encaja con un numero entero de compases
+    //    a un tempo cercano al detectado, ese tempo es el exacto (los loops suelen venir recortados)
+    const int spanFull = len - start, spanAudible = end - start;
+    double best = 1.0e9;
+    for (int span : { spanFull, spanAudible })
+        for (int bars : { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 })
+        {
+            const double bpm = cloneLoopBpm (span, sr, bars);
+            if (bpm < 60.0 || bpm > 200.0) continue;
+            double err;
+            if (detected > 0.0)
+            {
+                err = 1.0e9;
+                for (double mul : { 1.0, 2.0, 0.5, 1.5, 2.0 / 3.0 })
+                    err = jmin (err, std::abs (std::log2 (bpm / (detected * mul))) + (mul == 1.0 ? 0.0 : 0.02));
+            }
+            else err = std::abs (std::log2 (bpm / 100.0)) * 0.1;
+            if (span == spanAudible && spanAudible != spanFull) err += 0.004;   // preferimos la duracion completa
+            if (err < best && err < 0.035)   // dentro de ~2,5 %
+            {
+                best = err;
+                r.bpm = bpm; r.bars = bars; r.lengthSamples = span; r.fromLength = true;
+            }
+        }
+    if (! r.fromLength)
+    {
+        // la duracion no encaja: tempo detectado y compases redondeados hacia arriba
+        r.bpm = detected > 0.0 ? detected : cloneLoopBpm (spanFull, sr, guessLoopBars (spanFull, sr));
+        const double barLen = 4.0 * 60.0 * sr / r.bpm;
+        r.bars = jmax (1, (int) std::ceil (spanAudible / barLen - 0.15));
+        r.lengthSamples = (int) std::round (r.bars * barLen);
+    }
+    r.startSample = start;
+    return r;
 }
 }

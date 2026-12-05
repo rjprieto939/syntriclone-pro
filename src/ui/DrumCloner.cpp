@@ -52,13 +52,13 @@ DrumCloner::DrumCloner (SequencerEngine& e, CreateView& o, AudioFormatManager& f
         auto* cb = sourceBoxes.add (new ComboBox());
         cb->addItemList ({ "Mismo sonido del loop (separado)", "Programa de la MPC: pad " + padLabel (rolePads[r]), "Caja de ritmos 808", "Caja de ritmos 909",
                            "Caja de ritmos 707", "Archivo..." }, 1);
-        cb->setSelectedItemIndex (1, dontSendNotification);
+        cb->setSelectedItemIndex (0, dontSendNotification);   // por defecto: los mismos sonidos del loop (copia fiel)
         cb->onChange = [this, r, cb] {
             if (cb->getSelectedItemIndex() != 5) return;
             chooser = std::make_unique<FileChooser> ("Sonido para " + cloneRoleNames()[r], File(), formats.getWildcardForAllFormats());
             chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, r, cb] (const FileChooser& c) {
                 if (c.getResult().existsAsFile()) { roleFiles[(size_t) r] = c.getResult(); cb->setText ("Archivo: " + c.getResult().getFileNameWithoutExtension(), dontSendNotification); }
-                else cb->setSelectedItemIndex (1, dontSendNotification);
+                else cb->setSelectedItemIndex (0, dontSendNotification);
             });
         };
         addAndMakeVisible (cb);
@@ -71,6 +71,21 @@ DrumCloner::DrumCloner (SequencerEngine& e, CreateView& o, AudioFormatManager& f
         addAndMakeVisible (lb);
     }
 
+    addAndMakeVisible (bpmSlider);
+    addAndMakeVisible (bpmAutoBtn);
+    bpmSlider.setRange (40.0, 240.0, 0.01);
+    bpmSlider.setValue (120.0, dontSendNotification);
+    bpmSlider.setTextValueSuffix (" BPM");
+    bpmSlider.setTooltip ("Tempo del loop: se detecta solo; si no es correcto, escribelo (o usa la mitad / el doble)");
+    bpmSlider.onValueChange = [this] { manualBpm = bpmSlider.getValue(); barsBox.setSelectedId (100, dontSendNotification); analyse(); };
+    addAndMakeVisible (bpmHalfBtn);
+    addAndMakeVisible (bpmDoubleBtn);
+    bpmHalfBtn.setTooltip ("Mitad del tempo (si lo detecto al doble)");
+    bpmDoubleBtn.setTooltip ("Doble del tempo (si lo detecto a la mitad)");
+    bpmHalfBtn.onClick = [this] { manualBpm = curBpm() / 2.0; barsBox.setSelectedId (100, dontSendNotification); analyse(); };
+    bpmDoubleBtn.onClick = [this] { manualBpm = curBpm() * 2.0; barsBox.setSelectedId (100, dontSendNotification); analyse(); };
+    bpmAutoBtn.setTooltip ("Vuelve al tempo detectado");
+    bpmAutoBtn.onClick = [this] { manualBpm = 0.0; barsBox.setSelectedId (100, dontSendNotification); analyse(); };
     auto reanalyse = [this] { analyse(); };
     barsBox.onChange = reanalyse;
     quantBox.onChange = reanalyse;
@@ -122,7 +137,38 @@ void DrumCloner::setLoop (const AudioBuffer<float>& b, double sr, const String& 
     rate = sr;
     loopName = name;
     barsBox.setSelectedId (100, dontSendNotification);
+    tempo = analyseLoopTempo (loop, rate);
+    manualBpm = 0.0;
     analyse();
+}
+
+int DrumCloner::curBars() const
+{
+    if (barsBox.getSelectedId() != 100) return barsBox.getSelectedId();
+    if (manualBpm > 0.0)
+    {
+        const double barLen = 4.0 * 60.0 * rate / manualBpm;
+        return jmax (1, (int) std::ceil ((loop.getNumSamples() - tempo.startSample) / barLen - 0.15));
+    }
+    return jmax (1, tempo.bars);
+}
+
+double DrumCloner::curBpm() const
+{
+    if (manualBpm > 0.0) return manualBpm;
+    if (barsBox.getSelectedId() != 100)
+        return cloneLoopBpm (jmax (1, loop.getNumSamples() - tempo.startSample), rate, barsBox.getSelectedId());
+    return tempo.bpm > 0.0 ? tempo.bpm : 120.0;
+}
+
+AudioBuffer<float> DrumCloner::alignedLoop() const
+{
+    const int len = (int) std::round (curBars() * 4 * PPQ * samplesPerTick());
+    AudioBuffer<float> b (loop.getNumChannels(), jmax (1, len));
+    b.clear();
+    const int n = jmin (len, loop.getNumSamples() - tempo.startSample);
+    for (int c = 0; c < loop.getNumChannels(); ++c) if (n > 0) b.copyFrom (c, 0, loop, c, tempo.startSample, n);
+    return b;
 }
 
 void DrumCloner::analyse()
@@ -131,13 +177,16 @@ void DrumCloner::analyse()
     if (loop.getNumSamples() > 0)
     {
         CloneSettings cs;
-        cs.bars = barsBox.getSelectedId() == 100 ? guessLoopBars (loop.getNumSamples(), rate) : barsBox.getSelectedId();
+        cs.bars = curBars();
+        cs.bpm = curBpm();
+        cs.startSample = tempo.startSample;
         cs.sensitivity = (float) sens.getValue() / 100.0f;
         static const int q[] = { 0, PPQ / 2, PPQ / 4, PPQ / 8, PPQ / 6 };
         cs.quantize = q[jlimit (0, 4, quantBox.getSelectedItemIndex())];
         cs.quantizeStrength = (float) strength.getValue() / 100.0f;
         cs.layeredHats = layered.getToggleState();
         hits = cloneDrumLoop (loop, rate, cs);
+        bpmSlider.setValue (curBpm(), dontSendNotification);
     }
     updateInfo();
     repaint();
@@ -150,10 +199,10 @@ void DrumCloner::updateInfo()
         info.setText ("Carga o arrastra un loop de bateria (tambien desde el navegador de samples).", dontSendNotification);
         return;
     }
-    const int bars = barsBox.getSelectedId() == 100 ? guessLoopBars (loop.getNumSamples(), rate) : barsBox.getSelectedId();
+    const int bars = curBars();
     std::array<int, numRoles> count {};
     for (auto& h : hits) ++count[(size_t) h.role];
-    String s = loopName + "  |  " + String (cloneLoopBpm (loop.getNumSamples(), rate, bars), 1) + " BPM  |  " + String ((int) hits.size()) + " golpes: ";
+    String s = loopName + "  |  " + String (curBpm(), 2) + " BPM" + (manualBpm > 0 ? " (manual)" : tempo.fromLength ? " (exacto)" : " (detectado)") + ", " + String (bars) + (bars == 1 ? " compas" : " compases") + "  |  " + String ((int) hits.size()) + " golpes: ";
     for (int r = 0; r < numRoles; ++r) if (count[(size_t) r] > 0) s << cloneRoleNames()[r] << " " << count[(size_t) r] << "  ";
     info.setText (s + "  (clic en un golpe: cambiar su sonido o quitarlo)", dontSendNotification);
 }
@@ -183,10 +232,13 @@ void DrumCloner::paint (Graphics& g)
             g.drawVerticalLine (r.getX() + x, mid - mx * h, mid - mn * h + 1.0f);
         }
         // rejilla de semicorcheas
-        const int bars = barsBox.getSelectedId() == 100 ? guessLoopBars (len, rate) : barsBox.getSelectedId();
+        const int bars = curBars();
+        const double sp16 = samplesPerTick() * PPQ / 4.0;
         for (int st = 0; st <= bars * 16; ++st)
         {
-            const float x = r.getX() + (float) st / (bars * 16) * r.getWidth();
+            const double smp = tempo.startSample + st * sp16;
+            if (smp > len) break;
+            const float x = r.getX() + (float) (smp / len) * r.getWidth();
             g.setColour (Colours::white.withAlpha (st % 16 == 0 ? 0.3f : st % 4 == 0 ? 0.14f : 0.05f));
             g.drawVerticalLine ((int) x, (float) r.getY(), (float) r.getBottom());
         }
@@ -229,7 +281,11 @@ void DrumCloner::resized()
     r.removeFromTop (6);
     auto t2 = r.removeFromTop (30);
     quantBox.setBounds (t2.removeFromLeft (300)); t2.removeFromLeft (6);
-    strength.setBounds (t2.removeFromLeft (200));
+    strength.setBounds (t2.removeFromLeft (200)); t2.removeFromLeft (6);
+    bpmSlider.setBounds (t2.removeFromLeft (150)); t2.removeFromLeft (4);
+    bpmHalfBtn.setBounds (t2.removeFromLeft (30)); t2.removeFromLeft (2);
+    bpmDoubleBtn.setBounds (t2.removeFromLeft (30)); t2.removeFromLeft (2);
+    bpmAutoBtn.setBounds (t2.removeFromLeft (70));
     stopBtn.setBounds (t2.removeFromRight (70)); t2.removeFromRight (6);
     playCloneBtn.setBounds (t2.removeFromRight (150));
     r.removeFromTop (210 + numRoles * 13 + 8);
@@ -332,7 +388,7 @@ AudioBuffer<float> DrumCloner::replacementFor (int role, double& outRate)
 int DrumCloner::createClone()
 {
     if (loop.getNumSamples() == 0 || hits.empty()) return 0;
-    const int bars = barsBox.getSelectedId() == 100 ? guessLoopBars (loop.getNumSamples(), rate) : barsBox.getSelectedId();
+    const int bars = curBars();
     const bool toRack = destBox.getSelectedItemIndex() == 0;
     std::array<bool, numRoles> used {};
     for (auto& h : hits) used[(size_t) h.role] = true;
@@ -367,7 +423,7 @@ int DrumCloner::createClone()
         if (keepOrig.getToggleState() && engine.getNumInstruments() < SequencerEngine::maxChannels)
         {
             auto sc = std::make_unique<SampleChannel>();
-            sc->setSample (AudioBuffer<float> (loop), rate, "Loop original: " + loopName.substring (0, 12));
+            sc->setSample (alignedLoop(), rate, "Loop original: " + loopName.substring (0, 12));
             origChan = engine.addInstrument (std::move (sc));
             engine.channelMute[(size_t) origChan] = true;   // silenciado: activalo para comparar
         }
@@ -408,7 +464,7 @@ int DrumCloner::createClone()
         }
         if (keepOrig.getToggleState())
         {
-            smp.setPadSample (base + 15, AudioBuffer<float> (loop), rate, "Loop orig");
+            smp.setPadSample (base + 15, alignedLoop(), rate, "Loop orig");
             smp.padMute[(size_t) (base + 15)] = true;
         }
         auto& sq2 = engine.currentSequence();
@@ -426,7 +482,7 @@ int DrumCloner::createClone()
         }
         sq2.tracks[0].sort();
     }
-    if (setTempo.getToggleState()) engine.setTempo (cloneLoopBpm (loop.getNumSamples(), rate, bars));
+    if (setTempo.getToggleState()) engine.setTempo (curBpm());
     engine.commit();
     owner.edited();
     owner.refreshAll();
@@ -451,10 +507,10 @@ AudioBuffer<float> DrumCloner::renderClone()
 {
     const int len = loop.getNumSamples();
     if (len == 0) return {};
-    AudioBuffer<float> out (2, len + (int) (rate * 1.0));
+    const int bars = curBars();
+    const double samplesPerTick = this->samplesPerTick();
+    AudioBuffer<float> out (2, (int) std::round (bars * 4 * PPQ * samplesPerTick) + (int) (rate * 1.0));
     out.clear();
-    const int bars = barsBox.getSelectedId() == 100 ? guessLoopBars (len, rate) : barsBox.getSelectedId();
-    const double samplesPerTick = (double) len / (double) (bars * 4 * PPQ);
     std::array<AudioBuffer<float>, numRoles> sounds;
     for (int role = 0; role < numRoles; ++role)
     {

@@ -335,14 +335,18 @@ StringArray resynthFamilies()
 ResynthResult resynthAnalyse (const AudioBuffer<float>& loop, double sr, const ResynthSettings& set)
 {
     ResynthResult res;
-    const int len = loop.getNumSamples();
-    if (len < N * 2) return res;
+    if (loop.getNumSamples() < N * 2) return res;
+    // tempo real del loop (periodicidad de los golpes + duracion) y arranque en el primer tiempo
+    const auto lt = analyseLoopTempo (loop, sr);
+    const int off = jlimit (0, loop.getNumSamples() - N * 2, lt.startSample);
+    const int len = loop.getNumSamples() - off;
     AudioBuffer<float> mono (1, len);
-    mono.copyFrom (0, 0, loop, 0, 0, len);
-    if (loop.getNumChannels() > 1) { mono.addFrom (0, 0, loop, 1, 0, len); mono.applyGain (0.5f); }
-    res.bars = set.bars > 0 ? set.bars : guessLoopBars (len, sr);
-    res.bpm = cloneLoopBpm (len, sr, res.bars);
-    const double spt = samplesPerTick (len, res.bars);
+    mono.copyFrom (0, 0, loop, 0, off, len);
+    if (loop.getNumChannels() > 1) { mono.addFrom (0, 0, loop, 1, off, len); mono.applyGain (0.5f); }
+    res.startSample = off;
+    res.bars = set.bars > 0 ? set.bars : lt.bars;
+    res.bpm = set.bars > 0 ? cloneLoopBpm (len, sr, res.bars) : lt.bpm;
+    const double spt = sr * 60.0 / (res.bpm * PPQ);
     const int64 loopTicks = (int64) res.bars * 4 * PPQ;
 
     AudioBuffer<float> harm, perc, low;
@@ -354,6 +358,7 @@ ResynthResult resynthAnalyse (const AudioBuffer<float>& loop, double sr, const R
     {
         CloneSettings cs;
         cs.bars = res.bars;
+        cs.bpm = res.bpm;
         cs.sensitivity = 0.55f;
         cs.quantize = set.quantize ? PPQ / 4 : 0;
         cs.quantizeStrength = 1.0f;

@@ -1036,6 +1036,49 @@ int main()
         check (timing, "Clonador: conserva el tiempo exacto (bombo en 0 y en 2.2)");
     }
 
+    // ---- Clonador: tempo real del loop (silencio inicial, cola y tempo que no es 120)
+    {
+        const double sr = 44100.0;
+        for (double bpmTrue : { 93.0, 140.0, 76.0 })
+        {
+            const double beatS = 60.0 / bpmTrue;
+            const int lead = (int) (sr * 0.137), bars = 2;
+            const int body = (int) std::round (bars * 4 * beatS * sr);
+            for (int withTail : { 0, 1 })
+            {
+                const int len = lead + body + (withTail ? (int) (sr * 0.6) : 0);
+                AudioBuffer<float> loop (1, len);
+                loop.clear();
+                Random rng (3);
+                auto hit = [&] (double beatPos, float f0, float dec, bool noise) {
+                    const int at = lead + (int) std::round (beatPos * beatS * sr);
+                    for (int i = 0; i < (int) (sr * 0.25) && at + i < len; ++i)
+                    {
+                        const float t = i / (float) sr;
+                        const float x = noise ? rng.nextFloat() * 2 - 1 : std::sin (MathConstants<float>::twoPi * f0 * t);
+                        loop.addSample (0, at + i, 0.7f * std::exp (-t * dec) * x);
+                    }
+                };
+                // patron con sincopas: bombo 0, 1.75, 2.5; caja 1, 3; charles en corcheas
+                for (int b = 0; b < bars; ++b)
+                {
+                    for (double kp : { 0.0, 1.75, 2.5 }) hit (b * 4 + kp, 60.0f, 12.0f, false);
+                    for (double sp : { 1.0, 3.0 }) hit (b * 4 + sp, 200.0f, 20.0f, true);
+                    for (int e = 0; e < 8; ++e) hit (b * 4 + e * 0.5 + 0.0001, 0, 60.0f, true);
+                }
+                const auto lt = analyseLoopTempo (loop, sr);
+                CloneSettings cs;
+                cs.bars = lt.bars; cs.bpm = lt.bpm; cs.startSample = lt.startSample; cs.layeredHats = false;
+                auto hits = cloneDrumLoop (loop, sr, cs);
+                bool kickOk = false;
+                for (auto& h : hits) if (std::abs ((int) h.tick - (int) (1.75 * PPQ)) <= 3) kickOk = true;
+                check (std::abs (lt.bpm - bpmTrue) < 0.6 && lt.bars == bars && std::abs (lt.startSample - lead) < (int) (sr * 0.004) && kickOk,
+                       "Clonador: detecta " + String (bpmTrue, 0) + " BPM" + (withTail ? " con cola" : "") + " (" + String (lt.bpm, 2) + " BPM, "
+                           + String (lt.bars) + " comp., inicio " + String (lt.startSample) + "/" + String (lead) + ", bombo 1.75 " + (kickOk ? "ok" : "MAL") + ")");
+            }
+        }
+    }
+
     // ---- Importar kits (xpm de MPC, carpetas, kits clasicos)
     {
         check (roleFromName ("Kick_Hard_01") == 0 && roleFromName ("SNR tight") == 1 && roleFromName ("Open Hat 2") == 3 && roleFromName ("hh_closed") == 2

@@ -49,6 +49,15 @@ namespace syntri
         juce::OwnedArray<juce::TextButton> listenBtns;
         juce::OwnedArray<juce::Label> roleLabels;
         juce::Label info;
+        juce::Slider bpmSlider { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
+        juce::TextButton bpmAutoBtn { "BPM auto" }, bpmHalfBtn { "/2" }, bpmDoubleBtn { "x2" };
+        seq::LoopTempo tempo;
+        double manualBpm = 0.0;   // 0 = el detectado
+        int curBars() const;
+        double curBpm() const;
+        double samplesPerTick() const { return rate * 60.0 / (curBpm() * seq::PPQ); }
+        /** El loop recortado al primer tiempo y a los compases (para el canal "original" del rack). */
+        juce::AudioBuffer<float> alignedLoop() const;
 
         juce::Rectangle<int> waveArea() const;
         void analyse();

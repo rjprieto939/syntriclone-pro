@@ -27,7 +27,22 @@ namespace syntri::seq
         int quantize = 0;             // 0 = conserva el groove exacto; si no, ticks de la rejilla (24 = 1/16)
         float quantizeStrength = 1.0f;
         bool layeredHats = true;      // tambien charles cuando suena encima de un bombo o caja
+        double bpm = 0.0;             // 0 = el tempo sale de la duracion y los compases
+        int startSample = 0;          // donde empieza el primer tiempo (silencio inicial)
     };
+
+    /** Tempo y estructura del loop: BPM detectado (por la periodicidad de los golpes, confirmado con la
+        duracion), compases, inicio del primer tiempo y duracion util. */
+    struct LoopTempo
+    {
+        double bpm = 120.0;
+        int bars = 1;
+        int startSample = 0;
+        int lengthSamples = 0;     // de startSample al final del ultimo compas
+        bool fromLength = false;   // true si la duracion del loop encaja exacta con los compases
+        float confidence = 0.0f;
+    };
+    LoopTempo analyseLoopTempo (const juce::AudioBuffer<float>& loop, double sampleRate);
 
     /** Analiza el loop y devuelve los golpes ordenados en el tiempo. */
     std::vector<ClonedHit> cloneDrumLoop (const juce::AudioBuffer<float>& loop, double sampleRate, const CloneSettings&);

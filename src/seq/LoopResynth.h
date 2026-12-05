@@ -40,6 +40,7 @@ namespace syntri::seq
         std::vector<ClonedHit> drumHits;       // golpes de la bateria (papel y tiempo)
         int bars = 1;
         double bpm = 120.0;
+        int startSample = 0;                   // primer tiempo del loop (silencio inicial recortado)
         int key = -1;                          // tonalidad estimada (0 = Do ... 11 = Si), -1 si no se sabe
         bool minor = false;
     };

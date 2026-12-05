@@ -350,7 +350,9 @@ int LoopResynthWindow::createInRack()
     if (keepOrig.getToggleState() && engine.getNumInstruments() < SequencerEngine::maxChannels)
     {
         auto sc = std::make_unique<SampleChannel>();
-        sc->setSample (AudioBuffer<float> (loop), rate, "Loop original: " + loopName.substring (0, 12));
+        AudioBuffer<float> al (loop.getNumChannels(), jmax (1, loop.getNumSamples() - result.startSample));
+        for (int c = 0; c < loop.getNumChannels(); ++c) al.copyFrom (c, 0, loop, c, result.startSample, al.getNumSamples());
+        sc->setSample (std::move (al), rate, "Loop original: " + loopName.substring (0, 12));
         origChan = engine.addInstrument (std::move (sc));
         engine.channelMute[(size_t) origChan] = true;
     }
