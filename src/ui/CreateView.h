@@ -279,6 +279,9 @@ namespace syntri
         void openPadEditor (int pad);
         void showProgramBrowser();
         void showSampleRecorder();
+        void showLoopResynth();
+        /** Anade un insert nativo (p. ej. "reverb") a un canal; lo conecta la ventana principal. */
+        std::function<void (int channel, const juce::String& nativeId)> onAddChannelInsert;
         /** Abre el canal en el piano roll para editar sus notas. */
         void openInPianoRoll (int channel);
         void showGrooveWindow();

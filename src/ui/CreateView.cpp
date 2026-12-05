@@ -6,6 +6,7 @@
 #include "ui/PadSettings.h"
 #include "ui/ProgramBrowser.h"
 #include "ui/SampleRecorder.h"
+#include "ui/LoopResynthWindow.h"
 #include "ui/FM6Editor.h"
 #include "ui/OB8Editor.h"
 #include "ui/SampleBrowser.h"
@@ -2260,7 +2261,12 @@ CreateView::CreateView (SequencerEngine& e)
     fillsBtn.setTooltip ("Generador de fills y redobles: presets por estilo, crea los tuyos y guardalos");
     clonerBtn.setTooltip ("Clonador de loops de bateria: detecta bombo, caja, charles... y recrea el loop con otros sonidos en canales del rack");
     clonerBtn.setColour (TextButton::buttonColourId, Colour (0xff5a3a1e));
-    clonerBtn.onClick = [this] { showDrumCloner(); };
+    clonerBtn.onClick = [this] {
+        PopupMenu m;
+        m.addItem ("Clonar loop de bateria (cambiar los sonidos de los golpes)...", [this] { showDrumCloner(); });
+        m.addItem ("Clonar loop completo: bateria, bajo, acordes y melodia por canales...", [this] { showLoopResynth(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (clonerBtn));
+    };
     fillsBtn.onClick = [this] { ToolWindow::show ("Fills y redobles", new FillGenerator (engine, *this), this); };
     chordGenBtn.onClick = [this] { showChordGenerator(); };
     chordFixBtn.setTooltip ("Corrige los acordes de la pista del piano roll (notas que empiezan juntas)");
@@ -3770,6 +3776,12 @@ void CreateView::showProgramBrowser()
 {
     if (formats == nullptr) return;
     ToolWindow::show ("Programas de la MPC", new ProgramBrowser (engine, *this, *formats), this);
+}
+
+void CreateView::showLoopResynth()
+{
+    if (formats == nullptr) return;
+    ToolWindow::show ("Clonar loop completo (resintesis por canales)", new LoopResynthWindow (engine, *this, *formats), this);
 }
 
 void CreateView::showSampleRecorder()

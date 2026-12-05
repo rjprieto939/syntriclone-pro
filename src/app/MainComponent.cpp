@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "fx/NativeInserts.h"
 #include "seq/SampleChannel.h"
 #include <set>
 #include "ui/ToolWindow.h"
@@ -152,6 +153,15 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
     createView->onPlay = [this] { if (! engine.isPlaying()) doPlay (false); };
     createView->onStop = [this] { doStop(); };
+    createView->onAddChannelInsert = [this] (int ch, const String& nativeId) {
+        for (auto& d : fx::nativeInsertDescriptions())
+            if (d.fileOrIdentifier == "native:" + nativeId)
+                if (auto* r = channelFxRack (ch, true))
+                {
+                    String err;
+                    r->add (d, err);
+                }
+    };
     createView->onCalibrated = [this] (float ms) {
         // el desfase medido se suma al ajuste automatico de la compensacion de grabacion
         audioOpts.recCalibMs = jlimit (-200.0f, 300.0f, audioOpts.recCalibMs + ms);

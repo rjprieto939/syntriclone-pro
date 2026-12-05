@@ -1,3 +1,4 @@
+#include <set>
 // Pruebas del secuenciador: reloj de 96 PPQ, Timing Correct, swing, note repeat, grabacion y motores.
 #include <JuceHeader.h>
 #include "seq/Sequencer.h"
@@ -18,6 +19,7 @@
 #include "seq/SFXSynth.h"
 #include "seq/LatinKits.h"
 #include "seq/LatinWavetable.h"
+#include "seq/LoopResynth.h"
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
 
@@ -1349,6 +1351,56 @@ int main()
         double d0 = 0, d8 = 0;
         for (int i = 1; i < LatinWavetable::tableSize; ++i) { d0 += std::abs (t0[i] - t0[i - 1]); d8 += std::abs (t8[i] - t8[i - 1]); }
         check (presets.size() >= 30 && ok && d8 < d0, "LX-8: " + String ((int) presets.size()) + " presets suenan y las tablas estan limitadas en banda " + bad);
+    }
+
+    // ---- Resintesis de loops completos
+    {
+        // loop sintetico de 2 compases a 100 BPM: bombo en negras, bajo (La1 / Do2), acordes (Do mayor) y melodia
+        const double r = 44100.0;
+        const int len = (int) (r * 60.0 / 100.0 * 8);
+        AudioBuffer<float> lp (2, len);
+        lp.clear();
+        const int beat = len / 8;
+        auto addTone = [&] (int midi, int from, int dur, float amp, int harmonics) {
+            const double f = 440.0 * std::pow (2.0, (midi - 69) / 12.0);
+            for (int i = 0; i < dur && from + i < len; ++i)
+            {
+                const float env = jmin (1.0f, i / 200.0f) * jmin (1.0f, (dur - i) / 400.0f);
+                float v = 0;
+                for (int h = 1; h <= harmonics; ++h) v += (float) std::sin (MathConstants<double>::twoPi * f * h * i / r) / h;
+                for (int c = 0; c < 2; ++c) lp.addSample (c, from + i, v * amp * env);
+            }
+        };
+        Random rnd (3);
+        for (int b = 0; b < 8; ++b)
+            for (int i = 0; i < (int) (0.15 * r); ++i)
+            {
+                const float v = (float) std::sin (MathConstants<double>::twoPi * (50.0 + 100.0 * std::exp (-i / 800.0)) * i / r) * std::exp (-i / (0.05f * (float) r)) * 0.6f
+                              + (rnd.nextFloat() - 0.5f) * std::exp (-i / 200.0f) * 0.4f;
+                for (int c = 0; c < 2; ++c) lp.addSample (c, b * beat + i, v);
+            }
+        for (int b = 0; b < 8; ++b) addTone (b % 4 < 2 ? 45 : 48, b * beat, beat - 400, 0.35f, 3);          // bajo
+        for (int b = 0; b < 8; b += 2) for (int m : { 60, 64, 67 }) addTone (m, b * beat, beat * 2 - 600, 0.12f, 6);   // acordes
+        ResynthSettings st;
+        st.bars = 2;
+        const auto res = resynthAnalyse (lp, r, st);
+        const ResynthPart* bass = nullptr; const ResynthPart* harmony = nullptr; const ResynthPart* drumsP = nullptr;
+        for (auto& p : res.parts)
+        {
+            if (p.kind == ResynthPart::bass) bass = &p;
+            if (p.kind == ResynthPart::chords || (p.kind == ResynthPart::lead && harmony == nullptr)) harmony = &p;
+            if (p.kind == ResynthPart::drums) drumsP = &p;
+        }
+        int bassOk = 0;
+        if (bass != nullptr) for (auto& n : bass->notes) if (n.note == 45 || n.note == 48) ++bassOk;
+        std::set<int> chordNotes;
+        if (harmony != nullptr) for (auto& n : harmony->notes) chordNotes.insert (n.note);
+        const bool chordOk = chordNotes.count (60) && chordNotes.count (64) && chordNotes.count (67);
+        check (bass != nullptr && bassOk >= 3 && bassOk * 2 >= (int) bass->notes.size(),
+               "Resintesis: bajo transcrito (" + String (bass != nullptr ? (int) bass->notes.size() : 0) + " notas, " + String (bassOk) + " correctas)");
+        check (chordOk, "Resintesis: acordes Do-Mi-Sol encontrados (" + String ((int) chordNotes.size()) + " alturas distintas)");
+        check (drumsP != nullptr && res.drumHits.size() >= 6, "Resintesis: bateria separada (" + String ((int) res.drumHits.size()) + " golpes)");
+        check (std::abs (res.bpm - 100.0) < 1.0 && res.key == 0, "Resintesis: tempo " + String (res.bpm, 1) + " y tonalidad " + String (res.key) + (res.minor ? " menor" : " mayor"));
     }
 
     // ---- Estructuras de cancion por genero
