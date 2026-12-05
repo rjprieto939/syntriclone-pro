@@ -354,6 +354,8 @@ namespace syntri
         void showSampleBrowser();
         /** Creador de kits propios para los pads. */
         void showKitBuilder();
+        /** Canal Sampler nuevo con un audio (p. ej. pegado desde el editor de onda o el multipista). */
+        int newSamplerChannel (juce::AudioBuffer<float> audio, double rate, const juce::String& name);
         /** Clonador de loops de bateria (opcionalmente con un loop ya cargado). */
         void showDrumCloner (const juce::AudioBuffer<float>* loop = nullptr, double rate = 44100.0, const juce::String& name = {});
         juce::PopupMenu programMenu();

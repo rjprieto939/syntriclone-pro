@@ -2500,6 +2500,22 @@ int CreateView::newSamplerChannel (const File& f)
     return c;
 }
 
+int CreateView::newSamplerChannel (AudioBuffer<float> audio, double rate, const String& name)
+{
+    if (audio.getNumSamples() == 0) return -1;
+    if (engine.getNumInstruments() >= SequencerEngine::maxChannels) { lcd.flash ("RACK LLENO"); return -1; }
+    auto sc = std::make_unique<SampleChannel>();
+    sc->setSample (std::move (audio), rate, name);
+    const int c = engine.addInstrument (std::move (sc));
+    engine.ensureTracks();
+    engine.commit();
+    selectChannel (c);
+    refreshAll();
+    revealChannel (c);
+    lcd.flash ("CANAL " + String (c) + ": " + name.toUpperCase());
+    return c;
+}
+
 bool CreateView::setChannelSample (int channel, const File& f)
 {
     auto* sc = dynamic_cast<SampleChannel*> (engine.getInstrument (channel));

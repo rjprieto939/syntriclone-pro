@@ -318,6 +318,18 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         m.addCommandItem (&commands, cmd::editPaste);
         m.addCommandItem (&commands, cmd::editMixPaste);
         m.addSeparator();
+        const bool sel = doc.hasSelection();
+        m.addItem (sel ? "Guardar la seleccion como..." : "Guardar como archivo...", ! doc.isEmpty(), false, [this] { saveWaveSelectionAs(); });
+        m.addItem (String (sel ? "Seleccion" : "Onda") + " al multipista (pista seleccionada, en el cursor)", ! doc.isEmpty(), false, [this] {
+            bool s = false; auto b = waveSelectionOrAll (s);
+            sendAudioToMultitrack (std::move (b), doc.getSampleRate(), doc.getTitle().upToLastOccurrenceOf (".", false, false) + (s ? " (sel)" : ""));
+        });
+        m.addItem (String (sel ? "Seleccion" : "Onda") + " al Channel Rack (canal Sampler nuevo)", ! doc.isEmpty(), false, [this] {
+            bool s = false; auto b = waveSelectionOrAll (s);
+            sendAudioToRack (std::move (b), doc.getSampleRate(), doc.getTitle().upToLastOccurrenceOf (".", false, false) + (s ? " (sel)" : ""));
+        });
+        m.addItem (String (sel ? "Seleccion" : "Onda") + " a un pad de la MPC...", ! doc.isEmpty(), false, [this] { sendWaveToPad(); });
+        m.addSeparator();
         m.addCommandItem (&commands, cmd::editSelectAll);
         m.addCommandItem (&commands, cmd::editAddMarker);
         m.addSeparator();
@@ -654,6 +666,83 @@ void MainComponent::sendWaveToPad()
         }
         m.addSubMenu ("Banco " + String::charToString ((juce_wchar) ('A' + b)), bank);
     }
+    m.showMenuAsync ({});
+}
+
+AudioBuffer<float> MainComponent::waveSelectionOrAll (bool& wasSelection)
+{
+    const ScopedLock sl (doc.getLock());
+    const auto s0 = doc.getSelectionStart(), s1 = doc.getSelectionEnd();
+    wasSelection = s1 > s0;
+    const int start = wasSelection ? (int) s0 : 0, len = wasSelection ? (int) (s1 - s0) : doc.getBuffer().getNumSamples();
+    AudioBuffer<float> data (doc.getNumChannels(), jmax (0, len));
+    for (int c = 0; c < doc.getNumChannels(); ++c) if (len > 0) data.copyFrom (c, 0, doc.getBuffer(), c, start, len);
+    return data;
+}
+
+void MainComponent::saveWaveSelectionAs()
+{
+    bool sel = false;
+    auto data = std::make_shared<AudioBuffer<float>> (waveSelectionOrAll (sel));
+    if (data->getNumSamples() == 0) return;
+    const double rate = doc.getSampleRate();
+    const auto base = doc.getTitle().upToLastOccurrenceOf (".", false, false);
+    chooser = std::make_unique<FileChooser> ("Guardar " + String (sel ? "la seleccion" : "la onda"),
+                                             File::getSpecialLocation (File::userMusicDirectory).getChildFile (base + (sel ? " - seleccion" : "") + ".wav"), "*.wav;*.aiff;*.flac");
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this, data, rate] (const FileChooser& fc) {
+        auto f = fc.getResult();
+        if (f == File()) return;
+        if (f.getFileExtension().isEmpty()) f = f.withFileExtension ("wav");
+        std::unique_ptr<AudioFormat> fmt;
+        const auto ext = f.getFileExtension().toLowerCase();
+        if (ext == ".aif" || ext == ".aiff") fmt = std::make_unique<AiffAudioFormat>();
+        else if (ext == ".flac") fmt = std::make_unique<FlacAudioFormat>();
+        else fmt = std::make_unique<WavAudioFormat>();
+        f.deleteFile();
+        std::unique_ptr<OutputStream> os (f.createOutputStream());
+        if (os == nullptr) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar", "No se pudo escribir " + f.getFullPathName(), {}, this); return; }
+        const int bits = 24;
+        std::unique_ptr<AudioFormatWriter> w (fmt->createWriterFor (os.get(), rate, (unsigned int) data->getNumChannels(), bits, {}, 0));
+        if (w == nullptr) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar", "Formato no soportado.", {}, this); return; }
+        os.release();
+        w->writeFromAudioSampleBuffer (*data, 0, data->getNumSamples());
+        w.reset();
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Guardar", "Guardado: " + f.getFullPathName(), {}, this);
+    });
+}
+
+void MainComponent::sendAudioToMultitrack (AudioBuffer<float> data, double rate, const String& name)
+{
+    if (data.getNumSamples() == 0) return;
+    const bool wasCreate = createMode;
+    setMultitrackMode (true);
+    juce::ignoreUnused (wasCreate);
+    if (session.getState().tracks.empty()) session.addTrack();
+    const int tr = jlimit (0, (int) session.getState().tracks.size() - 1, session.selectedTrack);
+    auto audio = session.makeAudio (std::move (data), rate, name);
+    multiView->insertAudio (audio, tr, session.cursor, "Pegar audio en el multipista");
+}
+
+void MainComponent::sendAudioToRack (AudioBuffer<float> data, double rate, const String& name)
+{
+    if (data.getNumSamples() == 0 || createView == nullptr) return;
+    if (! createMode) setCreateMode (true);
+    createView->newSamplerChannel (std::move (data), rate, name);
+}
+
+void MainComponent::showSendSelectionMenu()
+{
+    PopupMenu m;
+    m.addItem ("Al multipista (pista seleccionada, en el cursor)", [this] {
+        bool s = false; auto b = waveSelectionOrAll (s);
+        sendAudioToMultitrack (std::move (b), doc.getSampleRate(), doc.getTitle().upToLastOccurrenceOf (".", false, false) + (s ? " (sel)" : ""));
+    });
+    m.addItem ("Al Channel Rack (canal Sampler nuevo)", [this] {
+        bool s = false; auto b = waveSelectionOrAll (s);
+        sendAudioToRack (std::move (b), doc.getSampleRate(), doc.getTitle().upToLastOccurrenceOf (".", false, false) + (s ? " (sel)" : ""));
+    });
+    m.addItem ("A un pad de la MPC...", [this] { sendWaveToPad(); });
+    m.addItem ("A un archivo (guardar la seleccion)...", [this] { saveWaveSelectionAs(); });
     m.showMenuAsync ({});
 }
 
@@ -1234,7 +1323,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         }
         case cmd::editCut:       info.setInfo ("Cortar", "Cortar", "Edicion", 0); info.addDefaultKeypress ('x', ctrl); info.setActive (wave ? sel : session.selectedClip >= 0); break;
         case cmd::editCopy:      info.setInfo ("Copiar", "Copiar", "Edicion", 0); info.addDefaultKeypress ('c', ctrl); info.setActive (wave ? sel : session.selectedClip >= 0); break;
-        case cmd::editPaste:     info.setInfo ("Pegar", "Pegar", "Edicion", 0); info.addDefaultKeypress ('v', ctrl); info.setActive (wave ? clipboard.getNumSamples() > 0 : clipClipboard.has_value()); break;
+        case cmd::editPaste:     info.setInfo ("Pegar", "Pegar", "Edicion", 0); info.addDefaultKeypress ('v', ctrl); info.setActive (clipboard.getNumSamples() > 0 || clipClipboard.has_value()); break;
         case cmd::editMixPaste:  info.setInfo ("Mezclar al pegar (Mix Paste)...", "Mix Paste", "Edicion", 0); info.addDefaultKeypress ('v', ctrl | shift); info.setActive (wave && clipboard.getNumSamples() > 0); break;
         case cmd::editSelectAll: info.setInfo ("Seleccionar todo", "Seleccionar todo", "Edicion", 0); info.addDefaultKeypress ('a', ctrl); info.setActive (wave ? hasData : session.getLengthSeconds() > 0); break;
         case cmd::editSelectNone:info.setInfo ("Quitar seleccion", "Quitar seleccion", "Edicion", 0); info.addDefaultKeypress (KeyPress::escapeKey, 0); break;
@@ -1360,12 +1449,32 @@ bool MainComponent::perform (const InvocationInfo& info)
             {
                 for (auto& tr : session.getState().tracks)
                     for (auto& c : tr.clips)
-                        if (c.id == session.selectedClip) clipClipboard = c;
+                        if (c.id == session.selectedClip)
+                        {
+                            clipClipboard = c;
+                            // tambien como audio, para pegarlo en la onda, el rack o un pad
+                            if (c.audio != nullptr)
+                            {
+                                const double rate = session.getSampleRate();
+                                const auto& src = c.audio->buffer;
+                                const int s0 = jlimit (0, src.getNumSamples(), (int) std::round (c.offset * rate));
+                                const int n = jlimit (0, src.getNumSamples() - s0, (int) std::round (c.length * rate));
+                                clipboard.setSize (src.getNumChannels(), n);
+                                for (int ch = 0; ch < src.getNumChannels(); ++ch) clipboard.copyFrom (ch, 0, src, ch, s0, n);
+                                clipboard.applyGain (Decibels::decibelsToGain (c.gainDb));
+                                clipboardRate = rate;
+                                clipboardName = c.audio->name.isNotEmpty() ? c.audio->name : String ("Clip");
+                            }
+                        }
+                clipboardIsClip = clipClipboard.has_value();
                 commands.commandStatusChanged();
                 return true;
             }
+            if (createMode) return true;
             clipboard = doc.copyRange (doc.getSelectionStart(), doc.getSelectionLength());
             clipboardRate = sr;
+            clipboardIsClip = false;
+            clipboardName = doc.getTitle().upToLastOccurrenceOf (".", false, false) + (doc.hasSelection() ? " (seleccion)" : "");
             commands.commandStatusChanged();
             return true;
         case cmd::editCut:
@@ -1383,8 +1492,20 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         case cmd::editPaste:
         {
+            if (createMode)
+            {
+                // audio copiado (de la onda o del multipista) -> canal Sampler nuevo en el rack
+                if (clipboard.getNumSamples() > 0) sendAudioToRack (AudioBuffer<float> (clipboard), clipboardRate, clipboardName);
+                return true;
+            }
             if (multitrackMode)
             {
+                if (! clipboardIsClip && clipboard.getNumSamples() > 0)
+                {
+                    // audio copiado en el editor de onda -> clip nuevo en la pista seleccionada, en el cursor
+                    sendAudioToMultitrack (AudioBuffer<float> (clipboard), clipboardRate, clipboardName);
+                    return true;
+                }
                 if (! clipClipboard) return true;
                 auto c = *clipClipboard;
                 const int track = jlimit (0, (int) session.getState().tracks.size() - 1, session.selectedTrack);
@@ -1475,6 +1596,8 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::editAddMarker);
             m.addSeparator();
             m.addItem ("Enviar onda / seleccion a un pad de la MPC...", ! doc.isEmpty(), false, [this] { sendWaveToPad(); });
+            m.addItem ("Enviar onda / seleccion a... (multipista, rack, archivo)", ! doc.isEmpty(), false, [this] { showSendSelectionMenu(); });
+            m.addItem ("Guardar la seleccion como...", ! doc.isEmpty(), false, [this] { saveWaveSelectionAs(); });
             addEditMenuItems (1, m);
             break;
         case 2:

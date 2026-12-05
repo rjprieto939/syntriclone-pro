@@ -87,6 +87,8 @@ namespace syntri
         // Portapapeles interno
         juce::AudioBuffer<float> clipboard;
         double clipboardRate = 44100.0;
+        bool clipboardIsClip = false;   // lo ultimo copiado fue un clip del multipista (si no, audio)
+        juce::String clipboardName { "Audio copiado" };
 
         void setMultitrackMode (bool);
         void setCreateMode (bool);
@@ -105,6 +107,12 @@ namespace syntri
         void editPadInWave (int pad);
         void returnPadFromWave (bool apply);
         void sendWaveToPad();
+        /** Integracion entre partes: la seleccion de la onda (o el portapapeles) va al multipista, al rack o a un archivo. */
+        juce::AudioBuffer<float> waveSelectionOrAll (bool& wasSelection);
+        void saveWaveSelectionAs();
+        void sendAudioToMultitrack (juce::AudioBuffer<float>, double rate, const juce::String& name);
+        void sendAudioToRack (juce::AudioBuffer<float>, double rate, const juce::String& name);
+        void showSendSelectionMenu();
         void pollControllerButtons();
         // Efectos por canal de la vista Crear (0 = pads, 1..63 canales, 64 = salida maestra)
         std::array<std::unique_ptr<PluginRack>, 65> channelFxRacks;

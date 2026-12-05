@@ -668,6 +668,27 @@ void MainComponent::runUiSnapshots (const File& dir)
         createView->showKitBuilder();
         save (*this, "crear_kit");
         ToolWindow::closeAll();
+        {
+            // integracion: seleccion de la onda -> rack y multipista; clip copiado -> rack
+            String rep;
+            AudioBuffer<float> tone (2, 44100);
+            for (int i = 0; i < tone.getNumSamples(); ++i) { const float v = 0.5f * std::sin (i * 0.05f); tone.setSample (0, i, v); tone.setSample (1, i, v); }
+            doc.setContent (std::move (tone), 44100.0, File());
+            doc.setSelection (11025, 33075);
+            bool sel = false;
+            auto part = waveSelectionOrAll (sel);
+            rep << "seleccion " << (sel ? "si" : "no") << " " << part.getNumSamples() << " muestras\n";
+            const int ch0 = sequencer.getNumInstruments();
+            sendAudioToRack (AudioBuffer<float> (part), 44100.0, "prueba sel");
+            rep << "rack: canales " << ch0 << " -> " << sequencer.getNumInstruments() << "\n";
+            int clips0 = 0, clips1 = 0;
+            for (auto& t : session.getState().tracks) clips0 += (int) t.clips.size();
+            sendAudioToMultitrack (std::move (part), 44100.0, "prueba sel");
+            for (auto& t : session.getState().tracks) clips1 += (int) t.clips.size();
+            rep << "multipista: clips " << clips0 << " -> " << clips1 << "\n";
+            dir.getChildFile ("integracion.txt").replaceWithText (rep);
+            setCreateMode (true);
+        }
         setBounds (mine);
     }
     auto& eng = sequencer;
