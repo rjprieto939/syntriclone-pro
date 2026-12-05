@@ -11,6 +11,7 @@
 #include "ui/OB8Editor.h"
 #include "ui/ThunderEditor.h"
 #include "ui/SampleBrowser.h"
+#include "ui/UiPrefs.h"
 #include "ui/TruncateEditor.h"
 #include "ui/DrumCloner.h"
 #include "seq/FM6Synth.h"
@@ -1910,7 +1911,7 @@ CreateView::CreateView (SequencerEngine& e)
     metroVol.setValue (engine.metronomeLevel.load(), dontSendNotification);
     metroVol.setDoubleClickReturnValue (true, 0.5);
     metroVol.setTooltip ("Volumen del metronomo");
-    metroVol.onValueChange = [this] { engine.metronomeLevel = (float) metroVol.getValue(); };
+    metroVol.onValueChange = [this] { engine.metronomeLevel = (float) metroVol.getValue(); UiPrefs::set ("metronomeLevel", metroVol.getValue()); };
     for (auto* b : { &undoBtn, &redoBtn, &octDownBtn, &octUpBtn, &trDownBtn, &trUpBtn })
         addAndMakeVisible (b);
     addAndMakeVisible (octLbl);
@@ -1961,7 +1962,9 @@ CreateView::CreateView (SequencerEngine& e)
     addAndMakeVisible (windowsBtn);
     addAndMakeVisible (browserBtn);
     browserBtn.setTooltip ("Navegador de samples: tus carpetas, buscar, escuchar y arrastrar al rack o a los pads");
-    browserBtn.onClick = [this] { showSampleBrowser(); };
+    browserBtn.setClickingTogglesState (true);
+    browserBtn.onClick = [this] { setBrowserDocked (browserBtn.getToggleState()); };
+    setBrowserDocked (UiPrefs::get().getBoolValue ("browserDocked", true));
     addChildComponent (dockedNote);
     dockedNote.setJustificationType (Justification::centred);
     dockedNote.setColour (Label::textColourId, theme::textDim);
@@ -2015,8 +2018,21 @@ CreateView::CreateView (SequencerEngine& e)
     latchBtn.onClick = [this] { if (! latchBtn.getToggleState()) engine.noteRepeat = false; };
     followBtn.setTooltip ("Note Repeat usa la division de Timing Correct");
     followBtn.onClick = [this] { engine.repeatFollowsTC = followBtn.getToggleState(); repeatBox.setEnabled (! followBtn.getToggleState()); };
+    engine.metronome = UiPrefs::get().getBoolValue ("metronome", engine.metronome.load());
+    engine.metronomeRecordOnly = UiPrefs::get().getBoolValue ("metronomeRecOnly", false);
+    engine.metronomeLevel = (float) UiPrefs::get().getDoubleValue ("metronomeLevel", engine.metronomeLevel.load());
+    metroVol.setValue (engine.metronomeLevel.load(), dontSendNotification);
     metroBtn.setToggleState (engine.metronome.load(), dontSendNotification);
-    metroBtn.onClick = [this] { engine.metronome = metroBtn.getToggleState(); };
+    metroBtn.onClick = [this] { engine.metronome = metroBtn.getToggleState(); UiPrefs::set ("metronome", engine.metronome.load()); };
+    addAndMakeVisible (metroRecBtn);
+    metroRecBtn.setClickingTogglesState (true);
+    metroRecBtn.setToggleState (engine.metronomeRecordOnly.load(), dontSendNotification);
+    metroRecBtn.setTooltip ("Metronomo solo al grabar: el clic suena en la cuenta previa y mientras grabas, no al reproducir");
+    metroRecBtn.onClick = [this] {
+        engine.metronomeRecordOnly = metroRecBtn.getToggleState();
+        if (metroRecBtn.getToggleState() && ! metroBtn.getToggleState()) { metroBtn.setToggleState (true, dontSendNotification); engine.metronome = true; UiPrefs::set ("metronome", true); }
+        UiPrefs::set ("metronomeRecOnly", engine.metronomeRecordOnly.load());
+    };
     loopBtn.setToggleState (true, dontSendNotification);
     loopBtn.onClick = [this] { engine.currentSequence().loop = loopBtn.getToggleState(); edited(); };
     tapBtn.onClick = [this] {
@@ -2503,10 +2519,23 @@ void CreateView::showDrumCloner (const AudioBuffer<float>* loopData, double rate
     ToolWindow::show ("Clonador de loops de bateria", dc, this);
 }
 
+void CreateView::setBrowserDocked (bool on)
+{
+    browserBtn.setToggleState (on, dontSendNotification);
+    if (on && dockedBrowser == nullptr)
+    {
+        dockedBrowser.reset (new SampleBrowser (engine, *this));
+        addAndMakeVisible (*dockedBrowser);
+    }
+    if (dockedBrowser != nullptr) dockedBrowser->setVisible (on);
+    UiPrefs::set ("browserDocked", on);
+    resized();
+}
+
 void CreateView::showSampleBrowser()
 {
-    if (browserWindow != nullptr) { browserWindow->toFront (true); return; }
-    browserWindow = ToolWindow::show ("Navegador de samples", new SampleBrowser (engine, *this), this);
+    // el navegador vive acoplado dentro de CREAR (no abre ventana aparte)
+    setBrowserDocked (true);
 }
 
 void CreateView::detachPanel (int which)
@@ -3644,7 +3673,7 @@ void CreateView::resized()
     auto place = [] (Rectangle<int>& row, Component& c, int w) { c.setBounds (row.removeFromLeft (w).reduced (1, 0)); row.removeFromLeft (2); };
 
     place (row1, playStartBtn, 84); place (row1, playBtn, 56); place (row1, stopBtn, 56); place (row1, recBtn, 50);
-    place (row1, overdubBtn, 76); place (row1, eraseBtn, 60); place (row1, metroBtn, 86); place (row1, metroVol, 26); place (row1, loopBtn, 60);
+    place (row1, overdubBtn, 76); place (row1, eraseBtn, 60); place (row1, metroBtn, 86); place (row1, metroVol, 26); place (row1, metroRecBtn, 66); place (row1, loopBtn, 60);
     place (row1, countInBox, row1.getWidth());
 
     place (row2, tcBox, 90); place (row2, swingLbl, 46); place (row2, swing, 150); place (row2, strengthLbl, 52);
@@ -3657,6 +3686,11 @@ void CreateView::resized()
     place (row4, mapBox, row4.getWidth());
 
     r.removeFromTop (6);
+    if (dockedBrowser != nullptr && dockedBrowser->isVisible())
+    {
+        dockedBrowser->setBounds (r.removeFromLeft (jlimit (240, 320, r.getWidth() / 5)));
+        r.removeFromLeft (4);
+    }
     auto bottom = r.removeFromBottom (bottomOpen ? jmax (200, r.getHeight() * 2 / 5) : 54);
     auto tools = bottom.removeFromTop (28);
     bottom.removeFromTop (4);

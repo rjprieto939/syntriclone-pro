@@ -655,6 +655,12 @@ void MainComponent::runUiSnapshots (const File& dir)
         PNGImageFormat().writeImageToStream (img, os);
     };
     if (createView == nullptr) return;
+    {
+        auto old = createView->getBounds();
+        if (createView->getWidth() < 1200) createView->setSize (1600, 940);
+        save (*createView, "crear");
+        createView->setBounds (old);
+    }
     auto& eng = sequencer;
     StringArray ids { "bass303", "fm4", "pluck" };
     ids.addArray (seq::extraSynthIds());

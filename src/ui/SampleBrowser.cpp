@@ -240,6 +240,29 @@ void SampleBrowser::paint (Graphics& g)
 
 void SampleBrowser::resized()
 {
+    if (getWidth() < 520)
+    {
+        // modo acoplado (columna estrecha a la izquierda de CREAR)
+        auto r = getLocalBounds().reduced (4);
+        search.setBounds (r.removeFromTop (24));
+        r.removeFromTop (4);
+        auto fl = r.removeFromTop (jmin (150, r.getHeight() / 4));
+        auto lb = r.removeFromTop (24);
+        addBtn.setBounds (lb.removeFromLeft (lb.getWidth() * 2 / 5).reduced (1, 1));
+        removeBtn.setBounds (lb.removeFromLeft (lb.getWidth() / 2).reduced (1, 1));
+        rescanBtn.setBounds (lb.reduced (1, 1));
+        folderList.setBounds (fl);
+        r.removeFromTop (4);
+        auto bottom = r.removeFromBottom (24 * 3 + 22 + 6);
+        status.setBounds (bottom.removeFromTop (20));
+        autoPlay.setBounds (bottom.removeFromTop (24));
+        auto b2 = bottom.removeFromTop (26);
+        toRackBtn.setBounds (b2.removeFromLeft (b2.getWidth() / 2).reduced (1, 1));
+        toPadBtn.setBounds (b2.reduced (1, 1));
+        toSamplerBtn.setBounds (bottom.removeFromTop (26).reduced (1, 1));
+        fileList.setBounds (r);
+        return;
+    }
     auto r = getLocalBounds().reduced (8);
     auto top = r.removeFromTop (28);
     search.setBounds (top);

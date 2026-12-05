@@ -366,7 +366,7 @@ namespace syntri
 
         juce::TextButton playStartBtn { "PLAY START" }, playBtn { "PLAY" }, stopBtn { "STOP" }, recBtn { "REC" },
                          overdubBtn { "OVERDUB" }, eraseBtn { "ERASE" }, repeatBtn { "NOTE REPEAT" }, latchBtn { "LATCH" },
-                         tapBtn { "TAP" }, metroBtn { "METRONOMO" }, loopBtn { "BUCLE" }, followBtn { "= TC" },
+                         tapBtn { "TAP" }, metroBtn { "METRONOMO" }, metroRecBtn { "SOLO REC" }, loopBtn { "BUCLE" }, followBtn { "= TC" },
                          addChannelBtn { "+ Canal" }, chopBtn { "Chop..." }, renderBtn { "Renderizar..." }, projectBtn { "Proyecto..." }, newSeqBtn { "+" }, quantizeBtn { "Cuantizar pista" }, shuffleBtn { "SHUFFLE" };
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
@@ -385,6 +385,8 @@ namespace syntri
         friend class ChannelSettings;
         friend class PadSettings;
         juce::Component::SafePointer<juce::Component> browserWindow;
+        std::unique_ptr<juce::Component> dockedBrowser;   // navegador de samples acoplado a la izquierda
+        void setBrowserDocked (bool);
     public:
         /** Graba automatizacion del canal mientras se graba (REC/OVERDUB). param: "vol", "pan", "p:<id>", "vst:<n>". */
         void recordAutomation (int channel, const juce::String& param, float normalized);

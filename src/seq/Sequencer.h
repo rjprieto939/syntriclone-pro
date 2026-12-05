@@ -72,6 +72,8 @@ namespace syntri::seq
         std::atomic<bool> noteRepeat { false };   // activo mientras se mantiene (o enclavado)
         std::atomic<bool> overdub { true };       // false = reemplazar lo grabado en el ciclo
         std::atomic<bool> metronome { true };
+        /** El clic solo suena mientras se graba (y en la cuenta previa). */
+        std::atomic<bool> metronomeRecordOnly { false };
         std::atomic<int> countInBars { 1 };
         std::atomic<bool> erase { false };        // mantener ERASE + pad borra ese pad al pasar
         std::atomic<int> recordTrack { 0 };

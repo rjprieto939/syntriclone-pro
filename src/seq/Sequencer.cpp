@@ -1170,7 +1170,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                 countingIn = false;
 
             // Metronomo (cuenta previa y grabacion)
-            if ((metronome.load() || t < 0) && ((t % PPQ) + PPQ) % PPQ == 0)
+            if (((metronome.load() && (! metronomeRecordOnly.load() || recording.load())) || t < 0) && ((t % PPQ) + PPQ) % PPQ == 0)
                 events.push_back ({ off, evClick, 0, (((t % ((int64) idx->beatsPerBar * PPQ)) + (int64) idx->beatsPerBar * PPQ) % ((int64) idx->beatsPerBar * PPQ)) == 0 ? 1 : 0, 0, 0 });
 
             if (t >= 0)
