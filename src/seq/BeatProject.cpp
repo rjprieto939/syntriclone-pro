@@ -297,6 +297,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             x->setAttribute ("preset", ps->presetName);
             for (int i = 0; i < ps->numParams(); ++i)
                 x->setAttribute ("p_" + ps->getParamInfo()[(size_t) i].id, (double) ps->get (i));
+            if (const auto extra = ps->getExtraState(); extra.isNotEmpty()) x->setAttribute ("extra", extra);
             if (auto* sc = dynamic_cast<SampleChannel*> (ps))
                 if (auto smp = sc->getSample())
                 {
@@ -470,6 +471,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                     if (x->hasAttribute ("p_" + id))
                         ps->set (i, (float) x->getDoubleAttribute ("p_" + id));
                 }
+                if (x->hasAttribute ("extra")) ps->setExtraState (x->getStringAttribute ("extra"));
                 if (auto* sc = dynamic_cast<SampleChannel*> (ps.get()); sc != nullptr && x->hasAttribute ("sampleFile"))
                 {
                     const auto sf = resolveSample (x->getStringAttribute ("sampleFile"), x->getStringAttribute ("sampleRel"), f);

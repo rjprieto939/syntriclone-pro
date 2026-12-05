@@ -3,6 +3,7 @@
 #include "core/PluginHost.h"
 #include "core/PluginPresets.h"
 #include "fx/NativeInserts.h"
+#include "fx/DubUnit.h"
 #include "seq/Sequencer.h"
 #include "seq/PluginInstrument.h"
 #include "seq/PluginSafety.h"
@@ -185,7 +186,7 @@ int main (int argc, char** argv)
     // ---- Inserts nativos en tiempo real
     {
         const auto descs = fx::nativeInsertDescriptions();
-        check (descs.size() == 17, "Inserts nativos disponibles: " + String (descs.size()));
+        check (descs.size() == 18, "Inserts nativos disponibles: " + String (descs.size()));
         bool allOk = true;
         for (auto& d : descs)
         {
@@ -287,6 +288,43 @@ int main (int argc, char** argv)
                 if (! (lv < 20.0f && lv > -80.0f)) { allProgs = false; std::cout << "  programa " << prog << ": " << lv << " dB" << std::endl; }
             }
             check (allProgs, "Nano Verb: los 16 programas suenan sin desbordes");
+        }
+        {
+            // DUBWISE U-1: generadores, eco con LOOP (congela) y CUT (silencia)
+            PluginDescription dd; dd.fileOrIdentifier = "native:dubunit";
+            auto inst = fx::createNativeInsert (dd);
+            auto* du = dynamic_cast<fx::DubUnit*> (inst.get());
+            bool ok = du != nullptr;
+            String detail;
+            if (ok)
+            {
+                du->prepareToPlay (44100.0, 512);
+                AudioBuffer<float> b (2, 512);
+                MidiBuffer mb;
+                auto run = [&] (int blocks) { float pk = 0; for (int k = 0; k < blocks; ++k) { b.clear(); du->processBlock (b, mb); pk = jmax (pk, b.getMagnitude (0, 0, 512)); for (int i = 0; i < 512; ++i) if (! std::isfinite (b.getSample (0, i))) pk = 99; } return pk; };
+                float genPk[4];
+                for (int gI = 0; gI < 4; ++gI)
+                {
+                    du->trigger[(size_t) gI] = true;
+                    genPk[gI] = run (40);
+                    du->trigger[(size_t) gI] = false;
+                    run (300);   // deja vaciar el eco
+                    detail << String (genPk[gI], 3) << " ";
+                }
+                const float silent = run (10);
+                // LOOP: tras disparar, la repeticion sigue sin entrada; CUT la corta
+                du->trigger[0] = true; run (20); du->trigger[0] = false;
+                du->loop = true;
+                run (200);
+                const float looped = run (40);
+                du->loop = false; du->cut = true;
+                const float cutLvl = run (10);
+                du->cut = false;
+                detail << "| loop " << String (looped, 3) << " cut " << String (cutLvl, 4) << " sil " << String (silent, 4);
+                ok = genPk[0] > 0.05f && genPk[1] > 0.05f && genPk[2] > 0.05f && genPk[3] > 0.05f && genPk[0] < 2.0f && looped > 0.01f && cutLvl < 1.0e-4f
+                     && fx::insertPresets ("dubunit").size() >= 5;
+            }
+            check (ok, "DUBWISE U-1: 4 generadores suenan, LOOP congela el eco y CUT lo silencia (" + detail + ")");
         }
         fx::InsertPreset lim { "t", { { "input", 12 }, { "ceiling", -1 }, { "release", 80 } } };
         const float limDb = measure ("limiter", &lim, 0.9f);

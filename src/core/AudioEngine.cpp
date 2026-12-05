@@ -13,6 +13,7 @@
  #include <unistd.h>
 #endif
 #include "core/AudioEngine.h"
+#include "fx/LiveInput.h"
 
 namespace syntri
 {
@@ -248,6 +249,8 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
             e.callbacks = e.callbacks.load() + 1;
         }
     } meter { *this, cbStart, numSamples };
+    // entrada en vivo para el microfono de la unidad de dub (solo si alguna la usa)
+    fx::LiveInput::write (inputs, numInputs, numSamples);
     // ---------------- Grabacion
     if (recording.load())
     {

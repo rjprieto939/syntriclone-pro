@@ -1315,7 +1315,9 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     const bool soloActive = anySolo();
     {
         const double bpmNow = getTempo();
-        for (auto& c : channels) c->setTempo (bpmNow);
+        const bool runningNow = playing.load() && ! countingIn.load();
+        const double beatNow = (double) jmax ((int64) 0, currentTick.load()) / (double) PPQ;
+        for (auto& c : channels) { c->setTempo (bpmNow); c->setTransport (runningNow, beatNow); }
     }
     auto renderTo = [&] (int upTo) {
         if (upTo <= pos) return;

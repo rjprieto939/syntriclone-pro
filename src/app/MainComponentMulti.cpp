@@ -9,6 +9,7 @@
 #include "ui/MixerConsole.h"
 // Vista multipista: comandos, grabacion multipista, mezcla final y proyectos (Hito 4)
 #include "app/MainComponent.h"
+#include "fx/NativeInserts.h"
 #include "dsp/StemSeparator.h"
 #include "app/CommandIDs.h"
 #include "dsp/BasicOps.h"
@@ -685,6 +686,16 @@ void MainComponent::runUiSnapshots (const File& dir)
         save (*pb, "programas");
         std::unique_ptr<SampleRecorder> sr (new SampleRecorder (eng, *createView));
         save (*sr, "samplear");
+    }
+    {
+        PluginDescription dd;
+        dd.fileOrIdentifier = "native:dubunit";
+        if (auto du = fx::createNativeInsert (dd))
+        {
+            du->prepareToPlay (44100.0, 512);
+            std::unique_ptr<AudioProcessorEditor> ed (du->createEditorIfNeeded());
+            save (*ed, "dubunit");
+        }
     }
     {
         std::unique_ptr<MpcMixer> mx (new MpcMixer (eng, *createView));

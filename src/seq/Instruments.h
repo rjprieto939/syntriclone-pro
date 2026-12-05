@@ -26,6 +26,12 @@ namespace syntri::seq
         virtual void pitchBend (float /*semis*/) {}
         /** Control continuo del teclado (CC1 = modulacion, etc.). El sustain (CC64) lo resuelve el secuenciador. */
         virtual void controller (int /*cc*/, int /*value*/) {}
+        /** Transporte del secuenciador (para instrumentos con secuenciador propio): reproduciendo y
+            posicion en negras al inicio del bloque. */
+        virtual void setTransport (bool /*playing*/, double /*beatPosition*/) {}
+        /** Estado adicional que no son parametros (patrones internos, kits...) para guardar en el proyecto. */
+        virtual juce::String getExtraState() const { return {}; }
+        virtual void setExtraState (const juce::String&) {}
     };
 
     /** Un pad: muestra (original y convertida al motor) y sus parametros de sonido. */

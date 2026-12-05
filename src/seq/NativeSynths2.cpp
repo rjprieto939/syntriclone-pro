@@ -4,6 +4,7 @@
 #include "seq/OB8Synth.h"
 #include "seq/SFXSynth.h"
 #include "seq/LatinWavetable.h"
+#include "seq/ThunderDrum.h"
 
 namespace syntri::seq
 {
@@ -895,13 +896,15 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "ob8") return std::make_unique<OB8Synth>();
     if (id == "sfx") return std::make_unique<SFXSynth>();
     if (id == "latinws") return std::make_unique<LatinWavetable>();
+    if (id == "thunder") return std::make_unique<ThunderDrum>();
     return nullptr;
 }
 
-StringArray extraSynthIds() { return { "sampler", "fm6", "ob8", "latinws", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
+StringArray extraSynthIds() { return { "sampler", "fm6", "ob8", "latinws", "thunder", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
 
 String extraSynthName (const String& id)
 {
+    if (id == "thunder") return "TRUENO DS-4 (caja de ritmos de 4 voces estilo Perkons HD-01: secuenciador, BBD)";
     if (id == "latinws") return "LX-8 Latin Workstation (wavetable: dembow, dancehall, reggae, tropical)";
     if (id == "sfx") return "SFX Box (disparos, laseres, videojuego, risas, scratches...)";
     if (id == "ob8") return "OB-8 (8 voces analogicas, estilo Oberheim OB-8)";

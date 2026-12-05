@@ -9,6 +9,7 @@
 #include "ui/LoopResynthWindow.h"
 #include "ui/FM6Editor.h"
 #include "ui/OB8Editor.h"
+#include "ui/ThunderEditor.h"
 #include "ui/SampleBrowser.h"
 #include "ui/TruncateEditor.h"
 #include "ui/DrumCloner.h"
@@ -3241,6 +3242,13 @@ Component* CreateView::createInstrumentPanel (int channel)
         fe->onParamMoved = record;
         return fe;
     }
+    if (dynamic_cast<ThunderDrum*> (inst) != nullptr)
+    {
+        auto* te = new ThunderEditor (engine, channel);
+        te->onChanged = [this] { rack.repaint(); };
+        te->onParamMoved = record;
+        return te;
+    }
     if (dynamic_cast<ParamInstrument*> (inst) != nullptr)
     {
         auto* ed = new SynthEditor (engine, channel);
@@ -3764,7 +3772,7 @@ String CreateView::channelName (int channel) const
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();
-        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6" : id == "ob8" ? "OB-8" : id == "sfx" ? "SFX" : id == "latinws" ? "LX-8"
+        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6" : id == "ob8" ? "OB-8" : id == "sfx" ? "SFX" : id == "thunder" ? "DS-4" : id == "latinws" ? "LX-8"
                          : id.startsWith ("dm") ? id.substring (2) : id;
         name = tag + ": " + ps->presetName;
     }

@@ -19,6 +19,7 @@
 #include "seq/SFXSynth.h"
 #include "seq/LatinKits.h"
 #include "seq/LatinWavetable.h"
+#include "seq/ThunderDrum.h"
 #include "seq/LoopResynth.h"
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
@@ -1351,6 +1352,89 @@ int main()
         double d0 = 0, d8 = 0;
         for (int i = 1; i < LatinWavetable::tableSize; ++i) { d0 += std::abs (t0[i] - t0[i - 1]); d8 += std::abs (t8[i] - t8[i - 1]); }
         check (presets.size() >= 30 && ok && d8 < d0, "LX-8: " + String ((int) presets.size()) + " presets suenan y las tablas estan limitadas en banda " + bad);
+    }
+
+
+    // ---- TRUENO DS-4 (estilo Perkons HD-01)
+    {
+        ThunderDrum td;
+        td.prepare (44100.0, 512);
+        // cada voz x algoritmo x modo suena y es finito
+        bool ok = true;
+        String bad;
+        for (int v = 0; v < 4; ++v)
+            for (int a = 0; a < 3; ++a)
+                for (int m = 0; m < 3; ++m)
+                {
+                    td.allNotesOff();
+                    td.set (ThunderDrum::paramId (v, ThunderDrum::algo), (float) a);
+                    td.set (ThunderDrum::paramId (v, ThunderDrum::mode), (float) m);
+                    td.set (ThunderDrum::paramId (v, ThunderDrum::vcf), 2.0f);
+                    td.set (ThunderDrum::paramId (v, ThunderDrum::cutoff), 1.0f);
+                    td.set (ThunderDrum::paramId (v, ThunderDrum::level), 0.9f);
+                    td.set (ThunderDrum::paramId (v, ThunderDrum::decay), 0.4f);
+                    td.noteOn (36 + v, 120);
+                    AudioBuffer<float> b (2, 512);
+                    float peak = 0; bool fin = true;
+                    for (int k = 0; k < 20; ++k)
+                    {
+                        b.clear(); td.render (b, 0, 512);
+                        peak = jmax (peak, b.getMagnitude (0, 0, 512));
+                        for (int i = 0; i < 512; ++i) fin = fin && std::isfinite (b.getSample (0, i));
+                    }
+                    if (peak < 0.005f || ! fin) { ok = false; bad << "v" << v + 1 << "a" << a + 1 << "m" << m + 1 << "(" << String (peak, 4) << ") "; }
+                }
+        check (ok, "TRUENO DS-4: las 4 voces x 3 algoritmos x 3 modos suenan " + bad);
+
+        // secuenciador: x2 en la voz 1 = el doble de disparos; ratchet x3; odds 1/2
+        ThunderDrum sq;
+        sq.prepare (44100.0, 512);
+        sq.setTempo (120.0);
+        ThunderDrum::Pattern p;
+        for (int s = 0; s < 16; s += 4) p.tracks[0].steps[(size_t) s].on = true;   // 4 por compas
+        p.tracks[1] = p.tracks[0]; p.tracks[1].rate = 5;                           // x2
+        p.tracks[2].steps[0].on = true; p.tracks[2].steps[0].ratchet = 3;          // 1 paso, ratchet x3
+        p.tracks[3].steps[0].on = true; p.tracks[3].steps[0].odds = 1;            // 1/2: cada 2 pasadas
+        sq.setPattern (p);
+        sq.setStandalonePlay (true);
+        std::array<int, 4> trig {};
+        std::array<float, 4> prevMeter {};
+        // contamos disparos via getActiveVoices no es fiable; usamos el contador interno a traves de la medicion por bloques cortos
+        const int blocks = (int) (44100.0 * 8.0 / 64);   // 4 compases a 120 BPM = 8 s
+        AudioBuffer<float> b (2, 64);
+        std::array<int, 4> lastStep { -1, -1, -1, -1 };
+        int stepChanges0 = 0, stepChanges1 = 0;
+        for (int k = 0; k < blocks; ++k)
+        {
+            b.clear(); sq.render (b, 0, 64);
+            for (int v = 0; v < 2; ++v)
+            {
+                const int cs = sq.currentStep (v);
+                if (cs != lastStep[(size_t) v]) { (v == 0 ? stepChanges0 : stepChanges1)++; lastStep[(size_t) v] = cs; }
+            }
+        }
+        (void) trig; (void) prevMeter;
+        check (std::abs (stepChanges0 - 64) <= 1 && std::abs (stepChanges1 - 128) <= 2,
+               "TRUENO DS-4: x1 = 64 pasos y x2 = 128 pasos en 4 compases (" + String (stepChanges0) + ", " + String (stepChanges1) + ")");
+
+        // estado extra (patron, locks, kits) ida y vuelta
+        ThunderDrum a;
+        auto pa = a.getPattern();
+        pa.tracks[2].steps[5].on = true; pa.tracks[2].steps[5].accent = true; pa.tracks[2].steps[5].ratchet = 4;
+        pa.tracks[2].steps[5].lock[ThunderDrum::tune] = 0.75f; pa.tracks[1].rate = 7; pa.tracks[3].shuffle = 9; pa.tracks[0].modDepth[3] = 0.5f;
+        a.setPattern (pa);
+        a.savePatternSlot (12);
+        a.set ("volume", 0.33f);
+        a.saveKitSlot (40);
+        ThunderDrum c2;
+        c2.setExtraState (a.getExtraState());
+        const auto pc = c2.getPattern();
+        const auto& st = pc.tracks[2].steps[5];
+        const bool okLoad = c2.loadKitSlot (40) && std::abs (c2.get ("volume") - 0.33f) < 1e-3f;
+        check (st.on && st.accent && st.ratchet == 4 && std::abs (st.lock[ThunderDrum::tune] - 0.75f) < 1e-3f && std::isnan (st.lock[ThunderDrum::decay])
+               && pc.tracks[1].rate == 7 && pc.tracks[3].shuffle == 9 && std::abs (pc.tracks[0].modDepth[3] - 0.5f) < 0.01f
+               && c2.patternSlotUsed (12) && okLoad && c2.getPresets().size() >= 6,
+               "TRUENO DS-4: patrones, locks, kits y presets se guardan y se recuperan");
     }
 
     // ---- Resintesis de loops completos
