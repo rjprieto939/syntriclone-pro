@@ -18,7 +18,7 @@ namespace syntri
         void paint (juce::Graphics&) override;
         void resized() override;
 
-        struct Entry { int kind = 0; juce::String name, folder, path; int index = -1; };   // kind: 0 xpm, 1 xsprog, 2 carpeta de kit, 3 nativo
+        struct Entry { int kind = 0; juce::String name, folder, path; int index = -1; };   // kind: 0 xpm, 1 xsprog, 2 carpeta de kit, 3 nativo, 4 paquete .xpn
         /** Escaneo (tambien lo usan las pruebas): programas en las carpetas dadas. */
         static std::vector<Entry> scanFolders (const juce::Array<juce::File>&, std::atomic<bool>* cancel = nullptr, std::atomic<int>* progress = nullptr);
         static juce::File cacheFile();
@@ -32,7 +32,7 @@ namespace syntri
         juce::ListBox list;
         juce::TextEditor search;
         juce::ComboBox typeBox, bankBox;
-        juce::TextButton scanBtn { "ESCANEAR" }, addFolderBtn { "Agregar carpeta..." }, foldersBtn { "Carpetas..." },
+        juce::TextButton scanBtn { "ESCANEAR" }, deepBtn { "BUSCAR EN TODOS LOS DISCOS" }, addFolderBtn { "Agregar carpeta..." }, foldersBtn { "Carpetas..." },
                          loadBtn { "CARGAR EN EL BANCO" }, listenBtn { "Escuchar" };
         juce::Label status;
         std::unique_ptr<juce::FileChooser> chooser;
@@ -46,7 +46,7 @@ namespace syntri
         void filter();
         void loadSelected();
         void listenSelected();
-        void startScan();
+        void startScan (bool deep = false);
         void timerCallback() override;
         int getNumRows() override { return (int) shown.size(); }
         void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool selected) override;

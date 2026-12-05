@@ -13,22 +13,32 @@ using namespace seq;
 
 namespace
 {
-    const char* kindNames[] = { "Expansion MPC (.xpm)", "Programa propio", "Carpeta de kit", "Kit nativo" };
-    const Colour kindColours[] = { Colour (0xffff9a3c), Colour (0xff7dff9a), Colour (0xff6ab8ff), Colour (0xffc78bff) };
+    const char* kindNames[] = { "Expansion MPC (.xpm)", "Programa propio", "Carpeta de kit", "Kit nativo", "Paquete .xpn (instalar)" };
+    const Colour kindColours[] = { Colour (0xffff9a3c), Colour (0xff7dff9a), Colour (0xff6ab8ff), Colour (0xffc78bff), Colour (0xffffe14d) };
     bool isAudio (const File& f) { return f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"); }
 }
 
 class ProgramBrowser::ScanThread : public Thread
 {
 public:
-    ScanThread (ProgramBrowser& o, Array<File> d) : Thread ("Escaner de programas"), owner (o), dirs (std::move (d)) {}
+    ScanThread (ProgramBrowser& o, Array<File> d, bool deepSearch = false) : Thread ("Escaner de programas"), owner (o), dirs (std::move (d)), deep (deepSearch) {}
     void run() override
     {
+        if (deep)
+        {
+            // busqueda profunda en todos los discos (como el gestor de plugins)
+            phase = 1;
+            roots = discoverExpansionRoots (&cancel, &owner.scanProgress);
+            for (auto& r : roots) dirs.addIfNotAlreadyThere (r);
+            phase = 2;
+        }
         result = scanFolders (dirs, &cancel, &owner.scanProgress);
         done = true;
     }
     ProgramBrowser& owner;
-    Array<File> dirs;
+    Array<File> dirs, roots;
+    bool deep = false;
+    std::atomic<int> phase { 2 };
     std::vector<Entry> result;
     std::atomic<bool> cancel { false }, done { false };
 };
@@ -60,7 +70,9 @@ std::vector<ProgramBrowser::Entry> ProgramBrowser::scanFolders (const Array<File
                 continue;
             }
             if (f.hasFileExtension ("xpm") && seen.insert (f.getFullPathName()).second)
-                out.push_back ({ 0, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), f.getFullPathName(), -1 });
+                out.push_back ({ 0, f.getFileNameWithoutExtension(), expansionNameFor (f), f.getFullPathName(), -1 });
+            else if (f.hasFileExtension ("xpn") && seen.insert (f.getFullPathName()).second)
+                out.push_back ({ 4, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), f.getFullPathName(), -1 });
             else if (f.hasFileExtension ("xsprog") && seen.insert (f.getFullPathName()).second)
                 out.push_back ({ 1, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), f.getFullPathName(), -1 });
             if (out.size() > 20000) return out;
@@ -80,7 +92,7 @@ ProgramBrowser::ProgramBrowser (SequencerEngine& e, CreateView& o, AudioFormatMa
     list.setColour (ListBox::backgroundColourId, Colour (0xff12161a));
     search.setTextToShowWhenEmpty ("Buscar programa o kit...", Colours::grey);
     search.onTextChange = [this] { filter(); };
-    typeBox.addItemList ({ "Todos los tipos", kindNames[0], kindNames[1], kindNames[2], kindNames[3] }, 1);
+    typeBox.addItemList ({ "Todos los tipos", kindNames[0], kindNames[1], kindNames[2], kindNames[3], kindNames[4] }, 1);
     typeBox.setSelectedId (1, dontSendNotification);
     typeBox.onChange = [this] { filter(); };
     for (int b = 0; b < 4; ++b) bankBox.addItem ("Banco " + String::charToString ((juce_wchar) ('A' + b)), b + 1);
@@ -88,6 +100,10 @@ ProgramBrowser::ProgramBrowser (SequencerEngine& e, CreateView& o, AudioFormatMa
     scanBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
     scanBtn.setTooltip ("Busca programas y kits en las carpetas de expansiones (Akai, Native Instruments, las tuyas)");
     scanBtn.onClick = [this] { startScan(); };
+    addAndMakeVisible (deepBtn);
+    deepBtn.setColour (TextButton::buttonColourId, Colour (0xff5a4a1e));
+    deepBtn.setTooltip ("Busca expansiones de MPC (carpetas Expansions, Expansion.xml, programas .xpm y paquetes .xpn) en TODOS los discos, como el gestor de plugins. Puede tardar unos minutos.");
+    deepBtn.onClick = [this] { startScan (true); };
     addFolderBtn.onClick = [this] {
         chooser = std::make_unique<FileChooser> ("Carpeta con programas o kits", File::getSpecialLocation (File::userDocumentsDirectory));
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this] (const FileChooser& c) {
@@ -175,13 +191,13 @@ void ProgramBrowser::saveCache() const
     root.writeTo (cacheFile());
 }
 
-void ProgramBrowser::startScan()
+void ProgramBrowser::startScan (bool deep)
 {
     if (scanner != nullptr) { scanner->cancel = true; scanner->stopThread (4000); }
     auto dirs = expansionFolders();
     dirs.add (BeatProject::programDir());
     scanProgress = 0;
-    scanner = std::make_unique<ScanThread> (*this, dirs);
+    scanner = std::make_unique<ScanThread> (*this, dirs, deep);
     scanner->startThread();
     status.setText ("Escaneando...", dontSendNotification);
 }
@@ -192,15 +208,20 @@ void ProgramBrowser::timerCallback()
     if (scanner->done.load())
     {
         auto res = std::move (scanner->result);
+        if (! scanner->roots.isEmpty()) addExpansionFolders (scanner->roots);   // se recuerdan para los siguientes escaneos
+        const int newRoots = scanner->roots.size();
+        const bool wasDeep = scanner->deep;
         scanner->stopThread (1000);
         scanner.reset();
         all = std::move (res);
         saveCache();
         addNative();
         filter();
+        if (wasDeep) status.setText (status.getText() + "  |  " + String (newRoots) + " carpetas de expansiones encontradas en los discos", dontSendNotification);
         return;
     }
-    status.setText ("Escaneando... " + String (scanProgress.load()) + " archivos revisados", dontSendNotification);
+    status.setText (scanner->phase.load() == 1 ? "Buscando expansiones en todos los discos... " + String (scanProgress.load()) + " carpetas revisadas"
+                                               : "Escaneando... " + String (scanProgress.load()) + " archivos revisados", dontSendNotification);
 }
 
 void ProgramBrowser::filter()
@@ -213,11 +234,11 @@ void ProgramBrowser::filter()
             shown.push_back (e);
     list.updateContent();
     list.repaint();
-    int counts[4] {};
-    for (auto& e : all) ++counts[jlimit (0, 3, e.kind)];
+    int counts[5] {};
+    for (auto& e : all) ++counts[jlimit (0, 4, e.kind)];
     if (scanner == nullptr)
         status.setText (String ((int) shown.size()) + " mostrados  |  " + String (counts[0]) + " expansiones, " + String (counts[1]) + " propios, "
-                            + String (counts[2]) + " carpetas de kit, " + String (counts[3]) + " nativos", dontSendNotification);
+                            + String (counts[2]) + " carpetas de kit, " + String (counts[3]) + " nativos" + (counts[4] > 0 ? ", " + String (counts[4]) + " paquetes .xpn" : String()), dontSendNotification);
 }
 
 void ProgramBrowser::paintListBoxItem (int row, Graphics& g, int w, int h, bool selected)
@@ -225,14 +246,14 @@ void ProgramBrowser::paintListBoxItem (int row, Graphics& g, int w, int h, bool 
     if (! isPositiveAndBelow (row, (int) shown.size())) return;
     const auto& e = shown[(size_t) row];
     g.fillAll (selected ? Colour (0xff2a4f7a) : (row % 2 ? Colour (0xff161b20) : Colour (0xff12161a)));
-    g.setColour (kindColours[jlimit (0, 3, e.kind)]);
+    g.setColour (kindColours[jlimit (0, 4, e.kind)]);
     g.fillRect (4, 5, 5, h - 10);
     g.setColour (Colours::white);
     g.setFont (theme::uiFont (13.0f, true));
     g.drawText (e.name, 16, 0, w / 2, h, Justification::centredLeft, true);
     g.setColour (Colours::white.withAlpha (0.55f));
     g.setFont (theme::uiFont (11.0f));
-    g.drawText (e.folder + "   [" + kindNames[jlimit (0, 3, e.kind)] + "]", w / 2 + 16, 0, w / 2 - 20, h, Justification::centredLeft, true);
+    g.drawText (e.folder + "   [" + kindNames[jlimit (0, 4, e.kind)] + "]", w / 2 + 16, 0, w / 2 - 20, h, Justification::centredLeft, true);
 }
 
 void ProgramBrowser::loadSelected()
@@ -248,6 +269,14 @@ void ProgramBrowser::loadSelected()
         case 0: { auto r = importMpcProgram (engine, File (e.path), formats, bankPad); msg = String (r.loaded) + " pads cargados" + (r.missing.isEmpty() ? String() : ", faltan " + String (r.missing.size())); break; }
         case 1: { String err; msg = BeatProject::loadProgram (engine, File (e.path), formats, err) ? String ("Programa cargado (64 pads)") : err; break; }
         case 2: { auto r = importFolderKit (engine, File (e.path), formats, bankPad); msg = String (r.loaded) + " pads cargados"; break; }
+        case 4:
+        {
+            File to;
+            String err;
+            if (installXpn (File (e.path), to, err)) { addExpansionFolders ({ userExpansionsDir() }); msg = "Expansion instalada en " + to.getFullPathName(); MouseCursor::hideWaitCursor(); status.setText (msg, dontSendNotification); startScan(); return; }
+            msg = err;
+            break;
+        }
         default:
             if (e.path == "classic") loadClassicKit (engine, e.index, bankPad);
             else if (e.path == "latin") loadLatinKit (engine, e.index, bankPad);
@@ -310,6 +339,7 @@ void ProgramBrowser::resized()
     auto r = getLocalBounds().reduced (10);
     auto top = r.removeFromTop (30);
     scanBtn.setBounds (top.removeFromLeft (110)); top.removeFromLeft (6);
+    deepBtn.setBounds (top.removeFromLeft (190)); top.removeFromLeft (6);
     addFolderBtn.setBounds (top.removeFromLeft (140)); top.removeFromLeft (6);
     foldersBtn.setBounds (top.removeFromLeft (90)); top.removeFromLeft (10);
     typeBox.setBounds (top.removeFromRight (190)); top.removeFromRight (6);

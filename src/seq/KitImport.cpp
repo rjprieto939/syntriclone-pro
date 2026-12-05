@@ -1,3 +1,4 @@
+#include <set>
 #include "seq/KitImport.h"
 #include "seq/BeatProject.h"
 #include "seq/NativeSynths2.h"
@@ -255,7 +256,12 @@ Array<File> expansionFolders()
     for (auto& u : user) if (File (u.trim()).isDirectory()) out.addIfNotAlreadyThere (File (u.trim()));
     const auto docs = File::getSpecialLocation (File::userDocumentsDirectory);
     const auto home = File::getSpecialLocation (File::userHomeDirectory);
-    for (auto f : { docs.getChildFile ("MPC").getChildFile ("Expansions"), docs.getChildFile ("Akai").getChildFile ("Expansions"),
+    out.addIfNotAlreadyThere (userExpansionsDir());
+    const auto pub = File ("C:\\Users\\Public\\Documents");
+    for (auto f : { docs.getChildFile ("MPC").getChildFile ("Content"), docs.getChildFile ("Akai").getChildFile ("MPC"), docs.getChildFile ("MPC Beats"),
+                    pub.getChildFile ("Akai"), pub.getChildFile ("MPC"), File ("C:\\ProgramData\\Akai"), File ("C:\\ProgramData\\Akai Pro"),
+                    home.getChildFile ("Music").getChildFile ("MPC"), File ("/Library/Application Support/Akai/MPC"), home.getChildFile ("Documents/MPC"),
+                    docs.getChildFile ("MPC").getChildFile ("Expansions"), docs.getChildFile ("Akai").getChildFile ("Expansions"),
                     docs.getChildFile ("MPC Beats").getChildFile ("Expansions"), home.getChildFile ("Music").getChildFile ("Akai"),
                     docs.getChildFile ("Native Instruments"), File ("C:\\Users\\Public\\Documents\\Native Instruments"),
                     File ("C:\\Program Files\\Akai Pro\\MPC\\Expansions"), File ("C:\\ProgramData\\Akai Pro\\MPC\\Expansions") })
@@ -273,5 +279,113 @@ Array<File> findMpcPrograms (int limit)
             if (out.size() >= limit) return out;
         }
     return out;
+}
+
+File userExpansionsDir()
+{
+    return File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("XStudio").getChildFile ("Expansiones");
+}
+
+String expansionNameFor (const File& f)
+{
+    auto d = f.isDirectory() ? f : f.getParentDirectory();
+    for (int up = 0; up < 5 && d.exists() && d != d.getParentDirectory(); ++up, d = d.getParentDirectory())
+    {
+        for (auto* nm : { "Expansion.xml", "expansion.xml", "EXPANSION.XML" })
+        {
+            const auto x = d.getChildFile (nm);
+            if (! x.existsAsFile()) continue;
+            if (auto xml = parseXML (x))
+            {
+                for (auto* tag : { "title", "local_title", "name", "Title", "Name" })
+                    if (auto* e = xml->getChildByName (tag); e != nullptr && e->getAllSubText().trim().isNotEmpty())
+                        return e->getAllSubText().trim();
+                if (xml->hasAttribute ("name")) return xml->getStringAttribute ("name");
+            }
+            return d.getFileName();
+        }
+    }
+    return f.getParentDirectory().getFileName();
+}
+
+Array<File> discoverExpansionRoots (std::atomic<bool>* cancel, std::atomic<int>* progress, const Array<File>& rootsIn, int maxDepth)
+{
+    Array<File> found;
+    Array<File> roots = rootsIn;
+    if (roots.isEmpty())
+    {
+        File::findFileSystemRoots (roots);
+        roots.addIfNotAlreadyThere (File::getSpecialLocation (File::userHomeDirectory));
+    }
+    static const StringArray skip { "windows", "$recycle.bin", "system volume information", "winsxs", "node_modules", ".git", "proc", "sys", "dev",
+                                    "msocache", "perflogs", "recovery", "boot", "drivers", "temp", "tmp", "cache", "caches", "steamapps" };
+    int visited = 0;
+    struct Item { File dir; int depth; };
+    std::vector<Item> stack;
+    for (auto& r : roots) if (r.isDirectory()) stack.push_back ({ r, 0 });
+    std::set<String> seen;
+    while (! stack.empty())
+    {
+        if (cancel != nullptr && cancel->load()) break;
+        const auto it = stack.back();
+        stack.pop_back();
+        if (! seen.insert (it.dir.getFullPathName()).second) continue;
+        if (progress != nullptr && (++visited % 32) == 0) *progress = visited;
+        const auto name = it.dir.getFileName().toLowerCase();
+        // carpeta de expansiones o una expansion
+        if (name == "expansions" || name == "expansiones" || it.dir.getChildFile ("Expansion.xml").existsAsFile())
+        {
+            found.addIfNotAlreadyThere (name == "expansions" || name == "expansiones" ? it.dir : it.dir.getParentDirectory());
+            continue;   // el escaner normal entra en ella
+        }
+        bool hasProgram = false;
+        Array<File> subdirs;
+        for (const auto& e : RangedDirectoryIterator (it.dir, false, "*", File::findFilesAndDirectories | File::ignoreHiddenFiles))
+        {
+            const auto f = e.getFile();
+            if (e.isDirectory()) subdirs.add (f);
+            else if (f.hasFileExtension ("xpm;xpn")) hasProgram = true;
+        }
+        if (hasProgram)
+        {
+            // carpeta con programas: su expansion (o la carpeta) entra en la lista
+            found.addIfNotAlreadyThere (it.dir.getParentDirectory().getFileName().equalsIgnoreCase ("Expansions") ? it.dir.getParentDirectory() : it.dir);
+            continue;
+        }
+        if (it.depth >= maxDepth) continue;
+        for (auto& sd : subdirs)
+            if (! skip.contains (sd.getFileName().toLowerCase()) && ! sd.getFileName().startsWithChar ('.'))
+                stack.push_back ({ sd, it.depth + 1 });
+    }
+    // sin repetir carpetas que ya estan dentro de otra encontrada
+    Array<File> out;
+    for (auto& f : found)
+    {
+        bool inside = false;
+        for (auto& g : found) inside = inside || (g != f && f.isAChildOf (g));
+        if (! inside) out.add (f);
+    }
+    return out;
+}
+
+bool installXpn (const File& xpn, File& installedTo, String& error)
+{
+    ZipFile zip (xpn);
+    if (zip.getNumEntries() == 0) { error = "No se pudo abrir el paquete " + xpn.getFileName(); return false; }
+    installedTo = userExpansionsDir().getChildFile (File::createLegalFileName (xpn.getFileNameWithoutExtension()));
+    installedTo.createDirectory();
+    const auto r = zip.uncompressTo (installedTo, true);
+    if (r.failed()) { error = r.getErrorMessage(); return false; }
+    return true;
+}
+
+void addExpansionFolders (const Array<File>& dirs)
+{
+    StringArray lines;
+    lines.addLines (expansionFoldersFile().loadFileAsString());
+    lines.removeEmptyStrings();
+    for (auto& d : dirs) lines.addIfNotAlreadyThere (d.getFullPathName());
+    expansionFoldersFile().getParentDirectory().createDirectory();
+    expansionFoldersFile().replaceWithText (lines.joinIntoString ("\n"));
 }
 }

@@ -1079,6 +1079,43 @@ int main()
         }
     }
 
+    // ---- Escaner de expansiones MPC en todos los discos (carpetas, Expansion.xml, .xpm sueltos, paquetes .xpn)
+    {
+        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("xs_exp_test");
+        tmp.deleteRecursively();
+        auto expDir = tmp.getChildFile ("Disco/Musica/Expansions/MiExp");
+        expDir.getChildFile ("Programs").createDirectory();
+        expDir.getChildFile ("Expansion.xml").replaceWithText ("<expansion><title>Mi Expansion</title></expansion>");
+        expDir.getChildFile ("Programs/Kit Trap.xpm").replaceWithText ("<MPCVObject/>");
+        auto loose = tmp.getChildFile ("Otro/Cosas/Sueltos");
+        loose.createDirectory();
+        loose.getChildFile ("Suelto.xpm").replaceWithText ("<MPCVObject/>");
+        auto pk = tmp.getChildFile ("Descargas");
+        pk.createDirectory();
+        {
+            ZipFile::Builder zb;
+            auto src = tmp.getChildFile ("zipsrc/Pack/Kit.xpm");
+            src.getParentDirectory().createDirectory();
+            src.replaceWithText ("<MPCVObject/>");
+            zb.addFile (src, 5, "Pack/Kit.xpm");
+            FileOutputStream os (pk.getChildFile ("Pack.xpn"));
+            zb.writeToStream (os, nullptr);
+        }
+        tmp.getChildFile ("zipsrc").deleteRecursively();
+        const auto roots = discoverExpansionRoots (nullptr, nullptr, { tmp }, 6);
+        bool hasExp = false, hasLoose = false, hasPk = false;
+        for (auto& r : roots) { hasExp |= r == tmp.getChildFile ("Disco/Musica/Expansions"); hasLoose |= r == loose; hasPk |= r == pk; }
+        const auto name = expansionNameFor (expDir.getChildFile ("Programs/Kit Trap.xpm"));
+        check (hasExp && hasLoose && hasPk && name == "Mi Expansion",
+               "Expansiones MPC: busqueda en disco encuentra Expansions, .xpm sueltos y .xpn (" + String (roots.size()) + " carpetas, nombre '" + name + "')");
+        File installed;
+        String err;
+        const bool inst = installXpn (pk.getChildFile ("Pack.xpn"), installed, err);
+        check (inst && installed.getChildFile ("Pack/Kit.xpm").existsAsFile(), "Expansiones MPC: instala un paquete .xpn " + err);
+        installed.deleteRecursively();
+        tmp.deleteRecursively();
+    }
+
     // ---- Importar kits (xpm de MPC, carpetas, kits clasicos)
     {
         check (roleFromName ("Kick_Hard_01") == 0 && roleFromName ("SNR tight") == 1 && roleFromName ("Open Hat 2") == 3 && roleFromName ("hh_closed") == 2

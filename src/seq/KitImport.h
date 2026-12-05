@@ -29,4 +29,17 @@ namespace syntri::seq
     juce::File expansionFoldersFile();
     /** Programas .xpm encontrados en las carpetas de expansiones (hasta 'limit'). */
     juce::Array<juce::File> findMpcPrograms (int limit = 2000);
+
+    /** Carpeta donde se instalan los paquetes .xpn (Documentos/XStudio/Expansiones). */
+    juce::File userExpansionsDir();
+    /** Nombre de la expansion a la que pertenece un archivo (lee Expansion.xml si lo hay; si no, la carpeta). */
+    juce::String expansionNameFor (const juce::File&);
+    /** Busqueda profunda en todos los discos (como el escaner de plugins): carpetas "Expansions",
+        carpetas con Expansion.xml o con programas .xpm, y paquetes .xpn. Devuelve las carpetas raiz. */
+    juce::Array<juce::File> discoverExpansionRoots (std::atomic<bool>* cancel = nullptr, std::atomic<int>* progress = nullptr,
+                                                    const juce::Array<juce::File>& roots = {}, int maxDepth = 5);
+    /** Instala un paquete de expansion .xpn (es un zip) en userExpansionsDir(). */
+    bool installXpn (const juce::File& xpn, juce::File& installedTo, juce::String& error);
+    /** Agrega carpetas a la lista guardada de carpetas de expansiones (sin repetir). */
+    void addExpansionFolders (const juce::Array<juce::File>&);
 }
