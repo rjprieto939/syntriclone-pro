@@ -10,6 +10,7 @@ void AudioMidiOptions::load (PropertiesFile& p)
     monitorGainDb = (float) p.getDoubleValue ("monitorGainDb", 0.0);
     recCompMode = p.getIntValue ("recCompMode", 0);
     recCompMs = (float) p.getDoubleValue ("recCompMs", 0.0);
+    recCalibMs = (float) p.getDoubleValue ("recCalibMs", 0.0);
     mainOutPair = p.getIntValue ("mainOutPair", 0);
     mirrorOutputs = p.getBoolValue ("mirrorOutputs", false);
     surfaceIn = p.getValue ("surfaceIn");
@@ -26,6 +27,7 @@ void AudioMidiOptions::save (PropertiesFile& p) const
     p.setValue ("monitorGainDb", (double) monitorGainDb);
     p.setValue ("recCompMode", recCompMode);
     p.setValue ("recCompMs", (double) recCompMs);
+    p.setValue ("recCalibMs", (double) recCalibMs);
     p.setValue ("mainOutPair", mainOutPair);
     p.setValue ("mirrorOutputs", mirrorOutputs);
     p.setValue ("surfaceIn", surfaceIn);

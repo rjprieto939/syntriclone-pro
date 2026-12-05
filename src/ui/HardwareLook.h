@@ -8,7 +8,7 @@
 namespace syntri::hw
 {
     enum class KnobStyle { blackSkirt, silverCap, colouredCap, chickenHead, smallBlack };
-    enum class DisplayType { lcdGreen, lcdAmber, vfdBlue, ledRed, lcdGrey };
+    enum class DisplayType { lcdGreen, lcdAmber, vfdBlue, ledRed, lcdGrey, lcdBlue };
     enum class PanelFinish { brushedMetal, paint, plastic, darkMetal };
     enum class Cheeks { wood, metal, none };
 

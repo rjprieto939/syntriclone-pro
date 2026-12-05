@@ -138,6 +138,14 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
     createView->onPlay = [this] { if (! engine.isPlaying()) doPlay (false); };
     createView->onStop = [this] { doStop(); };
+    createView->onCalibrated = [this] (float ms) {
+        // el desfase medido se suma al ajuste automatico de la compensacion de grabacion
+        audioOpts.recCalibMs = jlimit (-200.0f, 300.0f, audioOpts.recCalibMs + ms);
+        if (audioOpts.recCompMode == 2) audioOpts.recCompMode = 0;
+        audioOpts.save (*props->getUserSettings());
+        props->saveIfNeeded();
+        updateLiveRecordCompensation();
+    };
     createView->onRecord = [this] { if (! sequencer.isRecording()) doRecord(); else doStop(); };
     createView->onAddVsti = [this] { addVstiChannel(); };
     createView->onReplaceWithVsti = [this] (int ch) { addVstiChannel (ch); };
@@ -1080,7 +1088,8 @@ void MainComponent::updateLiveRecordCompensation()
     int comp = 0;
     if (audioOpts.recCompMode == 1) comp = (int) (audioOpts.recCompMs * 0.001 * li.sampleRate);
     else if (audioOpts.recCompMode == 0)
-        comp = li.outputSamples + (sequencer.liveLowLatency.load() ? li.bufferSamples * 3 / 2 : li.bufferSamples * 2);
+        comp = li.outputSamples + li.bufferSamples;   // el momento real de llegada del MIDI ya se tiene en cuenta en el secuenciador
+    if (audioOpts.recCompMode == 0) comp += (int) (audioOpts.recCalibMs * 0.001 * li.sampleRate);   // ajuste medido con "Calibrar"
     sequencer.liveRecordCompSamples = jmax (0, comp);
 }
 

@@ -97,6 +97,8 @@ void BeatProject::writePads (SequencerEngine& eng, XmlElement& pads, const File&
         x->setAttribute ("tune", (double) p.tune); x->setAttribute ("level", (double) p.level); x->setAttribute ("pan", (double) p.pan);
         x->setAttribute ("attack", (double) p.attackMs); x->setAttribute ("decay", (double) p.decayMs); x->setAttribute ("oneShot", p.oneShot);
         x->setAttribute ("muteGroup", p.muteGroup); x->setAttribute ("poly", p.poly); x->setAttribute ("cutoff", (double) p.cutoff);
+        if (sampler.noteGroup[(size_t) i].load() > 0) x->setAttribute ("noteGroup", sampler.noteGroup[(size_t) i].load());
+        if (sampler.padMute[(size_t) i].load()) x->setAttribute ("muted", true);
         x->setAttribute ("resonance", (double) p.resonance); x->setAttribute ("filterEnv", (double) p.filterEnv); x->setAttribute ("velToLevel", (double) p.velToLevel);
         x->setAttribute ("srate", (double) p.sampleRateHz); x->setAttribute ("bits", p.bits); x->setAttribute ("reverse", p.reverse);
         x->setAttribute ("send", (double) p.reverbSend);
@@ -140,6 +142,8 @@ void BeatProject::readPads (SequencerEngine& eng, const XmlElement& pads, const 
         p.pan = (float) x->getDoubleAttribute ("pan"); p.attackMs = (float) x->getDoubleAttribute ("attack");
         p.decayMs = (float) x->getDoubleAttribute ("decay"); p.oneShot = x->getBoolAttribute ("oneShot", true);
         p.muteGroup = x->getIntAttribute ("muteGroup"); p.poly = x->getBoolAttribute ("poly", true);
+        sampler.noteGroup[(size_t) i] = x->getIntAttribute ("noteGroup", 0);
+        sampler.padMute[(size_t) i] = x->getBoolAttribute ("muted", false);
         p.cutoff = (float) x->getDoubleAttribute ("cutoff", 20000.0); p.resonance = (float) x->getDoubleAttribute ("resonance");
         p.filterEnv = (float) x->getDoubleAttribute ("filterEnv"); p.velToLevel = (float) x->getDoubleAttribute ("velToLevel", 1.0);
         p.sampleRateHz = (float) x->getDoubleAttribute ("srate"); p.bits = x->getIntAttribute ("bits"); p.reverse = x->getBoolAttribute ("reverse");
@@ -271,6 +275,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
             x->setAttribute ("pan", (double) eng.channelPan[(size_t) i].load());
             x->setAttribute ("mixTrack", eng.channelMixTrack[(size_t) i].load());
             if (eng.channelPitch[(size_t) i].load() != 0) x->setAttribute ("pitch", eng.channelPitch[(size_t) i].load());
+            if (eng.channelColour[(size_t) i] != 0) x->setAttribute ("chColour", String::toHexString ((int) eng.channelColour[(size_t) i]));
             if (eng.fxText[(size_t) i].isNotEmpty()) x->setAttribute ("fx", eng.fxText[(size_t) i]);
         }
         if (auto* s = dynamic_cast<SubSynth*> (inst))
@@ -496,7 +501,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.addInstrument (std::make_unique<PluginInstrument> (std::move (inst)));
             }
         }
-    for (int i = 0; i < SequencerEngine::maxChannels; ++i) { eng.channelVolume[(size_t) i] = 1.0f; eng.channelPan[(size_t) i] = 0.0f; eng.channelMixTrack[(size_t) i] = 0; eng.channelPitch[(size_t) i] = 0; }
+    for (int i = 0; i < SequencerEngine::maxChannels; ++i) { eng.channelVolume[(size_t) i] = 1.0f; eng.channelPan[(size_t) i] = 0.0f; eng.channelMixTrack[(size_t) i] = 0; eng.channelPitch[(size_t) i] = 0; eng.channelColour[(size_t) i] = 0; }
     if (auto* chans = root->getChildByName ("CHANNELS"))
     {
         int ci = 1;
@@ -508,6 +513,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
                 eng.channelPan[(size_t) ci] = (float) x->getDoubleAttribute ("pan", 0.0);
                 eng.channelMixTrack[(size_t) ci] = x->getIntAttribute ("mixTrack", 0);
                 eng.channelPitch[(size_t) ci] = jlimit (-24, 24, x->getIntAttribute ("pitch", 0));
+                eng.channelColour[(size_t) ci] = (uint32) x->getStringAttribute ("chColour", "0").getHexValue32();
                 eng.fxText[(size_t) ci] = x->getStringAttribute ("fx");
             }
             ++ci;

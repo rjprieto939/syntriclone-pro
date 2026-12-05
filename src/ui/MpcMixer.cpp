@@ -249,12 +249,7 @@ void MpcMixer::rebuild()
             s->solo.setToggleState (smp.padSolo[(size_t) pad].load(), dontSendNotification);
             s->mute.onClick = [this, pad, b = &s->mute] { engine.getDrumSampler().padMute[(size_t) pad] = b->getToggleState(); changed(); };
             s->solo.onClick = [this, pad, b = &s->solo] { engine.getDrumSampler().padSolo[(size_t) pad] = b->getToggleState(); changed(); };
-            s->peak = [this, pad, last = std::make_shared<int> (engine.padHits[(size_t) pad].load())] {
-                const int h = engine.padHits[(size_t) pad].load();
-                if (h == *last) return 0.0f;
-                *last = h;
-                return jlimit (0.0f, 1.0f, engine.padActivity[(size_t) pad].load() / 127.0f);
-            };
+            s->peak = [this, pad] { return engine.getDrumSampler().padPeak[(size_t) pad].exchange (0.0f); };
             strips.push_back (std::move (s));
         }
     }

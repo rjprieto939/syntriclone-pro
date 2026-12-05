@@ -82,7 +82,9 @@ namespace syntri
         int stepTool = 0;  // 0 = pasos normales, 1 = ACENTO, 2 = SLIDE (botones de la cabecera)
         juce::Rectangle<int> toolRect (int which) const { return { headerW - 142 + which * 70, 2, 66, 18 }; }
         juce::Rectangle<int> plusRect() const { return { headerW - 168, 2, 22, 18 }; }
-        int knobChannel = -1, knobType = 0, knobY0 = 0; float knobV0 = 0;   // perillas de volumen/paneo del canal
+        int knobChannel = -1, knobPad = -1, knobType = 0, knobY0 = 0; float knobV0 = 0;   // perillas de volumen/paneo del canal o pad
+        juce::Rectangle<int> msRect (int rowY, int which) const { return { 13 + which * 19, rowY + 3, 17, rowH - 8 }; }   // 0 = M, 1 = S
+        juce::Rectangle<int> colourRect (int rowY) const { return { 3, rowY + 2, 7, rowH - 6 }; }
         juce::Rectangle<int> knobRect (int rowY, int type) const;
         static void drawKnob (juce::Graphics&, juce::Rectangle<int>, float norm, bool bipolar, juce::Colour);
     public:
@@ -91,11 +93,18 @@ namespace syntri
         int lastStep = -1, lastRow = -1;
         struct Row { int channel; int note; juce::String name; bool isPad; };
         std::vector<Row> rows() const;
-        static constexpr int rowH = 24, headerW = 290;
+        juce::Colour rowColour (const Row&) const;
+        void showColourMenu (int channel);
+        static constexpr int rowH = 24, headerW = 372;
         juce::Rectangle<int> btnRect (int rowY, int which) const; // 0 preset <, 1 preset >, 2 EDIT, 3 cambiar instrumento
         void toggleStep (const Row&, int step, int forceMode, int special = 0); // special: 1 acento, 2 slide
         int stepAt (int x) const;
         int numSteps() const;
+        // pagina de pasos (como FL: con muchos compases el rack muestra unos cuantos y se pasa de pagina)
+        int stepPage = 0;
+        int visibleSteps() const;
+        int firstStep() const;
+        juce::Rectangle<int> pageRect (int which) const { return { getWidth() - 8 - (2 - which) * 26, 2, 24, 18 }; }
     };
 
     /** Selector de patrones por botones (como FL Studio 4) con compases y compas (x/4). */
@@ -293,6 +302,20 @@ namespace syntri
         juce::Slider noteVar { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::TextButton noteVarModeBtn { "TUNE" };
         juce::Label noteVarLabel;
+        juce::TextButton noteVarApplyBtn { "APLICAR" }, padMuteBtn { "PAD MUTE" };
+        juce::Slider masterFader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
+        juce::Label masterLabel;
+        juce::Slider metroVol { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+        bool bottomOpen = false;   // el piano roll / playlist solo se ve cuando se activa
+        void setBottomOpen (bool);
+        void applyNoteVariation();
+    public:
+        /** Ventana de cuantizar (rejilla, fuerza, swing, ventana, inicios/finales, solo una nota). */
+        void showQuantizeWindow();
+        /** Calibra la latencia de grabacion: tocas un pad con cada clic del metronomo. */
+        void showCalibration();
+        std::function<void (float)> onCalibrated;   // ms de ajuste medidos (positivo = las notas llegaban tarde)
+    private:
     public:
         void selectSequence (int index);
         void newSequence (bool cloneCurrent);
@@ -355,6 +378,9 @@ namespace syntri
     public:
         /** Graba automatizacion del canal mientras se graba (REC/OVERDUB). param: "vol", "pan", "p:<id>", "vst:<n>". */
         void recordAutomation (int channel, const juce::String& param, float normalized);
+        /** Graba en la secuencia (en tiempo real) que un pad se muteo o desmuteo. */
+        void recordPadMute (int pad, bool muted);
+        void recordPadMuteAt (int pad, bool muted, juce::int64 tick);
         void scrollRack (int pixels);
         void revealChannel (int channel);
     private:

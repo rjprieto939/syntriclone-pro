@@ -96,7 +96,7 @@ void PadSampler::startVoice (Voice& v, int pad, int note, int velocity, int tune
     v.data = p.engineData;
     v.reverse = p.reverse;
     v.pos = p.reverse && p.engineData != nullptr ? (double) jmax (0, p.engineData->getNumSamples() - 2) : 0.0;
-    v.inc = p.engineRate / deviceRate * std::pow (2.0, (p.tune + tuneSemis) / 12.0);
+    v.inc = p.engineRate / deviceRate * std::pow (2.0, (p.tune + tuneSemis + (isPositiveAndBelow (pad, numPads) ? liveTune[(size_t) pad].load() : 0.0f)) / 12.0);
     v.holdStep = p.sampleRateHz > 0.0f && p.sampleRateHz < deviceRate ? p.sampleRateHz / deviceRate : 1.0;
     v.holdPh = 1.0;
     v.quant = p.bits > 0 && p.bits < 24 ? (float) (1 << (jlimit (2, 16, p.bits) - 1)) : 0.0f;
@@ -199,6 +199,7 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
         float* sl = sendBuf.getWritePointer (0);
         float* sr = sendBuf.getWritePointer (1);
         if (v.send > 0.0f) anySend = true;
+        float vpeak = 0.0f;
         for (int i = 0; i < n; ++i)
         {
             const int idx = (int) v.pos;
@@ -261,10 +262,17 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
                 v.active = false;
                 break;
             }
-            L[i] += a * v.env * v.gainL;
-            R[i] += b * v.env * v.gainR;
+            const float oa = a * v.env * v.gainL, ob = b * v.env * v.gainR;
+            L[i] += oa;
+            R[i] += ob;
+            vpeak = jmax (vpeak, std::abs (oa), std::abs (ob));
             if (v.send > 0.0f) { sl[i] += a * v.env * v.gainL * v.send; sr[i] += b * v.env * v.gainR * v.send; }
             v.pos += v.reverse ? -v.inc : v.inc;
+        }
+        if (isPositiveAndBelow (v.pad, numPads))
+        {
+            auto& pp = padPeak[(size_t) v.pad];
+            if (vpeak > pp.load()) pp = vpeak;
         }
     }
     activeVoices = count;

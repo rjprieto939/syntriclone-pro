@@ -94,6 +94,15 @@ namespace syntri::seq
         std::atomic<float> noteVar { 0.5f };   // 0..1 (centro = sin cambio)
         int noteVarTune() const { return noteVarMode.load() == 0 ? juce::roundToInt ((noteVar.load() - 0.5f) * 24.0f) : 0; }
         std::atomic<float> metronomeLevel { 0.5f };
+        /** PAD MUTE (como la MPC): los pads mutean / desmutean en vez de sonar. */
+        std::atomic<bool> padMuteMode { false };
+        /** Cambia el mute de un pad (y de su grupo). Devuelve el nuevo estado. Cualquier hilo. */
+        bool togglePadMute (int pad);
+        /** Mutes de pads hechos durante la grabacion (pad, muteado, tick) para que la vista los grabe. */
+        struct MuteEvent { int pad = 0; bool muted = false; juce::int64 tick = 0; };
+        bool popMuteEvent (MuteEvent&);
+        /** Ajusta la afinacion en vivo del pad activo segun el fader NOTE VARIATION. */
+        void updateLiveTune();
         std::atomic<float> masterLevel { 0.8f };
         /** Salida de MIDI Clock (24 PPQN) + Start/Stop/SPP mientras suena el secuenciador. La crea y destruye la ventana principal. */
         std::atomic<juce::MidiOutput*> clockOutput { nullptr };
@@ -138,6 +147,8 @@ namespace syntri::seq
         /** Mixer de la MPC: mute / solo y ecualizador de 3 bandas por canal (graves 100 Hz, medios
             con frecuencia ajustable, agudos 8 kHz; ganancias en dB, 0 = plano). */
         std::array<std::atomic<bool>, maxChannels> channelMute {}, channelSolo {};
+        /** Color del canal en el rack (ARGB; 0 = color automatico). */
+        std::array<juce::uint32, maxChannels> channelColour {};
         struct ChannelEq
         {
             std::atomic<float> lowDb { 0.0f }, midDb { 0.0f }, midHz { 1000.0f }, highDb { 0.0f };
@@ -196,6 +207,23 @@ namespace syntri::seq
         // ---- Utilidades
         /** Aplica Timing Correct a las notas ya grabadas de una pista (todas si track < 0). */
         void quantizeExisting (int track);
+        /** Cuantizacion detallada (ventana de cuantizar): rejilla, fuerza, swing, ventana de captura,
+            inicios y/o finales, y opcionalmente solo una nota (p. ej. solo el charles). Devuelve las notas movidas. */
+        struct QuantizeOptions
+        {
+            Division division = Division::q16;
+            int strength = 100;      // 0..100 %
+            int swing = 50;          // 50..75
+            int window = 100;        // 1..100 %: solo se mueven las notas a menos de este % de media rejilla
+            bool starts = true, ends = false;
+            int onlyNote = -1;       // -1 = todas
+            int shiftTicks = 0;
+        };
+        int quantizeNotes (int track, const QuantizeOptions&);
+        /** Calibracion de la latencia de grabacion: desviacion media (ms) de los golpes respecto a los tiempos del metronomo. */
+        std::atomic<bool> calibrating { false };
+        std::array<std::atomic<float>, 32> calibOffsetsMs {};
+        std::atomic<int> calibCount { 0 };
         bool exportMidi (const juce::File&, juce::String& error) const;
         /** Procesa la cola de grabacion (normalmente por temporizador). */
         void mergeRecorded();
@@ -292,6 +320,8 @@ namespace syntri::seq
 
         juce::AbstractFifo recFifo { 4096 };
         std::array<RecEvent, 4096> recEvents {};
+        juce::AbstractFifo muteFifo { 256 };
+        std::array<MuteEvent, 256> muteEvents {};
 
         std::vector<Event> events;
         std::array<PendingOff, 512> offs {};
@@ -310,7 +340,7 @@ namespace syntri::seq
 
         void process (juce::AudioBuffer<float>& dest, int n, bool songRunning);
         void gatherInput (int n, juce::int64 blockStartSample, bool songRunning);
-        void handleNote (bool isPad, int code, int velocity, int offset, juce::int64 blockStartSample, bool songRunning);
+        void handleNote (bool isPad, int code, int velocity, int offset, juce::int64 blockStartSample, bool songRunning, int recOffset = 0x7fffffff);
         void pushRecord (const RecEvent&);
         void scheduleOff (juce::int64 tick, int channel, int note);
         int programForPads() const { return juce::jlimit (0, (int) channels.size() - 1, padChannel.load()); }

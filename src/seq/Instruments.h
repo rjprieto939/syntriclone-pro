@@ -73,6 +73,12 @@ namespace syntri::seq
         bool isIdle() const override { return activeVoices.load() == 0 && reverbTail <= 0; }
         /** Mixer de pads (MPC): mute / solo por pad. */
         std::array<std::atomic<bool>, 64> padMute {}, padSolo {};
+        /** Pico de salida por pad (para los medidores del mixer de pads); se lee con exchange (0). */
+        std::array<std::atomic<float>, 64> padPeak {};
+        /** Afinacion en vivo por pad (fader NOTE VARIATION en modo afinacion), en semitonos. */
+        std::array<std::atomic<float>, 64> liveTune {};
+        /** Grupo de mute de cada pad ("note groups"): 0 = ninguno; los pads del mismo grupo se mutean juntos. */
+        std::array<std::atomic<int>, 64> noteGroup {};
 
         /** Carga una muestra en un pad (se convierte con la cadena del motor). Hilo de mensajes. */
         void setPadSample (int pad, juce::AudioBuffer<float> data, double rate, const juce::String& name);

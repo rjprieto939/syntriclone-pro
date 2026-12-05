@@ -22,6 +22,7 @@ Colour displayBack (DisplayType t)
         case DisplayType::vfdBlue:  return Colour (0xff050d10);
         case DisplayType::ledRed:   return Colour (0xff160303);
         case DisplayType::lcdGrey:  return Colour (0xffb8c2b8);
+        case DisplayType::lcdBlue:  return Colour (0xff1f5fa8);
     }
     return Colours::black;
 }
@@ -35,6 +36,7 @@ Colour displayInk (DisplayType t)
         case DisplayType::vfdBlue:  return Colour (0xff6ff3ff);
         case DisplayType::ledRed:   return Colour (0xffff3424);
         case DisplayType::lcdGrey:  return Colour (0xff1b2430);
+        case DisplayType::lcdBlue:  return Colour (0xffe8f3ff);
     }
     return Colours::white;
 }
@@ -119,6 +121,14 @@ Skin skinFor (const String& id)
         s.model = "OB-8"; s.subtitle = "SINTE POLIFONICO DE 8 VOCES  -  estilo";
         s.panel = Colour (0xff151515); s.panel2 = Colour (0xff0b0b0b); s.silk = Colour (0xffe8e4d8); s.accent = Colour (0xff6fa8dc);
         s.knob = KnobStyle::blackSkirt; s.display = DisplayType::ledRed; s.finish = PanelFinish::paint; s.cheeks = Cheeks::wood;
+    }
+    else if (id == "latinws")
+    {
+        // workstation de los 2000: plata con pantalla azul retroiluminada grande
+        s.model = "LX-8"; s.subtitle = "LATIN MUSIC WORKSTATION  -  WAVETABLE";
+        s.panel = Colour (0xffb9bcc0); s.panel2 = Colour (0xff8d9196); s.silk = Colour (0xff15181c); s.accent = Colour (0xff2a6fd6);
+        s.knob = KnobStyle::smallBlack; s.display = DisplayType::lcdBlue; s.finish = PanelFinish::brushedMetal; s.cheeks = Cheeks::metal; s.stripe = true;
+        s.sectionLine = Colour (0xff30353b); s.faderCap = Colour (0xff1c1c1c); s.led = Colour (0xff2fa8ff);
     }
     else if (id == "channel")
     {

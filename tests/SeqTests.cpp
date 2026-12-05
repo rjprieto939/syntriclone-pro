@@ -16,6 +16,8 @@
 #include "seq/FM6Synth.h"
 #include "seq/OB8Synth.h"
 #include "seq/SFXSynth.h"
+#include "seq/LatinKits.h"
+#include "seq/LatinWavetable.h"
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
 
@@ -1295,6 +1297,58 @@ int main()
         };
         const int c60 = crossings (60), c72 = crossings (72);
         check (list[33].name == "Pitido de censura" && c72 > c60 * 1.8 && c72 < c60 * 2.2, "SFX Box: modo melodico transpone (" + String (c60) + " -> " + String (c72) + ")");
+    }
+
+    // ---- Kits latinos
+    {
+        const auto names = latinKitNames();
+        bool ok = names.size() >= 14;
+        String bad;
+        for (int k = 0; k < names.size(); ++k)
+            for (int i = 0; i < 16; ++i)
+            {
+                auto b = renderLatinSound (k, i, 44100.0);
+                const float pk = b.getMagnitude (0, b.getNumSamples());
+                bool fin = true;
+                for (int j = 0; j < b.getNumSamples(); ++j) fin = fin && std::isfinite (b.getSample (0, j));
+                if (pk < 0.3f || pk > 1.0f || ! fin || b.getNumSamples() < 1000) { ok = false; bad << names[k] << "/" << latinSoundNames (k)[i] << " "; }
+            }
+        SequencerEngine le;
+        le.prepare (44100.0, 512);
+        loadLatinKit (le, 0, 16);
+        const auto p = le.getDrumSampler().getPad (16);
+        check (ok && p.hasSound() && p.name == latinSoundNames (0)[0], "Kits latinos: " + String (names.size()) + " kits x 16 sonidos sintetizados " + bad);
+    }
+
+    // ---- LX-8 Latin Workstation (wavetable)
+    {
+        LatinWavetable lx;
+        lx.prepare (44100.0, 512);
+        bool ok = true;
+        String bad;
+        const auto presets = lx.getPresets();
+        for (auto& p : presets)
+        {
+            lx.allNotesOff();
+            lx.applyPreset (p.name);
+            AudioBuffer<float> b (2, 512);
+            float peak = 0;
+            bool fin = true;
+            lx.noteOn (48, 110); lx.noteOn (60, 100); lx.noteOn (64, 100);
+            for (int k = 0; k < 40; ++k)
+            {
+                b.clear(); lx.render (b, 0, 512);
+                peak = jmax (peak, b.getMagnitude (0, 0, 512), b.getMagnitude (1, 0, 512));
+                for (int i = 0; i < 512; ++i) fin = fin && std::isfinite (b.getSample (0, i));
+            }
+            if (peak < 0.01f || peak > 3.0f || ! fin) { ok = false; bad << p.name << " (" << String (peak, 3) << ") "; }
+        }
+        // tablas sin aliasing: la tabla de nivel alto solo tiene armonicos bajos (mas suave que la de nivel 0)
+        const float* t0 = LatinWavetable::frameData (0, 10, 0);
+        const float* t8 = LatinWavetable::frameData (0, 10, 8);
+        double d0 = 0, d8 = 0;
+        for (int i = 1; i < LatinWavetable::tableSize; ++i) { d0 += std::abs (t0[i] - t0[i - 1]); d8 += std::abs (t8[i] - t8[i - 1]); }
+        check (presets.size() >= 30 && ok && d8 < d0, "LX-8: " + String ((int) presets.size()) + " presets suenan y las tablas estan limitadas en banda " + bad);
     }
 
     // ---- Estructuras de cancion por genero

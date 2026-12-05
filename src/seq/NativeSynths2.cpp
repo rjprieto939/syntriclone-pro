@@ -3,6 +3,7 @@
 #include "seq/FM6Synth.h"
 #include "seq/OB8Synth.h"
 #include "seq/SFXSynth.h"
+#include "seq/LatinWavetable.h"
 
 namespace syntri::seq
 {
@@ -893,13 +894,15 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "fm6") return std::make_unique<FM6Synth>();
     if (id == "ob8") return std::make_unique<OB8Synth>();
     if (id == "sfx") return std::make_unique<SFXSynth>();
+    if (id == "latinws") return std::make_unique<LatinWavetable>();
     return nullptr;
 }
 
-StringArray extraSynthIds() { return { "sampler", "fm6", "ob8", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
+StringArray extraSynthIds() { return { "sampler", "fm6", "ob8", "latinws", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
 
 String extraSynthName (const String& id)
 {
+    if (id == "latinws") return "LX-8 Latin Workstation (wavetable: dembow, dancehall, reggae, tropical)";
     if (id == "sfx") return "SFX Box (disparos, laseres, videojuego, risas, scratches...)";
     if (id == "ob8") return "OB-8 (8 voces analogicas, estilo Oberheim OB-8)";
     if (id == "fm6") return "FM-6 (6 operadores, 32 algoritmos, estilo FM7/DX7)";

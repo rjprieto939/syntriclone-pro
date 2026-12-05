@@ -1,3 +1,4 @@
+#include <set>
 #include "ui/CreateView.h"
 #include "seq/SampleChannel.h"
 #include "ui/FillGenerator.h"
@@ -19,6 +20,7 @@
 #include "seq/NativeSynths.h"
 #include "seq/BeatProject.h"
 #include "seq/KitImport.h"
+#include "seq/LatinKits.h"
 #include "seq/NativeSynths2.h"
 #include "ui/SynthEditor.h"
 #include "ui/ChopEditor.h"
@@ -245,6 +247,49 @@ std::vector<ChannelRack::Row> ChannelRack::rows() const
     return r;
 }
 
+Colour ChannelRack::rowColour (const Row& row) const
+{
+    // paleta de colores del rack (como los canales de FL Studio)
+    static const uint32 palette[] = { 0xff5fb3ff, 0xffff7a5c, 0xff7ee07a, 0xffffc94a, 0xffc78bff, 0xff4fe0d0, 0xffff6fb5, 0xffa8d65a,
+                                      0xffff9a3c, 0xff6f8dff, 0xffe8e06a, 0xff58c8a0, 0xffd98cff, 0xffff5a5a, 0xff8fd3ff, 0xffb7a07a };
+    if (row.isPad)
+    {
+        const int pad = row.note - PadSampler::baseNote;
+        return Colour (palette[(size_t) ((pad % 16) / 4 + 8) % 16]);   // pads: un color por fila de 4 pads
+    }
+    if (isPositiveAndBelow (row.channel, SequencerEngine::maxChannels) && engine.channelColour[(size_t) row.channel] != 0)
+        return Colour (engine.channelColour[(size_t) row.channel]);
+    return Colour (palette[(size_t) jmax (0, row.channel) % 16]);
+}
+
+void ChannelRack::showColourMenu (int channel)
+{
+    if (! isPositiveAndBelow (channel, SequencerEngine::maxChannels)) return;
+    static const uint32 cols[] = { 0xff5fb3ff, 0xffff7a5c, 0xff7ee07a, 0xffffc94a, 0xffc78bff, 0xff4fe0d0, 0xffff6fb5, 0xffa8d65a,
+                                   0xffff9a3c, 0xff6f8dff, 0xffe8e06a, 0xff58c8a0, 0xffd98cff, 0xffff5a5a, 0xff8fd3ff, 0xffb7a07a };
+    static const char* names[] = { "Azul", "Coral", "Verde", "Amarillo", "Violeta", "Turquesa", "Rosa", "Lima",
+                                   "Naranja", "Indigo", "Limon", "Menta", "Lila", "Rojo", "Celeste", "Arena" };
+    PopupMenu m;
+    m.addSectionHeader ("Color del canal");
+    for (int i = 0; i < 16; ++i)
+    {
+        PopupMenu::Item it (names[i]);
+        it.itemID = i + 1;
+        it.colour = Colour (cols[i]);
+        it.isTicked = engine.channelColour[(size_t) channel] == cols[i];
+        m.addItem (it);
+    }
+    m.addSeparator();
+    m.addItem (100, "Automatico");
+    m.showMenuAsync (PopupMenu::Options(), [this, channel] (int r) {
+        if (r <= 0) return;
+        static const uint32 c2[] = { 0xff5fb3ff, 0xffff7a5c, 0xff7ee07a, 0xffffc94a, 0xffc78bff, 0xff4fe0d0, 0xffff6fb5, 0xffa8d65a,
+                                     0xffff9a3c, 0xff6f8dff, 0xffe8e06a, 0xff58c8a0, 0xffd98cff, 0xffff5a5a, 0xff8fd3ff, 0xffb7a07a };
+        engine.channelColour[(size_t) channel] = r == 100 ? 0u : c2[r - 1];
+        repaint();
+    });
+}
+
 Rectangle<int> ChannelRack::btnRect (int y, int which) const
 {
     static const int xs[] = { headerW - 150, headerW - 132, headerW - 113, headerW - 74 };
@@ -400,15 +445,31 @@ int ChannelRack::numSteps() const
     return (int) std::max<int64> (1, engine.getSequences()[(size_t) engine.getCurrentSequence()].lengthTicks() / 24);
 }
 
+int ChannelRack::visibleSteps() const
+{
+    const int ns = numSteps();
+    const int w = getWidth() - headerW - 8;
+    if (w <= 0 || (float) w / ns >= 14.0f) return ns;
+    const int bars = jmax (1, w / (16 * 14));
+    return jmin (ns, bars * 16);
+}
+
+int ChannelRack::firstStep() const
+{
+    const int vis = visibleSteps(), ns = numSteps();
+    const int pages = jmax (1, (ns + vis - 1) / vis);
+    return jlimit (0, pages - 1, stepPage) * vis;
+}
+
 int ChannelRack::getIdealHeight() const { return (int) rows().size() * rowH + 26; }
 
 int ChannelRack::stepAt (int x) const
 {
     const int w = getWidth() - headerW - 8;
-    const int ns = numSteps();
-    const float sw = (float) w / ns;
+    const int vis = visibleSteps(), first = firstStep();
+    const float sw = (float) w / vis;
     const int s = (int) ((x - headerW) / sw);
-    return x < headerW ? -1 : jlimit (0, ns - 1, s);
+    return x < headerW ? -1 : jlimit (0, numSteps() - 1, first + jlimit (0, vis - 1, s));
 }
 
 void ChannelRack::paint (Graphics& g)
@@ -417,17 +478,39 @@ void ChannelRack::paint (Graphics& g)
     const auto rs = rows();
     const auto& sq = engine.getSequences()[(size_t) engine.getCurrentSequence()];
     const int ns = numSteps();
-    const float sw = (float) (getWidth() - headerW - 8) / ns;
+    const int vis = visibleSteps();
+    const float sw = (float) (getWidth() - headerW - 8) / vis;
     const int playStep = engine.isPlaying() ? (int) ((std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks())) / 24) : -1;
+    if (playStep >= 0 && vis < ns && (playStep < firstStep() || playStep >= firstStep() + vis))
+        stepPage = playStep / vis;   // la pagina sigue a la reproduccion
+    const int first = firstStep();
 
     // regla de pasos
     g.setColour (theme::panel);
     g.fillRect (0, 0, getWidth(), 22);
     g.setFont (theme::monoFont (10.0f));
-    for (int s = 0; s < ns; s += 4)
+    for (int s = first; s < first + vis; s += 4)
     {
-        g.setColour (theme::textDim);
-        g.drawText (String (s / 16 + 1) + "." + String ((s % 16) / 4 + 1), headerW + (int) (s * sw) + 2, 4, 40, 14, Justification::centredLeft);
+        g.setColour (s % 16 == 0 ? theme::text : theme::textDim);
+        g.drawText (String (s / 16 + 1) + "." + String ((s % 16) / 4 + 1), headerW + (int) ((s - first) * sw) + 2, 4, 40, 14, Justification::centredLeft);
+    }
+    if (vis < ns)
+    {
+        // paginas de compases: < >  y cual se ve
+        for (int b = 0; b < 2; ++b)
+        {
+            const auto pr = pageRect (b);
+            g.setColour (theme::panelLight);
+            g.fillRect (pr);
+            theme::drawBevel (g, pr, false);
+            g.setColour (theme::text);
+            g.setFont (theme::uiFont (12.0f, true));
+            g.drawText (b == 0 ? "<" : ">", pr, Justification::centred);
+        }
+        g.setColour (Colour (0xff7dff9a));
+        g.setFont (theme::monoFont (10.0f, true));
+        g.drawText ("COMP " + String (first / 16 + 1) + "-" + String ((first + vis - 1) / 16 + 1) + "/" + String ((ns + 15) / 16),
+                    pageRect (0).getX() - 110, 4, 106, 14, Justification::centredRight);
     }
     g.setColour (theme::text);
     g.setFont (theme::uiFont (11.0f, true));
@@ -475,11 +558,35 @@ void ChannelRack::paint (Graphics& g)
         g.setColour (sel ? theme::panelLight : theme::panel);
         g.fillRect (hdr);
         theme::drawBevel (g, hdr, false);
-        g.setColour (row.isPad ? Colour (0xffff9a3c) : theme::wave);
-        g.fillRect (hdr.getX() + 3, hdr.getY() + 4, 4, hdr.getHeight() - 8);
-        g.setColour (theme::text);
+        const Colour rc = rowColour (row);
+        {
+            // franja de color del canal (clic = cambiar color)
+            auto cr = colourRect (y).toFloat();
+            g.setColour (rc);
+            g.fillRoundedRectangle (cr, 2.0f);
+            g.setColour (Colours::black.withAlpha (0.4f));
+            g.drawRoundedRectangle (cr, 2.0f, 0.8f);
+        }
+        {
+            // botones M (mute) y S (solo)
+            const bool muted = row.isPad ? engine.getDrumSampler().padMute[(size_t) ((row.note - PadSampler::baseNote) & 63)].load()
+                                         : isPositiveAndBelow (row.channel, SequencerEngine::maxChannels) && engine.channelMute[(size_t) row.channel].load();
+            const bool soloed = row.isPad ? engine.getDrumSampler().padSolo[(size_t) ((row.note - PadSampler::baseNote) & 63)].load()
+                                          : isPositiveAndBelow (row.channel, SequencerEngine::maxChannels) && engine.channelSolo[(size_t) row.channel].load();
+            for (int b = 0; b < 2; ++b)
+            {
+                const auto mr = msRect (y, b);
+                const bool on = b == 0 ? muted : soloed;
+                g.setColour (on ? (b == 0 ? Colour (0xffffa020) : Colour (0xff3fdc6a)) : Colour (0xff2a3038));
+                g.fillRoundedRectangle (mr.toFloat(), 2.0f);
+                g.setColour (on ? Colours::black : theme::textDim);
+                g.setFont (theme::uiFont (10.0f, true));
+                g.drawText (b == 0 ? "M" : "S", mr, Justification::centred);
+            }
+        }
+        g.setColour (row.isPad && engine.getDrumSampler().padMute[(size_t) ((row.note - PadSampler::baseNote) & 63)].load() ? theme::textDim : theme::text);
         g.setFont (theme::uiFont (12.0f));
-        g.drawText (row.name, hdr.reduced (12, 0).withTrimmedRight (row.isPad ? 0 : 150), Justification::centredLeft, true);
+        g.drawText (row.name, hdr.withTrimmedLeft (52).withTrimmedRight (row.isPad ? 54 : 154), Justification::centredLeft, true);
         if (! row.isPad)
         {
             // botones del canal: preset anterior / siguiente, editar sonido, cambiar instrumento
@@ -511,9 +618,15 @@ void ChannelRack::paint (Graphics& g)
             drawKnob (g, knobRect (y, 0), SequencerEngine::normFromVol (engine.channelVolume[(size_t) row.channel].load()), false, Colour (0xff7dff9a));
             drawKnob (g, knobRect (y, 1), engine.channelPan[(size_t) row.channel].load() * 0.5f + 0.5f, true, Colour (0xff6ab8ff));
         }
+        else if (row.isPad)
+        {
+            const auto pd = engine.getDrumSampler().getPad ((row.note - PadSampler::baseNote) & 63);
+            drawKnob (g, knobRect (y, 0), pd.level, false, Colour (0xff7dff9a));
+            drawKnob (g, knobRect (y, 1), pd.pan * 0.5f + 0.5f, true, Colour (0xff6ab8ff));
+        }
 
         const Track* t = isPositiveAndBelow (row.channel, (int) sq.tracks.size()) ? &sq.tracks[(size_t) row.channel] : nullptr;
-        for (int s = 0; s < ns; ++s)
+        for (int s = first; s < first + vis; ++s)
         {
             bool on = false;
             int vel = 100;
@@ -522,14 +635,27 @@ void ChannelRack::paint (Graphics& g)
                 for (auto& n : t->notes)
                     if (n.note == row.note && n.tick >= s * 24 && n.tick < (s + 1) * 24) { on = true; vel = n.velocity; len = n.length; break; }
             const bool beatA = (s / 4) % 2 == 0;
-            auto cell = Rectangle<float> (headerW + s * sw + 1.0f, (float) y + 2.0f, sw - 2.0f, (float) rowH - 6.0f);
-            g.setColour (on ? (beatA ? stepOnA : stepOnB).withMultipliedBrightness (0.6f + 0.4f * vel / 127.0f) : (beatA ? stepOffA : stepOffB));
+            auto cell = Rectangle<float> (headerW + (s - first) * sw + 1.0f, (float) y + 2.0f, sw - 2.0f, (float) rowH - 6.0f);
+            const bool accent = on && vel >= 110;
+            g.setColour (on ? (beatA ? rc : rc.darker (0.25f)).withMultipliedBrightness (0.55f + 0.45f * vel / 127.0f) : (beatA ? stepOffA : stepOffB));
             g.fillRoundedRectangle (cell, 2.0f);
-            if (on && vel >= 110)
+            if (on)
             {
-                // acento: barra naranja arriba
-                g.setColour (Colour (0xffff7a1a));
-                g.fillRect (cell.withHeight (4.0f));
+                g.setColour (Colours::white.withAlpha (0.22f));
+                g.fillRoundedRectangle (cell.withHeight (cell.getHeight() * 0.4f), 2.0f);
+            }
+            if (accent)
+            {
+                // acento bien visible: celda naranja intensa, brillo y letra A
+                g.setColour (Colour (0xffff6a00).withAlpha (0.45f));
+                g.fillRoundedRectangle (cell.expanded (1.5f), 3.0f);
+                g.setColour (Colour (0xffff8c1a));
+                g.fillRoundedRectangle (cell, 2.0f);
+                g.setColour (Colour (0xffffe0a0));
+                g.drawRoundedRectangle (cell.reduced (0.5f), 2.0f, 1.6f);
+                g.setColour (Colours::black);
+                g.setFont (theme::uiFont (11.0f, true));
+                g.drawText ("A", cell, Justification::centred);
             }
             if (on && len > 24)
             {
@@ -607,6 +733,7 @@ void ChannelRack::drawKnob (Graphics& g, Rectangle<int> r, float v, bool bipolar
 
 void ChannelRack::mouseUp (const MouseEvent&)
 {
+    knobPad = -1;
     if (knobChannel >= 0)
     {
         engine.autoTouched[(size_t) knobChannel] = 0;
@@ -621,6 +748,15 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         owner.showInstrumentPicker (-1);
         return;
     }
+    if (visibleSteps() < numSteps())
+        for (int b = 0; b < 2; ++b)
+            if (pageRect (b).contains (e.getPosition()))
+            {
+                const int pages = (numSteps() + visibleSteps() - 1) / visibleSteps();
+                stepPage = jlimit (0, pages - 1, firstStep() / visibleSteps() + (b == 0 ? -1 : 1));
+                repaint();
+                return;
+            }
     for (int t = 0; t < 2; ++t)
         if (toolRect (t).contains (e.getPosition()))
         {
@@ -632,6 +768,61 @@ void ChannelRack::mouseDown (const MouseEvent& e)
     {
         const auto rs0 = rows();
         const int i0 = (e.y - 24 + scroll) / rowH;
+        if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && rs0[(size_t) i0].channel >= 0)
+        {
+            const auto& r0 = rs0[(size_t) i0];
+            const int y = 24 + i0 * rowH - scroll;
+            const int pad = (r0.note - PadSampler::baseNote) & 63;
+            for (int b = 0; b < 2; ++b)
+                if (msRect (y, b).contains (e.getPosition()))
+                {
+                    auto& smp = engine.getDrumSampler();
+                    if (r0.isPad)
+                    {
+                        if (b == 0)
+                        {
+                            const bool m = engine.togglePadMute (pad);   // con su grupo (note group)
+                            const int g = smp.noteGroup[(size_t) pad].load();
+                            for (int p = 0; p < 64; ++p)
+                                if (p == pad || (g > 0 && smp.noteGroup[(size_t) p].load() == g))
+                                    owner.recordPadMute (p, m);
+                        }
+                        else smp.padSolo[(size_t) pad] = ! smp.padSolo[(size_t) pad].load();
+                    }
+                    else if (r0.channel < SequencerEngine::maxChannels)
+                    {
+                        auto& arr = b == 0 ? engine.channelMute : engine.channelSolo;
+                        if (b == 1 && e.mods.isCtrlDown())
+                            for (auto& x : engine.channelSolo) x = false;
+                        arr[(size_t) r0.channel] = ! arr[(size_t) r0.channel].load();
+                    }
+                    repaint();
+                    return;
+                }
+            if (colourRect (y).expanded (2, 0).contains (e.getPosition()) && ! r0.isPad)
+            {
+                showColourMenu (r0.channel);
+                return;
+            }
+            if (r0.isPad)
+                for (int type = 0; type < 2; ++type)
+                    if (knobRect (y, type).contains (e.getPosition()))
+                    {
+                        auto pd = engine.getDrumSampler().getPad (pad);
+                        if (e.getNumberOfClicks() > 1)
+                        {
+                            if (type == 0) pd.level = 1.0f; else pd.pan = 0.0f;
+                            engine.getDrumSampler().setPad (pad, pd);
+                            repaint();
+                            return;
+                        }
+                        knobPad = pad;
+                        knobType = type;
+                        knobY0 = e.y;
+                        knobV0 = type == 0 ? pd.level : pd.pan * 0.5f + 0.5f;
+                        return;
+                    }
+        }
         if (e.y >= 24 && isPositiveAndBelow (i0, (int) rs0.size()) && rs0[(size_t) i0].channel == -2)
         {
             owner.showInstrumentPicker (-1);
@@ -717,6 +908,15 @@ void ChannelRack::mouseDown (const MouseEvent& e)
 
 void ChannelRack::mouseDrag (const MouseEvent& e)
 {
+    if (knobPad >= 0)
+    {
+        const float v = jlimit (0.0f, 1.0f, knobV0 + (float) (knobY0 - e.y) / 120.0f);
+        auto pd = engine.getDrumSampler().getPad (knobPad);
+        if (knobType == 0) pd.level = v; else pd.pan = v * 2.0f - 1.0f;
+        engine.getDrumSampler().setPad (knobPad, pd);
+        repaint();
+        return;
+    }
     if (knobChannel >= 0)
     {
         const float v = jlimit (0.0f, 1.0f, knobV0 + (float) (knobY0 - e.y) / 120.0f);
@@ -1664,6 +1864,39 @@ CreateView::CreateView (SequencerEngine& e)
         updateNv();
     };
     updateNv();
+    noteVar.onValueChange = [this, prev = noteVar.onValueChange] { prev(); engine.updateLiveTune(); };
+    noteVarModeBtn.onClick = [this, prev = noteVarModeBtn.onClick] { prev(); engine.updateLiveTune(); };
+    addAndMakeVisible (noteVarApplyBtn);
+    noteVarApplyBtn.setTooltip ("Aplica el valor del fader a las notas grabadas del pad activo (afinacion) y lo deja fijo; el fader vuelve al centro");
+    noteVarApplyBtn.onClick = [this] { applyNoteVariation(); };
+    addAndMakeVisible (padMuteBtn);
+    padMuteBtn.setClickingTogglesState (true);
+    padMuteBtn.setColour (TextButton::buttonOnColourId, Colour (0xffd0661a));
+    padMuteBtn.setTooltip ("PAD MUTE (como la MPC): al golpear un pad se mutea o desmutea (con su grupo). Si grabas, los mutes quedan en la secuencia");
+    padMuteBtn.onClick = [this] { engine.padMuteMode = padMuteBtn.getToggleState(); lcd.flash (padMuteBtn.getToggleState() ? "PAD MUTE: ON" : "PAD MUTE: OFF"); pads.repaint(); };
+    // volumen general de la seccion Crear
+    addAndMakeVisible (masterFader);
+    addAndMakeVisible (masterLabel);
+    masterFader.setRange (0.0, 1.0, 0.0);
+    masterFader.setValue (engine.masterLevel.load(), dontSendNotification);
+    masterFader.setDoubleClickReturnValue (true, 0.8);
+    masterFader.setTooltip ("Volumen general de todo lo de Crear (secuenciador, pads, rack)");
+    masterFader.setColour (Slider::trackColourId, Colour (0xffd23a2e));
+    masterLabel.setJustificationType (Justification::centred);
+    masterLabel.setFont (theme::monoFont (10.0f, true));
+    masterLabel.setColour (Label::textColourId, Colour (0xffff6a5a));
+    masterLabel.setText ("MASTER", dontSendNotification);
+    masterFader.onValueChange = [this] {
+        engine.masterLevel = (float) masterFader.getValue();
+        masterLabel.setText (String (Decibels::gainToDecibels ((float) masterFader.getValue(), -60.0f), 1) + "dB", dontSendNotification);
+    };
+    // volumen del metronomo
+    addAndMakeVisible (metroVol);
+    metroVol.setRange (0.0, 1.0, 0.0);
+    metroVol.setValue (engine.metronomeLevel.load(), dontSendNotification);
+    metroVol.setDoubleClickReturnValue (true, 0.5);
+    metroVol.setTooltip ("Volumen del metronomo");
+    metroVol.onValueChange = [this] { engine.metronomeLevel = (float) metroVol.getValue(); };
     for (auto* b : { &undoBtn, &redoBtn, &octDownBtn, &octUpBtn, &trDownBtn, &trUpBtn })
         addAndMakeVisible (b);
     addAndMakeVisible (octLbl);
@@ -1692,8 +1925,25 @@ CreateView::CreateView (SequencerEngine& e)
         b->setClickingTogglesState (true);
     }
     rollTab.setToggleState (true, dontSendNotification);
-    rollTab.onClick = [this] { if (isDetached (1)) return; rollPanel.setVisible (true); if (! isDetached (2)) playlist.setVisible (false); };
-    playlistTab.onClick = [this] { if (isDetached (2)) return; playlist.setVisible (true); if (! isDetached (1)) rollPanel.setVisible (false); };
+    rollTab.onClick = [this] {
+        if (isDetached (1)) return;
+        // segundo clic sobre la pestana abierta: se esconde (el piano roll solo se ve cuando lo activas)
+        if (bottomOpen && rollPanel.isVisible()) { setBottomOpen (false); return; }
+        setBottomOpen (true);
+        rollPanel.setVisible (true);
+        if (! isDetached (2)) playlist.setVisible (false);
+        rollTab.setToggleState (true, dontSendNotification);
+        playlistTab.setToggleState (false, dontSendNotification);
+    };
+    playlistTab.onClick = [this] {
+        if (isDetached (2)) return;
+        if (bottomOpen && playlist.isVisible()) { setBottomOpen (false); return; }
+        setBottomOpen (true);
+        playlist.setVisible (true);
+        if (! isDetached (1)) rollPanel.setVisible (false);
+        playlistTab.setToggleState (true, dontSendNotification);
+        rollTab.setToggleState (false, dontSendNotification);
+    };
     addAndMakeVisible (windowsBtn);
     addAndMakeVisible (browserBtn);
     browserBtn.setTooltip ("Navegador de samples: tus carpetas, buscar, escuchar y arrastrar al rack o a los pads");
@@ -1766,7 +2016,7 @@ CreateView::CreateView (SequencerEngine& e)
             tempo.setValue (std::round (600000.0 / avg) / 10.0);
         }
     };
-    quantizeBtn.onClick = [this] { engine.quantizeExisting (engine.selectedChannel.load()); edited(); };
+    quantizeBtn.onClick = [this] { showQuantizeWindow(); };
     addAndMakeVisible (shuffleBtn);
     shuffleBtn.setTooltip ("NOTE SHUFFLE: aplica shuffle/swing cuantizado a la rejilla elegida (1/8 o 1/16) o baraja las notas");
     shuffleBtn.onClick = [this] {
@@ -1937,6 +2187,8 @@ CreateView::CreateView (SequencerEngine& e)
     addAndMakeVisible (projectBtn);
     projectBtn.onClick = [this] {
         PopupMenu m;
+        m.addItem ("Calibrar latencia de grabacion del controlador...", [this] { showCalibration(); });
+        m.addSeparator();
         m.addItem ("Nuevo proyecto", [this] { if (onNewProject) onNewProject(); });
         m.addItem ("Abrir proyecto (.scbeat)...", [this] { if (onOpenProject) onOpenProject(); });
         m.addItem ("Guardar proyecto", [this] { if (onSaveProject) onSaveProject(); });
@@ -2156,6 +2408,25 @@ PopupMenu CreateView::programMenu()
     for (int i = 0; i < names.size(); ++i)
         classics.addItem (names[i], [this, i, bankPad] { loadClassicKit (engine, i, bankPad); lcd.flash ("KIT CLASICO CARGADO"); refreshAll(); });
     m.addSubMenu ("Kits clasicos (estilo, sintetizados)", classics);
+    {
+        // kits latinos y caribenos (reggaeton, salsa, dancehall, soca, reggae)
+        PopupMenu latin;
+        std::map<String, PopupMenu> byGenre;
+        StringArray order;
+        const auto ln = latinKitNames();
+        for (int i = 0; i < ln.size(); ++i)
+        {
+            const auto genre = ln[i].upToFirstOccurrenceOf (" - ", false, false);
+            if (! order.contains (genre)) order.add (genre);
+            byGenre[genre].addItem (ln[i].fromFirstOccurrenceOf (" - ", false, false), [this, i, bankPad, nm = ln[i]] {
+                loadLatinKit (engine, i, bankPad);
+                lcd.flash (nm.toUpperCase());
+                refreshAll();
+            });
+        }
+        for (auto& gname : order) latin.addSubMenu (gname, byGenre[gname]);
+        m.addSubMenu ("Kits latinos (reggaeton, salsa, dancehall, soca, reggae)", latin);
+    }
     m.addSeparator();
     m.addItem ("Programa nuevo (vaciar los 64 pads)", [this] {
         auto& s = engine.getDrumSampler();
@@ -2538,6 +2809,95 @@ void CreateView::showPadMenu (int pad)
     m.addItem ("Parametros del pad (afinacion, choke, one shot / note on, sample rate, reverb...)...", [this, pad] { showPadParams (pad); });
     m.addItem ("TRUNCATE (recortar inicio y final)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
                [this, pad] { ToolWindow::show ("TRUNCATE - pad " + padLabel (pad), new TruncateEditor (engine, *this, pad), this); });
+    {
+        PopupMenu groups;
+        const int cur = engine.getDrumSampler().noteGroup[(size_t) pad].load();
+        groups.addItem ("Ninguno", true, cur == 0, [this, pad] { engine.getDrumSampler().noteGroup[(size_t) pad] = 0; rack.repaint(); });
+        for (int g2 = 1; g2 <= 8; ++g2)
+        {
+            String members;
+            for (int p = 0; p < 64; ++p)
+                if (p != pad && engine.getDrumSampler().noteGroup[(size_t) p].load() == g2) members << padLabel (p) << " ";
+            groups.addItem ("Grupo " + String (g2) + (members.isNotEmpty() ? "  (" + members.trim() + ")" : String()), true, cur == g2,
+                            [this, pad, g2] { engine.getDrumSampler().noteGroup[(size_t) pad] = g2; rack.repaint(); });
+        }
+        m.addSubMenu ("Grupo de mute (note group: se mutean juntos)", groups);
+        m.addItem (engine.getDrumSampler().padMute[(size_t) pad].load() ? "Desmutear este pad" : "Mutear este pad", [this, pad] {
+            const bool mm = engine.togglePadMute (pad);
+            const int g2 = engine.getDrumSampler().noteGroup[(size_t) pad].load();
+            for (int p = 0; p < 64; ++p)
+                if (p == pad || (g2 > 0 && engine.getDrumSampler().noteGroup[(size_t) p].load() == g2)) recordPadMute (p, mm);
+            rack.repaint();
+            pads.repaint();
+        });
+    }
+    {
+        // cambiar SOLO el sonido de este pad por uno de los kits nativos
+        PopupMenu swap;
+        for (auto* id : { "dm808", "dm909", "dm707" })
+        {
+            auto inst = createNativeSynth (id);
+            auto* dm = dynamic_cast<DrumMachine*> (inst.get());
+            if (dm == nullptr) continue;
+            PopupMenu machine;
+            for (auto& pr : dm->getPresets())
+            {
+                PopupMenu sounds;
+                for (int d = 0; d < (int) DrumMachine::numDrums; ++d)
+                    sounds.addItem (DrumMachine::drumName (d), [this, pad, idS = String (id), prS = pr.name, d] {
+                        BeatProject::loadSynthPad (engine, pad, "synth:" + idS + "|" + prS + "|" + String (d));
+                        engine.getDrumSampler().noteOn (PadSampler::baseNote + pad, 110);
+                        rack.repaint(); pads.repaint();
+                        lcd.flash (padLabel (pad) + ": " + engine.getDrumSampler().getPad (pad).name.toUpperCase());
+                    });
+                machine.addSubMenu (pr.name, sounds);
+            }
+            swap.addSubMenu (String (id).substring (2) + " (caja de ritmos nativa)", machine);
+        }
+        const auto kits = classicKitNames();
+        PopupMenu classic;
+        const auto layout = DrumMachine::padLayout();
+        for (int k = 0; k < kits.size(); ++k)
+        {
+            PopupMenu sounds;
+            for (int i2 = 0; i2 < 16; ++i2)
+                sounds.addItem (DrumMachine::drumName (layout[(size_t) i2]), [this, pad, k, i2] {
+                    // se carga el kit en el banco del pad, se toma un sonido y se restauran los demas
+                    auto& smp = engine.getDrumSampler();
+                    const int bank = (pad / 16) * 16;
+                    std::array<Pad, 16> backup;
+                    for (int q = 0; q < 16; ++q) backup[(size_t) q] = smp.getPad (bank + q);
+                    loadClassicKit (engine, k, bank);
+                    auto chosen = smp.getPad (bank + i2);
+                    for (int q = 0; q < 16; ++q) smp.setPad (bank + q, backup[(size_t) q]);
+                    smp.setPad (pad, chosen);
+                    smp.noteOn (PadSampler::baseNote + pad, 110);
+                    rack.repaint(); pads.repaint();
+                    lcd.flash (padLabel (pad) + ": " + chosen.name.toUpperCase());
+                });
+            classic.addSubMenu (kits[k], sounds);
+        }
+        swap.addSubMenu ("Kits clasicos (estilo)", classic);
+        {
+            PopupMenu latin;
+            const auto ln = latinKitNames();
+            for (int k = 0; k < ln.size(); ++k)
+            {
+                PopupMenu sounds;
+                const auto sn = latinSoundNames (k);
+                for (int i2 = 0; i2 < sn.size(); ++i2)
+                    sounds.addItem (sn[i2], [this, pad, k, i2] {
+                        loadLatinSound (engine, k, i2, pad);
+                        engine.getDrumSampler().noteOn (PadSampler::baseNote + pad, 110);
+                        rack.repaint(); pads.repaint();
+                        lcd.flash (padLabel (pad) + ": " + engine.getDrumSampler().getPad (pad).name.toUpperCase());
+                    });
+                latin.addSubMenu (ln[k], sounds);
+            }
+            swap.addSubMenu ("Kits latinos", latin);
+        }
+        m.addSubMenu ("Cambiar solo este sonido (kits nativos)", swap);
+    }
     m.addSubMenu ("Programa / kit de la MPC", programMenu());
     m.addItem ("Abrir esta muestra en un canal nuevo del rack (Sampler)", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] {
         const auto p = engine.getDrumSampler().getPad (pad);
@@ -2793,6 +3153,41 @@ void CreateView::recordAutomation (int channel, const String& param, float v)
     if (it != pts.end() && it->first == tick) it->second = v;
     else pts.insert (it, { tick, v });
     autoLastTick[key] = tick;
+    autoDirty = true;
+}
+
+void CreateView::recordPadMute (int pad, bool muted)
+{
+    if (! engine.isRecording() || ! engine.isPlaying())
+        return;
+    recordPadMuteAt (pad, muted, jmax ((int64) 0, engine.getCurrentTick()));
+}
+
+void CreateView::recordPadMuteAt (int pad, bool muted, int64 atTick)
+{
+    const bool songRec = engine.songMode.load();
+    auto& lanes = songRec ? engine.editSong().automation : engine.currentSequence().automation;
+    const int64 len = jmax ((int64) 1, songRec ? engine.getPlayLength() : engine.currentSequence().lengthTicks());
+    const int64 tick = jmax ((int64) 0, atTick) % len;
+    const String param = "mute:" + String (pad);
+    SeqAutomation* lane = nullptr;
+    for (auto& a : lanes)
+        if (a.channel == 0 && a.param == param) lane = &a;
+    if (lane == nullptr)
+    {
+        // el pad empieza sonando al principio de la secuencia
+        lanes.push_back ({ 0, param, { { 0, 0.0f } } });
+        lane = &lanes.back();
+    }
+    auto& pts = lane->points;
+    // escalon: el estado anterior hasta justo antes y el nuevo desde este tick (sin rampa)
+    auto put = [&pts] (int64 t, float v) {
+        auto it = std::lower_bound (pts.begin(), pts.end(), t, [] (const std::pair<int64, float>& p, int64 x) { return p.first < x; });
+        if (it != pts.end() && it->first == t) it->second = v;
+        else pts.insert (it, { t, v });
+    };
+    if (tick > 0) put (tick - 1, lane->valueAt (tick - 1) > 0.5f ? 1.0f : 0.0f);
+    put (tick, muted ? 1.0f : 0.0f);
     autoDirty = true;
 }
 
@@ -3082,6 +3477,15 @@ void CreateView::importMidi()
 void CreateView::timerCallback()
 {
     lcd.repaint();
+    {
+        // mutes de pads hechos con PAD MUTE durante la grabacion: se escriben en la secuencia
+        SequencerEngine::MuteEvent me;
+        bool any = false;
+        while (engine.popMuteEvent (me)) { recordPadMuteAt (me.pad, me.muted, me.tick); any = true; }
+        if (any) { rack.repaint(); pads.repaint(); }
+    }
+    if (! masterFader.isMouseButtonDown() && std::abs (masterFader.getValue() - engine.masterLevel.load()) > 0.001)
+        masterFader.setValue (engine.masterLevel.load(), dontSendNotification);
     // la automatizacion del fader NOTE VARIATION mueve el fader (y aplica decay/attack/filtro al pad)
     if (! noteVar.isMouseButtonDown() && std::abs (noteVar.getValue() - engine.noteVar.load()) > 0.002)
         noteVar.setValue (engine.noteVar.load(), sendNotificationSync);
@@ -3211,7 +3615,7 @@ void CreateView::resized()
     auto place = [] (Rectangle<int>& row, Component& c, int w) { c.setBounds (row.removeFromLeft (w).reduced (1, 0)); row.removeFromLeft (2); };
 
     place (row1, playStartBtn, 84); place (row1, playBtn, 56); place (row1, stopBtn, 56); place (row1, recBtn, 50);
-    place (row1, overdubBtn, 76); place (row1, eraseBtn, 60); place (row1, metroBtn, 86); place (row1, loopBtn, 60);
+    place (row1, overdubBtn, 76); place (row1, eraseBtn, 60); place (row1, metroBtn, 86); place (row1, metroVol, 26); place (row1, loopBtn, 60);
     place (row1, countInBox, row1.getWidth());
 
     place (row2, tcBox, 90); place (row2, swingLbl, 46); place (row2, swing, 150); place (row2, strengthLbl, 52);
@@ -3224,7 +3628,7 @@ void CreateView::resized()
     place (row4, mapBox, row4.getWidth());
 
     r.removeFromTop (6);
-    auto bottom = r.removeFromBottom (jmax (200, r.getHeight() * 2 / 5));
+    auto bottom = r.removeFromBottom (bottomOpen ? jmax (200, r.getHeight() * 2 / 5) : 54);
     auto tools = bottom.removeFromTop (28);
     bottom.removeFromTop (4);
     auto tabs = bottom.removeFromTop (22);
@@ -3242,8 +3646,9 @@ void CreateView::resized()
     octLbl.setBounds (tabs.removeFromRight (62).reduced (1, 0));
     octDownBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
     bottomArea = bottom;
-    if (! isDetached (1)) rollPanel.setBounds (bottom);
-    if (! isDetached (2)) playlist.setBounds (bottom);
+    if (! bottomOpen) { rollTab.setToggleState (false, dontSendNotification); playlistTab.setToggleState (false, dontSendNotification); }
+    if (! isDetached (1)) { rollPanel.setBounds (bottom); if (! bottomOpen) rollPanel.setVisible (false); }
+    if (! isDetached (2)) { playlist.setBounds (bottom); if (! bottomOpen) playlist.setVisible (false); }
     place (tools, arpBtn, 42); place (tools, arpLatchBtn, 50); place (tools, arpModeBox, 104); place (tools, arpOctBox, 56);
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
@@ -3257,15 +3662,23 @@ void CreateView::resized()
         b.setBounds (bankRow.removeFromLeft (bw).reduced (1, 0));
     right.removeFromTop (4);
     auto extra = right.removeFromBottom (28);
-    const int ew = extra.getWidth() / 4;
+    const int ew = extra.getWidth() / 5;
+    padMuteBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     projectBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     addChannelBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     chopBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     renderBtn.setBounds (extra.reduced (1, 0));
     right.removeFromBottom (18);
     {
-        auto nv = right.removeFromRight (44);
+        // volumen general (MASTER) y fader NOTE VARIATION con su boton APLICAR
+        auto mf = right.removeFromRight (40);
+        masterLabel.setBounds (mf.removeFromBottom (16));
+        mf.removeFromTop (22);
+        masterFader.setBounds (mf.reduced (0, 2));
+        right.removeFromRight (4);
+        auto nv = right.removeFromRight (58);
         noteVarModeBtn.setBounds (nv.removeFromTop (22).reduced (1, 0));
+        noteVarApplyBtn.setBounds (nv.removeFromBottom (22).reduced (1, 0));
         noteVarLabel.setBounds (nv.removeFromBottom (16));
         noteVar.setBounds (nv.reduced (0, 2));
         right.removeFromRight (4);
@@ -3323,7 +3736,7 @@ String CreateView::channelName (int channel) const
     else if (auto* ps = dynamic_cast<ParamInstrument*> (inst))
     {
         const auto id = ps->getTypeId();
-        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6" : id == "ob8" ? "OB-8" : id == "sfx" ? "SFX"
+        const String tag = id == "bass303" ? "303" : id == "fm4" ? "DX" : id == "pluck" ? "Pluck" : id == "ws" ? "WS" : id == "la" ? "LA" : id == "cs01" ? "CS-01" : id == "fm6" ? "FM-6" : id == "ob8" ? "OB-8" : id == "sfx" ? "SFX" : id == "latinws" ? "LX-8"
                          : id.startsWith ("dm") ? id.substring (2) : id;
         name = tag + ": " + ps->presetName;
     }
@@ -3471,10 +3884,213 @@ void CreateView::showInstrumentPicker (int channel)
     m.showMenuAsync ({});
 }
 
+void CreateView::setBottomOpen (bool open)
+{
+    bottomOpen = open;
+    if (! open)
+    {
+        if (! isDetached (1)) rollPanel.setVisible (false);
+        if (! isDetached (2)) playlist.setVisible (false);
+        rollTab.setToggleState (false, dontSendNotification);
+        playlistTab.setToggleState (false, dontSendNotification);
+    }
+    resized();
+}
+
+void CreateView::showQuantizeWindow()
+{
+    struct Q : public Component
+    {
+        Q (CreateView& o) : cv (o)
+        {
+            auto& eng = cv.engine;
+            const int ch = eng.selectedChannel.load();
+            for (auto* c : { (Component*) &scope, (Component*) &grid, (Component*) &noteBox, (Component*) &strength, (Component*) &swing,
+                             (Component*) &window, (Component*) &shift, (Component*) &starts, (Component*) &ends, (Component*) &apply, (Component*) &info })
+                addAndMakeVisible (c);
+            scope.addItem ("Pista seleccionada: " + cv.channelName (ch), 1);
+            scope.addItem ("Todas las pistas", 2);
+            scope.setSelectedId (1);
+            const char* gn[] = { "1/4", "1/8", "1/8 T (tresillo)", "1/16", "1/16 T", "1/32", "1/32 T", "1/64" };
+            for (int i = 0; i < 8; ++i) grid.addItem (gn[i], i + 2);   // id = Division + 1
+            grid.setSelectedId (eng.timingCorrect.division == Division::off ? (int) Division::q16 + 1 : (int) eng.timingCorrect.division + 1);
+            // notas presentes en la pista (para cuantizar solo una: p. ej. solo el charles)
+            noteBox.addItem ("Todas las notas", 1);
+            std::set<int> present;
+            eng.ensureTracks();
+            for (auto& n : eng.currentSequence().tracks[(size_t) jlimit (0, (int) eng.currentSequence().tracks.size() - 1, ch)].notes) present.insert (n.note);
+            for (int nn : present)
+            {
+                const bool isPad = ch == 0 && nn >= PadSampler::baseNote && nn < PadSampler::baseNote + 64;
+                noteBox.addItem (isPad ? padLabel (nn - PadSampler::baseNote) + "  " + eng.getDrumSampler().getPad (nn - PadSampler::baseNote).name
+                                       : MidiMessage::getMidiNoteName (nn, true, true, 3), nn + 10);
+            }
+            noteBox.setSelectedId (1);
+            auto setup = [] (Slider& s2, double a, double b, double v, const String& suf) {
+                s2.setSliderStyle (Slider::LinearHorizontal);
+                s2.setTextBoxStyle (Slider::TextBoxRight, false, 70, 22);
+                s2.setRange (a, b, 1.0);
+                s2.setValue (v, dontSendNotification);
+                s2.setTextValueSuffix (suf);
+            };
+            setup (strength, 0, 100, 100, " %");
+            setup (swing, 50, 75, eng.timingCorrect.swing, " %");
+            setup (window, 5, 100, 100, " %");
+            setup (shift, -12, 12, 0, " ticks");
+            starts.setToggleState (true, dontSendNotification);
+            apply.onClick = [this] {
+                SequencerEngine::QuantizeOptions o;
+                o.division = (Division) (grid.getSelectedId() - 1);
+                o.strength = (int) strength.getValue();
+                o.swing = (int) swing.getValue();
+                o.window = (int) window.getValue();
+                o.shiftTicks = (int) shift.getValue();
+                o.starts = starts.getToggleState();
+                o.ends = ends.getToggleState();
+                o.onlyNote = noteBox.getSelectedId() > 1 ? noteBox.getSelectedId() - 10 : -1;
+                const int moved = cv.engine.quantizeNotes (scope.getSelectedId() == 2 ? -1 : cv.engine.selectedChannel.load(), o);
+                cv.edited();
+                cv.roll.repaint();
+                cv.rack.repaint();
+                info.setText ("Cuantizadas " + String (moved) + " notas. (Ctrl+Z para deshacer)", dontSendNotification);
+            };
+            setSize (520, 330);
+        }
+        void paint (Graphics& g) override
+        {
+            g.fillAll (theme::panel);
+            g.setColour (theme::text);
+            g.setFont (theme::uiFont (12.0f, true));
+            const char* labels[] = { "Alcance", "Rejilla", "Solo la nota", "Fuerza", "Swing", "Ventana", "Desplazar" };
+            for (int i = 0; i < 7; ++i) g.drawText (labels[i], 12, 12 + i * 32, 100, 24, Justification::centredLeft);
+        }
+        void resized() override
+        {
+            Component* rows[] = { &scope, &grid, &noteBox, &strength, &swing, &window, &shift };
+            for (int i = 0; i < 7; ++i) rows[i]->setBounds (116, 12 + i * 32, getWidth() - 128, 24);
+            starts.setBounds (116, 240, 150, 24);
+            ends.setBounds (270, 240, 150, 24);
+            info.setBounds (12, 290, getWidth() - 160, 24);
+            apply.setBounds (getWidth() - 140, 284, 128, 32);
+        }
+        CreateView& cv;
+        ComboBox scope, grid, noteBox;
+        Slider strength, swing, window, shift;
+        ToggleButton starts { "Inicio de las notas" }, ends { "Final de las notas" };
+        TextButton apply { "CUANTIZAR" };
+        Label info;
+    };
+    auto* q = new Q (*this);
+    q->strength.setTooltip ("100 % = justo en la rejilla; menos = acerca las notas conservando parte del toque humano");
+    q->window.setTooltip ("Solo se mueven las notas que estan cerca de la rejilla (100 % = todas)");
+    ToolWindow::show ("Cuantizar", q, this);
+}
+
+void CreateView::showCalibration()
+{
+    struct Cal : public Component, private Timer
+    {
+        Cal (CreateView& o) : cv (o)
+        {
+            addAndMakeVisible (startBtn);
+            addAndMakeVisible (applyBtn);
+            applyBtn.setEnabled (false);
+            startBtn.onClick = [this] {
+                cv.engine.calibCount = 0;
+                cv.engine.metronome = true;
+                cv.engine.calibrating = true;
+                if (! cv.engine.isPlaying() && cv.onPlay) cv.onPlay();
+                result = 0;
+                applyBtn.setEnabled (false);
+                startTimerHz (10);
+            };
+            applyBtn.onClick = [this] {
+                if (cv.onCalibrated) cv.onCalibrated (result);
+                cv.lcd.flash ("CALIBRADO: " + String (result, 1) + " MS");
+                if (auto* w = findParentComponentOfClass<DocumentWindow>()) MessageManager::callAsync ([sp = SafePointer<DocumentWindow> (w)] { if (sp) delete sp.getComponent(); });
+            };
+            setSize (460, 220);
+        }
+        ~Cal() override { cv.engine.calibrating = false; }
+        void timerCallback() override
+        {
+            const int c = cv.engine.calibCount.load();
+            if (c >= 8)
+            {
+                stopTimer();
+                cv.engine.calibrating = false;
+                if (cv.onStop) cv.onStop();
+                std::vector<float> v;
+                for (int i = 1; i < c; ++i) v.push_back (cv.engine.calibOffsetsMs[(size_t) i].load());   // el primero se descarta
+                std::sort (v.begin(), v.end());
+                result = v[v.size() / 2];   // mediana: ignora un golpe fallido
+                applyBtn.setEnabled (true);
+            }
+            repaint();
+        }
+        void paint (Graphics& g) override
+        {
+            g.fillAll (theme::panel);
+            g.setColour (theme::text);
+            g.setFont (theme::uiFont (13.0f));
+            g.drawFittedText ("1. Pulsa EMPEZAR: suena el metronomo.\n2. Toca un pad del controlador justo con cada clic (8 veces).\n"
+                              "3. Pulsa APLICAR: las notas grabadas quedaran en su sitio.", 14, 10, getWidth() - 28, 70, Justification::topLeft, 4);
+            const int c = cv.engine.calibCount.load();
+            g.setFont (theme::monoFont (16.0f, true));
+            g.setColour (Colour (0xff7dff9a));
+            String st = cv.engine.calibrating.load() ? "Golpes: " + String (jmin (8, c)) + " / 8" : c >= 8 ? "Desfase medido: " + String (result, 1) + " ms" : "Listo";
+            g.drawText (st, 14, 90, getWidth() - 28, 30, Justification::centredLeft);
+        }
+        void resized() override
+        {
+            startBtn.setBounds (14, 160, 140, 34);
+            applyBtn.setBounds (getWidth() - 154, 160, 140, 34);
+        }
+        CreateView& cv;
+        TextButton startBtn { "EMPEZAR" }, applyBtn { "APLICAR" };
+        float result = 0;
+    };
+    ToolWindow::show ("Calibrar latencia de grabacion", new Cal (*this), this);
+}
+
+void CreateView::applyNoteVariation()
+{
+    const int pad = jlimit (0, 63, engine.sixteenLevelsPad.load());
+    auto& d = engine.getDrumSampler();
+    const int mode = engine.noteVarMode.load();
+    if (mode == 0)
+    {
+        const float semis = d.liveTune[(size_t) pad].load();
+        if (std::abs (semis) < 0.01f) { lcd.flash ("FADER EN EL CENTRO: NADA QUE APLICAR"); return; }
+        // la afinacion del fader pasa a las notas grabadas de este pad (en todas las pistas de la secuencia)
+        int count = 0;
+        auto& sq = engine.currentSequence();
+        const int note = PadSampler::baseNote + pad;
+        for (auto& t : sq.tracks)
+            for (auto& n : t.notes)
+                if (n.note == note) { n.tune = jlimit (-48, 48, n.tune + roundToInt (semis)); ++count; }
+        // y se quita la automatizacion del fader: ya quedo escrita en las notas
+        sq.automation.erase (std::remove_if (sq.automation.begin(), sq.automation.end(), [] (const SeqAutomation& a) { return a.param == "nvar"; }), sq.automation.end());
+        d.liveTune[(size_t) pad] = 0.0f;
+        engine.noteVar = 0.5f;
+        noteVar.setValue (0.5, dontSendNotification);
+        edited();
+        lcd.flash ("APLICADO: " + String (roundToInt (semis)) + " ST EN " + String (count) + " NOTAS DE " + padLabel (pad));
+    }
+    else
+    {
+        // decay / attack / filtro: quedan fijos en el pad (se guardan con el programa)
+        lcd.flash ("APLICADO AL PAD " + padLabel (pad));
+    }
+    roll.repaint();
+    rack.repaint();
+}
+
 void CreateView::openInPianoRoll (int channel)
 {
     selectChannel (channel);
-    if (! rollPanel.isVisible()) rollTab.triggerClick();
+    if (! bottomOpen) setBottomOpen (true);
+    if (! rollPanel.isVisible()) { rollPanel.setVisible (true); if (! isDetached (2)) playlist.setVisible (false); }
     rollTab.setToggleState (true, dontSendNotification);
     playlistTab.setToggleState (false, dontSendNotification);
     roll.focusNotes();

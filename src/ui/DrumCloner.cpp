@@ -21,12 +21,12 @@ namespace
 
 DrumCloner::DrumCloner (SequencerEngine& e, CreateView& o, AudioFormatManager& fm) : engine (e), owner (o), formats (fm)
 {
-    for (Component* c : { (Component*) &loadBtn, (Component*) &playOrigBtn, (Component*) &createBtn, (Component*) &barsBox, (Component*) &quantBox,
+    for (Component* c : { (Component*) &loadBtn, (Component*) &playOrigBtn, (Component*) &playCloneBtn, (Component*) &stopBtn, (Component*) &createBtn, (Component*) &barsBox, (Component*) &quantBox,
                           (Component*) &destBox, (Component*) &sens, (Component*) &strength, (Component*) &layered, (Component*) &keepOrig,
                           (Component*) &setTempo, (Component*) &info })
         addAndMakeVisible (c);
     barsBox.addItem ("Compases: auto", 100);
-    for (int b : { 1, 2, 4, 8 }) barsBox.addItem ("Loop de " + String (b) + (b == 1 ? " compas" : " compases"), b);
+    for (int b : { 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32 }) barsBox.addItem ("Loop de " + String (b) + (b == 1 ? " compas" : " compases"), b);
     barsBox.setSelectedId (100, dontSendNotification);
     quantBox.addItemList ({ "Groove exacto del loop (sin cuantizar)", "Cuantizar a 1/8", "Cuantizar a 1/16", "Cuantizar a 1/32", "Cuantizar a 1/16 tresillo" }, 1);
     quantBox.setSelectedItemIndex (0, dontSendNotification);
@@ -84,6 +84,14 @@ DrumCloner::DrumCloner (SequencerEngine& e, CreateView& o, AudioFormatManager& f
         });
     };
     playOrigBtn.onClick = [this] { if (loop.getNumSamples() > 0) engine.previewAudio (std::make_shared<const AudioBuffer<float>> (loop), rate); };
+    playCloneBtn.setColour (TextButton::buttonColourId, Colour (0xff2a4f7a));
+    playCloneBtn.setTooltip ("Escucha el loop clonado con los sonidos elegidos, antes de crearlo");
+    playCloneBtn.onClick = [this] {
+        if (hits.empty()) { info.setText ("Carga un loop primero.", dontSendNotification); return; }
+        auto b = renderClone();
+        if (b.getNumSamples() > 0) engine.previewAudio (std::make_shared<const AudioBuffer<float>> (std::move (b)), rate);
+    };
+    stopBtn.onClick = [this] { engine.stopPreview(); };
     createBtn.onClick = [this] {
         const int n = createClone();
         info.setText (n > 0 ? "Clon creado: " + String (n) + (destBox.getSelectedItemIndex() == 0 ? " canales en el rack" : " pads") + ". Pulsa PLAY para escucharlo."
@@ -96,7 +104,11 @@ DrumCloner::DrumCloner (SequencerEngine& e, CreateView& o, AudioFormatManager& f
 bool DrumCloner::loadFile (const File& f)
 {
     std::unique_ptr<AudioFormatReader> r (formats.createReaderFor (f));
-    if (r == nullptr) return false;
+    if (r == nullptr)
+    {
+        info.setText ("No se pudo abrir " + f.getFileName() + " (formato no soportado).", dontSendNotification);
+        return false;
+    }
     const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 60.0));
     AudioBuffer<float> b ((int) jlimit (1u, 2u, r->numChannels), len);
     r->read (&b, 0, len, 0, true, true);
@@ -209,8 +221,8 @@ void DrumCloner::resized()
 {
     auto r = getLocalBounds().reduced (10);
     auto t1 = r.removeFromTop (30);
-    loadBtn.setBounds (t1.removeFromLeft (130)); t1.removeFromLeft (6);
-    playOrigBtn.setBounds (t1.removeFromLeft (140)); t1.removeFromLeft (6);
+    loadBtn.setBounds (t1.removeFromLeft (120)); t1.removeFromLeft (6);
+    playOrigBtn.setBounds (t1.removeFromLeft (130)); t1.removeFromLeft (6);
     barsBox.setBounds (t1.removeFromLeft (170)); t1.removeFromLeft (6);
     sens.setBounds (t1.removeFromLeft (170)); t1.removeFromLeft (6);
     layered.setBounds (t1);
@@ -218,6 +230,8 @@ void DrumCloner::resized()
     auto t2 = r.removeFromTop (30);
     quantBox.setBounds (t2.removeFromLeft (300)); t2.removeFromLeft (6);
     strength.setBounds (t2.removeFromLeft (200));
+    stopBtn.setBounds (t2.removeFromRight (70)); t2.removeFromRight (6);
+    playCloneBtn.setBounds (t2.removeFromRight (150));
     r.removeFromTop (210 + numRoles * 13 + 8);
     info.setBounds (r.removeFromTop (24));
     r.removeFromTop (4);
@@ -322,7 +336,9 @@ int DrumCloner::createClone()
     const bool toRack = destBox.getSelectedItemIndex() == 0;
     std::array<bool, numRoles> used {};
     for (auto& h : hits) used[(size_t) h.role] = true;
+    const int seqBefore = (int) engine.edit().size();
     owner.newSequence (false);
+    if ((int) engine.edit().size() == seqBefore) return 0;   // limite de 99 secuencias
     auto& sq = engine.currentSequence();
     sq.bars = bars;
     sq.beatsPerBar = 4;
@@ -341,7 +357,8 @@ int DrumCloner::createClone()
             if (b.getNumSamples() == 0) continue;
             auto sc = std::make_unique<SampleChannel>();
             sc->set ("poly", role == (int) CloneRole::closedHat || role == (int) CloneRole::openHat ? 1.0f : 8.0f);
-            sc->set ("release", 40.0f);
+            sc->set ("release", 120.0f);
+            sc->set ("sustain", 1.0f);
             sc->setSample (std::move (b), sr, cloneRoleNames()[role] + " (clon)");
             chanOf[(size_t) role] = engine.addInstrument (std::move (sc));
             ++made;
@@ -361,7 +378,7 @@ int DrumCloner::createClone()
             const int ch = chanOf[(size_t) h.role];
             if (! isPositiveAndBelow (ch, (int) sq2.tracks.size())) continue;
             Note n;
-            n.tick = h.tick; n.length = PPQ / 4; n.note = 60; n.velocity = h.velocity; n.id = engine.nextNoteId();
+            n.tick = h.tick; n.length = noteLengthFor ((size_t) (&h - hits.data())); n.note = 60; n.velocity = h.velocity; n.id = engine.nextNoteId();
             sq2.tracks[(size_t) ch].notes.push_back (n);
         }
         if (isPositiveAndBelow (origChan, (int) sq2.tracks.size()))
@@ -414,5 +431,76 @@ int DrumCloner::createClone()
     owner.edited();
     owner.refreshAll();
     return made;
+}
+}
+
+namespace syntri
+{
+int DrumCloner::noteLengthFor (size_t i) const
+{
+    // la nota dura hasta el siguiente golpe del mismo sonido (asi el sample suena entero), entre 1/16 y 2 tiempos
+    const auto& h = hits[i];
+    int64 next = -1;
+    for (auto& o : hits)
+        if (o.role == h.role && o.tick > h.tick && (next < 0 || o.tick < next)) next = o.tick;
+    const int64 len = next > 0 ? next - h.tick : PPQ * 2;
+    return (int) jlimit ((int64) (PPQ / 4), (int64) (PPQ * 2), len);
+}
+
+AudioBuffer<float> DrumCloner::renderClone()
+{
+    const int len = loop.getNumSamples();
+    if (len == 0) return {};
+    AudioBuffer<float> out (2, len + (int) (rate * 1.0));
+    out.clear();
+    const int bars = barsBox.getSelectedId() == 100 ? guessLoopBars (len, rate) : barsBox.getSelectedId();
+    const double samplesPerTick = (double) len / (double) (bars * 4 * PPQ);
+    std::array<AudioBuffer<float>, numRoles> sounds;
+    for (int role = 0; role < numRoles; ++role)
+    {
+        double sr = rate;
+        auto b = replacementFor (role, sr);
+        if (b.getNumSamples() == 0) continue;
+        if (std::abs (sr - rate) > 1.0)
+        {
+            // conversion de frecuencia lineal al ritmo del loop
+            const double ratio = sr / rate;
+            AudioBuffer<float> rs (b.getNumChannels(), jmax (1, (int) (b.getNumSamples() / ratio)));
+            for (int c = 0; c < b.getNumChannels(); ++c)
+                for (int i = 0; i < rs.getNumSamples(); ++i)
+                {
+                    const double p = i * ratio;
+                    const int k = (int) p;
+                    const float f = (float) (p - k);
+                    const float a = b.getSample (c, jmin (k, b.getNumSamples() - 1)), z = b.getSample (c, jmin (k + 1, b.getNumSamples() - 1));
+                    rs.setSample (c, i, a + (z - a) * f);
+                }
+            b = std::move (rs);
+        }
+        sounds[(size_t) role] = std::move (b);
+    }
+    for (size_t i = 0; i < hits.size(); ++i)
+    {
+        const auto& h = hits[i];
+        const auto& snd = sounds[(size_t) h.role];
+        if (snd.getNumSamples() == 0) continue;
+        const int at = (int) std::round (h.tick * samplesPerTick);
+        const int maxLen = (int) (noteLengthFor (i) * samplesPerTick + rate * 0.12);   // como en el rack: hasta el siguiente golpe + liberacion
+        const int n = jmin (snd.getNumSamples(), maxLen, out.getNumSamples() - at);
+        if (n <= 0 || at < 0) continue;
+        const float g = 0.25f + 0.75f * h.velocity / 127.0f;
+        for (int c = 0; c < 2; ++c)
+        {
+            const int sc = jmin (c, snd.getNumChannels() - 1);
+            out.addFrom (c, at, snd, sc, 0, n, g);
+            // fundido final corto para no chasquear
+            const int fade = jmin (n, (int) (rate * 0.01));
+            for (int k = 0; k < fade; ++k)
+                out.addSample (c, at + n - fade + k, -snd.getSample (sc, n - fade + k) * g * (float) k / fade);
+        }
+    }
+    const float pk = out.getMagnitude (0, out.getNumSamples());
+    if (pk > 0.98f) out.applyGain (0.98f / pk);
+    return out;
 }
 }

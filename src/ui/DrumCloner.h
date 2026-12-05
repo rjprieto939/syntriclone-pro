@@ -40,7 +40,7 @@ namespace syntri
         std::array<juce::File, numRoles> roleFiles;
         std::unique_ptr<juce::FileChooser> chooser;
 
-        juce::TextButton loadBtn { "Cargar loop..." }, playOrigBtn { "Escuchar original" }, createBtn { "CREAR CLON" };
+        juce::TextButton loadBtn { "Cargar loop..." }, playOrigBtn { "Escuchar original" }, playCloneBtn { "ESCUCHAR CLON" }, stopBtn { "Parar" }, createBtn { "CREAR CLON" };
         juce::ComboBox barsBox, quantBox, destBox;
         juce::Slider sens { juce::Slider::LinearBar, juce::Slider::NoTextBox }, strength { juce::Slider::LinearBar, juce::Slider::NoTextBox };
         juce::ToggleButton layered { "Charles encima de bombo / caja" }, keepOrig { "Conservar el loop original (canal silenciado)" },
@@ -55,5 +55,8 @@ namespace syntri
         juce::AudioBuffer<float> replacementFor (int role, double& outRate);
         juce::AudioBuffer<float> hitSlice (const seq::ClonedHit&) const;
         void updateInfo();
+        /** Mezcla el clon (los sonidos elegidos en cada golpe) para escucharlo antes de crearlo. */
+        juce::AudioBuffer<float> renderClone();
+        int noteLengthFor (size_t hitIndex) const;
     };
 }

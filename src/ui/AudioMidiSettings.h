@@ -12,6 +12,7 @@ namespace syntri
         float monitorGainDb = 0.0f;
         int recCompMode = 0;            // 0 automatica (latencia del driver), 1 manual, 2 sin compensar
         float recCompMs = 0.0f;
+        float recCalibMs = 0.0f;         // ajuste medido con "Calibrar latencia de grabacion" (modo automatico)
         int mainOutPair = 0;
         bool mirrorOutputs = false;
         juce::String surfaceIn, surfaceOut;   // superficie de control MCU

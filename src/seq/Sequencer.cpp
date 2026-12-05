@@ -291,6 +291,11 @@ void SequencerEngine::addAutos (PlayIndex& idx, const std::vector<SeqAutomation>
             x.index = a.param.substring (4).getIntValue();
         }
         else if (a.param == "nvar") x.kind = 4;    // fader NOTE VARIATION de la MPC
+        else if (a.param.startsWith ("mute:"))     // mute de pad grabado en tiempo real
+        {
+            x.kind = 5;
+            x.index = jlimit (0, 63, a.param.substring (5).getIntValue());
+        }
         else continue;
         idx.autos.push_back (std::move (x));
     }
@@ -331,9 +336,16 @@ void SequencerEngine::applyAutomation (const PlayIndex& idx, int64 tick)
                             params[a.index]->setValue (v);
                     }
                 break;
+            case 5:
+                if (auto* ps = dynamic_cast<PadSampler*> (channels[(size_t) ch].get()))
+                    ps->padMute[(size_t) a.index] = v > 0.5f;
+                break;
             case 4:
                 if ((touchedBits & 16) == 0)
-                    noteVar = jlimit (0.0f, 1.0f, v); // la afinacion se lee al tocar; decay/attack/filtro los aplica la vista
+                {
+                    noteVar = jlimit (0.0f, 1.0f, v); // decay/attack/filtro los aplica la vista
+                    updateLiveTune();                 // la afinacion se aplica al pad activo en tiempo real
+                }
                 break;
             default: break;
         }
@@ -420,6 +432,35 @@ void SequencerEngine::stop()
     numOffs = 0;
     mergeRecorded();
     sendChangeMessage();
+}
+
+bool SequencerEngine::togglePadMute (int pad)
+{
+    auto& d = getDrumSampler();
+    pad = jlimit (0, 63, pad);
+    const bool now = ! d.padMute[(size_t) pad].load();
+    const int g = d.noteGroup[(size_t) pad].load();
+    for (int p = 0; p < 64; ++p)
+        if (p == pad || (g > 0 && d.noteGroup[(size_t) p].load() == g))
+            d.padMute[(size_t) p] = now;
+    return now;
+}
+
+bool SequencerEngine::popMuteEvent (MuteEvent& e)
+{
+    if (muteFifo.getNumReady() == 0) return false;
+    int s1, n1, s2, n2;
+    muteFifo.prepareToRead (1, s1, n1, s2, n2);
+    if (n1 > 0) e = muteEvents[(size_t) s1];
+    muteFifo.finishedRead (n1);
+    return n1 > 0;
+}
+
+void SequencerEngine::updateLiveTune()
+{
+    auto& d = getDrumSampler();
+    if (noteVarMode.load() == 0)
+        d.liveTune[(size_t) jlimit (0, 63, sixteenLevelsPad.load())] = (float) roundToInt ((noteVar.load() - 0.5f) * 24.0f);
 }
 
 void SequencerEngine::padInput (int pad, int velocity)
@@ -528,6 +569,52 @@ void SequencerEngine::quantizeExisting (int track)
     sendChangeMessage();
 }
 
+int SequencerEngine::quantizeNotes (int track, const QuantizeOptions& o)
+{
+    auto& s = sequences[(size_t) current];
+    const auto len = std::max<int64> (1, s.lengthTicks());
+    TimingCorrect tc;
+    tc.division = o.division;
+    tc.swing = o.swing;
+    tc.strength = 100;
+    tc.shiftTicks = 0;
+    const int g = divisionTicks (o.division);
+    int moved = 0;
+    for (int t = 0; t < (int) s.tracks.size(); ++t)
+    {
+        if (track >= 0 && t != track) continue;
+        for (auto& n : s.tracks[(size_t) t].notes)
+        {
+            if (o.onlyNote >= 0 && n.note != o.onlyNote) continue;
+            const int64 end = n.tick + n.length;
+            bool changed = false;
+            if (o.starts)
+            {
+                const int64 target = tc.apply (n.tick);
+                const int64 dist = target - n.tick;
+                // ventana de captura: solo las notas cercanas a la rejilla (deja intactas las "humanas" lejanas)
+                if (o.window >= 100 || std::abs (dist) * 200 <= (int64) g * o.window)
+                {
+                    const int64 nt = n.tick + (dist * jlimit (0, 100, o.strength) + (dist >= 0 ? 50 : -50)) / 100 + o.shiftTicks;
+                    if (nt != n.tick) { n.tick = ((nt % len) + len) % len; changed = true; }
+                }
+            }
+            if (o.ends && o.division != Division::off)
+            {
+                const int64 qe = ((end + g / 2) / g) * g;
+                const int64 ne = end + ((qe - end) * jlimit (0, 100, o.strength)) / 100;
+                const int nl = (int) std::max<int64> (1, ne - n.tick);
+                if (nl != n.length) { n.length = nl; changed = true; }
+            }
+            if (changed) ++moved;
+        }
+        s.tracks[(size_t) t].sort();
+    }
+    commit();
+    sendChangeMessage();
+    return moved;
+}
+
 bool SequencerEngine::exportMidi (const File& f, String& error) const
 {
     MidiFile mf;
@@ -575,8 +662,21 @@ void SequencerEngine::scheduleOff (int64 tick, int channel, int note)
         offs[(size_t) numOffs++] = { tick, channel, note };
 }
 
-void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset, int64 blockStart, bool songRunning)
+void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset, int64 blockStart, bool songRunning, int recOffset)
 {
+    // posicion real de llegada (para grabar): el MIDI llega durante el bloque anterior
+    if (recOffset == 0x7fffffff) recOffset = offset;
+    if (calibrating.load() && velocity > 0 && songRunning)
+    {
+        // calibracion: distancia del golpe al tiempo (negra) mas cercano, con la compensacion actual
+        const double tickF = clock.tickAtSample (blockStart + recOffset - liveRecordCompSamples.load());
+        const double beat = (double) PPQ;
+        double dev = std::fmod (tickF, beat);
+        if (dev > beat * 0.5) dev -= beat;
+        const double ms = dev / beat * 60000.0 / jmax (1.0, getTempo());
+        const int c = calibCount.load();
+        if (c < (int) calibOffsetsMs.size()) { calibOffsetsMs[(size_t) c] = (float) ms; calibCount = c + 1; }
+    }
     midiActivity = midiActivity.load() + 1;
     int channel = isPad ? programForPads() : jlimit (0, (int) channels.size() - 1, selectedChannel.load());
     int note = isPad ? PadSampler::baseNote + code : code;
@@ -599,8 +699,33 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             else
                 tune = levelTune (mode, level);
         }
-        tune += noteVarTune();
-        heldPadVel[(size_t) code] = velocity;
+        heldPadVel[(size_t) code] = velocity;   // la afinacion del fader NOTE VARIATION la aplica el pad (liveTune)
+        if (padMuteMode.load())
+        {
+            // PAD MUTE: el golpe mutea / desmutea el pad (y su grupo) y se graba en la secuencia
+            if (velocity > 0)
+            {
+                const bool m = togglePadMute (code);
+                padActivity[(size_t) code] = velocity;
+                if (recordingNotes() && songRunning && ! countingIn.load())
+                {
+                    const auto idx = audioIndex;
+                    const int64 tick = jmax ((int64) 0, clock.tickAtSample (blockStart + recOffset - liveRecordCompSamples.load()));
+                    const auto pos = idx != nullptr && idx->loop && idx->length > 0 ? tick % idx->length : tick;
+                    auto& dd = getDrumSampler();
+                    const int g = dd.noteGroup[(size_t) code].load();
+                    for (int p = 0; p < 64; ++p)
+                        if (p == code || (g > 0 && dd.noteGroup[(size_t) p].load() == g))
+                        {
+                            int s1, n1, s2, n2;
+                            muteFifo.prepareToWrite (1, s1, n1, s2, n2);
+                            if (n1 > 0) muteEvents[(size_t) s1] = { p, m, pos };
+                            muteFifo.finishedWrite (n1);
+                        }
+                }
+            }
+            return;
+        }
         if (velocity > 0)
         {
             padActivity[(size_t) code] = velocity;
@@ -643,7 +768,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         if (recordingNotes() && songRunning && ! countingIn.load() && ! repeating)
         {
             const auto idx = audioIndex;
-            const int64 tick = jmax ((int64) 0, clock.tickAtSample (blockStart + offset - liveRecordCompSamples.load()));
+            const int64 tick = jmax ((int64) 0, clock.tickAtSample (blockStart + recOffset - liveRecordCompSamples.load()));
             // Timing Correct en la entrada (como la MPC al grabar)
             int64 q = timingCorrect.apply (tick);
             if (spec.seqPPQ > 0 && spec.seqPPQ < PPQ) // resolucion de grabacion del motor
@@ -667,7 +792,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         auto& h = heldNotes[(size_t) slot];
         if (h.active)
         {
-            const int64 tickOff = clock.tickAtSample (blockStart + offset - liveRecordCompSamples.load());
+            const int64 tickOff = clock.tickAtSample (blockStart + recOffset - liveRecordCompSamples.load());
             Note n;
             n.tick = h.pos;
             n.length = (int) std::max<int64> (1, tickOff - h.absTick);
@@ -734,13 +859,14 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
         // tocar en vivo: el colector reparte los mensajes por el bloque siguiente (un bloque de retardo);
         // en modo de baja latencia suenan al principio del bloque
         const int off = liveLowLatency.load() ? 0 : jlimit (0, n - 1, meta.samplePosition);
+        const int arrival = jlimit (0, n - 1, meta.samplePosition) - n;   // momento real en que llego (bloque anterior)
         if (e.type == MappedEvent::pad)
-            handleNote (true, e.index, e.value, off, blockStart, songRunning);
+            handleNote (true, e.index, e.value, off, blockStart, songRunning, arrival);
         else if (e.type == MappedEvent::key)
         {
             // si el canal seleccionado es el sampler de pads, el teclado toca los pads (C1 = A01)
             if (selectedChannel.load() == 0 && e.index >= PadSampler::baseNote && e.index < PadSampler::baseNote + 64)
-                handleNote (true, e.index - PadSampler::baseNote, e.value, off, blockStart, songRunning);
+                handleNote (true, e.index - PadSampler::baseNote, e.value, off, blockStart, songRunning, arrival);
             else
             {
                 // Octava del teclado: la nota soltada usa la misma octava con la que se pulso
@@ -755,7 +881,7 @@ void SequencerEngine::gatherInput (int n, int64 blockStart, bool songRunning)
                     else
                     {
                         if (e.value > 0) sustainedKeys[(size_t) nn] = false;
-                        handleNote (false, nn, e.value, off, blockStart, songRunning);
+                        handleNote (false, nn, e.value, off, blockStart, songRunning, arrival);
                     }
                 }
             }
@@ -1117,7 +1243,6 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                         if (mode == (int) SixteenLevels::velocity) v = jlimit (1, 127, (p % 16 + 1) * 8 - 1);
                         else tune = levelTune (mode, p % 16);
                     }
-                    tune += noteVarTune();
                     events.push_back ({ off, evOn, programForPads(), note, v, tune });
                     scheduleOff (t + jmax (1, g / 2), programForPads(), note);
                     padActivity[(size_t) p] = v;
