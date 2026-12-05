@@ -665,6 +665,9 @@ void MainComponent::runUiSnapshots (const File& dir)
         save (*this, "ventanas_internas");
         delete aw;
         ToolWindow::closeAll();
+        createView->showKitBuilder();
+        save (*this, "crear_kit");
+        ToolWindow::closeAll();
         setBounds (mine);
     }
     auto& eng = sequencer;

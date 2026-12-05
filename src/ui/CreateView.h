@@ -311,7 +311,7 @@ namespace syntri
         juce::Slider noteVar { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::TextButton noteVarModeBtn { "TUNE" };
         juce::Label noteVarLabel;
-        juce::TextButton noteVarApplyBtn { "APLICAR" }, padMuteBtn { "PAD MUTE" }, programsBtn { "PROGRAMAS" }, sampleRecBtn { "SAMPLEAR" };
+        juce::TextButton noteVarApplyBtn { "APLICAR" }, padMuteBtn { "PAD MUTE" }, programsBtn { "PROGRAMAS" }, sampleRecBtn { "SAMPLEAR" }, kitBuilderBtn { "CREAR KIT" };
         juce::Slider masterFader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::Label masterLabel;
         juce::Slider metroVol { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
@@ -352,6 +352,8 @@ namespace syntri
         /** Cambia la muestra de un canal Sampler (si el canal no es Sampler, crea uno nuevo). */
         bool setChannelSample (int channel, const juce::File&);
         void showSampleBrowser();
+        /** Creador de kits propios para los pads. */
+        void showKitBuilder();
         /** Clonador de loops de bateria (opcionalmente con un loop ya cargado). */
         void showDrumCloner (const juce::AudioBuffer<float>* loop = nullptr, double rate = 44100.0, const juce::String& name = {});
         juce::PopupMenu programMenu();

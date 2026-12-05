@@ -12,6 +12,7 @@
 #include "ui/ThunderEditor.h"
 #include "ui/SampleBrowser.h"
 #include "ui/UiPrefs.h"
+#include "ui/KitBuilder.h"
 #include "ui/TruncateEditor.h"
 #include "ui/DrumCloner.h"
 #include "seq/FM6Synth.h"
@@ -1885,6 +1886,10 @@ CreateView::CreateView (SequencerEngine& e)
     sampleRecBtn.setTooltip ("Grabar un sample en un pad de lo que suena en la computadora o de una entrada");
     sampleRecBtn.setColour (TextButton::buttonColourId, Colour (0xff6a1e1e));
     sampleRecBtn.onClick = [this] { showSampleRecorder(); };
+    addAndMakeVisible (kitBuilderBtn);
+    kitBuilderBtn.setTooltip ("Crea tus propios kits: arrastra samples a los pads, ajustalos y guardalos en Mis kits");
+    kitBuilderBtn.setColour (TextButton::buttonColourId, Colour (0xff1e4a5a));
+    kitBuilderBtn.onClick = [this] { showKitBuilder(); };
     padMuteBtn.setClickingTogglesState (true);
     padMuteBtn.setColour (TextButton::buttonOnColourId, Colour (0xffd0661a));
     padMuteBtn.setTooltip ("PAD MUTE (como la MPC): al golpear un pad se mutea o desmutea (con su grupo). Si grabas, los mutes quedan en la secuencia");
@@ -3729,7 +3734,9 @@ void CreateView::resized()
         // fila de la MPC: programas y muestreo
         auto mpcRow = right.removeFromBottom (26);
         right.removeFromBottom (2);
-        programsBtn.setBounds (mpcRow.removeFromLeft (mpcRow.getWidth() / 2).reduced (1, 0));
+        const int tw = mpcRow.getWidth() / 3;
+        programsBtn.setBounds (mpcRow.removeFromLeft (tw).reduced (1, 0));
+        kitBuilderBtn.setBounds (mpcRow.removeFromLeft (tw).reduced (1, 0));
         sampleRecBtn.setBounds (mpcRow.reduced (1, 0));
     }
     const int ew = extra.getWidth() / 5;
@@ -3824,6 +3831,22 @@ void CreateView::showLoopResynth()
 {
     if (formats == nullptr) return;
     ToolWindow::show ("Clonar loop completo (resintesis por canales)", new LoopResynthWindow (engine, *this, *formats), this);
+}
+
+void CreateView::showKitBuilder()
+{
+    if (formats == nullptr) return;
+    for (auto* w : ToolWindow::openWindows())
+        if (dynamic_cast<KitBuilder*> (w->getContentComponent()) != nullptr) { w->toFront (true); return; }
+    // si el navegador de samples esta oculto, se muestra: de ahi se arrastran los sonidos
+    setBrowserDocked (true);
+    auto* w = ToolWindow::show ("CREAR KIT - tus kits para los pads", new KitBuilder (engine, *this, *formats), this);
+    // a la derecha del navegador, para poder arrastrar los samples a los pads
+    if (auto* host = w->getParentComponent(); host != nullptr && dockedBrowser != nullptr && dockedBrowser->isShowing())
+    {
+        const auto tl = host->getLocalPoint (dockedBrowser.get(), Point<int> (dockedBrowser->getWidth() + 6, 0));
+        w->setBounds (tl.x, jmax (0, tl.y - 40), jmin (w->getWidth(), host->getWidth() - tl.x - 6), jmin (w->getHeight(), host->getHeight() - jmax (0, tl.y - 40) - 4));
+    }
 }
 
 void CreateView::showSampleRecorder()
