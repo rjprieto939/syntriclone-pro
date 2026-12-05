@@ -2741,7 +2741,7 @@ void CreateView::showChannelMenu (int channel)
                [this, channel] { ToolWindow::show ("Ajustes del canal " + String (channel), new ChannelSettings (engine, *this, channel), this); });
     if (auto* psv = dynamic_cast<ParamInstrument*> (inst))
         m.addItem ("Guardar el sonido como preset propio...", [this, psv] {
-            auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+            auto* w = new InAppAlert ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
             w->addTextEditor ("name", psv->presetName + " (mio)");
             w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
             w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
@@ -3833,8 +3833,7 @@ void CreateView::showSampleRecorder()
 
 void CreateView::openPadEditor (int pad)
 {
-    for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
-        if (auto* w = dynamic_cast<ToolWindow*> (Desktop::getInstance().getComponent (i)))
+    for (auto* w : ToolWindow::openWindows())
             if (auto* ps = dynamic_cast<PadSettings*> (w->getContentComponent()); ps != nullptr && ps->getPad() == pad)
             {
                 delete w;   // segundo clic: se cierra (como FL)
@@ -3846,8 +3845,7 @@ void CreateView::openPadEditor (int pad)
 void CreateView::openChannelEditor (int channel)
 {
     // como FL Studio: el boton del canal abre (o cierra) su ventana de ajustes con el instrumento
-    for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
-        if (auto* w = dynamic_cast<ToolWindow*> (Desktop::getInstance().getComponent (i)))
+    for (auto* w : ToolWindow::openWindows())
             if (auto* cs = dynamic_cast<ChannelSettings*> (w->getContentComponent()); cs != nullptr && cs->getChannel() == channel)
             {
                 delete w;
@@ -4106,7 +4104,7 @@ void CreateView::showCalibration()
             applyBtn.onClick = [this] {
                 if (cv.onCalibrated) cv.onCalibrated (result);
                 cv.lcd.flash ("CALIBRADO: " + String (result, 1) + " MS");
-                if (auto* w = findParentComponentOfClass<DocumentWindow>()) MessageManager::callAsync ([sp = SafePointer<DocumentWindow> (w)] { if (sp) delete sp.getComponent(); });
+                InAppWindow::closeWindowContaining (this);
             };
             setSize (460, 220);
         }

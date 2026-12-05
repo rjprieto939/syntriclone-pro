@@ -1,5 +1,6 @@
 #pragma once
 #include "seq/Sequencer.h"
+#include "ui/InAppWindow.h"
 #include "ui/Theme.h"
 
 namespace syntri
@@ -138,8 +139,7 @@ namespace syntri
             finished = true;
             engine.learning = false;
             if (ok && done) done (map);
-            if (auto* w = findParentComponentOfClass<juce::DocumentWindow>())
-                juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<juce::DocumentWindow> (w)] { if (sp != nullptr) sp->closeButtonPressed(); });
+            InAppWindow::closeWindowContaining (this);
         }
     };
 }

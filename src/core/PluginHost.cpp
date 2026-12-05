@@ -1,6 +1,7 @@
 #include "core/PluginHost.h"
 #include "core/PluginPresets.h"
 #include "ui/Theme.h"
+#include "ui/InAppWindow.h"
 #include "fx/NativeInserts.h"
 #include "seq/PluginSafety.h"
 #include "seq/PluginInstrument.h"
@@ -334,14 +335,7 @@ void PluginHost::showScanner (Component* centreAround)
         TextButton reenable { "Reactivar desactivados" };
     };
 
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (new ScannerWindow (*this));
-    o.dialogTitle = "Gestor de plugins (" + getFormatNames().joinIntoString (" / ") + ")";
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = centreAround;
-    o.useNativeTitleBar = true;
-    o.resizable = true;
-    o.launchAsync();
+    new InAppWindow ("Gestor de plugins (" + getFormatNames().joinIntoString (" / ") + ")", new ScannerWindow (*this), true, centreAround, true);
 }
 
 void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> onChosen)
@@ -395,7 +389,7 @@ namespace
             presetsBtn.onClick = [this] { showMenu(); };
             saveBtn.setTooltip ("Guarda el ajuste actual como preset propio");
             saveBtn.onClick = [this] {
-                auto* w = new AlertWindow ("Guardar preset de " + plugin.getName(), "Nombre del preset:", MessageBoxIconType::NoIcon);
+                auto* w = new InAppAlert ("Guardar preset de " + plugin.getName(), "Nombre del preset:", MessageBoxIconType::NoIcon);
                 w->addTextEditor ("name", lastName.isNotEmpty() ? lastName : String ("Mi preset"));
                 w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
                 w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
@@ -451,13 +445,12 @@ namespace
         }
     };
 
-    class PluginWindow : public DocumentWindow
+    class PluginWindow : public InAppWindow
     {
     public:
         PluginWindow (AudioPluginInstance& p, const String& title)
-            : DocumentWindow (title, theme::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+            : InAppWindow (title, nullptr, true, nullptr, false)
         {
-            setUsingNativeTitleBar (true);
             AudioProcessorEditor* ed = nullptr;
             PluginDescription d;
             p.fillInPluginDescription (d);
@@ -467,11 +460,10 @@ namespace
             if (ed == nullptr)
                 ed = new GenericAudioProcessorEditor (p);
             // barra de presets encima del editor: de fabrica (nativos) y propios (guardar / cargar / borrar)
-            setContentOwned (new PresetBarWrapper (p, ed), true);
-            setResizable (ed->isResizable(), false);
-            centreWithSize (getWidth(), getHeight());
+            setContent (new PresetBarWrapper (p, ed));
+            if (auto* par = getParentComponent()) setCentrePosition (par->getLocalBounds().getCentre());
             setVisible (true);
-            setAlwaysOnTop (true);
+            toFront (true);
         }
         void closeButtonPressed() override { setVisible (false); }
     };

@@ -1,4 +1,5 @@
 #include "ui/ThunderEditor.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri
 {
@@ -149,7 +150,7 @@ ThunderEditor::ThunderEditor (SequencerEngine& e, int ch) : engine (e), channel 
     addAndMakeVisible (deletePresetBtn);
     savePresetBtn.setTooltip ("Guarda el sonido actual de las 4 voces, BBD y master como preset propio");
     savePresetBtn.onClick = [this] {
-        auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", ParamInstrument::isUserPreset (td->presetName) ? td->presetName.substring (ParamInstrument::userPrefix().length()) : td->presetName + " (mio)");
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));

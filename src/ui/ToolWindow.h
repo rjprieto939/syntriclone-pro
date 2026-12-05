@@ -1,35 +1,33 @@
 #pragma once
 #include <JuceHeader.h>
-#include "ui/Theme.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri
 {
-    /** Ventana de herramienta NO modal (racks, editores de sintes, chop...): deja usar el resto del
-        programa y las ventanas de los plugins mientras esta abierta. Se destruye al cerrarla. */
-    class ToolWindow : public juce::DocumentWindow
+    /** Ventana de herramienta NO modal (racks, editores de sintes, chop...): ahora es una ventana
+        INTERNA de la aplicacion (panel flotante dentro de la ventana principal). Se destruye al cerrarla. */
+    class ToolWindow : public InAppWindow
     {
     public:
         ToolWindow (const juce::String& title, juce::Component* content, juce::Component* centreAround, bool resizable = true)
-            : DocumentWindow (title, theme::background, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
-        {
-            setUsingNativeTitleBar (true);
-            setContentOwned (content, true);
-            setResizable (resizable, false);
-            if (centreAround != nullptr)
-                centreAroundComponent (centreAround, getWidth(), getHeight());
-            else
-                centreWithSize (getWidth(), getHeight());
-            setVisible (true);
-            toFront (true);
-        }
-        void closeButtonPressed() override { delete this; }
+            : InAppWindow (title, content, true, centreAround, resizable) {}
 
         /** Cierra todas las ventanas de herramientas (p. ej. al cambiar de proyecto, porque los racks se destruyen). */
         static void closeAll()
         {
-            for (int i = juce::Desktop::getInstance().getNumComponents(); --i >= 0;)
-                if (auto* w = dynamic_cast<ToolWindow*> (juce::Desktop::getInstance().getComponent (i)))
-                    delete w;
+            auto list = all();
+            for (auto* w : list)
+                if (auto* tw = dynamic_cast<ToolWindow*> (w))
+                    delete tw;
+        }
+
+        /** Ventanas de herramientas abiertas ahora. */
+        static juce::Array<ToolWindow*> openWindows()
+        {
+            juce::Array<ToolWindow*> r;
+            for (auto* w : all())
+                if (auto* tw = dynamic_cast<ToolWindow*> (w)) r.add (tw);
+            return r;
         }
 
         static ToolWindow* show (const juce::String& title, juce::Component* content, juce::Component* centreAround, bool resizable = true)

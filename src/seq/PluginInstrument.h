@@ -1,6 +1,7 @@
 #pragma once
 #include "seq/Instruments.h"
 #include "seq/PluginSafety.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri::seq
 {
@@ -67,18 +68,17 @@ namespace syntri::seq
         {
             if (editor == nullptr)
             {
-                struct W : juce::DocumentWindow
+                struct W : InAppWindow
                 {
-                    W (juce::AudioPluginInstance& p) : DocumentWindow (p.getName(), juce::Colours::darkgrey, DocumentWindow::closeButton)
+                    W (juce::AudioPluginInstance& p) : InAppWindow (p.getName(), nullptr, true, nullptr, false)
                     {
-                        setUsingNativeTitleBar (true);
                         juce::AudioProcessorEditor* ed = nullptr;
                         juce::PluginDescription d; p.fillInPluginDescription (d);
                         pluginsafety::Marker mk ("abrir la ventana de", d);
                         if (! pluginsafety::guarded ([&] { ed = p.hasEditor() ? p.createEditorIfNeeded() : nullptr; }))
                             ed = nullptr;
-                        setContentOwned (ed != nullptr ? ed : new juce::GenericAudioProcessorEditor (p), true);
-                        centreWithSize (getWidth(), getHeight());
+                        setContent (ed != nullptr ? ed : new juce::GenericAudioProcessorEditor (p));
+                        if (auto* par = getParentComponent()) setCentrePosition (par->getLocalBounds().getCentre());
                     }
                     void closeButtonPressed() override { setVisible (false); }
                 };
@@ -97,7 +97,7 @@ namespace syntri::seq
         }
         std::atomic<bool> faulted { false };
         std::unique_ptr<juce::AudioPluginInstance> plugin;
-        std::unique_ptr<juce::DocumentWindow> editor;
+        std::unique_ptr<juce::Component> editor;   // ventana interna del VSTi
         juce::AudioBuffer<float> work;
         juce::MidiBuffer pending;
         juce::CriticalSection lock;

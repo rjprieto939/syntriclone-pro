@@ -43,6 +43,7 @@ void StatusBar::paint (Graphics& g)
 MainComponent::MainComponent (ApplicationCommandManager& cm)
     : commands (cm), menuBar (this), waveView (doc), transport (cm, engine), meter (engine)
 {
+    InAppWindow::setHost (this);   // todas las ventanas de herramientas viven DENTRO de la aplicacion
     formatManager.registerBasicFormats();
 
     PropertiesFile::Options opts;
@@ -168,6 +169,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         if (audioOpts.recCompMode == 2) audioOpts.recCompMode = 0;
         audioOpts.save (*props->getUserSettings());
         props->saveIfNeeded();
+    if (InAppWindow::host() == this) InAppWindow::setHost (nullptr);
         updateLiveRecordCompensation();
     };
     createView->onRecord = [this] { if (! sequencer.isRecording()) doRecord(); else doStop(); };
@@ -335,6 +337,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
 MainComponent::~MainComponent()
 {
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
+    if (mixerWindow != nullptr) delete mixerWindow.getComponent();
     engine.stop();
     engine.setSource (nullptr);
     shutdownPlugins();
@@ -1582,7 +1585,7 @@ void MainComponent::doSaveAs()
                               if (f.getFileExtension().isEmpty())
                                   f = f.withFileExtension ("wav");
 
-                              auto* aw = new AlertWindow ("Formato de muestra", "Resolucion del archivo " + f.getFileName(),
+                              auto* aw = new InAppAlert ("Formato de muestra", "Resolucion del archivo " + f.getFileName(),
                                                           MessageBoxIconType::NoIcon, this);
                               aw->addComboBox ("depth", { "16 bits (entero)", "24 bits (entero)", "32 bits (coma flotante)" }, "Resolucion");
                               const int current = doc.getSourceBitDepth() >= 32 ? 2 : doc.getSourceBitDepth() >= 24 ? 1 : 0;
@@ -1799,13 +1802,6 @@ void MainComponent::showShortcuts()
     ed->setFont (theme::monoFont (13.0f));
     ed->setText (text);
     ed->setSize (620, 520);
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (ed);
-    o.dialogTitle = "Atajos de teclado";
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = this;
-    o.useNativeTitleBar = true;
-    o.resizable = true;
-    o.launchAsync();
+    new InAppWindow ("Atajos de teclado", ed, true, this, true);
 }
 }

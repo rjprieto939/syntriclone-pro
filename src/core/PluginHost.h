@@ -100,7 +100,7 @@ namespace syntri
             std::unique_ptr<juce::AudioPluginInstance> plugin;
             bool bypass = false;
             std::atomic<bool> faulted { false };
-            std::unique_ptr<juce::DocumentWindow> window;
+            std::unique_ptr<juce::Component> window;   // ventana interna con el editor
         };
         PluginHost& host;
         juce::String name;

@@ -6,6 +6,7 @@
 #include "ui/MpcMixer.h"
 #include "ui/ChannelSettings.h"
 #include "ui/ToolWindow.h"
+#include "ui/InAppWindow.h"
 #include "ui/MixerConsole.h"
 // Vista multipista: comandos, grabacion multipista, mezcla final y proyectos (Hito 4)
 #include "app/MainComponent.h"
@@ -330,19 +331,10 @@ void MainComponent::showBusMixer()
     console->isPlaying = [this] { return engine.isPlaying() && multitrackMode; };
     console->playTime = [this] { return (double) engine.getPosition() / session.getSampleRate(); };
 
-    struct MixerWindow : public DocumentWindow
-    {
-        MixerWindow() : DocumentWindow ("Consola de mezcla", theme::background, DocumentWindow::allButtons) {}
-        void closeButtonPressed() override { delete this; }
-    };
-    auto* w = new MixerWindow();
-    w->setUsingNativeTitleBar (true);
-    w->setContentOwned (console, true);
-    w->setResizable (true, false);
-    w->setResizeLimits (400, 460, 4000, 2000);
-    const auto area = getScreenBounds();
-    w->setBounds (area.getX() + 40, area.getY() + 60, jmin (area.getWidth() - 80, console->getWidth()), jmin (area.getHeight() - 80, 700));
-    w->setVisible (true);
+    auto* w = new InAppWindow ("Consola de mezcla", console, true, this, true);
+    w->setResizeLimits (400, 460);
+    if (auto* par = w->getParentComponent())
+        w->setBounds (par->getLocalBounds().reduced (30).withHeight (jmin (par->getHeight() - 60, 720)));
     mixerWindow = w;
 }
 
@@ -660,6 +652,20 @@ void MainComponent::runUiSnapshots (const File& dir)
         if (createView->getWidth() < 1200) createView->setSize (1600, 940);
         save (*createView, "crear");
         createView->setBounds (old);
+        // ventanas internas: ajustes de un canal y una alerta, dentro de la ventana principal
+        const auto mine = getBounds();
+        if (getWidth() < 1200) setSize (1600, 960);
+        if (! createMode) setCreateMode (true);
+        createView->openChannelEditor (1);
+        auto* aw = new InAppAlert ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        aw->addTextEditor ("name", "Mi preset");
+        aw->addButton ("Guardar", 1);
+        aw->addButton ("Cancelar", 0);
+        aw->setVisible (true);
+        save (*this, "ventanas_internas");
+        delete aw;
+        ToolWindow::closeAll();
+        setBounds (mine);
     }
     auto& eng = sequencer;
     StringArray ids { "bass303", "fm4", "pluck" };

@@ -1,4 +1,5 @@
 #include "core/PluginPresets.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri::PluginPresets
 {
@@ -56,7 +57,7 @@ void addToMenu (PopupMenu& m, AudioPluginInstance& p, Component* parent, std::fu
     m.addSeparator();
     juce::ignoreUnused (parent);
     m.addItem ("Guardar preset actual...", [&p, onChanged] {
-        auto* w = new AlertWindow ("Guardar preset de " + p.getName(), "Nombre del preset:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar preset de " + p.getName(), "Nombre del preset:", MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", "Mi preset");
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));

@@ -1,4 +1,5 @@
 #include "ui/ChannelSettings.h"
+#include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 #include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
@@ -612,8 +613,7 @@ void ChannelSettings::timerCallback()
     if ((const void*) engine.getInstrument (channel) != instrument)
     {
         stopTimer();
-        if (auto* dw = findParentComponentOfClass<DocumentWindow>())
-            MessageManager::callAsync ([sp = Component::SafePointer<DocumentWindow> (dw)] { if (sp != nullptr) delete sp.getComponent(); });
+        InAppWindow::closeWindowContaining (this);
     }
 }
 

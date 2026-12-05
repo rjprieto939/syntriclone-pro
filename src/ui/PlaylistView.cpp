@@ -1,4 +1,5 @@
 #include "ui/PlaylistView.h"
+#include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 #include "seq/NativeSynths.h"
 #include "seq/PluginInstrument.h"
@@ -227,7 +228,7 @@ void PlaylistView::showStructureMenu()
     });
     m.addSeparator();
     m.addItem ("Guardar esta estructura como plantilla...", ! song.sections.empty(), false, [this] {
-        auto* w = new AlertWindow ("Guardar estructura", "Nombre de la plantilla:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar estructura", "Nombre de la plantilla:", MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", engine.getSong().structure.isNotEmpty() ? engine.getSong().structure + " (mia)" : String ("Mi estructura"));
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
@@ -256,7 +257,7 @@ void PlaylistView::showSectionMenu (int index, int bar)
         const auto sec = song.sections[(size_t) index];
         m.addSectionHeader (sec.name + " - compases " + String (sec.startBar + 1) + "-" + String (sec.startBar + sec.bars));
         m.addItem ("Renombrar...", [this, index, commit] {
-            auto* w = new AlertWindow ("Seccion", "Nombre:", MessageBoxIconType::NoIcon);
+            auto* w = new InAppAlert ("Seccion", "Nombre:", MessageBoxIconType::NoIcon);
             w->addTextEditor ("name", engine.getSong().sections[(size_t) index].name);
             w->addButton ("Aceptar", 1, KeyPress (KeyPress::returnKey));
             w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
@@ -704,7 +705,7 @@ void PlaylistView::mouseDoubleClick (const MouseEvent& e)
     {
         const int t = trackAt (e.y);
         if (! isPositiveAndBelow (t, (int) engine.getSong().trackNames.size())) return;
-        auto* w = new AlertWindow ("Nombre de la pista", {}, MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Nombre de la pista", {}, MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", engine.getSong().trackNames[(size_t) t], "Nombre:");
         w->addButton ("Aceptar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));

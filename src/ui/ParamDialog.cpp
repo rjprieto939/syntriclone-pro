@@ -1,4 +1,5 @@
 #include "ui/ParamDialog.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri
 {
@@ -88,7 +89,7 @@ ParamDialog::ParamDialog (const std::vector<ParamSpec>& specs, const ParamValues
         deletePresetBtn.setEnabled (id >= 1000);
     };
     savePresetBtn.onClick = [this] {
-        auto* aw = new AlertWindow ("Guardar preajuste", "Nombre del preajuste:", MessageBoxIconType::NoIcon, this);
+        auto* aw = new InAppAlert ("Guardar preajuste", "Nombre del preajuste:", MessageBoxIconType::NoIcon, this);
         aw->addTextEditor ("name", presetBox.getSelectedId() >= 1000 ? presetBox.getText() : String(), "Nombre");
         aw->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
         aw->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
@@ -159,6 +160,8 @@ void ParamDialog::close()
 {
     if (auto* dw = findParentComponentOfClass<DialogWindow>())
         dw->exitModalState (0);
+    else
+        InAppWindow::closeWindowContaining (this);
 }
 
 ParamDialog::Row* ParamDialog::find (const String& id) const
@@ -348,14 +351,7 @@ void ParamDialog::resized()
 
 void ParamDialog::launch (Component* parent, const String& title, std::unique_ptr<ParamDialog> dlg)
 {
-    DialogWindow::LaunchOptions o;
-    o.content.setOwned (dlg.release());
-    o.dialogTitle = title;
-    o.dialogBackgroundColour = theme::background;
-    o.componentToCentreAround = parent;
-    o.useNativeTitleBar = true;
-    o.resizable = false;
-    o.escapeKeyTriggersCloseButton = true;
-    o.launchAsync();
+    // ventana interna de la aplicacion (no una ventana aparte del sistema)
+    new InAppWindow (title, dlg.release(), true, parent, false);
 }
 }

@@ -1,4 +1,5 @@
 #include "ui/FillGenerator.h"
+#include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 #include "seq/NativeSynths2.h"
 
@@ -76,7 +77,7 @@ FillGenerator::FillGenerator (SequencerEngine& e, CreateView& o) : engine (e), o
         syncControls();
     };
     saveBtn.onClick = [this] {
-        auto* w = new AlertWindow ("Guardar fill", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar fill", "Nombre del preset:", MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", current.factory ? current.name + " (mio)" : current.name);
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));

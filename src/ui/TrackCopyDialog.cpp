@@ -1,4 +1,5 @@
 #include "ui/TrackCopyDialog.h"
+#include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 #include "seq/SongTools.h"
 
@@ -70,8 +71,7 @@ TrackCopyDialog::TrackCopyDialog (SequencerEngine& e, CreateView& o) : engine (e
 
 void TrackCopyDialog::close()
 {
-    if (auto* w = findParentComponentOfClass<DocumentWindow>())
-        MessageManager::callAsync ([sp = Component::SafePointer<DocumentWindow> (w)] { if (sp != nullptr) sp->closeButtonPressed(); });
+    InAppWindow::closeWindowContaining (this);
 }
 
 void TrackCopyDialog::resized()

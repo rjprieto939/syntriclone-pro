@@ -1,4 +1,5 @@
 #include "ui/SynthEditor.h"
+#include "ui/InAppWindow.h"
 #include "ui/ToolWindow.h"
 #include "seq/Synth.h"
 
@@ -264,7 +265,7 @@ void SynthEditor::build()
     saveBtn.setVisible ((bool) model.savePreset);
     deleteBtn.setVisible ((bool) model.deletePreset);
     saveBtn.onClick = [this] {
-        auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
         const auto cur = model.presetName();
         w->addTextEditor ("name", model.isUserPreset && model.isUserPreset (cur) ? cur.substring (seq::ParamInstrument::userPrefix().length()) : cur + " (mio)");
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
@@ -422,8 +423,7 @@ void SynthEditor::timerCallback()
     if ((const void*) inst != model.identity && dynamic_cast<const void*> (inst) != model.identity)
     {
         stopTimer();
-        if (auto* dw = findParentComponentOfClass<ToolWindow>())
-            MessageManager::callAsync ([sp = Component::SafePointer<ToolWindow> (dw)] { if (sp != nullptr) delete sp.getComponent(); });
+        InAppWindow::closeWindowContaining (this);
     }
 }
 

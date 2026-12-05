@@ -1,4 +1,5 @@
 #include "ui/FM6Editor.h"
+#include "ui/InAppWindow.h"
 #include "ui/HardwareLook.h"
 
 namespace syntri
@@ -95,7 +96,7 @@ FM6Editor::FM6Editor (SequencerEngine& e, int ch) : engine (e), channel (ch)
     prevBtn.onClick = [step] { step (-1); };
     nextBtn.onClick = [step] { step (1); };
     saveBtn.onClick = [this] {
-        auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", fm->presetName.fromFirstOccurrenceOf (" - ", false, false).isNotEmpty() ? fm->presetName.fromFirstOccurrenceOf (" - ", false, false) + " (mio)" : fm->presetName + " (mio)");
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));

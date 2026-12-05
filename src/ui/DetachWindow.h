@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "ui/Theme.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri
 {
@@ -27,30 +28,23 @@ namespace syntri
         std::function<void (juce::Rectangle<int>)> layout;
     };
 
-    /** Ventana aparte (redimensionable / maximizable) para ver el Channel Rack, la Playlist o el piano
-        roll a tamano completo. Al cerrarla se devuelven los componentes a la vista Crear. */
-    class DetachWindow : public juce::DocumentWindow
+    /** Panel a tamano completo (Channel Rack, Playlist o piano roll) DENTRO de la aplicacion:
+        ventana interna maximizada que se puede mover o reducir. Al cerrarla se devuelven los
+        componentes a la vista Crear. */
+    class DetachWindow : public InAppWindow
     {
     public:
         DetachWindow (const juce::String& title, DetachHost* host, std::function<void()> onClosed)
-            : DocumentWindow (title, theme::background, DocumentWindow::allButtons), closed (std::move (onClosed))
+            : InAppWindow (title, host, true, nullptr, true), closed (std::move (onClosed))
         {
-            setUsingNativeTitleBar (true);
-            setContentOwned (host, false);
-            setResizable (true, false);
-            setResizeLimits (480, 260, 10000, 10000);
-            auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
-                            ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea
-                            : juce::Rectangle<int> (0, 0, 1400, 900);
-            setBounds (area.reduced (20));
-            setVisible (true);
-            toFront (true);
+            setResizeLimits (480, 260);
+            maximise (true);
         }
         void closeButtonPressed() override
         {
             auto cb = closed;
-            clearContentComponent();   // el host devuelve sus componentes
-            if (cb) cb();
+            setVisible (false);
+            if (cb) cb();   // el dueno destruye esta ventana (y el host devuelve sus componentes)
         }
 
     private:

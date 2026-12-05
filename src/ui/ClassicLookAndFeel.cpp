@@ -1,4 +1,5 @@
 #include "ui/ClassicLookAndFeel.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri
 {
@@ -233,5 +234,14 @@ void ClassicLookAndFeel::drawComboBox (Graphics& g, int w, int h, bool, int, int
     p.addTriangle (c.x - 4, c.y - 2, c.x + 4, c.y - 2, c.x, c.y + 3);
     g.setColour (theme::text);
     g.fillPath (p);
+}
+
+AlertWindow* ClassicLookAndFeel::createAlertWindow (const String& title, const String& message, const String& b1, const String& b2,
+                                                    const String& b3, MessageBoxIconType icon, int numButtons, Component* assoc)
+{
+    auto* aw = LookAndFeel_V4::createAlertWindow (title, message, b1, b2, b3, icon, numButtons, assoc);
+    InAppAlert::embed (aw);
+    if (auto* p = aw->getParentComponent()) aw->setCentrePosition (p->getLocalBounds().getCentre());
+    return aw;
 }
 }

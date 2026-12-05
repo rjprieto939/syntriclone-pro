@@ -1,4 +1,5 @@
 #include "ui/GrooveWindow.h"
+#include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 
 namespace syntri
@@ -76,7 +77,7 @@ GrooveWindow::GrooveWindow (SequencerEngine& e, CreateView& o, AudioFormatManage
     renameBtn.onClick = [this] {
         const int g = selected();
         if (! isPositiveAndBelow (g, (int) engine.grooves.size())) return;
-        auto* w = new AlertWindow ("Renombrar groove", {}, MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Renombrar groove", {}, MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", engine.grooves[(size_t) g].name, "Nombre:");
         w->addButton ("Aceptar", 1, KeyPress (KeyPress::returnKey));
         w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));

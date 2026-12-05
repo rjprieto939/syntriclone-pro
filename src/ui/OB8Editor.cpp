@@ -1,4 +1,5 @@
 #include "ui/OB8Editor.h"
+#include "ui/InAppWindow.h"
 
 namespace syntri
 {
@@ -99,7 +100,7 @@ OB8Editor::OB8Editor (SequencerEngine& e, int ch) : engine (e), channel (ch)
     prevBtn.onClick = [step] { step (-1); };
     nextBtn.onClick = [step] { step (1); };
     saveBtn.onClick = [this] {
-        auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        auto* w = new InAppAlert ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
         const auto base = ob->presetName.fromFirstOccurrenceOf (" - ", false, false);
         w->addTextEditor ("name", (base.isNotEmpty() ? base : ob->presetName) + " (mio)");
         w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));

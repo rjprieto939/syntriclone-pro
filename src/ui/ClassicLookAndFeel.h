@@ -36,5 +36,9 @@ namespace syntri
         void drawComboBox (juce::Graphics&, int w, int h, bool isDown, int bx, int by, int bw, int bh, juce::ComboBox&) override;
 
         juce::Font getLabelFont (juce::Label&) override;
+
+        /** Las alertas (avisos, confirmaciones) se abren DENTRO de la aplicacion. */
+        juce::AlertWindow* createAlertWindow (const juce::String& title, const juce::String& message, const juce::String& b1, const juce::String& b2,
+                                              const juce::String& b3, juce::MessageBoxIconType icon, int numButtons, juce::Component* assoc) override;
     };
 }

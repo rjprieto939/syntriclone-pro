@@ -1,4 +1,5 @@
 #include "ui/TruncateEditor.h"
+#include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 #include "seq/Chop.h"
 
@@ -60,9 +61,9 @@ TruncateEditor::TruncateEditor (SequencerEngine& e, CreateView& o, int p) : engi
         s.setPad (pad, keep);
         owner.notify ("TRUNCATE " + padLabel (pad));
         owner.refreshAll();
-        if (auto* w = findParentComponentOfClass<DocumentWindow>()) w->closeButtonPressed();
+        InAppWindow::closeWindowContaining (this);
     };
-    cancelBtn.onClick = [this] { if (auto* w = findParentComponentOfClass<DocumentWindow>()) w->closeButtonPressed(); };
+    cancelBtn.onClick = [this] { InAppWindow::closeWindowContaining (this); };
     setView (0, data.getNumSamples());
     updateInfo();
     setSize (900, 420);
