@@ -108,8 +108,58 @@ SynthEditor* SynthEditor::forSubSynth (seq::SequencerEngine& e, int ch, seq::Sub
         else if (auto* f = field (p, i)) *f = v;
         s->setParams (p);
     };
-    m.presets = [] { std::vector<String> v; for (auto& p : seq::synthPresets()) v.push_back (p.name); return v; };
-    m.applyPreset = [s] (const String& n) { for (auto& p : seq::synthPresets()) if (p.name == n) { s->setParams (p.p); s->presetName = p.name; } };
+    // presets propios del sinte analogico (mismo formato que los demas nativos)
+    auto userDir = [] { return seq::ParamInstrument::userPresetDir ("analog"); };
+    m.presets = [userDir] {
+        std::vector<String> v;
+        for (auto& p : seq::synthPresets()) v.push_back (p.name);
+        for (auto& f : userDir().findChildFiles (File::findFiles, false, "*.scpreset"))
+            if (auto x = parseXML (f)) v.push_back (seq::ParamInstrument::userPrefix() + x->getStringAttribute ("name", f.getFileNameWithoutExtension()));
+        return v;
+    };
+    const auto params = m.params;
+    auto setFn = m.set;
+    m.applyPreset = [s, userDir, params, setFn] (const String& n) {
+        if (seq::ParamInstrument::isUserPreset (n))
+        {
+            const auto plain = n.substring (seq::ParamInstrument::userPrefix().length());
+            if (auto x = parseXML (userDir().getChildFile (File::createLegalFileName (plain) + ".scpreset")))
+            {
+                for (auto* e : x->getChildWithTagNameIterator ("P"))
+                    for (int i = 0; i < (int) params.size(); ++i)
+                        if (params[(size_t) i].id == e->getStringAttribute ("id")) setFn (i, (float) e->getDoubleAttribute ("v"));
+                s->presetName = n;
+            }
+            return;
+        }
+        for (auto& p : seq::synthPresets()) if (p.name == n) { s->setParams (p.p); s->presetName = p.name; }
+    };
+    auto getFn = m.get;
+    m.savePreset = [s, userDir, params, getFn] (const String& raw) -> String {
+        String name = raw.trim();
+        if (seq::ParamInstrument::isUserPreset (name)) name = name.substring (seq::ParamInstrument::userPrefix().length());
+        if (name.isEmpty()) name = "Preset";
+        XmlElement x ("SYNTRIPRESET");
+        x.setAttribute ("type", "analog");
+        x.setAttribute ("name", name);
+        for (int i = 0; i < (int) params.size(); ++i)
+        {
+            auto* e = x.createNewChildElement ("P");
+            e->setAttribute ("id", params[(size_t) i].id);
+            e->setAttribute ("v", getFn (i));
+        }
+        userDir().createDirectory();
+        if (! x.writeTo (userDir().getChildFile (File::createLegalFileName (name) + ".scpreset"))) return {};
+        s->presetName = seq::ParamInstrument::userPrefix() + name;
+        return s->presetName;
+    };
+    m.deletePreset = [s, userDir] (const String& n) {
+        if (! seq::ParamInstrument::isUserPreset (n)) return;
+        const auto plain = n.substring (seq::ParamInstrument::userPrefix().length());
+        userDir().getChildFile (File::createLegalFileName (plain) + ".scpreset").deleteFile();
+        s->presetName = plain;
+    };
+    m.isUserPreset = [] (const String& n) { return seq::ParamInstrument::isUserPreset (n); };
     m.presetName = [s] { return s->presetName; };
     m.init = [s] { s->setParams (seq::SynthParams()); s->presetName = "Init"; };
     m.identity = s;

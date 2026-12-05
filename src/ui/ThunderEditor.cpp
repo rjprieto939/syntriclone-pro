@@ -143,8 +143,28 @@ ThunderEditor::ThunderEditor (SequencerEngine& e, int ch) : engine (e), channel 
     mk ("ratchet", "RATCHET", ratchet); mk ("odds1", "ODDS1", odds1); mk ("odds2", "ODDS2", odds2); mk ("prob", "PROB", prob);
     mk ("wave", "WAVE");
 
-    for (auto& p : td->allPresets()) presetBox.addItem (p.name, presetBox.getNumItems() + 1);
-    presetBox.setTextWhenNothingSelected ("Kits de fabrica...");
+    rebuildPresetBox();
+    presetBox.setTextWhenNothingSelected ("Kits de fabrica y propios...");
+    addAndMakeVisible (savePresetBtn);
+    addAndMakeVisible (deletePresetBtn);
+    savePresetBtn.setTooltip ("Guarda el sonido actual de las 4 voces, BBD y master como preset propio");
+    savePresetBtn.onClick = [this] {
+        auto* w = new AlertWindow ("Guardar preset", "Nombre del preset:", MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", ParamInstrument::isUserPreset (td->presetName) ? td->presetName.substring (ParamInstrument::userPrefix().length()) : td->presetName + " (mio)");
+        w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+        w->enterModalState (true, ModalCallbackFunction::create ([this, w] (int r) {
+            if (r == 1 && td->saveUserPreset (w->getTextEditorContents ("name")).isNotEmpty()) { rebuildPresetBox(); say ("Preset guardado"); if (onChanged) onChanged(); }
+        }), true);
+    };
+    deletePresetBtn.setTooltip ("Borra el preset propio seleccionado");
+    deletePresetBtn.onClick = [this] {
+        if (! ParamInstrument::isUserPreset (td->presetName)) { say ("Solo se pueden borrar los presets propios"); return; }
+        td->deleteUserPreset (td->presetName);
+        td->presetName = td->presetName.substring (ParamInstrument::userPrefix().length());
+        rebuildPresetBox();
+        say ("Preset borrado");
+    };
     presetBox.onChange = [this] {
         if (td->applyPreset (presetBox.getText())) { refresh(); if (onChanged) onChanged(); say ("Kit: " + presetBox.getText()); }
     };
@@ -155,6 +175,14 @@ ThunderEditor::ThunderEditor (SequencerEngine& e, int ch) : engine (e), channel 
 }
 
 ThunderEditor::~ThunderEditor() { setLookAndFeel (nullptr); }
+
+void ThunderEditor::rebuildPresetBox()
+{
+    presetBox.clear (dontSendNotification);
+    for (auto& p : td->allPresets()) presetBox.addItem (p.name, presetBox.getNumItems() + 1);
+    for (int i = 0; i < presetBox.getNumItems(); ++i)
+        if (presetBox.getItemText (i) == td->presetName) presetBox.setSelectedItemIndex (i, dontSendNotification);
+}
 
 void ThunderEditor::addKnob (int param, const String& label, int voice, int vp, bool big)
 {
@@ -219,7 +247,9 @@ void ThunderEditor::refresh()
 void ThunderEditor::resized()
 {
     panelArea = getLocalBounds().withTrimmedTop (headerH);
-    presetBox.setBounds (getWidth() - 330, 5, 320, 24);
+    presetBox.setBounds (getWidth() - 470, 5, 280, 24);
+    savePresetBtn.setBounds (getWidth() - 184, 5, 110, 24);
+    deletePresetBtn.setBounds (getWidth() - 70, 5, 60, 24);
     const int top = headerH + 10;
     for (int v = 0; v < 4; ++v)
     {
@@ -298,7 +328,7 @@ void ThunderEditor::paint (Graphics& g)
     if (flashTicks > 0)
     {
         g.setColour (Colour (0xffffb347));
-        g.drawText (flash, 560, 0, 340, headerH, Justification::centredRight);
+        g.drawText (flash, 470, 0, 290, headerH, Justification::centredRight);
     }
     // frontal negro con mejillas negras y tornillos
     auto p = panelArea;

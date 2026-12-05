@@ -377,6 +377,80 @@ void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> 
 // ============================================================================
 namespace
 {
+    /** Envuelve el editor de un plugin con una barra de presets (vale para nativos y VST3). */
+    class PresetBarWrapper : public Component, private ComponentListener
+    {
+    public:
+        PresetBarWrapper (AudioPluginInstance& pl, AudioProcessorEditor* e) : plugin (pl), editor (e)
+        {
+            addAndMakeVisible (presetsBtn);
+            addAndMakeVisible (saveBtn);
+            addAndMakeVisible (current);
+            addAndMakeVisible (editor.get());
+            current.setColour (Label::textColourId, theme::text);
+            current.setFont (theme::uiFont (12.0f, true));
+            PluginDescription d;
+            plugin.fillInPluginDescription (d);
+            nativeId = d.fileOrIdentifier.startsWith ("native:") ? d.fileOrIdentifier.fromFirstOccurrenceOf ("native:", false, false) : String();
+            presetsBtn.onClick = [this] { showMenu(); };
+            saveBtn.setTooltip ("Guarda el ajuste actual como preset propio");
+            saveBtn.onClick = [this] {
+                auto* w = new AlertWindow ("Guardar preset de " + plugin.getName(), "Nombre del preset:", MessageBoxIconType::NoIcon);
+                w->addTextEditor ("name", lastName.isNotEmpty() ? lastName : String ("Mi preset"));
+                w->addButton ("Guardar", 1, KeyPress (KeyPress::returnKey));
+                w->addButton ("Cancelar", 0, KeyPress (KeyPress::escapeKey));
+                w->enterModalState (true, ModalCallbackFunction::create ([this, w] (int r) {
+                    const auto n = w->getTextEditorContents ("name").trim();
+                    if (r == 1 && n.isNotEmpty() && PluginPresets::save (plugin, n)) { lastName = n; current.setText ("Preset: " + n, dontSendNotification); }
+                }), true);
+            };
+            editor->addComponentListener (this);
+            setSize (jmax (420, editor->getWidth()), editor->getHeight() + barH);
+        }
+        ~PresetBarWrapper() override { if (editor != nullptr) editor->removeComponentListener (this); }
+        void paint (Graphics& g) override { g.fillAll (theme::panel); }
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            auto bar = r.removeFromTop (barH).reduced (4, 3);
+            presetsBtn.setBounds (bar.removeFromLeft (110)); bar.removeFromLeft (4);
+            saveBtn.setBounds (bar.removeFromLeft (130)); bar.removeFromLeft (8);
+            current.setBounds (bar);
+            if (editor != nullptr && ! resizingFromEditor) editor->setBounds (r.withWidth (jmax (r.getWidth(), editor->getWidth())));
+        }
+
+    private:
+        AudioPluginInstance& plugin;
+        std::unique_ptr<AudioProcessorEditor> editor;
+        TextButton presetsBtn { "Presets" }, saveBtn { "Guardar preset..." };
+        Label current;
+        String nativeId, lastName;
+        static constexpr int barH = 30;
+        bool resizingFromEditor = false;
+
+        void componentMovedOrResized (Component& c, bool, bool wasResized) override
+        {
+            if (&c != editor.get() || ! wasResized) return;
+            const ScopedValueSetter<bool> svs (resizingFromEditor, true);
+            setSize (jmax (420, editor->getWidth()), editor->getHeight() + barH);
+            editor->setTopLeftPosition (0, barH);
+        }
+        void showMenu()
+        {
+            PopupMenu m;
+            const auto ps = fx::insertPresets (nativeId);
+            if (nativeId.isNotEmpty() && ! ps.empty())
+            {
+                m.addSectionHeader ("Presets de fabrica");
+                for (auto& p : ps)
+                    m.addItem (p.name, [this, p] { fx::applyInsertPreset (plugin, p); current.setText ("Preset: " + p.name, dontSendNotification); });
+                m.addSeparator();
+            }
+            PluginPresets::addToMenu (m, plugin, this, [this] { current.setText ("Preset propio cargado / guardado", dontSendNotification); });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetsBtn));
+        }
+    };
+
     class PluginWindow : public DocumentWindow
     {
     public:
@@ -392,7 +466,8 @@ namespace
                 ed = nullptr;
             if (ed == nullptr)
                 ed = new GenericAudioProcessorEditor (p);
-            setContentOwned (ed, true);
+            // barra de presets encima del editor: de fabrica (nativos) y propios (guardar / cargar / borrar)
+            setContentOwned (new PresetBarWrapper (p, ed), true);
             setResizable (ed->isResizable(), false);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);

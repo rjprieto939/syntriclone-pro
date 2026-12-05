@@ -43,6 +43,8 @@ namespace syntri
         std::vector<Btn> buttons;
         std::unique_ptr<juce::Slider> tempoKnob;
         juce::ComboBox presetBox;
+        juce::TextButton savePresetBtn { "Guardar kit..." }, deletePresetBtn { "Borrar" };
+        void rebuildPresetBox();
         juce::Rectangle<int> panelArea, gridArea, keysArea, modLed, waveArea;
         std::array<juce::Rectangle<int>, 4> voiceCols, keyRects;
         juce::Rectangle<int> bbdCol, masterCol, tempoArea, modArea;
