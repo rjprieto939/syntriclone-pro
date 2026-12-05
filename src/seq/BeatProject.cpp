@@ -98,6 +98,8 @@ void BeatProject::writePads (SequencerEngine& eng, XmlElement& pads, const File&
         x->setAttribute ("attack", (double) p.attackMs); x->setAttribute ("decay", (double) p.decayMs); x->setAttribute ("oneShot", p.oneShot);
         x->setAttribute ("muteGroup", p.muteGroup); x->setAttribute ("poly", p.poly); x->setAttribute ("cutoff", (double) p.cutoff);
         if (sampler.noteGroup[(size_t) i].load() > 0) x->setAttribute ("noteGroup", sampler.noteGroup[(size_t) i].load());
+        if (p.startSample > 0) x->setAttribute ("start", p.startSample);
+        if (p.endSample > 0) x->setAttribute ("end", p.endSample);
         if (sampler.padMute[(size_t) i].load()) x->setAttribute ("muted", true);
         x->setAttribute ("resonance", (double) p.resonance); x->setAttribute ("filterEnv", (double) p.filterEnv); x->setAttribute ("velToLevel", (double) p.velToLevel);
         x->setAttribute ("srate", (double) p.sampleRateHz); x->setAttribute ("bits", p.bits); x->setAttribute ("reverse", p.reverse);
@@ -143,6 +145,8 @@ void BeatProject::readPads (SequencerEngine& eng, const XmlElement& pads, const 
         p.decayMs = (float) x->getDoubleAttribute ("decay"); p.oneShot = x->getBoolAttribute ("oneShot", true);
         p.muteGroup = x->getIntAttribute ("muteGroup"); p.poly = x->getBoolAttribute ("poly", true);
         sampler.noteGroup[(size_t) i] = x->getIntAttribute ("noteGroup", 0);
+        p.startSample = x->getIntAttribute ("start", 0);
+        p.endSample = x->getIntAttribute ("end", 0);
         sampler.padMute[(size_t) i] = x->getBoolAttribute ("muted", false);
         p.cutoff = (float) x->getDoubleAttribute ("cutoff", 20000.0); p.resonance = (float) x->getDoubleAttribute ("resonance");
         p.filterEnv = (float) x->getDoubleAttribute ("filterEnv"); p.velToLevel = (float) x->getDoubleAttribute ("velToLevel", 1.0);

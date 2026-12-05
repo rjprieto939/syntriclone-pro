@@ -4,7 +4,86 @@ namespace syntri::seq::chop
 {
 using namespace juce;
 
-std::vector<int> transients (const AudioBuffer<float>& b, double sr, float sensitivity, float minGapMs)
+int refineOnset (const AudioBuffer<float>& b, int approx, int back, int fwd)
+{
+    const int n = b.getNumSamples();
+    const int a = jlimit (0, n - 1, approx - back), z = jlimit (0, n, approx + fwd);
+    if (z - a < 8) return jlimit (0, n - 1, approx);
+    auto mag = [&b] (int i) { float m = 0; for (int c = 0; c < b.getNumChannels(); ++c) m = jmax (m, std::abs (b.getSample (c, i))); return m; };
+    // pico del golpe y suelo de ruido justo antes
+    float peak = 0; int peakAt = a;
+    for (int i = a; i < z; ++i) { const float m = mag (i); if (m > peak) { peak = m; peakAt = i; } }
+    float floorLvl = 0;
+    const int f0 = jmax (0, a - back / 2);
+    for (int i = f0; i < a; ++i) floorLvl = jmax (floorLvl, mag (i));
+    const float thr = floorLvl + (peak - floorLvl) * 0.15f;
+    for (int i = a; i <= peakAt; ++i)
+        if (mag (i) >= thr)
+        {
+            // un poco antes del primer valor que supera el umbral (no se pierde el ataque)
+            return jmax (0, i - 8);
+        }
+    return jlimit (0, n - 1, approx);
+}
+
+std::vector<int> grid (int length, int bars, int stepsPerBar)
+{
+    std::vector<int> out;
+    const int total = jmax (1, bars * stepsPerBar);
+    for (int i = 0; i < total; ++i) out.push_back ((int) ((int64) length * i / total));
+    return out;
+}
+
+std::vector<int> transientsOnGrid (const AudioBuffer<float>& b, double sr, float sensitivity, int bars, int stepsPerBar)
+{
+    const auto t = transients (b, sr, sensitivity);
+    const int n = b.getNumSamples();
+    const int total = jmax (1, bars * stepsPerBar);
+    std::vector<int> out;
+    for (int p : t)
+    {
+        const int step = jlimit (0, total - 1, (int) std::round ((double) p * total / jmax (1, n)));
+        const int q = (int) ((int64) n * step / total);
+        if (out.empty() || q > out.back()) out.push_back (q);
+    }
+    if (out.empty() || out.front() != 0) out.insert (out.begin(), 0);
+    return out;
+}
+
+std::vector<int> bySilence (const AudioBuffer<float>& b, double sr, float thrDb, float minSilenceMs)
+{
+    const int n = b.getNumSamples();
+    std::vector<int> out { 0 };
+    const float thr = Decibels::decibelsToGain (thrDb);
+    const int minSil = jmax (1, (int) (minSilenceMs * 0.001 * sr));
+    const int hop = 64;
+    bool inSound = false;
+    int silentRun = minSil;
+    for (int i = 0; i < n; i += hop)
+    {
+        float m = 0;
+        for (int c = 0; c < b.getNumChannels(); ++c)
+            m = jmax (m, b.getMagnitude (c, i, jmin (hop, n - i)));
+        if (m >= thr)
+        {
+            if (! inSound && silentRun >= minSil)
+            {
+                const int pos = refineOnset (b, i, hop * 2, hop * 4);
+                if (pos > (int) (0.01 * sr) && (out.empty() || pos > out.back() + minSil)) out.push_back (pos);
+            }
+            inSound = true;
+            silentRun = 0;
+        }
+        else
+        {
+            silentRun += hop;
+            if (silentRun >= minSil) inSound = false;
+        }
+    }
+    return out;
+}
+
+std::vector<int> transients (const AudioBuffer<float>& b, double sr, float sensitivity, float minGapMs, int band)
 {
     const int n = b.getNumSamples();
     std::vector<int> out { 0 };
@@ -35,7 +114,8 @@ std::vector<int> transients (const AudioBuffer<float>& b, double sr, float sensi
     }
     std::vector<float> odf ((size_t) frames, 0.0f);
     for (int f = 1; f < frames; ++f)
-        odf[(size_t) f] = jmax (0.0f, lowE[(size_t) f] - lowE[(size_t) f - 1]) + jmax (0.0f, highE[(size_t) f] - highE[(size_t) f - 1]);
+        odf[(size_t) f] = (band == 2 ? 0.0f : jmax (0.0f, lowE[(size_t) f] - lowE[(size_t) f - 1]) * (band == 1 ? 2.0f : 1.0f))
+                        + (band == 1 ? 0.0f : jmax (0.0f, highE[(size_t) f] - highE[(size_t) f - 1]) * (band == 2 ? 2.0f : 1.0f));
     // Umbral adaptativo: mediana local + margen (menor margen = mas sensible)
     const float margin = jmap (jlimit (0.0f, 1.0f, sensitivity), 0.0f, 1.0f, 1.2f, 0.12f);
     const int minGap = jmax (1, (int) (minGapMs * 0.001 * sr / hop));
@@ -49,8 +129,10 @@ std::vector<int> transients (const AudioBuffer<float>& b, double sr, float sensi
         const bool peak = odf[(size_t) f] > thr && odf[(size_t) f] >= odf[(size_t) f - 1] && odf[(size_t) f] >= odf[(size_t) f + 1];
         if (peak && f - last >= minGap)
         {
-            const int pos = f * hop + win / 2 - hop;   // inicio aproximado del golpe
-            if (pos > (int) (0.02 * sr))
+            // inicio aproximado del golpe, afinado a la muestra exacta del ataque
+            const int approx = f * hop + win / 2 - hop;
+            const int pos = refineOnset (b, approx, win, win);
+            if (pos > (int) (0.005 * sr) && pos > out.back() + (int) (0.02 * sr))
                 out.push_back (pos);
             last = f;
         }

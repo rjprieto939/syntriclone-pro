@@ -36,6 +36,11 @@ namespace syntri
 
         // ---- Medidores
         struct MeterValues { float peak[2] {}; float rms[2] {}; bool clipped[2] {}; };
+
+        /** Toma de audio para muestrear (SAMPLEAR): 0 apagada, 1 salida de la aplicacion, 2 entradas 1-2 de la tarjeta.
+            Se lee con readTap desde el hilo de mensajes (hasta ~10 s de margen). */
+        std::atomic<int> tapMode { 0 };
+        int readTap (juce::AudioBuffer<float>& dest, int maxSamples);
         MeterValues getMeters() const;
         void resetClip();
         double getCpuUsage() const { return deviceManager.getCpuUsage(); }
@@ -83,6 +88,9 @@ namespace syntri
         void audioDeviceStopped() override;
 
     private:
+        juce::AbstractFifo tapFifo { 48000 * 12 };
+        juce::AudioBuffer<float> tapBuffer { 2, 48000 * 12 };
+        void writeTap (const float* const* chans, int numChans, int numSamples);
         juce::AudioDeviceManager deviceManager;
         std::atomic<PlaybackSource*> source { nullptr };
         std::atomic<bool> playing { false }, recording { false };

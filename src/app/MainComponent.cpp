@@ -57,6 +57,20 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     // full duplex: por defecto se abren todas las entradas y salidas del dispositivo (p. ej. 12 x 10 en la TASCAM Model 12)
     auto err = engine.getDeviceManager().initialise (64, 64, saved.get(), true);
     firstAudioRun = saved == nullptr;
+    if (saved != nullptr)
+    {
+        savedAudioXml = std::make_unique<XmlElement> (*saved);
+        // si la tarjeta guardada (p. ej. USB o ASIO) aun no estaba lista al arrancar, se reintenta y no se pierde la configuracion
+        auto wanted = saved->getStringAttribute ("audioOutputDeviceName");
+        auto* cur = engine.getDeviceManager().getCurrentAudioDevice();
+        if (wanted.isNotEmpty() && (cur == nullptr || cur->getName() != wanted))
+            Timer::callAfterDelay (3000, [this] {
+                if (savedAudioXml == nullptr || audioChangedByUser) return;
+                auto* c = engine.getDeviceManager().getCurrentAudioDevice();
+                if (c != nullptr && c->getName() == savedAudioXml->getStringAttribute ("audioOutputDeviceName")) return;
+                engine.getDeviceManager().initialise (64, 64, savedAudioXml.get(), true);
+            });
+    }
     audioOpts.load (*props->getUserSettings());
     if (err.isNotEmpty())
         Logger::writeToLog ("Audio: " + err);
@@ -247,6 +261,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     };
     createView->onHistoryChanged = [this] { commands.commandStatusChanged(); };
     createView->formats = &formatManager;
+    createView->audioEngine = &engine;
     createView->clearHistory();
     createView->onNewProject = [this] {
         sequencer.engineColour = 1.0f;
@@ -313,8 +328,7 @@ MainComponent::~MainComponent()
     engine.stop();
     engine.setSource (nullptr);
     shutdownPlugins();
-    if (auto xml = engine.getDeviceManager().createStateXml())
-        props->getUserSettings()->setValue ("audioDevice", xml.get());
+    saveAudioDeviceState();
     audioOpts.save (*props->getUserSettings());
     sequencer.clockOutput = nullptr;
     if (surface != nullptr) surface->close (engine.getDeviceManager());
@@ -1055,8 +1069,23 @@ void MainComponent::applyAudioOptions()
     const auto li = engine.getLatencyInfo();
     sequencer.clockLatencyMs = li.outputSamples * 1000.0 / jmax (1.0, li.sampleRate);
     audioOpts.save (*props->getUserSettings());
+    saveAudioDeviceState();
+}
+
+void MainComponent::saveAudioDeviceState()
+{
+    // Se guarda la configuracion actual, salvo que la tarjeta guardada no apareciera y el usuario no haya cambiado nada
+    // (asi una tarjeta USB apagada al arrancar no borra la configuracion elegida)
+    auto* cur = engine.getDeviceManager().getCurrentAudioDevice();
+    const bool keepSaved = savedAudioXml != nullptr && ! audioChangedByUser
+                           && (cur == nullptr || cur->getName() != savedAudioXml->getStringAttribute ("audioOutputDeviceName"));
+    if (keepSaved) return;
     if (auto xml = engine.getDeviceManager().createStateXml())
+    {
         props->getUserSettings()->setValue ("audioDevice", xml.get());
+        savedAudioXml = std::make_unique<XmlElement> (*xml);
+    }
+    props->saveIfNeeded();
 }
 
 void MainComponent::updateMonitors()
@@ -1720,6 +1749,7 @@ void MainComponent::finishRecording (const Array<File>& files)
 void MainComponent::showAudioSettings()
 {
     applyAudioOptions();
+    audioChangedByUser = true;   // el usuario abre la configuracion: lo que elija se guarda
     ToolWindow::show ("Configuracion de audio y MIDI", new AudioMidiSettings (engine, *surface, audioOpts, [this] { applyAudioOptions(); }), this);
 }
 

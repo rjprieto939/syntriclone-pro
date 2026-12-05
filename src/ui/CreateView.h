@@ -7,6 +7,7 @@
 
 namespace syntri
 {
+    class AudioEngine;
     class CreateView;
 
     /** Etiqueta de pad estilo MPC (A01..D16). */
@@ -232,6 +233,7 @@ namespace syntri
         std::function<void()> onNewProject, onOpenProject, onSaveProject, onSaveProjectAs;
         void showPadMenu (int pad);
         juce::AudioFormatManager* formats = nullptr;   // lo asigna la ventana principal
+        AudioEngine* audioEngine = nullptr;        // para SAMPLEAR (toma de la salida / entradas)
         void openChopEditor (int fromPad = -1);
         void editPadSample (int pad);
         void loadFolderToPads (int firstPad);
@@ -273,6 +275,10 @@ namespace syntri
         std::function<void (int channel)> onReplaceWithVsti;
         void showInstrumentPicker (int channel);   // channel = -1: canal nuevo
         void openChannelEditor (int channel);
+        /** Ventana de ajustes del pad (onda con inicio/final, envolvente, filtro, efectos), como la de un canal de FL. */
+        void openPadEditor (int pad);
+        void showProgramBrowser();
+        void showSampleRecorder();
         /** Abre el canal en el piano roll para editar sus notas. */
         void openInPianoRoll (int channel);
         void showGrooveWindow();
@@ -302,7 +308,7 @@ namespace syntri
         juce::Slider noteVar { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::TextButton noteVarModeBtn { "TUNE" };
         juce::Label noteVarLabel;
-        juce::TextButton noteVarApplyBtn { "APLICAR" }, padMuteBtn { "PAD MUTE" };
+        juce::TextButton noteVarApplyBtn { "APLICAR" }, padMuteBtn { "PAD MUTE" }, programsBtn { "PROGRAMAS" }, sampleRecBtn { "SAMPLEAR" };
         juce::Slider masterFader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
         juce::Label masterLabel;
         juce::Slider metroVol { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
@@ -374,6 +380,7 @@ namespace syntri
         /** Panel del instrumento del canal (sinte nativo, caja de ritmos...) para la ventana del canal; nullptr si no tiene. */
         juce::Component* createInstrumentPanel (int channel);
         friend class ChannelSettings;
+        friend class PadSettings;
         juce::Component::SafePointer<juce::Component> browserWindow;
     public:
         /** Graba automatizacion del canal mientras se graba (REC/OVERDUB). param: "vol", "pan", "p:<id>", "vst:<n>". */

@@ -212,6 +212,9 @@ namespace syntri
         // ---- Audio/MIDI avanzado (tarjetas multicanal, TASCAM Model 12)
         AudioMidiOptions audioOpts;
         bool firstAudioRun = false;
+        std::unique_ptr<juce::XmlElement> savedAudioXml;   // configuracion de la tarjeta guardada (se respeta aunque tarde en aparecer)
+        bool audioChangedByUser = false;
+        void saveAudioDeviceState();
         std::unique_ptr<ControlSurface> surface;
         std::unique_ptr<juce::MidiOutput> clockOut;
         juce::String openClockId;

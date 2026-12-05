@@ -3,6 +3,9 @@
 #include "seq/SampleChannel.h"
 #include "ui/FillGenerator.h"
 #include "ui/ChannelSettings.h"
+#include "ui/PadSettings.h"
+#include "ui/ProgramBrowser.h"
+#include "ui/SampleRecorder.h"
 #include "ui/FM6Editor.h"
 #include "ui/OB8Editor.h"
 #include "ui/SampleBrowser.h"
@@ -879,10 +882,12 @@ void ChannelRack::mouseDown (const MouseEvent& e)
             engine.sixteenLevelsPad = row.note - PadSampler::baseNote;
             if (e.mods.isPopupMenu())
                 owner.showPadMenu (row.note - PadSampler::baseNote);   // clic derecho: menu del pad (anadir instrumento, abrir en canal nuevo...)
+            else if (e.mods.isCtrlDown() || e.mods.isCommandDown())
+                owner.openInPianoRoll (0);                                   // Ctrl+clic: piano roll de los pads
             else
             {
                 engine.padInput (row.note - PadSampler::baseNote, 100), engine.padInput (row.note - PadSampler::baseNote, 0);
-                owner.openInPianoRoll (0);
+                owner.openPadEditor (row.note - PadSampler::baseNote);       // clic: ventana del pad (onda, inicio/final, efectos)
             }
         }
         else if (e.mods.isPopupMenu())
@@ -1870,6 +1875,13 @@ CreateView::CreateView (SequencerEngine& e)
     noteVarApplyBtn.setTooltip ("Aplica el valor del fader a las notas grabadas del pad activo (afinacion) y lo deja fijo; el fader vuelve al centro");
     noteVarApplyBtn.onClick = [this] { applyNoteVariation(); };
     addAndMakeVisible (padMuteBtn);
+    addAndMakeVisible (programsBtn);
+    addAndMakeVisible (sampleRecBtn);
+    programsBtn.setTooltip ("Navegador de programas de la MPC con escaner (expansiones Akai, kits de NI, tus programas, kits nativos)");
+    programsBtn.onClick = [this] { showProgramBrowser(); };
+    sampleRecBtn.setTooltip ("Grabar un sample en un pad de lo que suena en la computadora o de una entrada");
+    sampleRecBtn.setColour (TextButton::buttonColourId, Colour (0xff6a1e1e));
+    sampleRecBtn.onClick = [this] { showSampleRecorder(); };
     padMuteBtn.setClickingTogglesState (true);
     padMuteBtn.setColour (TextButton::buttonOnColourId, Colour (0xffd0661a));
     padMuteBtn.setTooltip ("PAD MUTE (como la MPC): al golpear un pad se mutea o desmutea (con su grupo). Si grabas, los mutes quedan en la secuencia");
@@ -2329,6 +2341,8 @@ void CreateView::layoutRack (Rectangle<int> r)
 PopupMenu CreateView::programMenu()
 {
     PopupMenu m;
+    m.addItem ("Navegador de programas (escaner de expansiones y kits)...", [this] { showProgramBrowser(); });
+    m.addSeparator();
     m.addItem ("Guardar programa (todos los pads y sus ajustes)...", [this] {
         BeatProject::programDir().createDirectory();
         auto fc = std::make_shared<FileChooser> ("Guardar programa", BeatProject::programDir().getChildFile ("Mi kit.xsprog"), "*.xsprog");
@@ -2806,6 +2820,7 @@ void CreateView::showPadMenu (int pad)
     PopupMenu m;
     m.addSectionHeader ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name);
     m.addItem ("Cargar muestra (WAV/AIFF/FLAC/MP3)...", [this, pad] { if (onLoadPadSample) onLoadPadSample (pad); });
+    m.addItem ("Ventana del pad (onda, inicio / final, envolvente, filtro, efectos)...", [this, pad] { openPadEditor (pad); });
     m.addItem ("Parametros del pad (afinacion, choke, one shot / note on, sample rate, reverb...)...", [this, pad] { showPadParams (pad); });
     m.addItem ("TRUNCATE (recortar inicio y final)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
                [this, pad] { ToolWindow::show ("TRUNCATE - pad " + padLabel (pad), new TruncateEditor (engine, *this, pad), this); });
@@ -3662,6 +3677,13 @@ void CreateView::resized()
         b.setBounds (bankRow.removeFromLeft (bw).reduced (1, 0));
     right.removeFromTop (4);
     auto extra = right.removeFromBottom (28);
+    {
+        // fila de la MPC: programas y muestreo
+        auto mpcRow = right.removeFromBottom (26);
+        right.removeFromBottom (2);
+        programsBtn.setBounds (mpcRow.removeFromLeft (mpcRow.getWidth() / 2).reduced (1, 0));
+        sampleRecBtn.setBounds (mpcRow.reduced (1, 0));
+    }
     const int ew = extra.getWidth() / 5;
     padMuteBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
     projectBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
@@ -3742,6 +3764,29 @@ String CreateView::channelName (int channel) const
     }
     else if (name.startsWith ("VSTi: ")) name = name.substring (6) + " (VST3)";
     return String (channel) + " " + name;
+}
+
+void CreateView::showProgramBrowser()
+{
+    if (formats == nullptr) return;
+    ToolWindow::show ("Programas de la MPC", new ProgramBrowser (engine, *this, *formats), this);
+}
+
+void CreateView::showSampleRecorder()
+{
+    ToolWindow::show ("SAMPLEAR - grabar en un pad", new SampleRecorder (engine, *this), this);
+}
+
+void CreateView::openPadEditor (int pad)
+{
+    for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+        if (auto* w = dynamic_cast<ToolWindow*> (Desktop::getInstance().getComponent (i)))
+            if (auto* ps = dynamic_cast<PadSettings*> (w->getContentComponent()); ps != nullptr && ps->getPad() == pad)
+            {
+                delete w;   // segundo clic: se cierra (como FL)
+                return;
+            }
+    ToolWindow::show ("Pad " + padLabel (pad) + " - " + engine.getDrumSampler().getPad (pad).name, new PadSettings (engine, *this, pad), this, false);
 }
 
 void CreateView::openChannelEditor (int channel)

@@ -1,3 +1,6 @@
+#include "ui/PadSettings.h"
+#include "ui/ProgramBrowser.h"
+#include "ui/SampleRecorder.h"
 #include "seq/Synth.h"
 #include "seq/NativeSynths2.h"
 #include "ui/MpcMixer.h"
@@ -673,6 +676,15 @@ void MainComponent::runUiSnapshots (const File& dir)
         eng.commit();
         std::unique_ptr<ChannelSettings> cs (new ChannelSettings (eng, *createView, ch));
         save (*cs, "canal_analog");
+    }
+    {
+        std::unique_ptr<PadSettings> ps (new PadSettings (eng, *createView, 0));
+        save (*ps, "pad_ventana");
+        std::unique_ptr<ProgramBrowser> pb (new ProgramBrowser (eng, *createView, formatManager));
+        Thread::sleep (300);
+        save (*pb, "programas");
+        std::unique_ptr<SampleRecorder> sr (new SampleRecorder (eng, *createView));
+        save (*sr, "samplear");
     }
     {
         std::unique_ptr<MpcMixer> mx (new MpcMixer (eng, *createView));

@@ -1906,6 +1906,21 @@ int main()
                 if (std::abs (c - h) < (int) (0.015 * sr)) { ++matched; break; }
         check (matched == 8 && cuts.size() == 8, "Auto-chop por transitorios: " + String ((int) cuts.size()) + " cortes, " + String (matched) + "/8 en su golpe");
         {
+            int worst = 0;
+            for (int h : hits)
+            {
+                int best = 1 << 30;
+                for (int c : cuts) best = jmin (best, std::abs (c - h));
+                worst = jmax (worst, best);
+            }
+            check (worst <= (int) (0.002 * sr), "Chop preciso: cada corte a menos de 2 ms del ataque real (peor: " + String (worst) + " muestras)");
+            const auto g = chop::grid (len, 1, 16);
+            const auto og = chop::transientsOnGrid (loop, sr, 0.5f, 1, 8);
+            const auto sil = chop::bySilence (loop, sr, -40.0f, 30.0f);
+            check (g.size() == 16 && og.size() == 8 && sil.size() == 8, "Chop: modos rejilla (" + String ((int) g.size()) + "), golpes en rejilla (" + String ((int) og.size())
+                                                                         + ") y por silencios (" + String ((int) sil.size()) + ")");
+        }
+        {
             // un bombo (seno grave que decae) no debe partirse en varios cortes
             AudioBuffer<float> kick (1, (int) (0.6 * sr));
             for (int i = 0; i < kick.getNumSamples(); ++i)

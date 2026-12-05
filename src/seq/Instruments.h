@@ -50,6 +50,8 @@ namespace syntri::seq
         int bits = 0;               // 0 = los del motor; 4..16 = reduccion de bits
         bool reverse = false;       // reproducir al reves
         float reverbSend = 0.0f;    // envio a la reverb del programa (0..1)
+        int startSample = 0;        // inicio de la reproduccion (en muestras del original; no destructivo)
+        int endSample = 0;          // final (0 = hasta el final)
         juce::String sourcePath;    // archivo de origen (vacio = kit sintetizado)
         bool hasSound() const { return engineData != nullptr && engineData->getNumSamples() > 0; }
     };
@@ -93,7 +95,7 @@ namespace syntri::seq
             bool active = false;
             int pad = -1, note = 0;
             std::shared_ptr<const juce::AudioBuffer<float>> data;
-            double pos = 0.0, inc = 1.0;
+            double pos = 0.0, inc = 1.0, startPos = 0.0, endPos = 0.0;
             float gainL = 1, gainR = 1, env = 0, envTarget = 1, attackStep = 1, decayMul = 1;
             bool releasing = false, attacking = false;
             float releaseMul = 0.999f;

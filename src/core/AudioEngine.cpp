@@ -398,6 +398,39 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
 
     if (! recording.load())
         updateMeters (outBuffer.getArrayOfReadPointers(), outBuffer.getNumChannels(), numSamples);
+    // toma para SAMPLEAR (salida de la aplicacion o entradas 1-2)
+    if (const int tm = tapMode.load(); tm == 1)
+        writeTap (outBuffer.getArrayOfReadPointers(), outBuffer.getNumChannels(), numSamples);
+    else if (tm == 2 && numInputs > 0)
+        writeTap (inputs, numInputs, numSamples);
+}
+
+void AudioEngine::writeTap (const float* const* chans, int numChans, int numSamples)
+{
+    int s1, n1, s2, n2;
+    tapFifo.prepareToWrite (numSamples, s1, n1, s2, n2);
+    for (int c = 0; c < 2; ++c)
+    {
+        const float* src = chans[jmin (c, numChans - 1)];
+        if (src == nullptr) continue;
+        if (n1 > 0) tapBuffer.copyFrom (c, s1, src, n1);
+        if (n2 > 0) tapBuffer.copyFrom (c, s2, src + n1, n2);
+    }
+    tapFifo.finishedWrite (n1 + n2);
+}
+
+int AudioEngine::readTap (AudioBuffer<float>& dest, int maxSamples)
+{
+    int s1, n1, s2, n2;
+    tapFifo.prepareToRead (jmin (maxSamples, tapFifo.getNumReady()), s1, n1, s2, n2);
+    dest.setSize (2, n1 + n2, false, false, true);
+    for (int c = 0; c < 2; ++c)
+    {
+        if (n1 > 0) dest.copyFrom (c, 0, tapBuffer, c, s1, n1);
+        if (n2 > 0) dest.copyFrom (c, n1, tapBuffer, c, s2, n2);
+    }
+    tapFifo.finishedRead (n1 + n2);
+    return n1 + n2;
 }
 }
 

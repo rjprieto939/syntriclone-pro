@@ -52,6 +52,7 @@ void PadSampler::setPadSample (int pad, AudioBuffer<float> data, double rate, co
     p.engineRate = spec.sampleRate > 0 ? spec.sampleRate : rate;
     p.name = name;
     p.sourcePath = {};   // muestra nueva: el que la carga desde archivo pone la ruta despues
+    p.startSample = p.endSample = 0;
 }
 
 Pad PadSampler::getPad (int pad) const
@@ -95,7 +96,15 @@ void PadSampler::startVoice (Voice& v, int pad, int note, int velocity, int tune
     v.note = note;
     v.data = p.engineData;
     v.reverse = p.reverse;
-    v.pos = p.reverse && p.engineData != nullptr ? (double) jmax (0, p.engineData->getNumSamples() - 2) : 0.0;
+    {
+        // region de reproduccion (inicio / final del pad), convertida a las muestras del motor
+        const int elen = p.engineData != nullptr ? p.engineData->getNumSamples() : 0;
+        const int olen = p.original != nullptr ? p.original->getNumSamples() : elen;
+        const double k = olen > 0 ? (double) elen / olen : 1.0;
+        v.startPos = jlimit (0.0, (double) jmax (0, elen - 2), p.startSample * k);
+        v.endPos = p.endSample > p.startSample ? jlimit (v.startPos + 1.0, (double) elen, p.endSample * k) : (double) elen;
+        v.pos = p.reverse ? jmax (v.startPos, v.endPos - 2.0) : v.startPos;
+    }
     v.inc = p.engineRate / deviceRate * std::pow (2.0, (p.tune + tuneSemis + (isPositiveAndBelow (pad, numPads) ? liveTune[(size_t) pad].load() : 0.0f)) / 12.0);
     v.holdStep = p.sampleRateHz > 0.0f && p.sampleRateHz < deviceRate ? p.sampleRateHz / deviceRate : 1.0;
     v.holdPh = 1.0;
@@ -203,7 +212,7 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
         for (int i = 0; i < n; ++i)
         {
             const int idx = (int) v.pos;
-            if (idx >= len - 1 || idx < 0)
+            if (idx >= len - 1 || idx < 0 || v.pos >= v.endPos - 1.0 || v.pos < v.startPos)
             {
                 v.active = false;
                 break;

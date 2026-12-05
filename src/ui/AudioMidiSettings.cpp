@@ -271,7 +271,7 @@ AudioMidiSettings::AudioMidiSettings (AudioEngine& e, ControlSurface& s, AudioMi
     startTimerHz (4);
 }
 
-AudioMidiSettings::~AudioMidiSettings() { tabs.clearTabs(); }
+AudioMidiSettings::~AudioMidiSettings() { tabs.clearTabs(); if (changed) changed(); }   // al cerrar se guarda la configuracion de la tarjeta
 
 void AudioMidiSettings::paint (Graphics& g) { g.fillAll (theme::background); }
 

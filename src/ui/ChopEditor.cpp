@@ -17,12 +17,13 @@ ChopEditor::ChopEditor (SequencerEngine& e, CreateView& o, AudioFormatManager& f
                           (Component*) &gainS, (Component*) &fadeInS, (Component*) &fadeOutS, (Component*) &sliceLbl,
                           (Component*) &setTempo, (Component*) &sensLbl, (Component*) &info, (Component*) &scroll })
         addAndMakeVisible (c);
-    modeBox.addItemList ({ "Por transitorios (golpes)", "Partes iguales" }, 1);
+    modeBox.addItemList ({ "Por transitorios (golpes)", "Partes iguales", "Por rejilla (tiempos del compas)", "Golpes ajustados a la rejilla",
+                           "Solo graves (bombos / bajos)", "Solo agudos (cajas / charles)", "Por silencios (frases, one-shots)" }, 1);
     modeBox.setSelectedItemIndex (0, dontSendNotification);
     for (int p : { 2, 4, 8, 12, 16, 24, 32, 48, 64 })
         partsBox.addItem (String (p) + " partes", p);
     partsBox.setSelectedId (16, dontSendNotification);
-    for (int b : { 1, 2, 4, 8 })
+    for (int b : { 1, 2, 3, 4, 6, 8, 12, 16 })
         barsBox.addItem ("Loop de " + String (b) + (b == 1 ? " compas" : " compases"), b);
     barsBox.setSelectedId (1, dontSendNotification);
     gridBox.addItemList ({ "Rejilla: libre", "Rejilla: 1/4", "Rejilla: 1/8", "Rejilla: 1/16", "Rejilla: 1/32" }, 1);
@@ -72,11 +73,17 @@ ChopEditor::ChopEditor (SequencerEngine& e, CreateView& o, AudioFormatManager& f
     scroll.addListener (this);
     scroll.setAutoHide (false);
 
-    modeBox.onChange = [this] { partsBox.setEnabled (modeBox.getSelectedItemIndex() == 1); sens.setEnabled (modeBox.getSelectedItemIndex() == 0); recompute(); };
+    modeBox.onChange = [this] {
+        const int m = modeBox.getSelectedItemIndex();
+        partsBox.setEnabled (m == 1);
+        sens.setEnabled (m == 0 || m == 3 || m == 4 || m == 5 || m == 6);
+        if ((m == 2 || m == 3) && gridBox.getSelectedItemIndex() == 0) gridBox.setSelectedItemIndex (3, dontSendNotification);
+        recompute();
+    };
     partsBox.onChange = [this] { recompute(); };
     sens.onValueChange = [this] { recompute(); };
-    barsBox.onChange = [this] { updateInfo(); repaint(); };
-    gridBox.onChange = [this] { repaint(); };
+    barsBox.onChange = [this] { if (modeBox.getSelectedItemIndex() == 2 || modeBox.getSelectedItemIndex() == 3) recompute(); updateInfo(); repaint(); };
+    gridBox.onChange = [this] { if (modeBox.getSelectedItemIndex() == 2 || modeBox.getSelectedItemIndex() == 3) recompute(); repaint(); };
     partsBox.setEnabled (false);
     loadBtn.onClick = [this] {
         chooser = std::make_unique<FileChooser> ("Loop para cortar", File(), formats.getWildcardForAllFormats());
@@ -188,11 +195,23 @@ int ChopEditor::snap (int s) const
 void ChopEditor::recompute()
 {
     if (loop.getNumSamples() == 0) { cuts.clear(); opts.clear(); repaint(); updateInfo(); return; }
-    if (modeBox.getSelectedItemIndex() == 0)
-        cuts = chop::transients (loop, rate, (float) sens.getValue() / 100.0f);
-    else
-        cuts = chop::equal (loop.getNumSamples(), partsBox.getSelectedId());
-    chop::snapToZeroCrossings (loop, cuts);
+    const int mode = modeBox.getSelectedItemIndex();
+    const float sv = (float) sens.getValue() / 100.0f;
+    static const int stepsFor[] = { 16, 4, 8, 16, 32 };
+    const int steps = stepsFor[jlimit (0, 4, gridBox.getSelectedItemIndex())];
+    const int bars = jmax (1, barsBox.getSelectedId());
+    switch (mode)
+    {
+        case 1:  cuts = chop::equal (loop.getNumSamples(), partsBox.getSelectedId()); break;
+        case 2:  cuts = chop::grid (loop.getNumSamples(), bars, steps); break;
+        case 3:  cuts = chop::transientsOnGrid (loop, rate, sv, bars, steps); break;
+        case 4:  cuts = chop::transients (loop, rate, sv, 80.0f, 1); break;
+        case 5:  cuts = chop::transients (loop, rate, sv, 50.0f, 2); break;
+        case 6:  cuts = chop::bySilence (loop, rate, jmap (sv, -60.0f, -20.0f), 60.0f); break;
+        default: cuts = chop::transients (loop, rate, sv); break;
+    }
+    // los modos de rejilla cortan exactamente en el tiempo; los demas, en el cruce por cero mas cercano
+    if (mode != 2 && mode != 3 && zeroSnap.getToggleState()) chop::snapToZeroCrossings (loop, cuts, 96);
     if (cuts.size() > (size_t) PadSampler::numPads) cuts.resize ((size_t) PadSampler::numPads);
     opts.assign (cuts.size(), SliceOpt());
     selected = 0;
@@ -374,7 +393,7 @@ void ChopEditor::resized()
     auto top = r.removeFromTop (30);
     loadBtn.setBounds (top.removeFromLeft (130));
     top.removeFromLeft (8);
-    modeBox.setBounds (top.removeFromLeft (200));
+    modeBox.setBounds (top.removeFromLeft (250));
     top.removeFromLeft (8);
     sensLbl.setBounds (top.removeFromLeft (84));
     sens.setBounds (top.removeFromLeft (200));
