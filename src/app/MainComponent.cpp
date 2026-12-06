@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "core/ProjectsFolder.h"
 #include "fx/NativeInserts.h"
 #include "seq/SampleChannel.h"
 #include <set>
@@ -265,9 +266,10 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         };
         const File cur (props->getUserSettings()->getValue ("beatFile"));
         if (! as && cur.existsAsFile()) { doSave (cur); return; }
-        File startDir (props->getUserSettings()->getValue ("lastDir"));
-        if (! startDir.isDirectory()) startDir = File::getSpecialLocation (File::userDocumentsDirectory);
-        chooser = std::make_unique<FileChooser> ("Guardar proyecto de Crear", cur.existsAsFile() ? cur : startDir.getChildFile ("Beat.scbeat"), "*.scbeat");
+        // todos los proyectos van a la carpeta de proyectos de XStudio (Proyectos\Crear)
+        const auto startDir = projects::dir ("Crear");
+        chooser = std::make_unique<FileChooser> ("Guardar proyecto de Crear", cur.existsAsFile() && ! cur.isAChildOf (projects::dir ("Autoguardado")) ? cur
+                                                 : projects::freshName (startDir, "Beat", ".scbeat"), "*.scbeat");
         chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [doSave] (const FileChooser& fc) {
             if (fc.getResult() != File()) doSave (fc.getResult().withFileExtension ("scbeat"));
         });
@@ -275,7 +277,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onSaveProject = [saveBeat] { saveBeat (false); };
     createView->onSaveProjectAs = [saveBeat] { saveBeat (true); };
     createView->onOpenProject = [this] {
-        chooser = std::make_unique<FileChooser> ("Abrir proyecto de Crear", File (props->getUserSettings()->getValue ("lastDir")), "*.scbeat");
+        chooser = std::make_unique<FileChooser> ("Abrir proyecto de Crear", projects::dir ("Crear"), "*.scbeat");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
             if (! fc.getResult().existsAsFile()) return;
             engine.stop();
@@ -289,7 +291,15 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
             createView->clearHistory();
         });
     };
-    createView->onHistoryChanged = [this] { commands.commandStatusChanged(); };
+    createView->onHistoryChanged = [this] { ++beatEdits; commands.commandStatusChanged(); };
+    {
+        // autoguardado: cada 2 minutos, si hubo cambios, una copia del beat en Proyectos\Autoguardado
+        struct AutoTimer : Timer { std::function<void()> fn; void timerCallback() override { fn(); } };
+        auto t = std::make_unique<AutoTimer>();
+        t->fn = [this] { autosaveBeat(); };
+        t->startTimer (120000);
+        autosaveTimer = std::move (t);
+    }
     createView->formats = &formatManager;
     createView->audioEngine = &engine;
     createView->clearHistory();
@@ -369,6 +379,7 @@ MainComponent::~MainComponent()
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
     if (xtrakerWindow != nullptr) delete xtrakerWindow.getComponent();
+    autosaveTimer.reset();
     rackConsole.reset();   // la consola deja de mezclar antes de cerrar el audio
     mtConsole.reset();
     xtk::Engine::get().stop();   // el motor de Xtraker se cierra con la app (antes de los estaticos)
@@ -471,7 +482,7 @@ void MainComponent::exportCreateStems()
         const int fmt = (int) v.at ("format");
         const bool splitPads = v.at ("pads") > 0.5, withMix = v.at ("mix") > 0.5;
         const int loops = jmax (1, (int) v.at ("loops"));
-        chooser = std::make_unique<FileChooser> ("Carpeta donde guardar los canales", File (props->getUserSettings()->getValue ("lastDir")));
+        chooser = std::make_unique<FileChooser> ("Carpeta donde guardar los canales", projects::dir ("Exportaciones"));
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
                               [this, fmt, splitPads, withMix, loops] (const FileChooser& fc) {
             const auto dir = fc.getResult();
@@ -1602,7 +1613,9 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             m.addItem ("CONSOLA RETRACKER (mezclador analogico del Channel Rack)...", [this] { if (rackConsole) rackConsole->openWindow (this); });
             m.addItem ("CONSOLA RETRACKER (mezclador analogico del Multipista)...", [this] { if (mtConsole) mtConsole->openWindow (this); });
             m.addSeparator();
-            add (cmd::fileSave); add (cmd::fileSaveAs); m.addSeparator();
+            add (cmd::fileSave); add (cmd::fileSaveAs);
+            m.addItem ("Abrir la carpeta de PROYECTOS (" + projects::root().getFullPathName() + ")", [] { projects::root().startAsProcess(); });
+            m.addSeparator();
             PopupMenu recent;
             RecentlyOpenedFilesList rl;
             rl.restoreFromString (props->getUserSettings()->getValue ("recentFiles"));
@@ -2005,5 +2018,19 @@ void MainComponent::showShortcuts()
     ed->setText (text);
     ed->setSize (620, 520);
     new InAppWindow ("Atajos de teclado", ed, true, this, true);
+}
+void MainComponent::autosaveBeat()
+{
+    if (beatEdits == beatEditsSaved || createView == nullptr || sequencer.isRecording()) return;
+    const File cur (props->getUserSettings()->getValue ("beatFile"));
+    const String base = cur.existsAsFile() ? cur.getFileNameWithoutExtension() : String ("Beat sin guardar");
+    const auto f = projects::dir ("Autoguardado").getChildFile (base + " (autoguardado).scbeat");
+    String err;
+    syncFxTextFromRacks();
+    if (seq::BeatProject::save (sequencer, f, err))
+    {
+        beatEditsSaved = beatEdits;
+        createView->notify ("AUTOGUARDADO en Proyectos\\Autoguardado");
+    }
 }
 }

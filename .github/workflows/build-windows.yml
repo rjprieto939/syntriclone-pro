@@ -148,7 +148,10 @@ jobs:
       - name: Empaquetar portable (zip)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
-        run: Compress-Archive -Path "dist/*" -DestinationPath "installer/Output/XStudioSuite-${{ steps.ver.outputs.version }}-portable-x64.zip" -Force
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/Proyectos" | Out-Null
+          Set-Content -Path "dist/Proyectos/LEEME.txt" -Value "Aqui se guardan todos tus proyectos de XStudio (Crear, Multipista, exportaciones y copias automaticas)."
+          Compress-Archive -Path "dist/*" -DestinationPath "installer/Output/XStudioSuite-${{ steps.ver.outputs.version }}-portable-x64.zip" -Force
 
       - name: Publicar release (solo con etiqueta v*)
         if: startsWith(github.ref, 'refs/tags/v')

@@ -40,14 +40,26 @@ namespace syntri
         juce::ToggleButton autoPlay { "Escuchar al seleccionar" };
         juce::Label status;
         std::unique_ptr<juce::FileChooser> chooser;
-        int folderFilter = -1;   // -1 = todas
+        juce::String filterRoot;   // vacio = todas
+
+    public:
+        /** Lista de la izquierda: Todas, EXPANSIONES MPC (las que encuentra el escaneo; se quedan
+            guardadas) y MIS CARPETAS. kind: 0 todas, 1 titulo, 2 expansion, 3 carpeta propia. */
+        struct Entry { juce::String label, path; int kind = 0; int count = 0; };
+        /** Expansiones de MPC instaladas (carpetas con Expansion.xml o con programas .xpm) dentro de las
+            carpetas de expansiones conocidas (las fijas y las que el escaneo profundo recuerda). */
+        static std::vector<Entry> findExpansions();
+    private:
+        std::vector<Entry> entries, expansions;
+        juce::Time expFileTime;
+        void rebuildEntries();
 
         struct FolderModel : public juce::ListBoxModel
         {
             SampleBrowser* b = nullptr;
-            int getNumRows() override { return b->folders.size() + 1; }
+            int getNumRows() override { return (int) b->entries.size(); }
             void paintListBoxItem (int row, juce::Graphics&, int w, int h, bool sel) override;
-            void selectedRowsChanged (int row) override { b->folderFilter = row - 1; b->applyFilter(); }
+            void selectedRowsChanged (int row) override;
         } folderModel;
 
         int getNumRows() override { return (int) shown.size(); }

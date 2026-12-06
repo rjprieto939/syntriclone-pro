@@ -1,4 +1,5 @@
 #include "ui/xtraker/XtrakerStudio.h"
+#include "core/ProjectsFolder.h"
 #include "core/XtrakerEngine.h"
 #include "seq/SampleChannel.h"
 #include "seq/LoopCloner.h"
@@ -213,7 +214,7 @@ void MainComponent::newSession()
 
 void MainComponent::openSession()
 {
-    chooser = std::make_unique<FileChooser> ("Abrir sesion multipista", File (props->getUserSettings()->getValue ("lastDir")), "*.sclp");
+    chooser = std::make_unique<FileChooser> ("Abrir sesion multipista", projects::dir ("Multipista"), "*.sclp");
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc) {
         const auto f = fc.getResult();
         if (f == File())
@@ -285,6 +286,7 @@ void MainComponent::saveSession (bool saveAs)
     auto doSave = [this] (const File& f) {
         syncRackStates();
         String err;
+        f.getParentDirectory().createDirectory();
         if (! session.saveProject (f, err))
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Guardar sesion", err, {}, this);
         updateTitle();
@@ -294,7 +296,9 @@ void MainComponent::saveSession (bool saveAs)
         doSave (session.getProjectFile());
         return;
     }
-    chooser = std::make_unique<FileChooser> ("Guardar sesion", File (props->getUserSettings()->getValue ("lastDir")).getChildFile ("Sesion.sclp"), "*.sclp");
+    // cada sesion en su carpeta dentro de Proyectos\Multipista (el audio de la sesion queda junto a ella)
+    const auto sdir = projects::freshName (projects::dir ("Multipista"), "Sesion", "");
+    chooser = std::make_unique<FileChooser> ("Guardar sesion", sdir.getChildFile (sdir.getFileName() + ".sclp"), "*.sclp");
     chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [doSave] (const FileChooser& fc) {
         auto f = fc.getResult();
         if (f != File())
@@ -540,7 +544,7 @@ void MainComponent::showMixdown()
         auto launchSave = [this, fmt, render, sr] {
             const auto base = session.getProjectFile() != File() ? session.getProjectFile().getFileNameWithoutExtension() : String ("Mezcla");
             chooser = std::make_unique<FileChooser> ("Guardar mezcla final",
-                                                     File (props->getUserSettings()->getValue ("lastDir")).getChildFile (base + "." + mixdownExt[fmt]),
+                                                     projects::dir ("Exportaciones").getChildFile (base + "." + mixdownExt[fmt]),
                                                      String ("*.") + mixdownExt[fmt]);
             chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting,
                                   [this, fmt, render, sr] (const FileChooser& fc) {
@@ -597,7 +601,7 @@ void MainComponent::showExportStems()
         const double start = sel ? session.selStart : 0.0;
         const double end = (sel ? session.selEnd : session.getLengthSeconds()) + v.at ("tail");
         const bool withMix = v.at ("mix") > 0.5, withMuted = v.at ("muted") > 0.5;
-        chooser = std::make_unique<FileChooser> ("Carpeta donde guardar las pistas", File (props->getUserSettings()->getValue ("lastDir")));
+        chooser = std::make_unique<FileChooser> ("Carpeta donde guardar las pistas", projects::dir ("Exportaciones"));
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
                               [this, fmt, start, end, withMix, withMuted] (const FileChooser& fc) {
             const auto dir = fc.getResult();

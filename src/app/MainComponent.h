@@ -103,6 +103,9 @@ namespace syntri
         void setCreateMode (bool);
         bool createMode = false;
         std::unique_ptr<CreateView> createView;
+        std::unique_ptr<juce::Timer> autosaveTimer;   // copia automatica del proyecto de Crear en Proyectos\Autoguardado
+        int beatEdits = 0, beatEditsSaved = 0;
+        void autosaveBeat();
         std::unique_ptr<rtui::RackConsoleManager> rackConsole;   // consola RETRACKER como mezclador del rack (opcional)
         std::unique_ptr<rtui::RackConsoleManager> mtConsole;     // ... y de las pistas del Multipista
         juce::AudioBuffer<float> renderSequence (int loops);

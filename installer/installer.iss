@@ -49,6 +49,12 @@ Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#
 Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 si no existe"; GroupDescription: "Plugins:"; Flags: unchecked
 
 [Dirs]
+; carpeta unica de proyectos (la misma que usa el programa); no se borra al desinstalar
+Name: "{userdocs}\XStudio\Proyectos"; Flags: uninsneveruninstall
+Name: "{userdocs}\XStudio\Proyectos\Crear"; Flags: uninsneveruninstall
+Name: "{userdocs}\XStudio\Proyectos\Multipista"; Flags: uninsneveruninstall
+Name: "{userdocs}\XStudio\Proyectos\Exportaciones"; Flags: uninsneveruninstall
+Name: "{userdocs}\XStudio\Proyectos\Autoguardado"; Flags: uninsneveruninstall
 Name: "{commoncf64}\VST3"; Tasks: vst3folder; Check: IsAdminInstallMode
 
 [Files]
@@ -60,6 +66,7 @@ Source: "..\dist\lame.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourced
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{group}\Proyectos de XStudio"; Filename: "{userdocs}\XStudio\Proyectos"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 

@@ -1,5 +1,6 @@
 #include "ui/SampleBrowser.h"
 #include "ui/CreateView.h"
+#include "seq/KitImport.h"
 
 namespace syntri
 {
@@ -10,13 +11,23 @@ namespace
     class ScanThread : public Thread
     {
     public:
-        ScanThread (StringArray roots, std::function<void (std::vector<File>)> done)
+        using Done = std::function<void (std::vector<File>, std::vector<SampleBrowser::Entry>)>;
+        ScanThread (StringArray roots, Done done)
             : Thread ("XStudio Sample Scan"), folders (std::move (roots)), onDone (std::move (done)) {}
         void run() override
         {
             std::vector<File> found;
-            for (auto& f : folders)
+            auto exps = SampleBrowser::findExpansions();
+            StringArray all (folders);
+            for (auto& e : exps)
             {
+                bool inside = false;
+                for (auto& f : folders) if (File (e.path) == File (f) || File (e.path).isAChildOf (File (f))) inside = true;
+                if (! inside) all.addIfNotAlreadyThere (e.path);
+            }
+            for (auto& f : all)
+            {
+                if (threadShouldExit()) return;
                 for (const auto& entry : RangedDirectoryIterator (File (f), true, "*", File::findFiles))
                 {
                     if (threadShouldExit()) return;
@@ -25,13 +36,80 @@ namespace
                 }
             }
             std::sort (found.begin(), found.end(), [] (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()) < 0; });
-            if (! threadShouldExit()) onDone (std::move (found));
+            for (auto& e : exps)
+            {
+                const File d (e.path);
+                for (auto& f : found) if (f.isAChildOf (d)) ++e.count;
+            }
+            if (! threadShouldExit()) onDone (std::move (found), std::move (exps));
         }
 
     private:
         StringArray folders;
-        std::function<void (std::vector<File>)> onDone;
+        Done onDone;
     };
+}
+
+std::vector<SampleBrowser::Entry> SampleBrowser::findExpansions()
+{
+    std::vector<Entry> out;
+    auto isExp = [] (const File& d) {
+        for (auto* nm : { "Expansion.xml", "expansion.xml", "EXPANSION.XML" }) if (d.getChildFile (nm).existsAsFile()) return true;
+        return false;
+    };
+    auto hasXpm = [] (const File& d) {
+        for (const auto& e : RangedDirectoryIterator (d, false, "*.xpm", File::findFiles)) { ignoreUnused (e); return true; }
+        return false;
+    };
+    auto add = [&out] (const File& d) {
+        for (auto& e : out) if (File (e.path) == d || d.isAChildOf (File (e.path))) return;
+        Entry e; e.kind = 2; e.path = d.getFullPathName();
+        e.label = seq::expansionNameFor (d);
+        if (e.label.isEmpty()) e.label = d.getFileName();
+        out.push_back (e);
+    };
+    for (auto& root : seq::expansionFolders())
+    {
+        if (isExp (root)) { add (root); continue; }
+        // las expansiones suelen estar 1 o 2 niveles por debajo de la carpeta raiz
+        bool any = false;
+        for (const auto& e1 : RangedDirectoryIterator (root, false, "*", File::findDirectories))
+        {
+            const auto d1 = e1.getFile();
+            if (isExp (d1) || hasXpm (d1)) { add (d1); any = true; continue; }
+            for (const auto& e2 : RangedDirectoryIterator (d1, false, "*", File::findDirectories))
+                if (isExp (e2.getFile())) { add (e2.getFile()); any = true; }
+        }
+        if (! any && hasXpm (root)) add (root);
+    }
+    std::sort (out.begin(), out.end(), [] (const Entry& a, const Entry& b) { return a.label.compareNatural (b.label) < 0; });
+    return out;
+}
+
+void SampleBrowser::rebuildEntries()
+{
+    const auto keep = filterRoot;
+    entries.clear();
+    entries.push_back ({ "Todas las carpetas", {}, 0 });
+    entries.push_back ({ "EXPANSIONES MPC", {}, 1, (int) expansions.size() });
+    for (auto& e : expansions) entries.push_back (e);
+    if (expansions.empty()) entries.push_back ({ "(ninguna: Programas > Buscar en todos los discos)", {}, 1, -1 });
+    entries.push_back ({ "MIS CARPETAS", {}, 1, folders.size() });
+    for (auto& f : folders) entries.push_back ({ File (f).getFileName(), f, 3 });
+    folderList.updateContent();
+    int sel = 0;
+    for (size_t i = 0; i < entries.size(); ++i) if (keep.isNotEmpty() && entries[i].path == keep) sel = (int) i;
+    folderList.selectRow (sel, true, true);
+    folderList.repaint();
+}
+
+void SampleBrowser::FolderModel::selectedRowsChanged (int row)
+{
+    if (! isPositiveAndBelow (row, (int) b->entries.size())) return;
+    const auto& e = b->entries[(size_t) row];
+    if (e.kind == 1) return;   // titulo: no filtra
+    b->filterRoot = e.path;
+    b->applyFilter();
 }
 
 bool SampleBrowser::isAudioFile (const File& f)
@@ -86,18 +164,17 @@ SampleBrowser::SampleBrowser (seq::SequencerEngine& e, CreateView& o) : engine (
             if (! d.isDirectory() || folders.contains (d.getFullPathName())) return;
             folders.add (d.getFullPathName());
             saveFolders (folders);
-            folderList.updateContent();
+            rebuildEntries();
             rescan();
         });
     };
     removeBtn.onClick = [this] {
-        const int r = folderList.getSelectedRow() - 1;
-        if (! isPositiveAndBelow (r, folders.size())) return;
-        folders.remove (r);
+        const int r = folderList.getSelectedRow();
+        if (! isPositiveAndBelow (r, (int) entries.size()) || entries[(size_t) r].kind != 3) return;   // las expansiones no se quitan
+        folders.removeString (entries[(size_t) r].path);
         saveFolders (folders);
-        folderFilter = -1;
-        folderList.updateContent();
-        folderList.selectRow (0);
+        filterRoot = {};
+        rebuildEntries();
         rescan();
     };
     rescanBtn.onClick = [this] { rescan(); };
@@ -110,8 +187,8 @@ SampleBrowser::SampleBrowser (seq::SequencerEngine& e, CreateView& o) : engine (
     toPadBtn.setTooltip ("Carga el sonido en el pad seleccionado de la MPC (tambien puedes arrastrarlo a un pad)");
     toSamplerBtn.setTooltip ("Reemplaza la muestra del canal Sampler seleccionado");
     folders = loadFolders();
-    folderList.updateContent();
-    folderList.selectRow (0);
+    expFileTime = seq::expansionFoldersFile().getLastModificationTime();
+    rebuildEntries();
     rescan();
     setSize (760, 560);
     startTimerHz (4);
@@ -128,16 +205,18 @@ void SampleBrowser::rescan()
 {
     if (scanner != nullptr) scanner->stopThread (3000);
     scanDone = false;
-    status.setText ("Buscando samples en " + String (folders.size()) + " carpetas...", dontSendNotification);
+    status.setText ("Buscando samples en " + String (folders.size()) + " carpetas y en las expansiones MPC...", dontSendNotification);
     SafePointer<SampleBrowser> safe (this);
-    scanner = std::make_unique<ScanThread> (folders, [safe] (std::vector<File> found) {
-        MessageManager::callAsync ([safe, found = std::move (found)]() mutable {
+    scanner = std::make_unique<ScanThread> (folders, [safe] (std::vector<File> found, std::vector<Entry> exps) {
+        MessageManager::callAsync ([safe, found = std::move (found), exps = std::move (exps)]() mutable {
             if (safe == nullptr) return;
             {
                 const ScopedLock sl (safe->listLock);
                 safe->all = std::move (found);
             }
+            safe->expansions = std::move (exps);
             safe->scanDone = true;
+            safe->rebuildEntries();
             safe->applyFilter();
         });
     });
@@ -150,7 +229,7 @@ void SampleBrowser::applyFilter()
     words.addTokens (search.getText().toLowerCase(), " ", "\"");
     words.removeEmptyStrings();
     shown.clear();
-    const String root = isPositiveAndBelow (folderFilter, folders.size()) ? folders[folderFilter] : String();
+    const String root = filterRoot;
     {
         const ScopedLock sl (listLock);
         for (auto& f : all)
@@ -166,7 +245,7 @@ void SampleBrowser::applyFilter()
     }
     fileList.updateContent();
     fileList.repaint();
-    status.setText (folders.isEmpty() ? String ("Anade una carpeta con tus samples (+ Carpeta...)")
+    status.setText (folders.isEmpty() && all.empty() ? String ("Anade una carpeta con tus samples (+ Carpeta...)")
                                       : String ((int) shown.size()) + " de " + String ((int) all.size()) + " samples"
                                             + (scanDone.load() ? String() : String ("  (buscando...)"))
                                             + "   -   clic: escuchar   -   arrastrar: al rack o a un pad",
@@ -175,15 +254,42 @@ void SampleBrowser::applyFilter()
 
 void SampleBrowser::timerCallback()
 {
-    if (! scanDone.load()) status.setText ("Buscando samples...", dontSendNotification);
+    if (! scanDone.load()) { status.setText ("Buscando samples...", dontSendNotification); return; }
+    // el escaneo de expansiones (Programas > Buscar en todos los discos) guarda carpetas nuevas: se muestran solas
+    const auto t = seq::expansionFoldersFile().getLastModificationTime();
+    if (t != expFileTime) { expFileTime = t; rescan(); }
 }
 
 void SampleBrowser::FolderModel::paintListBoxItem (int row, Graphics& g, int w, int h, bool sel)
 {
+    if (! isPositiveAndBelow (row, (int) b->entries.size())) return;
+    const auto& e = b->entries[(size_t) row];
+    if (e.kind == 1)
+    {
+        // titulo de seccion
+        g.fillAll (Colour (0xff161b21));
+        g.setColour (e.count < 0 ? theme::textDim : Colour (0xffff9a3c));
+        g.setFont (e.count < 0 ? theme::uiFont (10.5f) : theme::uiFont (11.0f, true));
+        g.drawText (e.label + (e.count > 0 ? "  (" + String (e.count) + ")" : String()), 6, 0, w - 8, h, Justification::centredLeft, true);
+        return;
+    }
     if (sel) g.fillAll (Colour (0xff1d3a26));
+    if (e.kind == 2)
+    {
+        // expansion de MPC: icono naranja y numero de sonidos
+        g.setColour (Colour (0xffff9a3c));
+        g.fillRoundedRectangle (10.0f, h * 0.5f - 4.0f, 8.0f, 8.0f, 2.0f);
+        g.setColour (theme::text);
+        g.setFont (theme::uiFont (12.0f));
+        g.drawText (e.label, 24, 0, w - 70, h, Justification::centredLeft, true);
+        g.setColour (theme::textDim);
+        g.setFont (theme::uiFont (10.0f));
+        g.drawText (String (e.count), w - 46, 0, 40, h, Justification::centredRight);
+        return;
+    }
     g.setColour (row == 0 ? theme::cursor : theme::wave);
     g.setFont (theme::uiFont (12.0f, row == 0));
-    g.drawText (row == 0 ? String ("Todas las carpetas") : File (b->folders[row - 1]).getFileName(), 8, 0, w - 10, h, Justification::centredLeft, true);
+    g.drawText (e.label, e.kind == 3 ? 14 : 8, 0, w - 16, h, Justification::centredLeft, true);
 }
 
 void SampleBrowser::paintListBoxItem (int row, Graphics& g, int w, int h, bool selected)
