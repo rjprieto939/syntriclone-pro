@@ -1,4 +1,5 @@
 #include "seq/Sequencer.h"
+#include "fx/rtconsole/RtConsole.h"
 #include "seq/MusicTools.h"
 #include "seq/NativeSynths.h"
 #include "seq/NativeSynths2.h"
@@ -49,6 +50,8 @@ void SequencerEngine::prepare (double rate, int block)
     maxBlock = jmax (block, 64);
     mix.setSize (2, jmax (4096, maxBlock));
     chanBuf.setSize (2, jmax (4096, maxBlock));
+    conIn.setSize (2 * maxChannels, jmax (4096, maxBlock));
+    conOut.setSize (2, jmax (4096, maxBlock));
     clock.setSampleRate (rate);
     idleClock.setSampleRate (rate);
     midiIn.reset (rate);
@@ -1313,6 +1316,11 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     std::stable_sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.offset < b.offset; });
     int pos = 0;
     const bool soloActive = anySolo();
+    // con la consola RETRACKER cada canal entra en su tira (la consola pone volumen, paneo, mute y solo)
+    const SpinLock::ScopedTryLockType conGuard (consoleLock);
+    rtc::Console* con = conGuard.isLocked() ? rackConsole.load() : nullptr;
+    if (con != nullptr && con->getNumChannels() <= 0) con = nullptr;
+    if (con != nullptr) conActive.fill (false);
     {
         const double bpmNow = getTempo();
         const bool runningNow = playing.load() && ! countingIn.load();
@@ -1349,6 +1357,19 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
             {
                 AudioBuffer<float> view (chanBuf.getArrayOfWritePointers(), 2, pos, len);
                 fx->process (view, len);
+            }
+            if (con != nullptr && cidx < con->getNumChannels())
+            {
+                if (! conActive[(size_t) cidx])
+                {
+                    conActive[(size_t) cidx] = true;
+                    if (pos > 0) { conIn.clear (2 * cidx, 0, pos); conIn.clear (2 * cidx + 1, 0, pos); }
+                }
+                conIn.copyFrom (2 * cidx, pos, chanBuf, 0, pos, len);
+                conIn.copyFrom (2 * cidx + 1, pos, chanBuf, 1, pos, len);
+                const float pk = jmax (chanBuf.getMagnitude (0, pos, len), chanBuf.getMagnitude (1, pos, len));
+                if (pk > channelPeak[(size_t) cidx].load()) channelPeak[(size_t) cidx] = pk;
+                continue;
             }
             const float g0 = lastChanGain[(size_t) cidx] < 0.0f ? vol : lastChanGain[(size_t) cidx];
             lastChanGain[(size_t) cidx] = vol;
@@ -1396,6 +1417,21 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
         }
     }
     renderTo (n);
+    if (con != nullptr)
+    {
+        const int nc = jmin (con->getNumChannels(), (int) channels.size(), (int) maxChannels);
+        std::array<const float*, maxChannels> L {}, R {};
+        std::array<bool, maxChannels> mono {};
+        for (int c = 0; c < nc; ++c)
+        {
+            if (! conActive[(size_t) c]) continue;
+            if (pos < n) { conIn.clear (2 * c, pos, n - pos); conIn.clear (2 * c + 1, pos, n - pos); }
+            L[(size_t) c] = conIn.getReadPointer (2 * c); R[(size_t) c] = conIn.getReadPointer (2 * c + 1);
+        }
+        con->process (L.data(), R.data(), mono.data(), n, conOut.getWritePointer (0), conOut.getWritePointer (1));
+        mix.addFrom (0, 0, conOut, 0, 0, n);
+        mix.addFrom (1, 0, conOut, 1, 0, n);
+    }
     {   // escucha previa
         {
             const SpinLock::ScopedTryLockType sl (previewLock);

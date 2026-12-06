@@ -28,6 +28,21 @@ std::vector<StructurePreset> factoryStructures()
         { "Merengue", { { "Intro", 8 }, { "Merengue (verso)", 16 }, { "Jaleo", 16 }, { "Mambo", 8 }, { "Jaleo", 16 }, { "Final", 4 } } },
         { "Cumbia", { { "Intro", 8 }, { "Verso 1", 16 }, { "Coro", 8 }, { "Instrumental", 8 }, { "Verso 2", 16 }, { "Coro", 8 }, { "Outro", 4 } } },
         { "Lo-fi", { { "Intro", 4 }, { "A", 8 }, { "B", 8 }, { "A", 8 }, { "B", 8 }, { "Outro", 4 } } },
+        { "Reggae", { { "Intro", 8 }, { "Verso 1", 16 }, { "Coro", 8 }, { "Verso 2", 16 }, { "Coro", 8 }, { "Dub (puente)", 8 }, { "Coro", 8 }, { "Outro", 8 } } },
+        { "Ska", { { "Intro", 8 }, { "Verso 1", 8 }, { "Coro", 8 }, { "Verso 2", 8 }, { "Coro", 8 }, { "Mambo de metales", 8 }, { "Puente", 4 }, { "Coro", 8 }, { "Outro", 4 } } },
+        { "Rock and roll", { { "Intro", 4 }, { "Verso 1", 12 }, { "Verso 2", 12 }, { "Solo", 12 }, { "Verso 3", 12 }, { "Final", 12 } } },
+        { "Punk", { { "Intro", 4 }, { "Verso 1", 8 }, { "Coro", 8 }, { "Verso 2", 8 }, { "Coro", 8 }, { "Puente", 8 }, { "Coro", 8 }, { "Final", 2 } } },
+        { "Metal", { { "Intro", 8 }, { "Verso 1", 16 }, { "Pre-coro", 8 }, { "Coro", 8 }, { "Verso 2", 16 }, { "Coro", 8 }, { "Solo", 16 }, { "Puente (breakdown)", 8 }, { "Coro", 8 }, { "Outro", 4 } } },
+        { "Nu metal", { { "Intro", 4 }, { "Verso 1", 8 }, { "Pre-coro", 4 }, { "Coro", 8 }, { "Verso 2", 8 }, { "Pre-coro", 4 }, { "Coro", 8 }, { "Break", 8 }, { "Coro", 8 }, { "Outro", 4 } } },
+        { "Jazz", { { "Intro", 4 }, { "Tema (A)", 8 }, { "Tema (A)", 8 }, { "Puente (B)", 8 }, { "Tema (A)", 8 }, { "Solos", 32 }, { "Tema final", 8 }, { "Coda", 4 } } },
+        { "Bossa nova", { { "Intro", 4 }, { "A", 8 }, { "A", 8 }, { "B (coro)", 8 }, { "A", 8 }, { "Solo", 16 }, { "B (coro)", 8 }, { "Coda", 4 } } },
+        { "Blues", { { "Intro", 4 }, { "Verso 1", 12 }, { "Verso 2", 12 }, { "Solo", 12 }, { "Verso 3", 12 }, { "Final", 12 } } },
+        { "Trance", { { "Intro", 32 }, { "Build-up", 16 }, { "Drop", 32 }, { "Break", 32 }, { "Build-up", 16 }, { "Drop", 32 }, { "Outro", 32 } } },
+        { "Drum & bass", { { "Intro", 32 }, { "Build-up", 8 }, { "Drop", 32 }, { "Break", 16 }, { "Build-up", 8 }, { "Drop", 32 }, { "Outro", 16 } } },
+        { "Tango", { { "Introduccion", 4 }, { "A (tema)", 16 }, { "B (variacion)", 16 }, { "A (tema)", 16 }, { "Coda", 4 } } },
+        { "Plena", { { "Intro", 4 }, { "Coro", 8 }, { "Verso 1", 8 }, { "Coro", 8 }, { "Verso 2", 8 }, { "Coro", 8 }, { "Mambo", 8 }, { "Coro", 8 }, { "Final", 2 } } },
+        { "Bomba", { { "Intro (llamada)", 4 }, { "Coro", 8 }, { "Solo (soneo)", 8 }, { "Coro", 8 }, { "Solo (soneo)", 8 }, { "Coro", 8 }, { "Final", 2 } } },
+        { "Decima / Seis", { { "Intro (cuatro)", 8 }, { "Decima 1", 20 }, { "Interludio", 8 }, { "Decima 2", 20 }, { "Interludio", 8 }, { "Decima 3", 20 }, { "Final", 4 } } },
     };
 }
 

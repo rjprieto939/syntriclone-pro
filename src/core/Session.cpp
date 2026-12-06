@@ -1,4 +1,5 @@
 #include "core/Session.h"
+#include "fx/rtconsole/RtConsole.h"
 #include "core/Processing.h"
 
 namespace syntri
@@ -455,6 +456,19 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
     }
     masterMix.clear();
     busMix.clear();
+    // consola RETRACKER: cada pista entra en su tira (la consola pone volumen, paneo, mute y solo)
+    const SpinLock::ScopedTryLockType conGuard (consoleLock);
+    rtc::Console* con = conGuard.isLocked() ? console.load() : nullptr;
+    if (con != nullptr && con->getNumChannels() <= 0) con = nullptr;
+    if (con != nullptr)
+    {
+        if (conIn.getNumChannels() < 2 * con->getNumChannels() || conIn.getNumSamples() < n)
+        {
+            conIn.setSize (2 * con->getNumChannels(), jmax (n, 4096), false, false, true);
+            conOut.setSize (2, jmax (n, 4096), false, false, true);
+        }
+        conActive.assign ((size_t) con->getNumChannels(), 0);
+    }
 
     bool anySolo = false;
     for (auto& t : state.tracks)
@@ -477,6 +491,23 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
             if (auto* l = (tb & touchMute) ? nullptr : automation::find (t.automation, AutomationLane::mute)) tmute = l->valueAt (tsec) > 0.5f;
         }
         if (realtime) { liveVol[(size_t) ai] = volDb; livePan[(size_t) ai] = tpan; }
+        if (con != nullptr && (int) ti < con->getNumChannels() && renderOnlyTrack < 0)
+        {
+            auto insIt2 = inserts.find (t.uid);
+            TrackInsertProcessor* ins2 = insIt2 != inserts.end() && ! insIt2->second->isEmpty() ? insIt2->second.get() : nullptr;
+            if (idle && ins2 == nullptr) continue;
+            if (idle) trackBuf.clear(); else renderTrack (t, trackBuf, n, start);
+            if (ins2 != nullptr) { if (! idle) applyFxAutomation (ins2, t.automation, t.autoMode, tb, tsec); ins2->process (trackBuf, n); }
+            conIn.copyFrom (2 * (int) ti, 0, trackBuf, 0, 0, n);
+            conIn.copyFrom (2 * (int) ti + 1, 0, trackBuf, 1, 0, n);
+            conActive[ti] = 1;
+            if (realtime)
+            {
+                const float pk = jmax (trackBuf.getMagnitude (0, 0, n), trackBuf.getMagnitude (1, 0, n));
+                if (pk > trackPeaks[ti].load()) trackPeaks[ti] = pk;
+            }
+            continue;
+        }
         if (renderOnlyTrack >= 0 ? ((int) ti != renderOnlyTrack || tmute) : (tmute || (anySolo && ! t.solo)))
         {
             lastGain[(size_t) ai] = -1.0f;
@@ -520,6 +551,21 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
         const int base = isPositiveAndBelow (bus, (int) state.buses.size()) ? bus * 2 : 0;
         target.addFrom (base, 0, trackBuf, 0, 0, n);
         target.addFrom (base + 1, 0, trackBuf, 1, 0, n);
+    }
+
+    if (con != nullptr)
+    {
+        const int nc = con->getNumChannels();
+        std::array<const float*, rtc::Console::maxChannels> L {}, R {};
+        std::array<bool, rtc::Console::maxChannels> mono {};
+        for (int c = 0; c < nc; ++c)
+        {
+            mono[(size_t) c] = false;
+            if (conActive[(size_t) c]) { L[(size_t) c] = conIn.getReadPointer (2 * c); R[(size_t) c] = conIn.getReadPointer (2 * c + 1); }
+        }
+        con->process (L.data(), R.data(), mono.data(), n, conOut.getWritePointer (0), conOut.getWritePointer (1));
+        masterMix.addFrom (0, 0, conOut, 0, 0, n);
+        masterMix.addFrom (1, 0, conOut, 1, 0, n);
     }
 
     for (size_t bi = 0; bi < state.buses.size(); ++bi)

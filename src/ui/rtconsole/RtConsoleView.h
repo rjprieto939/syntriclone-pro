@@ -1,0 +1,72 @@
+#pragma once
+#include "fx/rtconsole/RtConsole.h"
+#include "ui/rtconsole/RtWidgets.h"
+
+/** Vista de la consola analogica RETRACKER 16x4 (mismo aspecto y misma disposicion que Retracker
+    v1.3.0): puente de VU, tiras de canal, canal DUB FX, grupos 1-4 y seccion master; panel DUB FX
+    y editor de inserts RT. Se usa en XTRAKER y, si se elige en Preferencias, como mesa de la app. */
+namespace syntri::rtui
+{
+    struct ConsoleChannel
+    {
+        juce::String role, name;
+        juce::Colour colour { 0xff9aa5b8 };
+        rtc::ChannelSettings s;
+        bool tools = true;        // botones AUD / MIDI / INST
+        juce::String tip;
+    };
+
+    struct ConsoleModel
+    {
+        std::vector<ConsoleChannel> ch;
+        rtc::MasterSettings m;
+        double bpm = 120;
+        juce::String referenceName;
+        /** guarda / carga los ajustes (mismos nombres que Retracker) */
+        juce::var toVar() const;
+        void fromVar (const juce::var&);
+        /** aplica todo el modelo a la consola de audio */
+        void pushTo (rtc::Console&) const;
+    };
+
+    /** Colores y nombres de los stems como en Retracker. */
+    juce::Colour roleColour (const juce::String& role);
+    juce::String roleName (const juce::String& role);
+
+    class DubPanel;
+    class InsertEditor;
+
+    class ConsoleView : public juce::Component, private juce::Timer
+    {
+    public:
+        ConsoleView (rtc::Console&, ConsoleModel&);
+        ~ConsoleView() override;
+        /** rehace las tiras (cuando cambian los canales) */
+        void rebuild();
+        void paint (juce::Graphics&) override;
+        void resized() override;
+
+        std::function<void()> onChanged;                 // guardar
+        std::function<void (int)> onAud, onMidi, onInst; // botones de herramientas del canal
+        std::function<void()> onPlay, onStop, onLoop, onReference, onAB, onMatch;
+        std::function<bool()> isPlaying, isLooping, isAB;
+        std::function<juce::String()> timeText;
+        std::function<bool()> showTransport;             // barra con transporte propio (XTRAKER)
+
+        void openDubPanel();
+        void openInserts (int channel);                  // -1 = master
+        void channelChanged (int i);
+        void masterChanged();
+
+    private:
+        class Board;
+        rtc::Console& console;
+        ConsoleModel& model;
+        juce::Viewport vp;
+        std::unique_ptr<Board> board;
+        juce::OwnedArray<juce::Component> barItems;
+        juce::Component::SafePointer<juce::Component> dubWin, insWin;
+        void timerCallback() override;
+        void buildBar();
+    };
+}

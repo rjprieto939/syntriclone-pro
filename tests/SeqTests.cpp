@@ -23,6 +23,9 @@
 #include "seq/LoopResynth.h"
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
+#include "seq/GenreStyles.h"
+#include "seq/AcousticKits.h"
+#include "fx/rtconsole/RtConsole.h"
 
 using namespace juce;
 using namespace syntri::seq;
@@ -2154,6 +2157,94 @@ int main()
                && SequencerEngine::levelTune ((int) SequencerEngine::SixteenLevels::tune, 0) == -8, "16 LEVELS: afinacion y escalas cromaticas");
     }
 
+
+    // ---- Estilos por genero: cada estilo crea patrones, canales, kit y la cancion en la Playlist
+    {
+        int okStyles = 0, notesMin = 1 << 30; String bad;
+        for (auto& st : genreStyles())
+        {
+            SequencerEngine eng;
+            eng.prepare (sr, 512);
+            eng.addDefaultInstruments();
+            GenreApplyOptions o;
+            const auto r = applyGenreStyle (eng, st, o);
+            int notes = 0;
+            for (int sqi : r.sequences)
+                for (auto& tr : eng.getSequences()[(size_t) sqi].tracks) notes += (int) tr.notes.size();
+            const bool songOk = ! eng.getSong().clips.empty() && ! eng.getSong().sections.empty();
+            if (r.ok && notes > 0 && songOk && std::abs (eng.getTempo() - st.bpm) < 0.01) { ++okStyles; notesMin = jmin (notesMin, notes); }
+            else bad << st.name << "[ok=" << (int) r.ok << " n=" << notes << " song=" << (int) songOk << " bpm=" << eng.getTempo() << "/" << st.bpm << " " << r.error << "]; ";
+            // suena: unos compases sin errores numericos
+            eng.start (0, false);
+            AudioBuffer<float> buf (2, 512);
+            bool finite = true; float peak = 0;
+            for (int b = 0; b < 200; ++b)
+            {
+                eng.renderBlock (buf, 512, (int64) b * 512);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) { const float v = buf.getSample (c, i); finite = finite && std::isfinite (v); peak = jmax (peak, std::abs (v)); }
+            }
+            if (! finite || peak < 1.0e-4f) bad << st.name << " (audio) ; ";
+        }
+        check (bad.isEmpty() && okStyles == (int) genreStyles().size(), "Estilos por genero: " + String (okStyles) + " de " + String ((int) genreStyles().size())
+               + " crean beat + canales + cancion y suenan (min. " + String (notesMin) + " notas)" + (bad.isNotEmpty() ? "  FALLAN: " + bad : String()));
+        int bars = 0;
+        auto ch = parseRomanChord ("bVII7", 9, bars);
+        check (bars == 7 && ch.size() == 4 && ch[1] == 4 && ch[3] == 10, "Acordes en grados: bVII7 en La menor = Sol7");
+    }
+    // ---- Baterias acusticas sintetizadas
+    {
+        bool ok = true; String why;
+        for (int k = 0; k < acousticKitNames().size(); ++k)
+            for (int s2 = 0; s2 < 16; ++s2)
+            {
+                auto b = renderAcousticSound (k, s2, sr);
+                const float pk = b.getMagnitude (0, b.getNumSamples());
+                if (! (pk > 0.05f && pk <= 1.0f) || b.getNumSamples() < 100) { ok = false; why << k << "/" << s2 << " "; }
+            }
+        check (ok, "Baterias acusticas: " + String (acousticKitNames().size()) + " kits x 16 piezas con nivel correcto " + why);
+    }
+    // ---- Consola RETRACKER como mezclador del Channel Rack
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        auto probe = std::make_unique<SubSynth>();
+        const int ch = eng.addInstrument (std::move (probe));
+        eng.metronome = false;
+        auto& s = eng.currentSequence();
+        eng.ensureTracks();
+        for (int i = 0; i < 8; ++i) { Note n; n.tick = i * 96; n.length = 80; n.note = 48 + i; n.velocity = 110; n.id = eng.nextNoteId(); s.tracks[(size_t) ch].notes.push_back (n); }
+        eng.commit();
+        syntri::rtc::Console con;
+        con.prepare (sr, 4096);
+        con.setNumChannels (eng.getNumInstruments());
+        for (int c = 0; c < eng.getNumInstruments(); ++c) con.setChannel (c, syntri::rtc::ChannelSettings::defaultsFor ("ch"));
+        con.setMaster (syntri::rtc::MasterSettings());
+        auto render = [&] (bool withConsole) {
+            eng.setConsole (withConsole ? &con : nullptr);
+            eng.stop(); eng.start (0, false);
+            AudioBuffer<float> out (2, 512 * 172), buf (2, 512);
+            out.clear();
+            for (int p = 0; p + 512 <= out.getNumSamples(); p += 512) { eng.renderBlock (buf, 512, p); out.copyFrom (0, p, buf, 0, 0, 512); out.copyFrom (1, p, buf, 1, 0, 512); }
+            return out;
+        };
+        const auto plain = render (false), viaConsole = render (true);
+        auto rmsOf = [] (const AudioBuffer<float>& b) { double s2 = 0; for (int i = 0; i < b.getNumSamples(); ++i) s2 += (double) b.getSample (0, i) * b.getSample (0, i); return std::sqrt (s2 / b.getNumSamples()); };
+        const double a = rmsOf (plain), b = rmsOf (viaConsole);
+        bool finite = true; for (int i = 0; i < viaConsole.getNumSamples(); ++i) finite = finite && std::isfinite (viaConsole.getSample (0, i));
+        check (a > 1e-3 && b > 1e-3 && finite && std::abs (20 * std::log10 (b / a)) < 6.0,
+               "Consola RETRACKER en el Channel Rack: el rack suena por la consola (" + String (20 * std::log10 (b / a), 1) + " dB respecto a la mezcla normal)");
+        // con la tira en mute la consola silencia el canal
+        auto cs = syntri::rtc::ChannelSettings::defaultsFor ("ch"); cs.mute = true;
+        con.prepare (sr, 4096);   // consola limpia (sin la cola de la pasada anterior)
+        con.setNumChannels (eng.getNumInstruments());
+        con.setChannel (ch, cs);
+        con.setMaster (syntri::rtc::MasterSettings());
+        con.snapNextBlock();
+        const auto muted = render (true);
+        AudioBuffer<float> mutedTail (muted); mutedTail.clear (0, 0, (int) (sr * 0.25)); // la etapa de salida del motor guarda la cola de la pasada anterior
+        check (rmsOf (mutedTail) < a * 0.01, "Consola RETRACKER: MUTE de la tira silencia el canal del rack (" + String (20 * std::log10 (rmsOf (mutedTail) / a + 1e-9), 1) + " dB)");
+        eng.setConsole (nullptr);
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

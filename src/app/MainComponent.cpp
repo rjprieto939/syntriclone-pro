@@ -154,6 +154,20 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     if (sequencer.getNumInstruments() <= 1)
         sequencer.addDefaultInstruments(); // Bajo 303, FM DX100 y Pluck listos en el rack
     createView = std::make_unique<CreateView> (sequencer);
+    rackConsole = std::make_unique<rtui::RackConsoleManager> (sequencer, [this] (int i) { return createView != nullptr ? createView->channelName (i) : "Canal " + String (i + 1); });
+    {
+        rtui::ConsoleTarget t;
+        t.title = "CONSOLA RETRACKER  -  Multipista"; t.prefKey = "mtConsole"; t.what = "el Multipista";
+        t.attach = [this] (rtc::Console* c) { session.setConsole (c); };
+        t.lock = [this]() -> SpinLock& { return session.getConsoleLock(); };
+        t.rate = [this] { return session.getSampleRate(); };
+        t.tempo = [this] { return sequencer.getTempo(); };
+        t.count = [this] { return (int) session.getState().tracks.size(); };
+        t.name = [this] (int i) { const auto& tr = session.getState().tracks; return isPositiveAndBelow (i, (int) tr.size()) && tr[(size_t) i].name.isNotEmpty() ? tr[(size_t) i].name : "Pista " + String (i + 1); };
+        t.colour = [this] (int i) { const auto& tr = session.getState().tracks; return isPositiveAndBelow (i, (int) tr.size()) ? Colour (tr[(size_t) i].colour) : Colours::grey; };
+        t.playing = [this] { return engine.isPlaying() && multitrackMode; };
+        mtConsole = std::make_unique<rtui::RackConsoleManager> (std::move (t));
+    }
     createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
     createView->onPlay = [this] { if (! engine.isPlaying()) doPlay (false); };
     createView->onStop = [this] { doStop(); };
@@ -355,6 +369,8 @@ MainComponent::~MainComponent()
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
     if (xtrakerWindow != nullptr) delete xtrakerWindow.getComponent();
+    rackConsole.reset();   // la consola deja de mezclar antes de cerrar el audio
+    mtConsole.reset();
     xtk::Engine::get().stop();   // el motor de Xtraker se cierra con la app (antes de los estaticos)
     engine.stop();
     engine.setSource (nullptr);
@@ -1583,6 +1599,8 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::fileNew); add (cmd::fileOpen); add (cmd::fileRevert); m.addSeparator();
             m.addItem ("Descargar audio de un enlace (AudioConverter)...", [this] { showLinkDownloader(); });
             m.addItem ("XTRAKER: separar stems con IA / clon exacto...", [this] { showXtraker(); });
+            m.addItem ("CONSOLA RETRACKER (mezclador analogico del Channel Rack)...", [this] { if (rackConsole) rackConsole->openWindow (this); });
+            m.addItem ("CONSOLA RETRACKER (mezclador analogico del Multipista)...", [this] { if (mtConsole) mtConsole->openWindow (this); });
             m.addSeparator();
             add (cmd::fileSave); add (cmd::fileSaveAs); m.addSeparator();
             PopupMenu recent;

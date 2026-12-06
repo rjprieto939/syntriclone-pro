@@ -3,6 +3,7 @@
 #include <map>
 #include "seq/Sequencer.h"
 #include "ui/xtraker/XtrakerSession.h"
+#include "ui/rtconsole/RtConsoleView.h"
 #include "ui/Theme.h"
 
 namespace syntri
@@ -103,6 +104,28 @@ namespace syntri
         std::vector<std::unique_ptr<StemStrip>> strips;
         std::unique_ptr<StemStrip> masterStrip;
         std::unique_ptr<juce::FileChooser> chooser;
+        // consola analogica RETRACKER (la mesa de mezcla de XTRAKER)
+        rtc::Console console;
+        rtui::ConsoleModel consoleModel;
+        std::unique_ptr<rtui::ConsoleView> consoleView;
+        juce::TextButton tabTracks { "PISTAS" }, tabConsole { "CONSOLA DE MEZCLA" };
+        bool consoleTab = false, consoleDirty = false;
+        juce::uint32 consoleDirtyAt = 0;
+        juce::File referenceFile;
+        juce::Rectangle<int> tabArea;
+        void buildConsole();
+        void saveConsole();
+        void pickReference();
+        void toggleReferenceAB();
+        void matchReference();
+        /** mezcla de la consola (o un canal con su sonido de consola) a un WAV de 24 bits, en segundo plano */
+        void renderConsoleTo (const juce::File& out, int onlyChannel, std::function<void (bool)> then);
+    public:
+        /** pestana de la consola (tambien para las pruebas / capturas) */
+        void showConsoleTab (bool on);
+        rtc::Console& getConsole() { return console; }
+        rtui::ConsoleModel& getConsoleModel() { return consoleModel; }
+    private:
         juce::Rectangle<int> headerArea, inspectorArea, statusArea;
         bool engineInfoAsked = false;
         juce::String engineState = "Motor de Xtraker: sin iniciar";

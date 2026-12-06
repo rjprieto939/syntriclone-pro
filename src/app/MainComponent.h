@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/rtconsole/RackConsole.h"
 #include "ui/AudioMidiSettings.h"
 #include "core/ControlSurface.h"
 #include "core/AudioEngine.h"
@@ -102,6 +103,8 @@ namespace syntri
         void setCreateMode (bool);
         bool createMode = false;
         std::unique_ptr<CreateView> createView;
+        std::unique_ptr<rtui::RackConsoleManager> rackConsole;   // consola RETRACKER como mezclador del rack (opcional)
+        std::unique_ptr<rtui::RackConsoleManager> mtConsole;     // ... y de las pistas del Multipista
         juce::AudioBuffer<float> renderSequence (int loops);
         void addVstiChannel (int replaceChannel = -1);
         void exportChannelsToMultitrack (bool splitPads);

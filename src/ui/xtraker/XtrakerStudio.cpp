@@ -1,4 +1,5 @@
 #include "ui/xtraker/XtrakerStudio.h"
+#include "ui/rtconsole/RtOffline.h"
 #include "core/XtrakerEngine.h"
 #include "core/AudioEngine.h"
 #include "ui/CreateView.h"
@@ -810,9 +811,24 @@ XtrakerStudio::XtrakerStudio (SequencerEngine& e, CreateView& o, AudioEngine* a,
     notes = std::make_unique<NoteEditor> (*this);
     addAndMakeVisible (*lanes);
     addChildComponent (*notes);
-    addAndMakeVisible (mixerView);
+    addChildComponent (mixerView);       // mesa simple anterior (ya no se muestra: la mesa es la consola RETRACKER)
     mixerView.setViewedComponent (&mixerContent, false);
     mixerView.setScrollBarsShown (false, true);
+    player.setConsole (&console);
+    addAndMakeVisible (tabTracks);
+    addAndMakeVisible (tabConsole);
+    for (auto* t : { &tabTracks, &tabConsole })
+    {
+        t->setClickingTogglesState (false);
+        t->setColour (TextButton::buttonColourId, Colour (0xff14161b));
+        t->setColour (TextButton::buttonOnColourId, Colour (0xff23262f));
+        t->setColour (TextButton::textColourOffId, Colour (0xff8a90a2));
+        t->setColour (TextButton::textColourOnId, Colours::white);
+    }
+    tabTracks.onClick = [this] { showConsoleTab (false); };
+    tabConsole.onClick = [this] { showConsoleTab (true); };
+    tabTracks.setToggleState (true, dontSendNotification);
+    tabConsole.setTooltip ("Consola analogica RETRACKER 16x4: la mesa original de Retracker con su sonido");
 
     for (Component* c : { (Component*) &openBtn, (Component*) &fromWaveBtn, (Component*) &sessionsBtn, (Component*) &separateBtn, (Component*) &cancelBtn,
                           (Component*) &engineBtn, (Component*) &playBtn, (Component*) &stopBtn, (Component*) &loopBtn, (Component*) &viewBtn,
@@ -992,6 +1008,8 @@ XtrakerStudio::~XtrakerStudio()
     Engine::get().onStateChanged = nullptr;
     if (busyCall > 0) Engine::get().cancel (busyCall);
     session.save();
+    saveConsole();
+    consoleView.reset();
 }
 
 double XtrakerStudio::deviceRate() const
@@ -1138,6 +1156,7 @@ void XtrakerStudio::afterSessionLoaded()
         });
     });
     player.load (session, deviceRate());
+    buildConsole();
     if (session.duration <= 0) session.duration = player.lengthSeconds();
     selected = session.stems.empty() ? -1 : 0;
     for (int i = 0; i < (int) session.stems.size(); ++i) if (! session.stems[(size_t) i].mute) { selected = i; break; }
@@ -1173,7 +1192,7 @@ void XtrakerStudio::rebuildStrips()
         mixerContent.addAndMakeVisible (*strips.back());
     }
     masterStrip = std::make_unique<StemStrip> (*this, -1);
-    addAndMakeVisible (*masterStrip);
+    addChildComponent (*masterStrip);
     layoutMixer();
 }
 
@@ -1904,6 +1923,29 @@ void XtrakerStudio::showExportMenu()
                 busy ("Exportando la mezcla", id);
             });
         });
+ m.addSeparator();
+    m.addItem ("Mezcla de la CONSOLA RETRACKER (WAV 24 bits, con todo su sonido)...", [this, pickSave] {
+        pickSave ("Exportar la mezcla de la consola", session.songName + " - mezcla consola", ".wav", [this] (const File& out) {
+            busy ("Imprimiendo la mezcla de la consola", -2);
+            renderConsoleTo (out, -1, [this, out] (bool ok) { busyCall = -1; done (ok ? "Exportado: " + out.getFullPathName() : String ("No se pudo exportar la mezcla"), ! ok); });
+        });
+    });
+    m.addItem ("Pistas con el sonido de la consola (una por canal) a una carpeta...", [this] {
+        chooser = std::make_unique<FileChooser> ("Carpeta para las pistas", File::getSpecialLocation (File::userMusicDirectory));
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this] (const FileChooser& c) {
+            if (! c.getResult().isDirectory()) return;
+            const auto dir = c.getResult();
+            busy ("Imprimiendo las pistas con el sonido de la consola", -2);
+            auto left = std::make_shared<int> ((int) consoleModel.ch.size());
+            for (int i = 0; i < (int) consoleModel.ch.size(); ++i)
+            {
+                const auto name = File::createLegalFileName (String (i + 1).paddedLeft ('0', 2) + " " + consoleModel.ch[(size_t) i].name) + ".wav";
+                renderConsoleTo (dir.getChildFile (name), i, [this, left, dir] (bool) {
+                    if (--(*left) == 0) { busyCall = -1; done ("Pistas exportadas en " + dir.getFullPathName()); }
+                });
+            }
+        });
+    });
     m.addSeparator();
     for (bool withFx : { true, false })
         m.addItem (withFx ? "Stems (con efectos) a una carpeta..." : "Stems (sin efectos) a una carpeta...", [this, withFx] {
@@ -1968,6 +2010,7 @@ void XtrakerStudio::timerCallback()
     for (auto& s : strips) s->repaint();
     if (masterStrip != nullptr) masterStrip->repaint();
     applyBtn.setEnabled (dirtyNotes.count (selected) > 0);
+    if (consoleDirty && Time::getMillisecondCounter() - consoleDirtyAt > 600) saveConsole();
 }
 
 void XtrakerStudio::paint (Graphics& g)
@@ -2086,14 +2129,197 @@ void XtrakerStudio::resized()
         ins.removeFromTop (4);
         applyBtn.setBounds (ins.removeFromTop (32));
     }
-    auto mixerArea = r.removeFromBottom (jlimit (260, 360, r.getHeight() / 2 - 40));
-    if (masterStrip != nullptr) masterStrip->setBounds (mixerArea.removeFromRight (120));
-    mixerView.setBounds (mixerArea);
-    layoutMixer();
+    tabArea = r.removeFromTop (28);
+    {
+        auto t = tabArea.reduced (8, 2);
+        tabTracks.setBounds (t.removeFromLeft (90)); t.removeFromLeft (2);
+        tabConsole.setBounds (t.removeFromLeft (170));
+    }
     lanes->setBounds (r);
     notes->setBounds (r);
-    lanes->setVisible (! notesView);
-    notes->setVisible (notesView);
+    if (consoleView != nullptr) { consoleView->setBounds (r); consoleView->setVisible (consoleTab); }
+    lanes->setVisible (! notesView && ! consoleTab);
+    notes->setVisible (notesView && ! consoleTab);
     viewBtn.setToggleState (notesView, dontSendNotification);
+}
+
+// ============================================================================================ consola RETRACKER
+void XtrakerStudio::showConsoleTab (bool on)
+{
+    consoleTab = on;
+    tabTracks.setToggleState (! on, dontSendNotification);
+    tabConsole.setToggleState (on, dontSendNotification);
+    resized();
+    repaint();
+}
+
+void XtrakerStudio::buildConsole()
+{
+    consoleModel = rtui::ConsoleModel();
+    const int n = player.numChannels();
+    for (int i = 0; i < n; ++i)
+    {
+        rtui::ConsoleChannel c;
+        if (i < (int) session.stems.size())
+        {
+            const auto& st = session.stems[(size_t) i];
+            c.role = st.id;
+            c.name = rtui::roleName (st.id) != st.id ? rtui::roleName (st.id) : st.name;
+            c.colour = rtui::roleColour (st.id) == Colour (0xff9aa5b8) && st.id != "other" ? st.colour : rtui::roleColour (st.id);
+            c.tip = st.name;
+        }
+        else
+        {
+            c.role = "original"; c.name = "Original"; c.colour = rtui::roleColour ("original");
+            c.tip = "La cancion original completa (para comparar, silenciada por defecto)";
+        }
+        c.s = rtc::ChannelSettings::defaultsFor (c.role);
+        consoleModel.ch.push_back (c);
+    }
+    consoleModel.bpm = session.bpm() > 0 ? session.bpm() : 120.0;
+    if (auto f = session.dir.getChildFile ("console.json"); f.existsAsFile()) consoleModel.fromVar (JSON::parse (f));
+    consoleModel.referenceName = consoleModel.m.matchRef;
+    if (auto rf = session.dir.getChildFile ("reference.txt"); rf.existsAsFile())
+    {
+        referenceFile = File (rf.loadFileAsString().trim());
+        if (referenceFile.existsAsFile()) consoleModel.referenceName = referenceFile.getFileName();
+    }
+    consoleModel.pushTo (console);
+    if (consoleView == nullptr)
+    {
+        consoleView = std::make_unique<rtui::ConsoleView> (console, consoleModel);
+        addChildComponent (*consoleView);
+        auto& v = *consoleView;
+        v.showTransport = [] { return true; };
+        v.onPlay = [this] { playBtn.setToggleState (! player.isPlaying(), sendNotification); };
+        v.onStop = [this] { stopBtn.triggerClick(); };
+        v.onLoop = [this] { loopBtn.setToggleState (! loopBtn.getToggleState(), sendNotification); };
+        v.isPlaying = [this] { return player.isPlaying(); };
+        v.isLooping = [this] { return player.loop.load(); };
+        v.timeText = [this] {
+            auto f = [] (double t) { const int m = (int) (t / 60); return String (m) + ":" + String (t - m * 60, 1).paddedLeft ('0', 4); };
+            return f (player.getPositionSeconds()) + " / " + f (player.lengthSeconds());
+        };
+        v.onChanged = [this] { consoleDirty = true; consoleDirtyAt = Time::getMillisecondCounter(); };
+        v.onAud = [this] (int i) {
+            if (! onEditInWave) return;
+            if (i < (int) session.stems.size()) onEditInWave (session.stems[(size_t) i].playing());
+            else if (session.source.existsAsFile()) onEditInWave (session.source);
+        };
+        v.onMidi = [this] (int i) {
+            if (i >= (int) session.stems.size()) return;
+            selectStem (i);
+            notesView = true;
+            showConsoleTab (false);
+            if (! session.stems[(size_t) i].notes.isArray()) detectNotes (i);
+        };
+        v.onInst = [this] (int i) {
+            if (i >= (int) session.stems.size()) return;
+            PopupMenu m;
+            m.addSectionHeader ("Instrumento que toca las notas de " + session.stems[(size_t) i].name);
+            const std::pair<const char*, const char*> opts[] = { { "analog", "Sintetizador analogico (SubSynth)" }, { "ws", "Workstation (pianos, cuerdas, pads)" },
+                                                                 { "latinws", "Latin Workstation" }, { "ob8", "Polisintetizador OB" }, { "pluck", "Cuerdas pulsadas" },
+                                                                 { "stem", "El propio stem afinado (sampler)" } };
+            for (auto& [id, name] : opts)
+                m.addItem (name, [this, i, idS = String (id)] {
+                    const int k = notesToPianoRoll (i, idS);
+                    if (k > 0) done (String (k) + " notas al Channel Rack");
+                });
+            m.showMenuAsync (PopupMenu::Options());
+        };
+        v.onReference = [this] { pickReference(); };
+        v.onAB = [this] { toggleReferenceAB(); };
+        v.isAB = [this] { return player.refOn.load(); };
+        v.onMatch = [this] { matchReference(); };
+    }
+    else consoleView->rebuild();
+    resized();
+}
+
+void XtrakerStudio::saveConsole()
+{
+    if (session.dir == File() || consoleModel.ch.empty()) return;
+    session.dir.getChildFile ("console.json").replaceWithText (JSON::toString (consoleModel.toVar()));
+    consoleDirty = false;
+}
+
+void XtrakerStudio::pickReference()
+{
+    chooser = std::make_unique<FileChooser> ("Cancion de referencia", File::getSpecialLocation (File::userMusicDirectory), formats.getWildcardForAllFormats());
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c) {
+        const auto f = c.getResult();
+        if (! f.existsAsFile()) return;
+        auto buf = xtk::StemPlayer::loadForRate (f, player.getRate());
+        if (buf == nullptr) { done ("No se pudo leer la referencia", true); return; }
+        referenceFile = f;
+        player.setReference (buf, 1.0f);
+        if (session.dir != File()) session.dir.getChildFile ("reference.txt").replaceWithText (f.getFullPathName());
+        consoleModel.referenceName = f.getFileName();
+        if (consoleView) consoleView->rebuild();
+        done ("Referencia lista: " + f.getFileName() + ". Usa A/B para compararla y MATCH para acercar el sonido de tu mezcla.");
+    });
+}
+
+void XtrakerStudio::toggleReferenceAB()
+{
+    if (! player.hasReference())
+    {
+        if (referenceFile.existsAsFile())
+            if (auto buf = xtk::StemPlayer::loadForRate (referenceFile, player.getRate())) player.setReference (buf, 1.0f);
+        if (! player.hasReference()) { pickReference(); return; }
+    }
+    player.refOn = ! player.refOn.load();
+    if (! player.isPlaying()) playBtn.setToggleState (true, sendNotification);
+    MessageManager::callAsync ([sp = SafePointer<XtrakerStudio> (this)] { if (sp != nullptr && sp->consoleView) sp->consoleView->rebuild(); });
+}
+
+void XtrakerStudio::matchReference()
+{
+    if (! referenceFile.existsAsFile()) { pickReference(); return; }
+    if (busyCall != -1) return;
+    busy ("MATCH: renderizando la mezcla para compararla con la referencia", -2);
+    auto model = std::make_shared<rtui::ConsoleModel> (consoleModel);
+    model->m.matchOn = false;   // se mide la mezcla sin la correccion anterior
+    auto stems = std::make_shared<std::vector<std::shared_ptr<AudioBuffer<float>>>> (player.channelAudio());
+    std::vector<bool> mono;
+    for (int i = 0; i < player.numChannels(); ++i) mono.push_back (player.isMono (i));
+    const double sr = player.getRate();
+    const auto ref = referenceFile;
+    SafePointer<XtrakerStudio> sp (this);
+    Thread::launch ([sp, model, stems, mono, sr, ref] {
+        auto mix = rtui::renderMix (*model, *stems, mono, sr);
+        AudioBuffer<float> rb; double rr = 44100.0;
+        const bool ok = xtk::readAudio (ref, rb, rr);
+        rtui::MatchResult res;
+        if (ok && mix.getNumSamples() > 0) res = rtui::matchReference (mix, sr, rb, rr, 0.7f);
+        MessageManager::callAsync ([sp, res, ok, refName = ref.getFileName()] {
+            if (sp == nullptr) return;
+            sp->busyCall = -1;
+            if (! ok || res.bands.empty()) { sp->done ("No se pudo comparar con la referencia", true); return; }
+            auto& m = sp->consoleModel.m;
+            m.matchOn = true; m.matchBands = res.bands; m.matchGain = jlimit (-12.0f, 12.0f, res.gainDb); m.matchRef = refName;
+            if (auto buf = xtk::StemPlayer::loadForRate (sp->referenceFile, sp->player.getRate()))
+                sp->player.setReference (buf, Decibels::decibelsToGain (-(res.refLoud - res.mixLoud)));   // A/B al mismo volumen
+            sp->console.setMaster (m);
+            sp->consoleDirty = true; sp->consoleDirtyAt = 0;
+            if (sp->consoleView) sp->consoleView->rebuild();
+            sp->done ("MATCH: EQ de 10 bandas y " + String (res.gainDb > 0 ? "+" : "") + String (res.gainDb, 1) + " dB para acercarte a " + refName);
+        });
+    });
+}
+
+void XtrakerStudio::renderConsoleTo (const File& out, int onlyChannel, std::function<void (bool)> then)
+{
+    auto model = std::make_shared<rtui::ConsoleModel> (consoleModel);
+    auto stems = std::make_shared<std::vector<std::shared_ptr<AudioBuffer<float>>>> (player.channelAudio());
+    std::vector<bool> mono;
+    for (int i = 0; i < player.numChannels(); ++i) mono.push_back (player.isMono (i));
+    const double sr = player.getRate();
+    SafePointer<XtrakerStudio> sp (this);
+    Thread::launch ([sp, model, stems, mono, sr, out, onlyChannel, then] {
+        const auto mix = rtui::renderMix (*model, *stems, mono, sr, onlyChannel);
+        const bool ok = mix.getNumSamples() > 1 && rtui::writeWav24 (mix, sr, out);
+        MessageManager::callAsync ([sp, ok, then] { if (sp != nullptr && then) then (ok); });
+    });
 }
 }

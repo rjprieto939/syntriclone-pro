@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "core/AudioEngine.h"
+#include "fx/rtconsole/RtConsole.h"
 
 namespace syntri::xtk
 {
@@ -64,6 +65,25 @@ namespace syntri::xtk
         ~StemPlayer() override;
         /** Carga (o recarga) los archivos que suenan de cada stem. Llamar desde el hilo de mensajes. */
         void load (const Session&, double deviceRate);
+        /** Consola analogica RETRACKER: si esta puesta, los stems (y la cancion original, silenciada como
+            referencia) pasan por ella en lugar de la mesa simple. */
+        void setConsole (rtc::Console* c) { console = c; }
+        rtc::Console* getConsole() const { return console.load(); }
+        int numChannels() const { return count.load(); }
+        /** A/B: escuchar la referencia (al mismo volumen) en lugar de la mezcla */
+        void setReference (std::shared_ptr<juce::AudioBuffer<float>> b, float gain) { const juce::SpinLock::ScopedLockType sl (swapLock); refBuf = std::move (b); refGain = gain; }
+        std::atomic<bool> refOn { false };
+        bool hasReference() const { return refBuf != nullptr; }
+        /** audio de cada canal (para render offline / exportar) */
+        std::vector<std::shared_ptr<juce::AudioBuffer<float>>> channelAudio() const
+        {
+            std::vector<std::shared_ptr<juce::AudioBuffer<float>>> v;
+            for (int i = 0; i < count.load(); ++i) v.push_back (slots[(size_t) i].audio);
+            return v;
+        }
+        double getRate() const { return rate.load(); }
+        static std::shared_ptr<juce::AudioBuffer<float>> loadForRate (const juce::File& f, double r) { return loadResampled (f, r); }
+        bool isMono (int i) const { return isPositiveAndBelow (i, maxStems) && monoSlot[(size_t) i]; }
         /** Recarga solo un stem (despues de render o de imprimir efectos). */
         void reloadStem (int index, const juce::File&, double deviceRate);
         void syncMix (const Session&);
@@ -87,7 +107,13 @@ namespace syntri::xtk
             std::atomic<bool> mute { false }, solo { false };
         };
         std::array<Slot, maxStems> slots;
-        std::atomic<int> count { 0 };
+        std::atomic<int> count { 0 }, stemCount { 0 };
+        std::atomic<rtc::Console*> console { nullptr };
+        std::array<bool, maxStems> monoSlot {};
+        juce::AudioBuffer<float> scratch, conOut;
+        juce::int64 silentFor = 0; bool wasPlaying = false;
+        std::shared_ptr<juce::AudioBuffer<float>> refBuf; float refGain = 1.0f;
+        void addThroughConsole (rtc::Console&, juce::AudioBuffer<float>& out, int n);
         std::atomic<float> master { 1.0f };
         std::array<std::atomic<float>, maxStems> meters {};
         std::array<std::atomic<float>, 2> masterPeak {};

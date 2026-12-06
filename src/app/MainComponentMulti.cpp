@@ -827,6 +827,23 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
             auto img = w2->createComponentSnapshot (w2->getLocalBounds());
             PNGImageFormat png;
             if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("xtraker.png").createOutputStream())) png.writeImageToStream (img, *os);
+            // la consola RETRACKER: pestana completa y la mesa entera (desplazable) a tamano real
+            studio->showConsoleTab (true);
+            w2->setSize (1800, 1060);
+            auto img2 = w2->createComponentSnapshot (w2->getLocalBounds());
+            if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("consola.png").createOutputStream())) png.writeImageToStream (img2, *os);
+            std::function<Component* (Component*)> findId = [&findId] (Component* c) -> Component* {
+                if (c->getComponentID() == "rtconsole") return c;
+                for (auto* k : c->getChildren()) if (auto* f = findId (k)) return f;
+                return nullptr;
+            };
+            if (auto* vp = findId (studio))
+                if (auto* v = dynamic_cast<Viewport*> (vp))
+                    if (auto* board = v->getViewedComponent())
+                    {
+                        auto img3 = board->createComponentSnapshot (board->getLocalBounds(), true, 1.0f);
+                        if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("consola_completa.png").createOutputStream())) png.writeImageToStream (img3, *os);
+                    }
             w2->setVisible (false);
         }
         if (createView != nullptr)

@@ -110,7 +110,10 @@ if(SYNTRI_BUILD_TESTS)
         src/core/Processing.cpp
         src/core/Session.cpp
         src/core/LivePreview.cpp
-        src/ui/ParamDialog.cpp)
+        src/ui/ParamDialog.cpp
+        src/fx/rtconsole/RtDsp.cpp
+        src/fx/rtconsole/RtNative.cpp
+        src/fx/rtconsole/RtConsole.cpp)
     target_include_directories(SyntriDspTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     if (MSVC)
         target_link_options(SyntriDspTests PRIVATE /STACK:67108864)
@@ -124,7 +127,7 @@ if(SYNTRI_BUILD_TESTS)
     juce_add_console_app(SyntriSeqTests PRODUCT_NAME "SyntriSeqTests")
     juce_generate_juce_header(SyntriSeqTests)
     file(GLOB SYNTRI_SEQ_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/seq/*.cpp")
-    target_sources(SyntriSeqTests PRIVATE tests/SeqTests.cpp ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
+    target_sources(SyntriSeqTests PRIVATE tests/SeqTests.cpp ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp)
     if (MSVC)
         # main() de las pruebas crea varios motores en la pila: la pila por defecto de Windows (1 MB) se queda corta
         target_link_options(SyntriSeqTests PRIVATE /STACK:67108864)
@@ -165,7 +168,7 @@ if(SYNTRI_BUILD_TESTS)
 
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
-    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp
+    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp
         ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
     target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)

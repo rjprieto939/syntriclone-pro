@@ -1,6 +1,8 @@
 #pragma once
 #include "core/WaveDocument.h"
 
+namespace syntri::rtc { class Console; }
+
 namespace syntri
 {
     /** Audio fuente de un clip, ya convertido a la frecuencia de la sesion (compartido entre copias). */
@@ -166,6 +168,9 @@ namespace syntri
         void prepare (int maxBlockSize);
         /** Prepara todos los racks a una nueva frecuencia del dispositivo. */
         void prepareInserts (double deviceRate, int blockSize);
+        /** Mezclar las pistas con la consola RETRACKER (nullptr = mezcla normal). Preparada a getSampleRate(). */
+        void setConsole (rtc::Console* c) { const juce::SpinLock::ScopedLockType sl (consoleLock); console = c; }
+        juce::SpinLock& getConsoleLock() { return consoleLock; }
 
         // Medidores por pista (pico, actualizados en la reproduccion)
         float getTrackPeak (int track) const;
@@ -209,6 +214,10 @@ namespace syntri
         std::map<int, std::shared_ptr<TrackInsertProcessor>> inserts; // por uid de pista
         int trackUidCounter = 0;
         juce::AudioBuffer<float> trackBuf, busMix, masterMix;
+        std::atomic<rtc::Console*> console { nullptr };
+        juce::SpinLock consoleLock;
+        juce::AudioBuffer<float> conIn, conOut;
+        std::vector<char> conActive;
         std::vector<float> gainScratch, panScratch;
         std::array<std::atomic<float>, maxTracks> trackPeaks;
         std::array<std::atomic<float>, 16> busPeaks;

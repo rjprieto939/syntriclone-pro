@@ -4,6 +4,8 @@
 #include "seq/ControllerMap.h"
 #include "seq/Groove.h"
 
+namespace syntri::rtc { class Console; }
+
 namespace syntri::seq
 {
     /** Motor del secuenciador estilo MPC a 96 PPQ, exacto a la muestra.
@@ -20,6 +22,12 @@ namespace syntri::seq
 
         // ---- Configuracion (hilo de mensajes)
         void prepare (double deviceRate, int maxBlock);
+        /** Mezclar el Channel Rack con la consola RETRACKER (nullptr = mezcla normal). La consola ya debe
+            estar preparada a la frecuencia del dispositivo. Hilo de mensajes. */
+        void setConsole (rtc::Console* c) { const juce::SpinLock::ScopedLockType sl (consoleLock); rackConsole = c; }
+        juce::SpinLock& getConsoleLock() { return consoleLock; }
+        double getDeviceRate() const { return deviceRate; }
+        int getMaxBlock() const { return maxBlock; }
         void setEngineModel (EngineModel, bool linear60 = false);
         EngineSpec getEngineSpec() const { return spec; }
         PadSampler& getDrumSampler() { return *drums; }
@@ -331,6 +339,11 @@ namespace syntri::seq
         std::array<int, 64> heldPadVel {};
         std::array<HeldNote, 192> heldNotes {}; // 64 pads + 128 teclas
         juce::AudioBuffer<float> mix;
+        // consola analogica RETRACKER como mezclador del Channel Rack (opcional)
+        std::atomic<rtc::Console*> rackConsole { nullptr };
+        juce::SpinLock consoleLock;
+        juce::AudioBuffer<float> conIn, conOut;
+        std::array<bool, maxChannels> conActive {};
 
         // Arpegiador (hilo de audio)
         std::vector<int> arpHeld;

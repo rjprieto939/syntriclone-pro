@@ -52,8 +52,64 @@ namespace
     float dbg (float g) { return Decibels::gainToDecibels (g, -200.0f); }
 }
 
+
+#include "fx/rtconsole/RtConsole.h"
+// Render de escenas de la consola RETRACKER (para comparar con el motor original del navegador)
+static int rtcRenderScene (const File& scene, const File& outWav)
+{
+    using namespace syntri::rtc;
+    const auto j = JSON::parse (scene);
+    const double sr = (double) j["sr"], bpm = (double) j["bpm"], secs = (double) j["seconds"];
+    const int len = (int) (sr * secs), blk = 128;
+    AudioFormatManager fm; fm.registerBasicFormats();
+    auto* chs = j["channels"].getArray();
+    std::vector<AudioBuffer<float>> ins; std::vector<char> mono;
+    Console con;
+    con.setBpm (bpm);
+    con.prepare (sr, blk);
+    con.setNumChannels (chs->size());
+    for (int i = 0; i < chs->size(); ++i)
+    {
+        const auto c = (*chs)[i];
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (scene.getSiblingFile (c["file"].toString())));
+        AudioBuffer<float> b ((int) r->numChannels, len); b.clear();
+        r->read (&b, 0, (int) jmin ((int64) len, r->lengthInSamples), 0, true, true);
+        mono.push_back ((char) (r->numChannels == 1 ? 1 : 0));
+        ins.push_back (std::move (b));
+        con.setChannel (i, ChannelSettings::fromVar (c["settings"], c["role"].toString()));
+    }
+    con.setMaster (MasterSettings::fromVar (j["master"]));
+    // espera a que las respuestas de las reverbs esten cargadas (la convolucion de JUCE las carga en segundo plano)
+    Thread::sleep (600);
+    con.snapNextBlock();
+    for (int i = 0; i < chs->size(); ++i) if ((bool) (*chs)[i]["throw"]) { Smooth::snap = true; con.dubThrow (i, true); Smooth::snap = false; }
+    AudioBuffer<float> out (2, len); out.clear();
+    std::vector<const float*> L ((size_t) chs->size()), R ((size_t) chs->size());
+    std::vector<bool> mv; for (auto m : mono) mv.push_back (m != 0);
+    std::unique_ptr<bool[]> mb (new bool[(size_t) chs->size() + 1]);
+    for (size_t i = 0; i < mono.size(); ++i) mb[i] = mono[i] != 0;
+    for (int p = 0; p < len; p += blk)
+    {
+        const int n = jmin (blk, len - p);
+        for (size_t i = 0; i < ins.size(); ++i)
+        {
+            L[i] = ins[i].getReadPointer (0) + p;
+            R[i] = ins[i].getReadPointer (jmin (1, ins[i].getNumChannels() - 1)) + p;
+        }
+        con.process (L.data(), R.data(), mb.get(), n, out.getWritePointer (0) + p, out.getWritePointer (1) + p);
+    }
+    outWav.deleteFile();
+    WavAudioFormat wav;
+    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (outWav), sr, 2, 32, {}, 0));
+    w->writeFromAudioSampleBuffer (out, 0, len);
+    return 0;
+}
+
 int main()
 {
+    if (auto sc = SystemStats::getEnvironmentVariable ("XSTUDIO_RTC_SCENE", {}); sc.isNotEmpty())
+        return rtcRenderScene (File (sc), File (SystemStats::getEnvironmentVariable ("XSTUDIO_RTC_OUT", "/tmp/rtc_out.wav")));
+
     const double sr = 44100.0;
     auto noProgress = [] (double) { return true; };
 

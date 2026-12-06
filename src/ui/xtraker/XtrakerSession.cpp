@@ -285,13 +285,31 @@ std::shared_ptr<AudioBuffer<float>> StemPlayer::loadResampled (const File& f, do
 void StemPlayer::load (const Session& s, double deviceRate)
 {
     std::array<std::shared_ptr<AudioBuffer<float>>, maxStems> loaded;
-    const int n = jmin (maxStems, (int) s.stems.size());
+    const int n = jmin (maxStems - 1, (int) s.stems.size());
     for (int i = 0; i < n; ++i) loaded[(size_t) i] = loadResampled (s.stems[(size_t) i].playing(), deviceRate);
+    // la cancion original como ultimo canal (referencia, silenciada en la consola)
+    int total = n;
+    if (s.source.existsAsFile())
+        if (auto o = loadResampled (s.source, deviceRate)) loaded[(size_t) total++] = o;
+    auto isMonoBuf = [] (const std::shared_ptr<AudioBuffer<float>>& b) {
+        if (b == nullptr || b->getNumChannels() < 2) return true;
+        const float* l = b->getReadPointer (0); const float* r = b->getReadPointer (1);
+        for (int i = 0; i < b->getNumSamples(); ++i) if (std::abs (l[i] - r[i]) > 1.0e-6f) return false;
+        return true;
+    };
     {
         const SpinLock::ScopedLockType sl (swapLock);
-        for (int i = 0; i < maxStems; ++i) slots[(size_t) i].audio = i < n ? loaded[(size_t) i] : nullptr;
-        count = n;
+        for (int i = 0; i < maxStems; ++i) { slots[(size_t) i].audio = i < total ? loaded[(size_t) i] : nullptr; monoSlot[(size_t) i] = i < total && isMonoBuf (loaded[(size_t) i]); }
+        count = total;
+        stemCount = n;
         rate = deviceRate > 0 ? deviceRate : 44100.0;
+        scratch.setSize (2 * maxStems, 2048);
+        conOut.setSize (2, 2048);
+        if (auto* c = console.load())
+        {
+            c->prepare (rate.load(), 2048);
+            c->setNumChannels (total);
+        }
     }
     recomputeLength();
     syncMix (s);
@@ -301,9 +319,13 @@ void StemPlayer::reloadStem (int i, const File& f, double deviceRate)
 {
     if (! isPositiveAndBelow (i, maxStems)) return;
     auto a = loadResampled (f, deviceRate);
+    bool mono = true;
+    if (a != nullptr && a->getNumChannels() > 1)
+        for (int k = 0; k < a->getNumSamples() && mono; ++k) mono = std::abs (a->getSample (0, k) - a->getSample (1, k)) <= 1.0e-6f;
     {
         const SpinLock::ScopedLockType sl (swapLock);
         slots[(size_t) i].audio = a;
+        monoSlot[(size_t) i] = mono;
     }
     recomputeLength();
 }
@@ -330,8 +352,90 @@ void StemPlayer::syncMix (const Session& s)
     master = Decibels::decibelsToGain (s.masterDb, -96.0f);
 }
 
+void StemPlayer::addThroughConsole (rtc::Console& con, AudioBuffer<float>& out, int n)
+{
+    const bool play = playing.load();
+    if (play) { silentFor = 0; wasPlaying = true; }
+    else
+    {
+        if (wasPlaying) { silentFor = 0; wasPlaying = false; }
+        if (con.poke.exchange (false)) silentFor = 0;
+        // parado: la consola sigue sonando unos segundos (colas de reverb / eco y efectos dub)
+        if (silentFor > (int64) (6.0 * rate.load())) { for (auto& m : meters) m = m.load() * 0.8f; return; }
+    }
+    int64 p = pos.load();
+    const int64 L = len.load();
+    const int cnt = count.load();
+    if (refOn.load() && refBuf != nullptr && play)
+    {
+        // escucha de la referencia (A/B)
+        const int64 RL = refBuf->getNumSamples();
+        for (int k = 0; k < n && RL > 0; ++k)
+        {
+            const int64 q = (p + k) % RL;
+            out.addSample (0, k, refBuf->getSample (0, (int) q) * refGain);
+            if (out.getNumChannels() > 1) out.addSample (1, k, refBuf->getSample (jmin (1, refBuf->getNumChannels() - 1), (int) q) * refGain);
+        }
+        p += n;
+        if (p >= L) { if (loop.load() && L > 0) p %= L; else playing = false; }
+        pos = p;
+        return;
+    }
+    float* o0 = out.getWritePointer (0);
+    float* o1 = out.getNumChannels() > 1 ? out.getWritePointer (1) : nullptr;
+    const float* inL[maxStems] {}; const float* inR[maxStems] {}; bool mono[maxStems] {};
+    float outPk = 0;
+    for (int done = 0; done < n;)
+    {
+        const int m = jmin (2048, n - done);
+        if (play && p >= L)
+        {
+            if (loop.load() && L > 0) p = 0;
+            else { playing = false; break; }
+        }
+        for (int i = 0; i < cnt; ++i)
+        {
+            inL[i] = inR[i] = nullptr; mono[i] = monoSlot[(size_t) i];
+            const auto* a = slots[(size_t) i].audio.get();
+            if (! play || a == nullptr) continue;
+            const int avail = (int) jlimit<int64> (0, m, (int64) a->getNumSamples() - p);
+            float m0 = 0;
+            if (avail == m)
+            {
+                inL[i] = a->getReadPointer (0, (int) p); inR[i] = a->getReadPointer (jmin (1, a->getNumChannels() - 1), (int) p);
+            }
+            else if (avail > 0)
+            {
+                float* l = scratch.getWritePointer (2 * i); float* r = scratch.getWritePointer (2 * i + 1);
+                FloatVectorOperations::copy (l, a->getReadPointer (0, (int) p), avail);
+                FloatVectorOperations::copy (r, a->getReadPointer (jmin (1, a->getNumChannels() - 1), (int) p), avail);
+                FloatVectorOperations::clear (l + avail, m - avail); FloatVectorOperations::clear (r + avail, m - avail);
+                inL[i] = l; inR[i] = r;
+            }
+            if (inL[i] != nullptr) m0 = FloatVectorOperations::findMaximum (inL[i], m);
+            meters[(size_t) i] = jmax (m0, meters[(size_t) i].load() * 0.85f);
+        }
+        con.process (inL, inR, mono, m, conOut.getWritePointer (0), conOut.getWritePointer (1));
+        FloatVectorOperations::add (o0 + done, conOut.getReadPointer (0), m);
+        if (o1 != nullptr) FloatVectorOperations::add (o1 + done, conOut.getReadPointer (1), m);
+        for (int k = 0; k < m; ++k) outPk = jmax (outPk, std::abs (conOut.getSample (0, k)), std::abs (conOut.getSample (1, k)));
+        if (play) p += m;
+        done += m;
+    }
+    masterPeak[0] = jmax (outPk, masterPeak[0].load() * 0.85f);
+    masterPeak[1] = masterPeak[0].load();
+    if (! play) silentFor = outPk < 1.0e-6f ? silentFor + n : 0;
+    if (play) pos = p;
+}
+
 void StemPlayer::addTo (AudioBuffer<float>& out, int n, double)
 {
+    if (auto* con = console.load())
+    {
+        const SpinLock::ScopedTryLockType sl (swapLock);
+        if (sl.isLocked()) addThroughConsole (*con, out, n);
+        return;
+    }
     if (! playing.load()) { for (auto& m : meters) m = m.load() * 0.8f; masterPeak[0] = masterPeak[0].load() * 0.8f; masterPeak[1] = masterPeak[1].load() * 0.8f; return; }
     const SpinLock::ScopedTryLockType sl (swapLock);
     if (! sl.isLocked()) return;
@@ -342,7 +446,7 @@ void StemPlayer::addTo (AudioBuffer<float>& out, int n, double)
         if (loop.load() && L > 0) p = 0;
         else { playing = false; return; }
     }
-    const int cnt = count.load();
+    const int cnt = stemCount.load();
     bool anySolo = false;
     for (int i = 0; i < cnt; ++i) anySolo = anySolo || slots[(size_t) i].solo.load();
     const float mg = master.load();
