@@ -1,3 +1,7 @@
+#include "ui/xtraker/XtrakerStudio.h"
+#include "core/XtrakerEngine.h"
+#include "seq/SampleChannel.h"
+#include "seq/LoopCloner.h"
 #include "ui/PadSettings.h"
 #include "ui/ProgramBrowser.h"
 #include "ui/SampleRecorder.h"
@@ -746,5 +750,94 @@ void MainComponent::runUiSnapshots (const File& dir)
         save (*mc, "mixer_consola");
     }
     JUCEApplication::quit();
+}
+}
+
+namespace syntri
+{
+void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
+{
+    using namespace juce;
+    outDir.createDirectory();
+    if (! createMode) setCreateMode (true);
+    const int chBefore = sequencer.getNumInstruments();
+    showXtraker (loop, true);
+    auto* w = dynamic_cast<InAppWindow*> (xtrakerWindow.getComponent());
+    auto* studio = w != nullptr ? dynamic_cast<XtrakerStudio*> (w->getContentComponent()) : nullptr;
+    if (studio == nullptr) { outDir.getChildFile ("xtraker_test.txt").replaceWithText ("FALLO: no se abrio XTRAKER\n"); JUCEApplication::quit(); return; }
+    auto started = std::make_shared<int64> (Time::currentTimeMillis());
+    auto poll = std::make_shared<std::function<void()>>();
+    *poll = [this, studio, outDir, chBefore, started, poll, loop] {
+        const bool timeout = Time::currentTimeMillis() - *started > 40 * 60 * 1000;
+        const auto status = studio->getStatus();
+        if (! timeout && (studio->isBusy() || ! (status.startsWith ("Clon exacto") || status.startsWith ("ERROR"))))
+        {
+            Timer::callAfterDelay (1000, *poll);
+            return;
+        }
+        String rep;
+        rep << "estado: " << status << "\n";
+        // suma de los canales de audio nuevos (no silenciados) contra el loop original desde el primer tiempo
+        AudioBuffer<float> sum;
+        double rate = 44100.0;
+        int audioCh = 0, midiCh = 0, notes = 0;
+        auto& sq = sequencer.currentSequence();
+        for (int c = chBefore; c < sequencer.getNumInstruments(); ++c)
+        {
+            auto* sc = dynamic_cast<seq::SampleChannel*> (sequencer.getInstrument (c));
+            const bool muted = sequencer.channelMute[(size_t) c].load();
+            if (isPositiveAndBelow (c, (int) sq.tracks.size())) notes += (int) sq.tracks[(size_t) c].notes.size();
+            rep << "canal " << c << ": " << sequencer.getInstrument (c)->getTypeName() << (sc != nullptr ? " '" + sc->sampleName + "'" : String())
+                << (muted ? " (silenciado)" : "") << "  notas " << (isPositiveAndBelow (c, (int) sq.tracks.size()) ? (int) sq.tracks[(size_t) c].notes.size() : 0) << "\n";
+            if (muted) { ++midiCh; continue; }
+            if (sc == nullptr || sc->getSample() == nullptr) continue;
+            const auto& b = *sc->getSample();
+            rate = sc->getSampleRate();
+            if (sum.getNumSamples() == 0) { sum.setSize (2, b.getNumSamples()); sum.clear(); }
+            for (int ch = 0; ch < 2; ++ch) sum.addFrom (ch, 0, b, jmin (ch, b.getNumChannels() - 1), 0, jmin (sum.getNumSamples(), b.getNumSamples()));
+            ++audioCh;
+        }
+        rep << "canales de audio: " << audioCh << "  canales MIDI: " << midiCh << "  notas: " << notes << "  BPM proyecto: " << String (sequencer.getTempo(), 2)
+            << "  compases: " << sq.bars << "\n";
+        // referencia: el mix separado (44.1 kHz) recortado igual
+        AudioBuffer<float> mix; double mr = 44100.0;
+        const auto mixFile = studio->getSession().mix;
+        if (xtk::readAudio (mixFile, mix, mr) && sum.getNumSamples() > 0)
+        {
+            const auto lt = seq::analyseLoopTempo (mix, mr);
+            double err = 0, ref = 0;
+            const int n = jmin (sum.getNumSamples(), mix.getNumSamples() - lt.startSample);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < n; ++i)
+                {
+                    const float m = mix.getSample (jmin (ch, mix.getNumChannels() - 1), lt.startSample + i);
+                    const float d = sum.getSample (ch, i) - m;
+                    err += (double) d * d; ref += (double) m * m;
+                }
+            const double snr = 10.0 * std::log10 ((ref + 1e-12) / (err + 1e-12));
+            rep << "fidelidad del clon (suma de canales vs original): " << String (snr, 1) << " dB SNR (" << (snr > 40 ? "EXACTO" : "DIFERENTE") << ")\n";
+            WavAudioFormat wav;
+            if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("clon_suma.wav").createOutputStream()))
+                if (auto wr = std::unique_ptr<AudioFormatWriter> (wav.createWriterFor (os.get(), rate, 2, 24, {}, 0))) { os.release(); wr->writeFromAudioSampleBuffer (sum, 0, sum.getNumSamples()); }
+        }
+        outDir.getChildFile ("xtraker_test.txt").replaceWithText (rep);
+        // capturas
+        if (auto* w2 = dynamic_cast<InAppWindow*> (xtrakerWindow.getComponent()))
+        {
+            auto img = w2->createComponentSnapshot (w2->getLocalBounds());
+            PNGImageFormat png;
+            if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("xtraker.png").createOutputStream())) png.writeImageToStream (img, *os);
+            w2->setVisible (false);
+        }
+        if (createView != nullptr)
+        {
+            createView->setSize (jmax (1600, createView->getWidth()), jmax (940, createView->getHeight()));
+            auto img = createView->createComponentSnapshot (createView->getLocalBounds());
+            PNGImageFormat png;
+            if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("crear_clon.png").createOutputStream())) png.writeImageToStream (img, *os);
+        }
+        JUCEApplication::quit();
+    };
+    Timer::callAfterDelay (1000, *poll);
 }
 }

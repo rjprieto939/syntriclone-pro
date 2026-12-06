@@ -3,6 +3,13 @@
 
 namespace syntri
 {
+    /** Fuente de audio auxiliar que se suma a la salida (p. ej. la mesa de Xtraker), a la frecuencia del dispositivo. */
+    struct AuxSource
+    {
+        virtual ~AuxSource() = default;
+        virtual void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) = 0;
+    };
+
     /** Motor de audio: dispositivo (WASAPI/DirectSound/ASIO), transporte, grabacion a disco y medidores. */
     class AudioEngine : public juce::AudioIODeviceCallback, public juce::ChangeBroadcaster
     {
@@ -45,8 +52,13 @@ namespace syntri
         void resetClip();
         double getCpuUsage() const { return deviceManager.getCpuUsage(); }
 
+        /** Fuente auxiliar sumada a la salida (null = ninguna). Cambiarla es seguro desde el hilo de mensajes. */
+        void setAuxSource (AuxSource* s) { const juce::SpinLock::ScopedLockType sl (auxLock); aux = s; }
+        AuxSource* getAuxSource() const noexcept { return aux; }
         /** Rack de insercion en la salida (vista de onda). Puede ser nullptr. */
         std::atomic<TrackInsertProcessor*> outputInsert { nullptr };
+        juce::SpinLock auxLock;
+        AuxSource* aux = nullptr;
         int getBlockSize() const noexcept { return blockSize.load(); }
 
         // ---- Ruteo de salida, monitoreo y latencia (tarjetas multicanal, p. ej. TASCAM Model 12)

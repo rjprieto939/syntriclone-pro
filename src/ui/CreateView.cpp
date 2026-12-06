@@ -2281,14 +2281,20 @@ CreateView::CreateView (SequencerEngine& e)
     };
     melodyBtn.onClick = [this] { showMelodyGenerator(); };
     fillsBtn.setTooltip ("Generador de fills y redobles: presets por estilo, crea los tuyos y guardalos");
-    clonerBtn.setTooltip ("Clonador de loops de bateria: detecta bombo, caja, charles... y recrea el loop con otros sonidos en canales del rack");
+    clonerBtn.setTooltip ("Clon EXACTO de un loop: la IA lo separa (bateria por piezas, bajo, voces, guitarra, piano, otros) y cada parte va a su canal "
+                          "con su audio real, al BPM exacto, mas los golpes y notas como MIDI para editar");
     clonerBtn.setColour (TextButton::buttonColourId, Colour (0xff5a3a1e));
     clonerBtn.onClick = [this] {
-        PopupMenu m;
-        m.addItem ("Clonar loop de bateria (cambiar los sonidos de los golpes)...", [this] { showDrumCloner(); });
-        m.addItem ("Clonar loop completo: bateria, bajo, acordes y melodia por canales...", [this] { showLoopResynth(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (clonerBtn));
+        if (onXtraker == nullptr) { showDrumCloner(); return; }
+        chooser = std::make_unique<FileChooser> ("Loop para clonar", File::getSpecialLocation (File::userMusicDirectory), formats != nullptr ? formats->getWildcardForAllFormats() : String ("*.wav"));
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c) {
+            if (c.getResult().existsAsFile()) onXtraker (c.getResult(), true);
+        });
     };
+    addAndMakeVisible (xtrakerBtn);
+    xtrakerBtn.setTooltip ("XTRAKER: separa canciones en stems con IA, mesa con efectos, editor de notas, armonias y exportacion de MIDI");
+    xtrakerBtn.setColour (TextButton::buttonColourId, Colour (0xff0e5a6a));
+    xtrakerBtn.onClick = [this] { if (onXtraker) onXtraker (File(), false); };
     fillsBtn.onClick = [this] { ToolWindow::show ("Fills y redobles", new FillGenerator (engine, *this), this); };
     chordGenBtn.onClick = [this] { showChordGenerator(); };
     chordFixBtn.setTooltip ("Corrige los acordes de la pista del piano roll (notas que empiezan juntas)");
@@ -2530,6 +2536,25 @@ bool CreateView::setChannelSample (int channel, const File& f)
     rack.repaint();
     lcd.flash ("CANAL " + String (channel) + ": " + f.getFileNameWithoutExtension().toUpperCase());
     return true;
+}
+
+void CreateView::cloneAudio (const AudioBuffer<float>& audio, double rate, const String& name)
+{
+    if (onXtraker == nullptr) { showDrumCloner (&audio, rate, name); return; }
+    const auto f = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("SyntriClonePro").getChildFile ("Xtraker")
+                       .getChildFile ("loops").getChildFile (File::createLegalFileName (name.isNotEmpty() ? name : String ("loop")) + ".wav");
+    f.getParentDirectory().createDirectory();
+    f.deleteFile();
+    if (auto os = std::unique_ptr<OutputStream> (f.createOutputStream()))
+    {
+        WavAudioFormat wav;
+        if (auto w = std::unique_ptr<AudioFormatWriter> (wav.createWriterFor (os.get(), rate, (unsigned int) audio.getNumChannels(), 32, {}, 0)))
+        {
+            os.release();
+            w->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples());
+        }
+    }
+    onXtraker (f, true);
 }
 
 void CreateView::showDrumCloner (const AudioBuffer<float>* loopData, double rate, const String& name)
@@ -2816,7 +2841,7 @@ void CreateView::showChannelMenu (int channel)
                    [this, channel] { if (onEditChannelInWave) onEditChannelInWave (channel); });
         m.addItem ("Escuchar la muestra", sc->getSample() != nullptr, false, [this, sc] { engine.previewAudio (sc->getSample(), sc->getSampleRate()); });
         m.addItem ("Clonar este loop (separar bombo, caja, charles... en canales)...", sc->getSample() != nullptr, false, [this, sc] {
-            if (auto smp = sc->getSample()) showDrumCloner (smp.get(), sc->getSampleRate(), sc->sampleName);
+            if (auto smp = sc->getSample()) cloneAudio (*smp, sc->getSampleRate(), sc->sampleName);
         });
     }
     if (auto* sfx = dynamic_cast<SFXSynth*> (inst))
@@ -2987,7 +3012,7 @@ void CreateView::showPadMenu (int pad)
     m.addItem ("Anadir instrumento en un canal nuevo...", [this] { showInstrumentPicker (-1); });
     m.addItem ("Clonar este loop (separar bombo, caja, charles... en canales)...", engine.getDrumSampler().getPad (pad).original != nullptr, false, [this, pad] {
         const auto p = engine.getDrumSampler().getPad (pad);
-        if (p.original != nullptr) showDrumCloner (p.original.get(), p.originalRate, p.name);
+        if (p.original != nullptr) cloneAudio (*p.original, p.originalRate, p.name);
     });
     m.addItem ("Editar en la vista de Onda (todos los efectos de Cool Edit)...", engine.getDrumSampler().getPad (pad).original != nullptr, false,
                [this, pad] { if (onEditPadInWave) onEditPadInWave (pad); });
@@ -3737,7 +3762,7 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, clonerBtn, 100); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, clonerBtn, 100); place (tools, xtrakerBtn, 80); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);

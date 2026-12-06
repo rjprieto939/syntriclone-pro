@@ -28,7 +28,7 @@ UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\resources\icon.ico
 OutputDir=Output
 OutputBaseFilename=XStudioSuite-Setup-{#AppVersion}-x64
-Compression=lzma2/ultra64
+Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
@@ -53,6 +53,7 @@ Name: "{commoncf64}\VST3"; Tasks: vst3folder; Check: IsAdminInstallMode
 
 [Files]
 Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\xtraker-engine\*"; DestDir: "{app}\xtraker-engine"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LEEME.md"; Flags: ignoreversion
 ; Codificador MP3 opcional: si el CI deja lame.exe en dist\, se incluye
 Source: "..\dist\lame.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

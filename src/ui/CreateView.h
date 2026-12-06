@@ -354,6 +354,10 @@ namespace syntri
         void showSampleBrowser();
         /** Creador de kits propios para los pads. */
         void showKitBuilder();
+        /** XTRAKER (stems con IA, clon exacto): archivo a abrir (o vacio) y si se clona al terminar. Lo conecta la ventana principal. */
+        std::function<void (const juce::File&, bool clone)> onXtraker;
+        /** Clonar un audio (loop): con Xtraker si esta disponible, si no con el clonador de bateria clasico. */
+        void cloneAudio (const juce::AudioBuffer<float>&, double rate, const juce::String& name);
         /** Canal Sampler nuevo con un audio (p. ej. pegado desde el editor de onda o el multipista). */
         int newSamplerChannel (juce::AudioBuffer<float> audio, double rate, const juce::String& name);
         /** Clonador de loops de bateria (opcionalmente con un loop ya cargado). */
@@ -375,7 +379,7 @@ namespace syntri
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },
-                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, fillsBtn { "Fills..." }, clonerBtn { "Clonar loop..." }, importMidiBtn { "Importar .mid" };
+                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, fillsBtn { "Fills..." }, clonerBtn { "CLONAR LOOP" }, xtrakerBtn { "XTRAKER" }, importMidiBtn { "Importar .mid" };
         juce::ComboBox arpModeBox, arpOctBox, arpDivBox, rootBox, scaleBox;
         juce::Slider arpGate { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         int ensureMelodicChannel();

@@ -4,6 +4,8 @@
 #include "core/PluginPresets.h"
 #include "fx/NativeInserts.h"
 #include "fx/DubUnit.h"
+#include "ui/xtraker/XtrakerSession.h"
+#include "core/XtrakerEngine.h"
 #include "seq/Sequencer.h"
 #include "seq/PluginInstrument.h"
 #include "seq/PluginSafety.h"
@@ -325,6 +327,63 @@ int main (int argc, char** argv)
                      && fx::insertPresets ("dubunit").size() >= 5;
             }
             check (ok, "DUBWISE U-1: 4 generadores suenan, LOOP congela el eco y CUT lo silencia (" + detail + ")");
+        }
+        {
+            // XTRAKER: mesa de stems (paneo de potencia constante, mute/solo), sesion guardada y motor
+            const auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("xs_xtk_test");
+            dir.deleteRecursively();
+            dir.createDirectory();
+            AudioBuffer<float> a (2, 44100), b (2, 44100);
+            for (int i = 0; i < 44100; ++i) { a.setSample (0, i, 0.5f); a.setSample (1, i, 0.5f); b.setSample (0, i, 0.25f); b.setSample (1, i, 0.25f); }
+            xtk::writeWav32 (dir.getChildFile ("a.wav"), a, 44100.0);
+            xtk::writeWav32 (dir.getChildFile ("b.wav"), b, 44100.0);
+            xtk::Session ses;
+            ses.dir = dir;
+            ses.songName = "prueba";
+            ses.duration = 1.0;
+            for (auto [id, f] : { std::pair<const char*, const char*> { "drums", "a.wav" }, { "bass", "b.wav" } })
+            {
+                xtk::Stem st;
+                st.id = id; st.name = id; st.kind = "mono";
+                st.original = st.current = dir.getChildFile (f);
+                st.colour = xtk::Session::colourFor (id, 0);
+                ses.stems.push_back (st);
+            }
+            ses.stems[1].pan = 1.0f;     // todo a la derecha
+            ses.stems[0].fx = var (Array<var> { var (new DynamicObject()) });
+            const bool saved = ses.save();
+            xtk::Session back;
+            const bool loaded = xtk::Session::load (dir, back);
+            xtk::StemPlayer pl;
+            pl.load (back, 48000.0);    // remuestreo a la frecuencia del dispositivo
+            pl.play();
+            AudioBuffer<float> out (2, 512);
+            out.clear();
+            pl.addTo (out, 512, 48000.0);
+            const float l = out.getSample (0, 300), r = out.getSample (1, 300);
+            // drums al centro: 0.5 por canal; bajo a la derecha: 0.25 * sqrt2 en R
+            const bool mixOk = std::abs (l - 0.5f) < 0.01f && std::abs (r - (0.5f + 0.25f * MathConstants<float>::sqrt2)) < 0.01f;
+            back.stems[0].solo = true;
+            pl.syncMix (back);
+            out.clear();
+            pl.addTo (out, 512, 48000.0);
+            const bool soloOk = std::abs (out.getSample (1, 300) - 0.5f) < 0.01f;
+            check (saved && loaded && back.stems.size() == 2 && std::abs (back.stems[1].pan - 1.0f) < 1e-4f && mixOk && soloOk
+                       && std::abs (pl.lengthSeconds() - 1.0) < 0.01,
+                   "XTRAKER: sesion guardada y mesa en tiempo real (paneo, solo, remuestreo) L=" + String (l, 3) + " R=" + String (r, 3));
+            // motor real (solo si hay un motor de desarrollo configurado)
+            if (SystemStats::getEnvironmentVariable ("XTRAKER_PYTHON", {}).isNotEmpty())
+            {
+                auto& eng = xtk::Engine::get();
+                String err;
+                const auto pong = eng.callSync ("ping", {}, 240000, err);
+                auto* hp = new DynamicObject();
+                hp->setProperty ("path", dir.getChildFile ("a.wav").getFullPathName());
+                const auto hits = eng.callSync ("xs.hits", var (hp), 60000, err);
+                check ((bool) pong["pong"] && hits["hits"].isArray(), "XTRAKER: motor (ping y deteccion de golpes) " + err);
+                eng.stop();
+            }
+            dir.deleteRecursively();
         }
         fx::InsertPreset lim { "t", { { "input", 12 }, { "ceiling", -1 }, { "release", 80 } } };
         const float limDb = measure ("limiter", &lim, 0.9f);

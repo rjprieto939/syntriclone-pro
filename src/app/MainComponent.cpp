@@ -3,6 +3,9 @@
 #include "seq/SampleChannel.h"
 #include <set>
 #include "ui/ToolWindow.h"
+#include "ui/xtraker/XtrakerStudio.h"
+#include "ui/xtraker/LinkDownloader.h"
+#include "core/XtrakerEngine.h"
 #include "ui/MidiTools.h"
 #include "ui/ProcessMonitor.h"
 #include "app/CommandIDs.h"
@@ -179,6 +182,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onExportPlaylistTracks = [this] { exportPlaylistTracksToMultitrack(); };
     createView->onEditPadInWave = [this] (int pad) { editPadInWave (pad); };
     createView->onEditChannelInWave = [this] (int ch) { editChannelInWave (ch); };
+    createView->onXtraker = [this] (const File& f, bool clone) { showXtraker (f, clone); };
     createView->onOpenChannelFx = [this] (int idx) { openChannelFx (idx); };
     padReturnBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
     padReturnBtn.onClick = [this] { returnPadFromWave (true); };
@@ -350,6 +354,8 @@ MainComponent::~MainComponent()
 {
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
+    if (xtrakerWindow != nullptr) delete xtrakerWindow.getComponent();
+    xtk::Engine::get().stop();   // el motor de Xtraker se cierra con la app (antes de los estaticos)
     engine.stop();
     engine.setSource (nullptr);
     shutdownPlugins();
@@ -1575,6 +1581,9 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
         case 0:
         {
             add (cmd::fileNew); add (cmd::fileOpen); add (cmd::fileRevert); m.addSeparator();
+            m.addItem ("Descargar audio de un enlace (AudioConverter)...", [this] { showLinkDownloader(); });
+            m.addItem ("XTRAKER: separar stems con IA / clon exacto...", [this] { showXtraker(); });
+            m.addSeparator();
             add (cmd::fileSave); add (cmd::fileSaveAs); m.addSeparator();
             PopupMenu recent;
             RecentlyOpenedFilesList rl;
@@ -1661,6 +1670,58 @@ void MainComponent::doOpen()
                               if (fc.getResult() != File())
                                   openFile (fc.getResult());
                           });
+}
+
+void MainComponent::showXtraker (const File& file, bool clone)
+{
+    XtrakerStudio* studio = nullptr;
+    if (auto* w = dynamic_cast<InAppWindow*> (xtrakerWindow.getComponent()))
+    {
+        studio = dynamic_cast<XtrakerStudio*> (w->getContentComponent());
+        w->setVisible (true);
+        w->toFront (true);
+    }
+    if (studio == nullptr)
+    {
+        studio = new XtrakerStudio (sequencer, *createView, &engine, formatManager);
+        studio->onToMultitrack = [this] (const Array<File>& files, const StringArray& names, double bpm) {
+            setMultitrackMode (true);
+            if (bpm > 0) sequencer.setTempo (bpm);
+            for (int i = 0; i < files.size(); ++i)
+            {
+                AudioBuffer<float> b; double r = 44100.0;
+                if (! xtk::readAudio (files[i], b, r)) continue;
+                const int tr = session.addTrack();
+                if (tr < 0) break;
+                session.modify ("Nombre de pista", [tr, n = names[i]] (SessionState& stt) { if (isPositiveAndBelow (tr, (int) stt.tracks.size())) stt.tracks[(size_t) tr].name = n; });
+                multiView->insertAudio (session.makeAudio (std::move (b), r, names[i]), tr, 0.0, "Xtraker: " + names[i]);
+            }
+        };
+        studio->onEditInWave = [this] (const File& f) { setMultitrackMode (false); if (createMode) setCreateMode (false); openFile (f); };
+        auto* w = new InAppWindow ("XTRAKER  -  stems con IA, mesa, notas, clon exacto", studio, true, this, true);
+        w->setResizeLimits (1100, 640);
+        w->maximise (true);
+        xtrakerWindow = w;
+    }
+    if (file.existsAsFile())
+    {
+        if (clone) studio->cloneFile (file);
+        else studio->startSeparation (file);
+    }
+}
+
+void MainComponent::showLinkDownloader()
+{
+    for (auto* w : InAppWindow::all())
+        if (dynamic_cast<LinkDownloader*> (w->getContentComponent()) != nullptr) { w->setVisible (true); w->toFront (true); return; }
+    auto* dl = new LinkDownloader();
+    dl->onOpenInWave = [this] (const File& f) {
+        if (createMode) setCreateMode (false);
+        if (multitrackMode) setMultitrackMode (false);
+        openFile (f);
+    };
+    dl->onOpenInXtraker = [this] (const File& f) { showXtraker (f, false); };
+    new InAppWindow ("Descargar audio de un enlace", dl, true, this, false);
 }
 
 void MainComponent::openFile (const File& f)

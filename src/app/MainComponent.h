@@ -34,6 +34,9 @@ namespace syntri
     public:
         /** Modo de comprobacion: guarda capturas de los paneles (variable XSTUDIO_SNAPSHOTS = carpeta). */
         void runUiSnapshots (const juce::File& dir);
+        /** Prueba de extremo a extremo de XTRAKER (variable XSTUDIO_XTRAKER_TEST = loop.wav;carpeta): separa, clona al rack
+            y comprueba que la suma de los canales de audio sea el loop original. Escribe xtraker_test.txt y sale. */
+        void runXtrakerTest (const juce::File& loop, const juce::File& outDir);
         explicit MainComponent (juce::ApplicationCommandManager&);
         ~MainComponent() override;
 
@@ -91,6 +94,11 @@ namespace syntri
         juce::String clipboardName { "Audio copiado" };
 
         void setMultitrackMode (bool);
+        /** XTRAKER dentro de la app (una sola ventana interna). */
+        void showXtraker (const juce::File& file = {}, bool clone = false);
+        /** Descargar audio de un enlace (AudioConverter integrado) y abrirlo en la Onda. */
+        void showLinkDownloader();
+        juce::Component::SafePointer<juce::Component> xtrakerWindow;
         void setCreateMode (bool);
         bool createMode = false;
         std::unique_ptr<CreateView> createView;

@@ -68,6 +68,13 @@ public:
         if (snaps.isNotEmpty())
             juce::Timer::callAfterDelay (2500, [this, snaps] { if (mainWindow != nullptr) mainWindow->content->runUiSnapshots (juce::File (snaps)); });
 
+        const auto xt = juce::SystemStats::getEnvironmentVariable ("XSTUDIO_XTRAKER_TEST", {});
+        if (xt.isNotEmpty())
+            juce::Timer::callAfterDelay (2500, [this, xt] {
+                if (mainWindow != nullptr)
+                    mainWindow->content->runXtrakerTest (juce::File (xt.upToFirstOccurrenceOf (";", false, false)), juce::File (xt.fromFirstOccurrenceOf (";", false, false)));
+            });
+
         auto arg = commandLine.unquoted().trim();
         if (arg.isNotEmpty() && juce::File::isAbsolutePath (arg) && juce::File (arg).existsAsFile())
             mainWindow->content->openAny (juce::File (arg));

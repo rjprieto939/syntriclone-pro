@@ -68,11 +68,47 @@ jobs:
         shell: pwsh
         run: '& "build/SyntriHostTests_artefacts/Release/SyntriHostTests.exe" "build/SyntriTestGain_artefacts/Release/VST3/SyntriTestGain.vst3"'
 
+      # ------------------------------------------------------------ motor de Xtraker (IA) incluido
+      - name: Descargar Xtraker (ultima version)
+        uses: actions/checkout@v4
+        with:
+          repository: rjprieto939/xtraker
+          path: xtraker
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: xtraker/engine/requirements*.txt
+
+      - name: Dependencias del motor (PyTorch se descarga en el primer uso, como en Xtraker)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip wheel
+          pip install "torch==2.15.0"
+          pip install -r xtraker/engine/requirements.txt
+          pip install --no-deps "basic-pitch==0.4.0"
+          pip install pyinstaller pillow yt-dlp imageio-ffmpeg
+
+      - name: Preparar y congelar el motor (con las extensiones de XStudio)
+        shell: bash
+        run: |
+          python tools/xtraker/prepare_engine.py xtraker
+          cd xtraker/engine
+          pyinstaller --noconfirm --clean --log-level WARN xtraker-engine-xstudio.spec
+
+      - name: Prueba del motor congelado (RPC como lo usa XStudio)
+        shell: bash
+        timeout-minutes: 15
+        run: python tools/xtraker/rpc_check.py xtraker/engine/dist/xtraker-engine/xtraker-engine.exe
+
       - name: Reunir binarios
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "build/SyntriClonePro_artefacts/Release/XStudio Suite.exe" dist/
+          Copy-Item -Recurse "xtraker/engine/dist/xtraker-engine" "dist/xtraker-engine"
+          "Motor de Xtraker: {0:N0} MB" -f ((Get-ChildItem dist/xtraker-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           Get-ChildItem dist
 
       - name: Version

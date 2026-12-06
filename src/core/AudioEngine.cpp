@@ -365,6 +365,16 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
             ins->process (view, numSamples);
         }
 
+    // Fuente auxiliar (mesa de Xtraker): se suma despues de los inserts de salida
+    {
+        const SpinLock::ScopedTryLockType sl (auxLock);
+        if (sl.isLocked() && aux != nullptr)
+        {
+            AudioBuffer<float> view (outBuffer.getArrayOfWritePointers(), jmin (2, outBuffer.getNumChannels()), numSamples);
+            aux->addTo (view, numSamples, deviceSampleRate.load());
+        }
+    }
+
     // Monitoreo de entradas por software (se suma a la mezcla)
     if (! monitorOnlyWhileRecording.load() || recording.load())
     {
