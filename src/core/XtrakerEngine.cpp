@@ -319,8 +319,8 @@ Engine::Location Engine::locate()
     // carpeta de datos: la elegida en Xtraker, o "XtrakerData" junto a XStudio si existe
     if (l.dataDir == File())
     {
-        const auto near = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory().getChildFile ("XtrakerData");
-        if (near.isDirectory()) l.dataDir = near;
+        const auto xtrakerDataNear = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory().getChildFile ("XtrakerData");
+        if (xtrakerDataNear.isDirectory()) l.dataDir = xtrakerDataNear;
     }
     return l;
 }
