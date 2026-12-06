@@ -1,4 +1,6 @@
 #include "ui/xtraker/XtrakerStudio.h"
+#include "ui/StylesWindow.h"
+#include "seq/GenreStyles.h"
 #include "core/ProjectsFolder.h"
 #include "core/XtrakerEngine.h"
 #include "seq/SampleChannel.h"
@@ -676,6 +678,28 @@ void MainComponent::runUiSnapshots (const File& dir)
         createView->showKitBuilder();
         save (*this, "crear_kit");
         ToolWindow::closeAll();
+        {
+            // ESTILOS: la ventana y un estilo aplicado (rack, efectos y cancion en la Playlist)
+            createView->showStyles();
+            save (*this, "estilos");
+            String rep;
+            for (auto* w : InAppWindow::all())
+                if (auto* sw = dynamic_cast<StylesWindow*> (w->getContentComponent()))
+                {
+                    const auto& all = seq::genreStyles();
+                    int pick = 0;
+                    for (size_t i = 0; i < all.size(); ++i) if (all[i].family.containsIgnoreCase ("salsa")) { pick = (int) i; break; }
+                    sw->selectStyle (pick);
+                    const int made = sw->apply (false);
+                    rep << "estilo: " << all[(size_t) pick].name << "  canales creados: " << made << "  tempo: " << sequencer.getTempo() << "\n";
+                    for (int c = 0; c <= 64; ++c)
+                        if (auto* r = channelFxRack (c, false))
+                            for (int s = 0; s < r->size(); ++s) rep << "  fx canal " << c << ": " << r->getSlotName (s) << "\n";
+                }
+            dir.getChildFile ("estilos.txt").replaceWithText (rep);
+            ToolWindow::closeAll();
+            save (*this, "estilos_rack");
+        }
         {
             // integracion: seleccion de la onda -> rack y multipista; clip copiado -> rack
             String rep;

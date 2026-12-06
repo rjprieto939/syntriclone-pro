@@ -288,6 +288,10 @@ namespace syntri
         void showLoopResynth();
         /** Anade un insert nativo (p. ej. "reverb") a un canal; lo conecta la ventana principal. */
         std::function<void (int channel, const juce::String& nativeId)> onAddChannelInsert;
+        /** Efectos de un estilo: (canal 0..63 o 64 = maestro, "id:param=valor,...;id2:..."). Los pone la ventana principal. */
+        std::function<void (const std::vector<std::pair<int, juce::String>>&)> onApplyStyleFx;
+        /** Ventana ESTILOS: beat completo por genero (bateria, instrumentos, efectos y cancion). */
+        void showStyles();
         /** Abre el canal en el piano roll para editar sus notas. */
         void openInPianoRoll (int channel);
         void showGrooveWindow();
@@ -385,7 +389,7 @@ namespace syntri
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },
-                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, fillsBtn { "Fills..." }, clonerBtn { "CLONAR LOOP" }, xtrakerBtn { "XTRAKER" }, importMidiBtn { "Importar .mid" };
+                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, stylesBtn { "ESTILOS..." }, fillsBtn { "Fills..." }, clonerBtn { "CLONAR LOOP" }, xtrakerBtn { "XTRAKER" }, importMidiBtn { "Importar .mid" };
         juce::ComboBox arpModeBox, arpOctBox, arpDivBox, rootBox, scaleBox;
         juce::Slider arpGate { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         int ensureMelodicChannel();

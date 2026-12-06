@@ -181,6 +181,9 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
                     r->add (d, err);
                 }
     };
+    createView->onApplyStyleFx = [this] (const std::vector<std::pair<int, String>>& list) {
+        for (auto& [ch, spec] : list) applyFxSpec (ch, spec);
+    };
     createView->onCalibrated = [this] (float ms) {
         // el desfase medido se suma al ajuste automatico de la compensacion de grabacion
         audioOpts.recCalibMs = jlimit (-200.0f, 300.0f, audioOpts.recCalibMs + ms);
@@ -2031,6 +2034,51 @@ void MainComponent::autosaveBeat()
     {
         beatEditsSaved = beatEdits;
         createView->notify ("AUTOGUARDADO en Proyectos\\Autoguardado");
+    }
+}
+/** Efectos de un estilo en un canal: "id:param=valor,...;id2:...". Si el canal ya tiene ese efecto se
+    ajusta el que hay (no se apilan copias al aplicar estilos varias veces). */
+void MainComponent::applyFxSpec (int ch, const String& spec)
+{
+    auto* rack = channelFxRack (ch, true);
+    if (rack == nullptr) return;
+    for (auto item : StringArray::fromTokens (spec, ";", ""))
+    {
+        item = item.trim();
+        if (item.isEmpty()) continue;
+        const String id = item.upToFirstOccurrenceOf (":", false, false).trim();
+        const String kv = item.fromFirstOccurrenceOf (":", false, false);
+        int slot = -1;
+        for (int i = 0; i < rack->size(); ++i)
+            if (rack->getSlotIdentifier (i) == "native:" + id) { slot = i; break; }
+        if (slot < 0)
+        {
+            for (auto& d : fx::nativeInsertDescriptions())
+                if (d.fileOrIdentifier == "native:" + id)
+                {
+                    String err;
+                    if (rack->add (d, err)) slot = rack->size() - 1;
+                    break;
+                }
+        }
+        auto* plug = slot >= 0 ? rack->getPlugin (slot) : nullptr;
+        if (plug == nullptr) continue;
+        rack->setBypassed (slot, false);
+        for (auto pair : StringArray::fromTokens (kv, ",", ""))
+        {
+            const String key = pair.upToFirstOccurrenceOf ("=", false, false).trim();
+            const float val = pair.fromFirstOccurrenceOf ("=", false, false).trim().getFloatValue();
+            for (auto* p : plug->getParameters())
+                if (auto* hp = dynamic_cast<AudioPluginInstance::HostedParameter*> (p))
+                    if (hp->getParameterID() == key)
+                    {
+                        // en las listas (modelo, tipo...) el valor es el numero de opcion
+                        const int steps = hp->getNumSteps();
+                        hp->setValueNotifyingHost (hp->isDiscrete() && steps > 1 ? jlimit (0.0f, 1.0f, val / (float) (steps - 1))
+                                                                                  : hp->getValueForText (String (val)));
+                        break;
+                    }
+        }
     }
 }
 }

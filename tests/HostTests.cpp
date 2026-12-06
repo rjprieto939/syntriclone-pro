@@ -407,6 +407,32 @@ int main (int argc, char** argv)
         const float mbcDb = measure ("mbcomp", &mbc, 0.5f);
         check (mbcDb < -20.0f, "Multibanda: la banda media comprime un tono de 500 Hz (" + String (mbcDb, 1) + " dB)");
     }
+    // ---- Efectos de los ESTILOS: los parametros se ajustan por su id (como "comp:thresh=-16,ratio=4")
+    {
+        int found = 0; bool ok = true; String why;
+        auto setById = [&] (juce::AudioPluginInstance& pl, const String& key, float val) {
+            for (auto* p : pl.getParameters())
+                if (auto* hp = dynamic_cast<juce::AudioPluginInstance::HostedParameter*> (p))
+                    if (hp->getParameterID() == key)
+                    {
+                        const int steps = hp->getNumSteps();
+                        hp->setValueNotifyingHost (hp->isDiscrete() && steps > 1 ? jlimit (0.0f, 1.0f, val / (float) (steps - 1)) : hp->getValueForText (String (val)));
+                        return hp->isDiscrete() ? hp->getValue() * (float) (steps - 1) : hp->getText (hp->getValue(), 32).getFloatValue();
+                    }
+            return -9999.0f;
+        };
+        for (auto [id, key, val] : { std::tuple<const char*, const char*, float> { "comp", "thresh", -16.0f }, { "comp", "ratio", 4.0f }, { "reverb", "room", 35.0f },
+                                     { "delay", "timeL", 375.0f }, { "eq", "m1Gain", -3.0f }, { "saturation", "model", 1.0f }, { "preamp", "drive", 20.0f } })
+            for (auto& d : fx::nativeInsertDescriptions())
+                if (d.fileOrIdentifier == String ("native:") + id)
+                {
+                    auto inst = fx::createNativeInsert (d);
+                    const float got = inst != nullptr ? setById (*inst, key, val) : -9999.0f;
+                    if (std::abs (got - val) < 0.05f * jmax (1.0f, std::abs (val))) ++found;
+                    else { ok = false; why << id << ":" << key << "=" << got << " "; }
+                }
+        check (ok && found == 7, "Efectos de los estilos: parametros ajustados por id (" + String (found) + "/7) " + why);
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

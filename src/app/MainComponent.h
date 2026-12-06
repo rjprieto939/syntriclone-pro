@@ -131,6 +131,7 @@ namespace syntri
         // Efectos por canal de la vista Crear (0 = pads, 1..63 canales, 64 = salida maestra)
         std::array<std::unique_ptr<PluginRack>, 65> channelFxRacks;
         PluginRack* channelFxRack (int index, bool create);
+        void applyFxSpec (int channel, const juce::String& spec);
         void openChannelFx (int index);
         void syncFxTextFromRacks();
         void rebuildFxRacksFromText();

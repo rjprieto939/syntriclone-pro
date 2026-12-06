@@ -7,6 +7,7 @@
 #include "ui/ProgramBrowser.h"
 #include "ui/SampleRecorder.h"
 #include "ui/LoopResynthWindow.h"
+#include "ui/StylesWindow.h"
 #include "ui/FM6Editor.h"
 #include "ui/OB8Editor.h"
 #include "ui/ThunderEditor.h"
@@ -2324,7 +2325,7 @@ CreateView::CreateView (SequencerEngine& e)
     };
 
     // ---- Arpegiador / escala / generador
-    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &fillsBtn, &clonerBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
+    for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn, &fixScaleBtn, &chordFixBtn, &chordGenBtn, &melodyBtn, &patternsBtn, &stylesBtn, &fillsBtn, &clonerBtn, &importMidiBtn, &grooveBtn, &mixerBtn })
         addAndMakeVisible (b);
     for (auto* b : { &arpBtn, &arpLatchBtn, &scaleBtn })
         b->setClickingTogglesState (true);
@@ -2401,6 +2402,8 @@ CreateView::CreateView (SequencerEngine& e)
             });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&chordFixBtn));
     };
+    stylesBtn.setColour (TextButton::buttonColourId, Colour (0xff6a3a14));
+    stylesBtn.onClick = [this] { showStyles(); };
     patternsBtn.onClick = [this] {
         PopupMenu drums, mel;
         const auto& lib = patternLibrary();
@@ -3857,7 +3860,7 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, clonerBtn, 100); place (tools, xtrakerBtn, 80); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, stylesBtn, 78); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, clonerBtn, 100); place (tools, xtrakerBtn, 80); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);
@@ -3961,6 +3964,11 @@ void CreateView::showProgramBrowser()
 {
     if (formats == nullptr) return;
     ToolWindow::show ("Programas de la MPC", new ProgramBrowser (engine, *this, *formats), this);
+}
+
+void CreateView::showStyles()
+{
+    ToolWindow::show ("ESTILOS: beat completo por genero", new StylesWindow (engine, *this), this);
 }
 
 void CreateView::showLoopResynth()
