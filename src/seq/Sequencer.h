@@ -154,6 +154,9 @@ namespace syntri::seq
         /** Transposicion del canal en semitonos (perilla PITCH de los ajustes del canal). */
         std::array<std::atomic<int>, maxChannels> channelPitch {};
         std::array<std::atomic<float>, maxChannels> channelPeak;
+        std::array<std::atomic<float>, maxChannels> channelPeakRack {};   // medidores del Channel Rack (lector propio)
+        /** Ultimo golpe en vivo (pad o teclado del controlador): para marcar el sonido en el rack y la MPC. */
+        std::atomic<int> liveHitPad { -1 }, liveHitChannel { -1 }, liveHitCount { 0 };
         /** Mixer de la MPC: mute / solo y ecualizador de 3 bandas por canal (graves 100 Hz, medios
             con frecuencia ajustable, agudos 8 kHz; ganancias en dB, 0 = plano). */
         std::array<std::atomic<bool>, maxChannels> channelMute {}, channelSolo {};

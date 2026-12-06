@@ -536,6 +536,7 @@ const std::vector<SynthParamInfo>& Bass303::getParamInfo() const
 {
     static const std::vector<SynthParamInfo> info {
         C ("wave", "Onda", { "Sierra", "Cuadrada" }, 0),
+        C ("poly", "Modo de voces", { "Mono (303 original)", "POLIFONICO" }, 0),
         P ("tune", "Afinacion", -12, 12, 0, "st", 0, 1),
         P ("cutoff", "Corte (cutoff)", 30, 8000, 600, "Hz", 500, 0),
         P ("reso", "Resonancia", 0, 1, 0.6f, "", 0, 2),
@@ -564,6 +565,8 @@ std::vector<SynthPresetValues> Bass303::getPresets() const
         { "Bajo techno oscuro", { { "cutoff", 220 }, { "reso", 0.55f }, { "envmod", 0.45f }, { "decay", 0.18f }, { "accent", 0.5f }, { "drive", 0.6f } } },
         { "Bajo house redondo", { { "wave", 1 }, { "cutoff", 420 }, { "reso", 0.35f }, { "envmod", 0.35f }, { "decay", 0.25f }, { "sub", 0.4f }, { "drive", 0.1f } } },
         { "Reese / distorsionado", { { "cutoff", 900 }, { "reso", 0.4f }, { "envmod", 0.2f }, { "decay", 0.8f }, { "drive", 0.85f }, { "sub", 0.3f } } },
+        { "Acordes acid (polifonico)", { { "poly", 1 }, { "cutoff", 700 }, { "reso", 0.6f }, { "envmod", 0.5f }, { "decay", 0.4f }, { "accent", 0.5f }, { "drive", 0.2f }, { "adecay", 3.0f } } },
+        { "Stab rave (polifonico)", { { "poly", 1 }, { "wave", 1 }, { "cutoff", 900 }, { "reso", 0.75f }, { "envmod", 0.7f }, { "decay", 0.18f }, { "accent", 0.8f }, { "drive", 0.45f }, { "adecay", 0.8f } } },
     };
 }
 
@@ -573,40 +576,88 @@ void Bass303::noteOn (int note, int velocity, int tuneSemis)
 {
     if (velocity <= 0) { noteOff (note); return; }
     const double f = mtof (note + tuneSemis + get ("tune"));
-    const bool legato = ! held.empty() && gate;
+    const bool acc = velocity >= 110;
+    syncMode();
+    if (isPoly())
+    {
+        // POLIFONICO: cada nota toma una voz libre (o la mas antigua); sin slide entre voces
+        Voice* v = nullptr;
+        for (auto& x : voices) if (x.gate && x.note == note) { v = &x; break; }   // misma nota: se reataca
+        if (v == nullptr) for (auto& x : voices) if (! x.sounding()) { v = &x; break; }
+        if (v == nullptr) for (auto& x : voices) if (v == nullptr || x.age < v->age) v = &x;
+        v->note = note;
+        v->freq = v->targetFreq = f;
+        v->fenv = 1.0f; v->ampTarget = 1.0f; v->gate = true; v->accent = acc;
+        if (acc) v->accentEnv = 1.0f;
+        v->age = ++counter;
+        return;
+    }
+    auto& v = voices[0];
+    const bool legato = ! held.empty() && v.gate;
     if (held.size() < 32) held.push_back (note);
-    targetFreq = f;
-    accent = velocity >= 110;
-    vel = velocity / 127.0f;
+    v.targetFreq = f;
+    v.accent = acc;
+    v.note = note;
     if (! legato)
     {
-        freq = f;          // sin slide: salto directo y nueva envolvente
-        fenv = 1.0f;
-        ampTarget = 1.0f;
-        if (accent) accentEnv = 1.0f;
-        gate = true;
+        v.freq = f;          // sin slide: salto directo y nueva envolvente
+        v.fenv = 1.0f;
+        v.ampTarget = 1.0f;
+        if (acc) v.accentEnv = 1.0f;
+        v.gate = true;
     }
+}
+
+void Bass303::syncMode()
+{
+    const bool poly = isPoly();
+    if (poly == wasPoly) return;
+    // cambio de modo: lo que sonaba se suelta suavemente y se empieza de cero
+    wasPoly = poly;
+    held.clear();
+    for (auto& v : voices) v.gate = false;
 }
 
 void Bass303::noteOff (int note)
 {
+    if (isPoly())
+    {
+        for (auto& v : voices) if (v.gate && v.note == note) v.gate = false;
+        held.clear();
+        return;
+    }
+    auto& v = voices[0];
     held.erase (std::remove (held.begin(), held.end(), note), held.end());
     if (! held.empty())
-        targetFreq = mtof (held.back() + get ("tune")); // vuelve con slide a la nota mantenida
+        v.targetFreq = mtof (held.back() + get ("tune")); // vuelve con slide a la nota mantenida
     else
-        gate = false;
+        v.gate = false;
 }
 
-void Bass303::allNotesOff() { held.clear(); gate = false; amp = 0; }
+void Bass303::allNotesOff()
+{
+    held.clear();
+    for (auto& v : voices) { v.gate = false; v.amp = 0; v.note = -1; }
+    active = 0;
+}
 
 void Bass303::render (AudioBuffer<float>& out, int start, int n)
 {
-    if (! gate && amp < 1.0e-5f)
-        return;
+    syncMode();
+    float* L = out.getWritePointer (0) + start;
+    float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
+    int count = 0;
+    for (auto& v : voices)
+        if (v.sounding()) { renderVoice (v, L, R, n); if (v.sounding()) ++count; }
+    active = count;
+}
+
+void Bass303::renderVoice (Voice& v, float* L, float* R, int n)
+{
     const int wave = (int) get ("wave");
     const float cutoff = get ("cutoff"), reso = get ("reso"), envmod = get ("envmod");
     const float accAmt = get ("accent");
-    const float decay = accent ? jmin (0.2f, get ("decay")) : get ("decay"); // el acento acorta el decay (como la 303)
+    const float decay = v.accent ? jmin (0.2f, get ("decay")) : get ("decay"); // el acento acorta el decay (como la 303)
     const float fenvK = (float) std::exp (-4.6 / (jmax (0.01f, decay) * sr));
     const float accK = (float) std::exp (-4.6 / (0.2 * sr));
     const float slideK = (float) std::exp (-1.0 / (jmax (0.005f, get ("slide")) * sr));
@@ -615,46 +666,46 @@ void Bass303::render (AudioBuffer<float>& out, int start, int n)
     const float attStep = 1.0f / (float) (0.003 * sr);
     const float drive = get ("drive"), sub = get ("sub"), subWave = get ("subwave"), vol = get ("vol");
     const float k = reso * 3.9f;
-    const float accBoost = accent ? 1.0f + accAmt * 0.6f : 1.0f;
+    const float accBoost = v.accent ? 1.0f + accAmt * 0.6f : 1.0f;
+    const float polyGain = isPoly() ? 0.6f : 1.0f;   // margen para acordes
     const double bendMul = bendRatio();
-    float* L = out.getWritePointer (0) + start;
-    float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
     for (int i = 0; i < n; ++i)
     {
-        freq = targetFreq + (freq - targetFreq) * slideK;
+        v.freq = v.targetFreq + (v.freq - v.targetFreq) * slideK;
         // Envolventes
-        fenv *= fenvK;
-        accentEnv *= accK;
-        if (gate)
+        v.fenv *= fenvK;
+        v.accentEnv *= accK;
+        if (v.gate)
         {
-            if (amp < ampTarget) amp = jmin (ampTarget, amp + attStep);
-            else amp = ampTarget;
-            ampTarget *= aDecK;
+            if (v.amp < v.ampTarget) v.amp = jmin (v.ampTarget, v.amp + attStep);
+            else v.amp = v.ampTarget;
+            v.ampTarget *= aDecK;
         }
         else
-            amp *= relK;
+            v.amp *= relK;
         // Oscilador con anti-alias polyBLEP
-        const double dt = freq * bendMul / sr;
-        phase += dt;
-        if (phase >= 1.0) phase -= 1.0;
+        const double dt = v.freq * bendMul / sr;
+        v.phase += dt;
+        if (v.phase >= 1.0) v.phase -= 1.0;
         auto blep = [dt] (double t) {
             if (t < dt) { t /= dt; return t + t - t * t - 1.0; }
             if (t > 1.0 - dt) { t = (t - 1.0) / dt; return t * t + t + t + 1.0; }
             return 0.0;
         };
         double osc;
-        if (wave == 0) osc = 2.0 * phase - 1.0 - blep (phase);
+        if (wave == 0) osc = 2.0 * v.phase - 1.0 - blep (v.phase);
         else
         {
-            osc = phase < 0.5 ? 1.0 : -1.0;
-            osc += blep (phase);
-            double p2 = phase + 0.5; if (p2 >= 1.0) p2 -= 1.0;
+            osc = v.phase < 0.5 ? 1.0 : -1.0;
+            osc += blep (v.phase);
+            double p2 = v.phase + 0.5; if (p2 >= 1.0) p2 -= 1.0;
             osc -= blep (p2);
         }
         // Filtro escalera de 4 polos con saturacion
-        const double fcOct = envmod * fenv * 4.5 + (accent ? accAmt * accentEnv * 2.0 : 0.0);
+        const double fcOct = envmod * v.fenv * 4.5 + (v.accent ? accAmt * v.accentEnv * 2.0 : 0.0);
         const double fc = jlimit (20.0, sr * 0.3, cutoff * std::pow (2.0, fcOct));
         const float g = (float) (1.0 - std::exp (-twoPi * fc / sr));
+        auto& z = v.z;
         const float u = std::tanh ((float) osc * 0.8f - k * z[3]);
         z[0] += g * (u - z[0]);
         z[1] += g * (z[0] - z[1]);
@@ -662,18 +713,18 @@ void Bass303::render (AudioBuffer<float>& out, int start, int n)
         z[3] += g * (z[2] - z[3]);
         float y = z[3] * (1.0f + k * 0.35f);
         // Sub-oscilador (sin filtrar, para subs limpios)
-        subPhase += dt * 0.5;
-        if (subPhase >= 1.0) subPhase -= 1.0;
-        const float sSin = (float) std::sin (twoPi * subPhase);
-        const float sSq = subPhase < 0.5 ? 0.7f : -0.7f;
+        v.subPhase += dt * 0.5;
+        if (v.subPhase >= 1.0) v.subPhase -= 1.0;
+        const float sSin = (float) std::sin (twoPi * v.subPhase);
+        const float sSq = v.subPhase < 0.5 ? 0.7f : -0.7f;
         y = y * (1.0f - 0.5f * sub) + sub * (sSin * (1.0f - subWave) + sSq * subWave);
         // Distorsion
         if (drive > 0.0f)
         {
             const float d = 1.0f + drive * 8.0f;
-            y = std::tanh (y * d) / std::tanh (d) * (1.0f - drive * 0.3f) + y * drive * 0.0f;
+            y = std::tanh (y * d) / std::tanh (d) * (1.0f - drive * 0.3f);
         }
-        const float s = y * amp * accBoost * vol * 0.8f;
+        const float s = y * v.amp * accBoost * vol * 0.8f * polyGain;
         L[i] += s;
         R[i] += s;
     }

@@ -83,6 +83,7 @@ namespace syntri::seq
         std::array<std::atomic<bool>, 64> padMute {}, padSolo {};
         /** Pico de salida por pad (para los medidores del mixer de pads); se lee con exchange (0). */
         std::array<std::atomic<float>, 64> padPeak {};
+        std::array<std::atomic<float>, 64> padPeakRack {};   // medidores del Channel Rack (lector propio)
         /** Afinacion en vivo por pad (fader NOTE VARIATION en modo afinacion), en semitonos. */
         std::array<std::atomic<float>, 64> liveTune {};
         /** Grupo de mute de cada pad ("note groups"): 0 = ninguno; los pads del mismo grupo se mutean juntos. */

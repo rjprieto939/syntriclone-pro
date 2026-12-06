@@ -282,6 +282,8 @@ void PadSampler::render (AudioBuffer<float>& out, int start, int n)
         {
             auto& pp = padPeak[(size_t) v.pad];
             if (vpeak > pp.load()) pp = vpeak;
+            auto& pr = padPeakRack[(size_t) v.pad];
+            if (vpeak > pr.load()) pr = vpeak;
         }
     }
     activeVoices = count;

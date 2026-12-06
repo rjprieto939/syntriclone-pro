@@ -153,14 +153,30 @@ namespace syntri::seq
         void noteOff (int note) override;
         void allNotesOff() override;
         void render (juce::AudioBuffer<float>&, int start, int n) override;
-        int getActiveVoices() const override { return gate || amp > 1.0e-4f ? 1 : 0; }
+        int getActiveVoices() const override { return active.load(); }
 
     private:
-        double sr = 44100.0, phase = 0, subPhase = 0, freq = 110, targetFreq = 110;
-        float amp = 0, ampTarget = 1, fenv = 0, accentEnv = 0, z[4] {};
-        bool gate = false, accent = false;
+        /** Una voz completa de la 303 (oscilador, filtro escalera y envolventes). En MONO solo suena la
+            voz 0 (con slide y legato, como la original); en POLIFONICO cada nota toma una voz. */
+        struct Voice
+        {
+            double phase = 0, subPhase = 0, freq = 110, targetFreq = 110;
+            float amp = 0, ampTarget = 1, fenv = 0, accentEnv = 0, z[4] {};
+            bool gate = false, accent = false;
+            int note = -1;
+            juce::uint64 age = 0;
+            bool sounding() const { return gate || amp > 1.0e-5f; }
+        };
+        static constexpr int maxVoices = 8;
+        std::array<Voice, maxVoices> voices;
+        double sr = 44100.0;
         std::vector<int> held;
-        float vel = 1.0f;
+        juce::uint64 counter = 0;
+        bool wasPoly = false;
+        std::atomic<int> active { 0 };
+        bool isPoly() const { return get ("poly") >= 0.5f; }
+        void renderVoice (Voice&, float* L, float* R, int n);
+        void syncMode();
     };
 
     /** Crea un sinte nativo a partir de su identificador ("fm4", "pluck", "bass303"). */

@@ -159,6 +159,15 @@ void PadGrid::paint (Graphics& g)
         g.fillRoundedRectangle (r.toFloat(), 5.0f);
         g.setColour (pad == engine.sixteenLevelsPad.load() ? theme::wave : Colour (0xff12161b));
         g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 5.0f, 2.0f);
+        if (engine.liveHitChannel.load() == 0 && engine.liveHitPad.load() == pad)
+        {
+            // ultimo pad tocado desde el controlador (el sonido con el que se trabaja)
+            g.setColour (Colour (0xffff9a3c));
+            g.drawRoundedRectangle (r.toFloat().reduced (3.0f), 4.0f, 2.0f);
+            Path tri; const float tx = (float) r.getRight() - 14, ty = (float) r.getBottom() - 14;
+            tri.addTriangle (tx, ty, tx, ty + 9, tx + 8, ty + 4.5f);
+            g.fillPath (tri);
+        }
         g.setColour (theme::text);
         g.setFont (theme::monoFont (12.0f, true));
         g.drawText (padLabel (pad), r.reduced (6, 4), Justification::topLeft);
@@ -479,6 +488,50 @@ int ChannelRack::stepAt (int x) const
     return x < headerW ? -1 : jlimit (0, numSteps() - 1, first + jlimit (0, vis - 1, s));
 }
 
+bool ChannelRack::isLiveRow (int channel, bool isPad, int note) const
+{
+    const int hc = engine.liveHitChannel.load(), hp = engine.liveHitPad.load();
+    if (hc < 0) return false;
+    if (isPad) return hc == 0 && hp == ((note - PadSampler::baseNote) & 63);
+    return hc == channel && channel > 0;
+}
+
+void ChannelRack::tickMeters()
+{
+    bool dirty = false;
+    auto fall = [&dirty] (float& lv, float pk) {
+        const float nv = jmax (pk, lv * 0.80f);
+        if (std::abs (nv - lv) > 0.002f || (nv < 0.002f && lv > 0)) dirty = true;
+        lv = nv < 0.002f ? 0.0f : nv;
+    };
+    for (int c = 0; c < SequencerEngine::maxChannels && c < 64; ++c)
+        fall (chLvl[(size_t) c], engine.channelPeakRack[(size_t) c].exchange (0.0f));
+    auto& smp = engine.getDrumSampler();
+    for (int p = 0; p < 64; ++p)
+        fall (padLvl[(size_t) p], smp.padPeakRack[(size_t) p].exchange (0.0f));
+    const int hits = engine.liveHitCount.load();
+    if (hits != lastHitCount)
+    {
+        lastHitCount = hits;
+        hitGlow = 1.0f;
+        dirty = true;
+        // si el sonido tocado esta fuera de la vista del rack, se desplaza hasta el
+        const int hp = engine.liveHitPad.load(), hc = engine.liveHitChannel.load();
+        const auto rs = rows();
+        for (size_t i = 0; i < rs.size(); ++i)
+            if (isLiveRow (rs[i].channel, rs[i].isPad, rs[i].note))
+            {
+                const int y = 24 + (int) i * rowH - scroll;
+                if (y < 24 || y + rowH > getHeight())
+                    scroll = jlimit (0, jmax (0, getIdealHeight() - getHeight()), (int) i * rowH - getHeight() / 3);
+                break;
+            }
+        ignoreUnused (hp, hc);
+    }
+    else if (hitGlow > 0.0f) { hitGlow = hitGlow < 0.05f ? 0.0f : hitGlow * 0.85f; dirty = true; }
+    if (dirty) repaint();
+}
+
 void ChannelRack::paint (Graphics& g)
 {
     g.fillAll (theme::background);
@@ -565,6 +618,34 @@ void ChannelRack::paint (Graphics& g)
         g.setColour (sel ? theme::panelLight : theme::panel);
         g.fillRect (hdr);
         theme::drawBevel (g, hdr, false);
+        const bool live = isLiveRow (row.channel, row.isPad, row.note);
+        if (live)
+        {
+            // sonido tocado desde el controlador: brilla al golpear y queda marcado (como el pad activo de la MPC)
+            g.setColour (Colour (0xffff9a3c).withAlpha (0.10f + 0.35f * hitGlow));
+            g.fillRect (hdr);
+            g.setColour (Colour (0xffff9a3c));
+            g.drawRect (hdr, 2);
+        }
+        {
+            // medidor de nivel del canal (o del pad) debajo del nombre
+            const float pk = row.isPad ? padLvl[(size_t) ((row.note - PadSampler::baseNote) & 63)]
+                                       : (isPositiveAndBelow (row.channel, 64) ? chLvl[(size_t) row.channel] : 0.0f);
+            const auto mr = Rectangle<int> (52, y + rowH - 7, (row.isPad ? hdr.getRight() - 54 : hdr.getRight() - 154) - 52, 3);
+            g.setColour (Colour (0xff0d1014));
+            g.fillRect (mr);
+            if (pk > 0.0f)
+            {
+                const float db = Decibels::gainToDecibels (pk, -60.0f);
+                const float norm = jlimit (0.0f, 1.0f, (db + 60.0f) / 63.0f);
+                const int w = (int) std::round (mr.getWidth() * norm);
+                ColourGradient gr (Colour (0xff3fdc6a), (float) mr.getX(), 0, Colour (0xffff4a3a), (float) mr.getRight(), 0, false);
+                gr.addColour (0.80, Colour (0xffffd23a));
+                g.setGradientFill (gr);
+                g.fillRect (mr.withWidth (w));
+                if (pk >= 0.99f) { g.setColour (Colour (0xffff3030)); g.fillRect (mr.withLeft (mr.getRight() - 4)); }
+            }
+        }
         const Colour rc = rowColour (row);
         {
             // franja de color del canal (clic = cambiar color)
@@ -3581,6 +3662,20 @@ void CreateView::importMidi()
 void CreateView::timerCallback()
 {
     lcd.repaint();
+    rack.tickMeters();
+    {
+        // golpe en el controlador: la pantalla dice que sonido es y los pads marcan el pad
+        const int hits = engine.liveHitCount.load();
+        if (hits != lastLiveHits)
+        {
+            lastLiveHits = hits;
+            const int hp = engine.liveHitPad.load(), hc = engine.liveHitChannel.load();
+            const String what = hc == 0 && hp >= 0 ? "PAD " + padLabel (hp) + "  " + engine.getDrumSampler().getPad (hp).name
+                                                   : (hc > 0 ? "CANAL " + String (hc) + "  " + channelName (hc) : String());
+            if (what.isNotEmpty() && what != lastLiveWhat) { lcd.flash (what); lastLiveWhat = what; }
+            pads.repaint();
+        }
+    }
     {
         // mutes de pads hechos con PAD MUTE durante la grabacion: se escriben en la secuencia
         SequencerEngine::MuteEvent me;

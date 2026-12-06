@@ -2245,6 +2245,25 @@ int main()
         check (rmsOf (mutedTail) < a * 0.01, "Consola RETRACKER: MUTE de la tira silencia el canal del rack (" + String (20 * std::log10 (rmsOf (mutedTail) / a + 1e-9), 1) + " dB)");
         eng.setConsole (nullptr);
     }
+
+    // ---- 303 polifonica (boton POLIFONICO)
+    {
+        Bass303 b; b.prepare (sr, 512);
+        AudioBuffer<float> buf (2, 512);
+        auto chord = [&] (bool poly) {
+            b.allNotesOff(); b.set ("poly", poly ? 1.0f : 0.0f);
+            buf.clear(); b.render (buf, 0, 512);   // aplica el cambio de modo
+            b.noteOn (48, 100); b.noteOn (52, 100); b.noteOn (55, 100);
+            buf.clear(); b.render (buf, 0, 512);
+            return b.getActiveVoices();
+        };
+        const int mono = chord (false), poly = chord (true);
+        bool finite = true; for (int i = 0; i < 512; ++i) finite = finite && std::isfinite (buf.getSample (0, i));
+        b.noteOff (48); b.noteOff (52); b.noteOff (55);
+        AudioBuffer<float> tail (2, (int) sr); tail.clear(); b.render (tail, 0, (int) sr);
+        check (mono == 1 && poly == 3 && finite && b.getActiveVoices() == 0 && buf.getMagnitude (0, 0, 512) > 0.01f,
+               "Bajo 303: MONO toca 1 voz (con slide) y POLIFONICO toca el acorde de 3 notas (" + String (mono) + " / " + String (poly) + " voces)");
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

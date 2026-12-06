@@ -75,6 +75,8 @@ namespace syntri
         /** Fila (en pixeles) del canal indicado, para desplazarse hasta el. */
         int rowYOfChannel (int channel) const;
         int scroll = 0;
+        /** Medidores de nivel por canal/pad y marca del ultimo sonido tocado desde el controlador (30 Hz). */
+        void tickMeters();
 
     private:
         seq::SequencerEngine& engine;
@@ -92,6 +94,10 @@ namespace syntri
         void mouseUp (const juce::MouseEvent&) override;
     private:
         int lastStep = -1, lastRow = -1;
+        std::array<float, 64> chLvl {}, padLvl {};
+        int lastHitCount = 0;
+        float hitGlow = 0.0f;
+        bool isLiveRow (int channel, bool isPad, int note) const;
         struct Row { int channel; int note; juce::String name; bool isPad; };
         std::vector<Row> rows() const;
         juce::Colour rowColour (const Row&) const;
@@ -416,6 +422,7 @@ namespace syntri
         juce::Label swingLbl { {}, "SWING" }, tempoLbl { {}, "BPM" }, strengthLbl { {}, "FUERZA" };
         std::vector<double> taps;
         bool wasRecording = false, autoDirty = false;
+        int lastLiveHits = 0; juce::String lastLiveWhat;
         std::map<juce::String, juce::int64> autoLastTick;
         std::set<int> kbdHeld;
         bool repeatHeldByKey = false;

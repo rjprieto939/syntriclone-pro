@@ -733,6 +733,9 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         {
             padActivity[(size_t) code] = velocity;
             padHits[(size_t) (code & 63)] = padHits[(size_t) (code & 63)].load() + 1;
+            liveHitPad = channel == 0 ? (int) ((note - PadSampler::baseNote) & 63) : -1;   // canal 0 = pads de la MPC (sampler de pads)
+            liveHitChannel = channel;
+            liveHitCount = liveHitCount.load() + 1;
         }
     }
 
@@ -763,6 +766,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
         }
     }
 
+    if (! isPad && velocity > 0) { liveHitPad = -1; liveHitChannel = channel; liveHitCount = liveHitCount.load() + 1; }
     const bool repeating = noteRepeat.load() && isPad;
     if (velocity > 0)
     {
@@ -1369,6 +1373,8 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                 conIn.copyFrom (2 * cidx + 1, pos, chanBuf, 1, pos, len);
                 const float pk = jmax (chanBuf.getMagnitude (0, pos, len), chanBuf.getMagnitude (1, pos, len));
                 if (pk > channelPeak[(size_t) cidx].load()) channelPeak[(size_t) cidx] = pk;
+            if (pk > channelPeakRack[(size_t) cidx].load()) channelPeakRack[(size_t) cidx] = pk;
+                if (pk > channelPeakRack[(size_t) cidx].load()) channelPeakRack[(size_t) cidx] = pk;
                 continue;
             }
             const float g0 = lastChanGain[(size_t) cidx] < 0.0f ? vol : lastChanGain[(size_t) cidx];
