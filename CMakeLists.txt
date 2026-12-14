@@ -168,8 +168,8 @@ if(SYNTRI_BUILD_TESTS)
 
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
-    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp
-        src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp
+    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/fx/InsertEditor.cpp src/ui/HardwareLook.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp
+        src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp
         ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
     target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)

@@ -582,8 +582,8 @@ void VientosSynth::render (AudioBuffer<float>& out, int start, int n)
                         s = pulseBlep (adv (0, 1.0), dt, 0.35) + 0.8f * pulseBlep (adv (1, std::pow (2.0, det * 1.2 / 1200.0)), dt, 0.35)
                             + 0.8f * pulseBlep (adv (2, std::pow (2.0, -det * 1.2 / 1200.0)), dt, 0.35);
                         s *= 0.45f; cut = (float) (f * (3.0 + bright * 8.0)); break; }
-                    case 5: { // bandoneon: dos lenguetas a la octava
-                        s = 0.7f * pulseBlep (adv (0, 1.0), dt, 0.3) + 0.6f * pulseBlep (adv (1, 0.5 * std::pow (2.0, det / 1200.0)), dt * 0.5, 0.4);
+                    case 5: { // bandoneon: dos lenguetas a la octava (la nota y su octava, mas suave)
+                        s = 0.75f * pulseBlep (adv (0, 1.0), dt, 0.3) + 0.35f * pulseBlep (adv (1, 2.0 * std::pow (2.0, det / 1200.0)), dt * 2.0, 0.4);
                         cut = (float) (f * (2.5 + bright * 6.0)); break; }
                     default: s = pulseBlep (adv (0, 1.0), dt, 0.16); cut = (float) (f * (3.0 + bright * 7.0)); break;   // armonica
                 }

@@ -717,6 +717,21 @@ void MainComponent::runUiSnapshots (const File& dir)
                     for (auto& s : mc->getSuggestions())
                         mixRep << s.channel << " " << s.name << " [" << s.role << "] " << String (s.a.rmsDb, 1) << " dB -> " << s.notes.joinIntoString (" | ") << "\n";
             dir.getChildFile ("asistente.txt").replaceWithText (mixRep);
+            // frontales de los efectos nativos
+            for (auto& d : fx::nativeInsertDescriptions())
+                if (auto inst = fx::createNativeInsert (d))
+                {
+                    inst->prepareToPlay (44100.0, 512);
+                    if (auto* ed = inst->createEditorIfNeeded())
+                    {
+                        auto img = ed->createComponentSnapshot (ed->getLocalBounds());
+                        PNGImageFormat png;
+                        if (auto os = std::unique_ptr<OutputStream> (dir.getChildFile ("fx_" + d.fileOrIdentifier.fromFirstOccurrenceOf (":", false, false) + ".png").createOutputStream()))
+                            png.writeImageToStream (img, *os);
+                        inst->editorBeingDeleted (ed);
+                        delete ed;
+                    }
+                }
             {
                 String rep;
                 const auto f = exportForDawTo (dir, true, rep);

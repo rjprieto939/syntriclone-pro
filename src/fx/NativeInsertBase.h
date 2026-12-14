@@ -90,7 +90,11 @@ public:
     {
         ScopedNoDenormals nd;
         if (b.getNumChannels() == 0 || b.getNumSamples() == 0) return;
+        const float pi = b.getMagnitude (0, b.getNumSamples());
+        if (pi > inPeak.load()) inPeak = pi;
         process (b);
+        const float po = b.getMagnitude (0, b.getNumSamples());
+        if (po > outPeak.load()) outPeak = po;
     }
     bool isBusesLayoutSupported (const BusesLayout& l) const override
     {
@@ -100,7 +104,11 @@ public:
     double getTailLengthSeconds() const override { return tail; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    AudioProcessorEditor* createEditor() override { return new GenericAudioProcessorEditor (*this); }
+    /** Frontal de equipo real (InsertEditor.cpp). */
+    AudioProcessorEditor* createEditor() override;
+    const String& getCategory() const noexcept { return category; }
+    const String& getInsertId() const noexcept { return insertId; }
+    std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };   // medidores del frontal
     bool hasEditor() const override { return true; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
