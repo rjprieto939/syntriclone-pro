@@ -1,4 +1,5 @@
 #include "ui/rtconsole/RtConsoleView.h"
+#include "ui/rtconsole/RtDigitalDesk.h"
 #include "ui/InAppWindow.h"
 
 namespace syntri::rtui
@@ -41,6 +42,7 @@ var ConsoleModel::toVar() const
     o->setProperty ("ch", var (chs));
     o->setProperty ("master", m.toVar());
     if (! tape.isVoid()) o->setProperty ("tape", tape);
+    o->setProperty ("desk", desk);
     if (! autoEv.empty())
     {
         Array<var> a;
@@ -58,6 +60,7 @@ void ConsoleModel::fromVar (const var& v)
         if (chs.hasProperty (c.role)) c.s = ChannelSettings::fromVar (chs[Identifier (c.role)], c.role);
     if (v["master"].isObject()) m = rtc::MasterSettings::fromVar (v["master"]);
     if (v.hasProperty ("tape")) tape = v["tape"];
+    if (v.hasProperty ("desk")) desk = v["desk"].toString() == "digital" ? "digital" : "analog";
     if (v.hasProperty ("auto"))
     {
         autoEv.clear();
@@ -415,6 +418,9 @@ void ConsoleView::buildBar()
         if (model.autoEv.empty()) return false;
         model.autoEv.clear(); autoTouched.clear(); refreshAutoInfo(); if (onChanged) onChanged(); return false; }, 8.5f));
     clr->setTooltip (CharPointer_UTF8 ("Borra la automatizaci\xc3\xb3n grabada"));
+    auto* desk = (Switch*) add (new Switch ("RT-16D", "lit", model.desk == "digital", [this] { setDesk (model.desk == "digital" ? "analog" : "digital"); return model.desk == "digital"; }, 8.5f));
+    desk->setComponentID ("desk");
+    desk->setTooltip (CharPointer_UTF8 ("Cambia entre la mesa anal\xc3\xb3gica 16x4 y la mesa digital RT-16D (mismo sonido y mismos ajustes)"));
     auto* rt8 = (Switch*) add (new Switch ("RT-8", "lit", true, [this] { topUnitShown = ! topUnitShown; resized(); return topUnitShown; }, 8.5f));
     rt8->setComponentID ("rt8");
     rt8->setTooltip ("Muestra u oculta la grabadora RETRACKER RT-8 (8 pistas, 20 bits)");
@@ -426,8 +432,32 @@ void ConsoleView::buildBar()
     reset->setTooltip ("Vuelve todos los canales y el master a los valores de fabrica (conserva inserts y mutes)");
 }
 
+void ConsoleView::setDesk (const String& d)
+{
+    model.desk = d;
+    for (auto* c : barItems) if (c->getComponentID() == "desk") if (auto* s = dynamic_cast<Switch*> (c)) s->setOn (d == "digital");
+    MessageManager::callAsync ([sp = SafePointer<ConsoleView> (this)] { if (sp != nullptr) { sp->rebuild(); if (sp->onChanged) sp->onChanged(); } });
+}
+
 void ConsoleView::rebuild()
 {
+    if (model.desk == "digital")
+    {
+        // mesa digital RT-16D: mismo audio y mismos ajustes que la analogica
+        DigitalDesk::Hooks h;
+        h.channelChanged = [this] (int i) { channelChanged (i); };
+        h.masterChanged = [this] { masterChanged(); };
+        h.openMasterInserts = [this] { openInserts (-1); };
+        h.openDub = [this] { openDubPanel(); };
+        h.toAnalog = [this] { setDesk ("analog"); };
+        vp.setViewedComponent (nullptr, false);
+        board.reset();
+        digital = std::make_unique<DigitalDesk> (console, model, std::move (h));
+        vp.setViewedComponent (digital.get(), false);
+        resized();
+        return;
+    }
+    if (digital != nullptr) { vp.setViewedComponent (nullptr, false); digital.reset(); }
     board = std::make_unique<Board> (*this);
     auto& b = *board;
     for (int i = 0; i < 6; ++i) b.addAndMakeVisible (b.vus.add (new Vu()));
@@ -722,7 +752,7 @@ void ConsoleView::resized()
         c->setVisible ((bar || ! transport) && (c->getComponentID() != "rt8" || topUnit != nullptr));
         if (! c->isVisible()) continue;
         const auto id = c->getComponentID();
-        const int w = i <= 2 ? 30 : i == 3 ? 130 : i == 4 ? 60 : id == "autoRec" ? 58 : id == "autoInfo" ? 140 : id == "rt8" ? 44 : 96;
+        const int w = i <= 2 ? 30 : i == 3 ? 130 : i == 4 ? 60 : id == "autoRec" ? 58 : id == "autoInfo" ? 140 : id == "rt8" ? 44 : id == "desk" ? 56 : 96;
         c->setBounds (x, 6, w, 20);
         x += w + 6;
     }
@@ -737,8 +767,15 @@ void ConsoleView::resized()
 
 void ConsoleView::timerCallback()
 {
-    if (board == nullptr) return;
     autoTick (isPlaying ? isPlaying() : false);
+    if (digital != nullptr)
+    {
+        if (barItems.size() > 3)
+            if (auto* t = dynamic_cast<DbBox*> (barItems[3])) { const auto txt = timeText ? timeText() : String(); if (txt != t->text) { t->text = txt; t->repaint(); } }
+        digital->tick (isPlaying ? isPlaying() : true);
+        return;
+    }
+    if (board == nullptr) return;
     // reloj del transporte
     if (barItems.size() > 3)
         if (auto* t = dynamic_cast<DbBox*> (barItems[3]))

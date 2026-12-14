@@ -106,6 +106,9 @@ namespace syntri::rtc
         /** reduccion de ganancia de un insert: channel >= 0 canal, -1 master, -2..-5 grupo 1-4 */
         float insertGr (int channel, int slot) const;
         float groupGr (int g) const;
+        /** Reduccion del compresor y del limitador del canal "fat" (dB, <= 0) para la mesa digital. */
+        float fatGr (int channel) const;
+        float fatLim (int channel) const;
 
         static const juce::StringArray& sirenKinds();
         static const juce::StringArray& hitKinds();

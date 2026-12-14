@@ -551,6 +551,9 @@ void Console::setBpm (double b)
     masterDirty = true;
 }
 
+float Console::fatGr (int c) const { return isPositiveAndBelow (c, (int) strips.size()) ? strips[(size_t) c]->fat.meterGr.load() : 0.0f; }
+float Console::fatLim (int c) const { return isPositiveAndBelow (c, (int) strips.size()) ? strips[(size_t) c]->fat.meterLim.load() : 0.0f; }
+
 float Console::groupGr (int g) const { return isPositiveAndBelow (g, 4) && master.groups[g].cOn ? jmax (-30.0f, grp[g].comp.meterGr.load()) : 0.0f; }
 
 float Console::insertGr (int channel, int slot) const

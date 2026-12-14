@@ -28,6 +28,7 @@ namespace syntri::rtui
         struct AutoEv { double t = 0; juce::String p; juce::var v; };
         std::vector<AutoEv> autoEv;
         juce::var tape;   // ajustes de la RT-8 (si la hay)
+        juce::String desk = "analog";   // "analog" (16x4) o "digital" (RT-16D)
         /** guarda / carga los ajustes (mismos nombres que Retracker) */
         juce::var toVar() const;
         void fromVar (const juce::var&);
@@ -45,6 +46,7 @@ namespace syntri::rtui
     std::map<juce::String, juce::var> autoStateAt (const std::vector<ConsoleModel::AutoEv>&, double pos);
 
     class DubPanel;
+    class DigitalDesk;
     class InsertEditor;
 
     class ConsoleView : public juce::Component, private juce::Timer
@@ -71,6 +73,8 @@ namespace syntri::rtui
         void masterChanged();
         /** Unidad encima de la consola (la grabadora RT-8 en XTRAKER); el boton RT-8 la muestra u oculta. */
         void setTopUnit (juce::Component* unit, int height);
+        /** Cambia de mesa al momento ("analog" / "digital"). */
+        void showDesk (const juce::String& d) { model.desk = d; rebuild(); }
 
     private:
         juce::Component* topUnit = nullptr;
@@ -81,6 +85,8 @@ namespace syntri::rtui
         ConsoleModel& model;
         juce::Viewport vp;
         std::unique_ptr<Board> board;
+        std::unique_ptr<DigitalDesk> digital;
+        void setDesk (const juce::String& d);
         juce::OwnedArray<juce::Component> barItems;
         juce::Component::SafePointer<juce::Component> dubWin, insWin;
         void timerCallback() override;

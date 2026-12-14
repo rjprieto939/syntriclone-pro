@@ -896,6 +896,17 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
                     {
                         auto img3 = board->createComponentSnapshot (board->getLocalBounds(), true, 1.0f);
                         if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("consola_completa.png").createOutputStream())) png.writeImageToStream (img3, *os);
+                        // la mesa digital RT-16D (mismo estado) y vuelta a la analogica
+                        if (auto* cv = dynamic_cast<rtui::ConsoleView*> (v->getParentComponent()))
+                        {
+                            cv->showDesk ("digital");
+                            if (auto* dd = v->getViewedComponent())
+                            {
+                                auto img4 = dd->createComponentSnapshot (dd->getLocalBounds(), true, 1.0f);
+                                if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("consola_digital.png").createOutputStream())) png.writeImageToStream (img4, *os);
+                            }
+                            cv->showDesk ("analog");
+                        }
                     }
             w2->setVisible (false);
         }
