@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "ui/MixAssistantWindow.h"
 #include "ui/TunerWindow.h"
 #include "core/ProjectsFolder.h"
 #include "fx/NativeInserts.h"
@@ -1283,7 +1284,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
-                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor, cmd::optTuner });
+                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor, cmd::optTuner, cmd::optMixAssistant });
     addEditCommands (c);
     addMultiCommands (c);
 }
@@ -1371,6 +1372,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::optMidiMonitor:   info.setInfo ("Monitor MIDI...", "Muestra cada mensaje MIDI que llega", "Opciones", 0); break;
         case cmd::optProcMonitor:   info.setInfo ("Monitor de procesamiento (CPU / memoria)...", "Carga del audio, cortes, latencia, memoria y CPU por canal", "Opciones", 0);
                                     info.addDefaultKeypress ('p', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); break;
+        case cmd::optMixAssistant:  info.setInfo ("ASISTENTE DE MEZCLA (Crear)...", "Escucha cada canal y propone volumen, paneo, EQ y compresion", "Opciones", 0); break;
         case cmd::optTuner:         info.setInfo ("AFINADOR...", "Afina guitarra, bajo, cuatro, voz... por la entrada de la tarjeta", "Opciones", 0);
                                     info.addDefaultKeypress ('t', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); break;
         case cmd::optSurfaceSim:    info.setInfo ("Simulador de superficie y MIDI Clock...", "Prueba MCU/HUI y el reloj externo sin el aparato", "Opciones", 0); break;
@@ -1581,6 +1583,9 @@ bool MainComponent::perform (const InvocationInfo& info)
             ToolWindow::show ("Monitor de procesamiento", new ProcessMonitor (engine, sequencer, [this] (int c) { return createView->channelName (c); }), this);
             return true;
         case cmd::optMidiMonitor:   ToolWindow::show ("Monitor MIDI", new MidiMonitor (engine.getDeviceManager()), this); return true;
+        case cmd::optMixAssistant:
+            showMixAssistant();
+            return true;
         case cmd::optTuner:
             ToolWindow::show ("AFINADOR", new TunerComponent (engine.getActiveInputNames()), this);
             return true;
@@ -1667,6 +1672,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::optMidiMonitor);
             add (cmd::optProcMonitor);
             add (cmd::optTuner);
+            add (cmd::optMixAssistant);
             add (cmd::optSurfaceSim);
             add (cmd::pluginScan);
             add (cmd::transportLoop);
@@ -2087,5 +2093,91 @@ void MainComponent::applyFxSpec (int ch, const String& spec)
                     }
         }
     }
+}
+// ============================================================================
+// ASISTENTE DE MEZCLA (Channel Rack)
+// ============================================================================
+std::vector<seq::MixSuggestion> MainComponent::analyseRackMix()
+{
+    std::set<int> chans;
+    const auto& seqs = sequencer.getSequences();
+    auto collect = [&chans] (const seq::Sequence& sq) { for (auto& t : sq.tracks) if (! t.notes.empty()) chans.insert (t.program); };
+    if (sequencer.songMode.load() && sequencer.getSong().lengthTicks() > 0)
+    {
+        for (auto& c : sequencer.getSong().clips)
+            if (isPositiveAndBelow (c.sequence, (int) seqs.size())) collect (seqs[(size_t) c.sequence]);
+    }
+    else collect (sequencer.currentSequence());
+    std::vector<seq::MixSuggestion> out;
+    const double sr = sequencer.getSourceSampleRate();
+    for (int ch : chans)
+    {
+        if (! isPositiveAndBelow (ch, sequencer.getNumInstruments())) continue;
+        sequencer.renderOnlyChannel = ch;
+        sequencer.renderOnlyNote = -1;
+        auto buf = renderSequence (1);
+        seq::MixSuggestion s;
+        s.channel = ch;
+        s.name = ch == 0 ? String ("Bateria (MPC)") : createView->channelName (ch);
+        s.a = seq::analyseStem (buf, sr);
+        s.volFrom = sequencer.channelVolume[(size_t) ch].load();
+        s.panFrom = sequencer.channelPan[(size_t) ch].load();
+        out.push_back (s);
+    }
+    sequencer.renderOnlyChannel = -1;
+    seq::suggestMix (out);
+    return out;
+}
+
+void MainComponent::showMixAssistant()
+{
+    MixAssistantComponent::Hooks h;
+    h.analyse = [this] { return analyseRackMix(); };
+    h.apply = [this] (const std::vector<seq::MixSuggestion>& sugs, bool volPan, bool eq, bool comp, bool master) {
+        mixUndo.clear();
+        auto remember = [this] (int ch) {
+            for (auto& u : mixUndo) if (u.channel == ch) return;
+            MixUndo u; u.channel = ch;
+            if (ch < 64) { u.vol = sequencer.channelVolume[(size_t) ch].load(); u.pan = sequencer.channelPan[(size_t) ch].load(); }
+            if (auto* r = channelFxRack (ch, false)) { u.hadRack = true; u.rack = r->toString(); }
+            mixUndo.push_back (u);
+        };
+        for (auto& s : sugs)
+        {
+            if (s.a.silent || ! isPositiveAndBelow (s.channel, 64)) continue;
+            remember (s.channel);
+            if (volPan)
+            {
+                sequencer.channelVolume[(size_t) s.channel] = s.volTo;
+                sequencer.channelPan[(size_t) s.channel] = s.panTo;
+            }
+            if (eq && s.eqSpec.isNotEmpty()) applyFxSpec (s.channel, s.eqSpec);
+            if (comp && s.compSpec.isNotEmpty()) applyFxSpec (s.channel, s.compSpec);
+        }
+        if (master)
+        {
+            remember (64);
+            applyFxSpec (64, "comp:thresh=-12,ratio=2,attack=30,release=150,makeup=1;limiter:input=2,ceiling=-0.8");
+        }
+        createView->repaint();
+    };
+    h.undo = [this] {
+        if (mixUndo.empty()) return false;
+        for (auto& u : mixUndo)
+        {
+            if (u.channel < 64) { sequencer.channelVolume[(size_t) u.channel] = u.vol; sequencer.channelPan[(size_t) u.channel] = u.pan; }
+            if (auto* r = channelFxRack (u.channel, false))
+            {
+                if (u.hadRack) { StringArray errs; r->fromString (u.rack, errs); }
+                else while (r->size() > 0) r->remove (r->size() - 1);
+            }
+        }
+        mixUndo.clear();
+        createView->repaint();
+        return true;
+    };
+    auto* comp = new MixAssistantComponent (std::move (h));
+    ToolWindow::show ("ASISTENTE DE MEZCLA (Channel Rack)", comp, this);
+    comp->runAnalysis();
 }
 }

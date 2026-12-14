@@ -26,6 +26,7 @@
 #include "seq/GenreStyles.h"
 #include "seq/AcousticSynths.h"
 #include "core/PitchDetect.h"
+#include "seq/MixAssistant.h"
 #include "seq/AcousticKits.h"
 #include "fx/rtconsole/RtConsole.h"
 
@@ -2357,6 +2358,31 @@ int main()
         const bool noiseOk = syntri::detectPitch (nz.data(), 4096, sr).hz == 0;
         int m; double c; syntri::nearestNote (442.0, 440.0, m, c);
         check (bad.isEmpty() && noiseOk && m == 69 && std::abs (c - 7.85) < 0.1, "Afinador: detecta Mi1..Si5 con error < 2 cents, cuerdas reales < 5 cents, y el ruido no da nota " + bad);
+    }
+
+    // ---- Asistente de mezcla
+    {
+        const int len = (int) sr * 4;
+        Random rr (11);
+        auto make = [&] (std::function<float (int)> fn) { AudioBuffer<float> b (2, len); for (int i = 0; i < len; ++i) { const float v = fn (i); b.setSample (0, i, v); b.setSample (1, i, v); } return b; };
+        const int beat = (int) (sr * 0.5);
+        auto kick = make ([&] (int i) { const int k = i % beat; const double tt = k / sr; return (float) (0.9 * std::sin (2 * MathConstants<double>::pi * 55 * tt * (1 + 2 * std::exp (-tt / 0.02))) * std::exp (-tt / 0.15)); });
+        auto hats = make ([&] (int i) { const int k = i % (beat / 2); static float hp = 0, prev = 0; const float nz = rr.nextFloat() * 2 - 1; hp = 0.9f * (hp + nz - prev); prev = nz; return hp * 0.9f * (float) std::exp (-(k / sr) / 0.03); });
+        auto pad = make ([&] (int i) { const double tt = i / sr; return (float) (0.08 * (std::sin (2 * MathConstants<double>::pi * 330 * tt) + std::sin (2 * MathConstants<double>::pi * 392 * tt) + 0.5 * std::sin (2 * MathConstants<double>::pi * 1320 * tt))); });
+        std::vector<MixSuggestion> v (3);
+        v[0].channel = 0; v[0].name = "Bombo"; v[0].a = analyseStem (kick, sr);
+        v[1].channel = 1; v[1].name = "Charles"; v[1].a = analyseStem (hats, sr);
+        v[2].channel = 2; v[2].name = "WS: Pad calido"; v[2].a = analyseStem (pad, sr);
+        suggestMix (v);
+        const float hatsDb = Decibels::gainToDecibels (v[1].volTo), kickDb = Decibels::gainToDecibels (v[0].volTo);
+        const bool roles = v[0].role == "bombo" && v[1].role == "charles" && v[2].role == "pad";
+        const bool hatsDown = hatsDb < -3.0f, hatsHpf = v[1].eqSpec.contains ("hpf=300"), panned = v[1].panTo > 0.1f && v[0].panTo == 0.0f;
+        const bool padMud = v[2].eqSpec.contains ("m1Freq=350");
+        // el bombo queda con su pico por debajo de -1 dBFS
+        const bool kickSafe = v[0].a.peakDb + kickDb <= -0.9;
+        check (roles && hatsDown && hatsHpf && panned && padMud && kickSafe,
+               "Asistente de mezcla: reconoce bombo / charles / pad, baja los charles (" + String (hatsDb, 1) + " dB), filtro a 300 Hz y paneo, limpia el barro del pad "
+               + v[0].role + "/" + v[1].role + "/" + v[2].role + " " + v[2].eqSpec);
     }
     // demo audible de los instrumentos acusticos (solo si se pide)
     if (auto demoDir = SystemStats::getEnvironmentVariable ("XSTUDIO_ACOUSTIC_DEMO", {}); demoDir.isNotEmpty())

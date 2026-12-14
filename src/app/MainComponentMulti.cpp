@@ -1,6 +1,7 @@
 #include "ui/xtraker/XtrakerStudio.h"
 #include "ui/StylesWindow.h"
 #include "ui/TunerWindow.h"
+#include "ui/MixAssistantWindow.h"
 #include "seq/GenreStyles.h"
 #include "core/ProjectsFolder.h"
 #include "core/XtrakerEngine.h"
@@ -707,6 +708,15 @@ void MainComponent::runUiSnapshots (const File& dir)
                 for (int k = 0; k < 5; ++k) tc->analyse (x.data(), 4096, 44100.0);
                 save (*this, "afinador");
             }
+            ToolWindow::closeAll();
+            showMixAssistant();
+            save (*this, "asistente_mezcla");
+            String mixRep;
+            for (auto* w : InAppWindow::all())
+                if (auto* mc = dynamic_cast<MixAssistantComponent*> (w->getContentComponent()))
+                    for (auto& s : mc->getSuggestions())
+                        mixRep << s.channel << " " << s.name << " [" << s.role << "] " << String (s.a.rmsDb, 1) << " dB -> " << s.notes.joinIntoString (" | ") << "\n";
+            dir.getChildFile ("asistente.txt").replaceWithText (mixRep);
             ToolWindow::closeAll();
             save (*this, "estilos_rack");
         }

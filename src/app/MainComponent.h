@@ -1,5 +1,6 @@
 #pragma once
 #include "ui/rtconsole/RackConsole.h"
+#include "seq/MixAssistant.h"
 #include "ui/AudioMidiSettings.h"
 #include "core/ControlSurface.h"
 #include "core/AudioEngine.h"
@@ -132,6 +133,10 @@ namespace syntri
         std::array<std::unique_ptr<PluginRack>, 65> channelFxRacks;
         PluginRack* channelFxRack (int index, bool create);
         void applyFxSpec (int channel, const juce::String& spec);
+        std::vector<seq::MixSuggestion> analyseRackMix();
+        void showMixAssistant();
+        struct MixUndo { int channel = 0; float vol = 1, pan = 0; bool hadRack = false; juce::String rack; };
+        std::vector<MixUndo> mixUndo;
         void openChannelFx (int index);
         void syncFxTextFromRacks();
         void rebuildFxRacksFromText();
