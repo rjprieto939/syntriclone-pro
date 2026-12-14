@@ -97,7 +97,9 @@ namespace syntri::rtc
         // medidores
         Meter chPost[maxChannels], chPre[maxChannels], groups[4], masterL, masterR, dub;
         std::atomic<bool> gateOpen[maxChannels];
-        std::atomic<bool> poke { false };   // algo se toco (dub): quien la alimente debe seguir procesando
+        std::atomic<bool> poke { false };
+        /** ESCUCHAR MASTER: con false se oye la mezcla sin los inserts del master (comparar A/B). */
+        std::atomic<bool> masterInsOn { true };   // algo se toco (dub): quien la alimente debe seguir procesando
         /** reduccion de ganancia de un insert: channel >= 0 canal, -1 master, -2..-5 grupo 1-4 */
         float insertGr (int channel, int slot) const;
         float groupGr (int g) const;

@@ -1,6 +1,8 @@
 #pragma once
 #include "fx/rtconsole/RtConsole.h"
 #include "ui/rtconsole/RtWidgets.h"
+#include <map>
+#include <set>
 
 /** Vista de la consola analogica RETRACKER 16x4 (mismo aspecto y misma disposicion que Retracker
     v1.3.0): puente de VU, tiras de canal, canal DUB FX, grupos 1-4 y seccion master; panel DUB FX
@@ -22,6 +24,9 @@ namespace syntri::rtui
         rtc::MasterSettings m;
         double bpm = 120;
         juce::String referenceName;
+        /** Automatizacion grabada (como Retracker: "c:<rol>:<ajuste>", "m:<ajuste>", "g:<n>:<ajuste>", "d:<ajuste>", "k:<ajuste>"). */
+        struct AutoEv { double t = 0; juce::String p; juce::var v; };
+        std::vector<AutoEv> autoEv;
         /** guarda / carga los ajustes (mismos nombres que Retracker) */
         juce::var toVar() const;
         void fromVar (const juce::var&);
@@ -32,6 +37,11 @@ namespace syntri::rtui
     /** Colores y nombres de los stems como en Retracker. */
     juce::Colour roleColour (const juce::String& role);
     juce::String roleName (const juce::String& role);
+
+    /** Automatizacion: valores automatizables de la consola ("ruta" -> valor), aplicar valores, estado en un instante. */
+    std::map<juce::String, juce::var> autoSnapshot (const ConsoleModel&);
+    void autoSetValues (ConsoleModel&, const std::map<juce::String, juce::var>&);
+    std::map<juce::String, juce::var> autoStateAt (const std::vector<ConsoleModel::AutoEv>&, double pos);
 
     class DubPanel;
     class InsertEditor;
@@ -51,6 +61,7 @@ namespace syntri::rtui
         std::function<void()> onPlay, onStop, onLoop, onReference, onAB, onMatch;
         std::function<bool()> isPlaying, isLooping, isAB;
         std::function<juce::String()> timeText;
+        std::function<double()> position;                // segundos de la cancion (para la automatizacion)
         std::function<bool()> showTransport;             // barra con transporte propio (XTRAKER)
 
         void openDubPanel();
@@ -68,5 +79,16 @@ namespace syntri::rtui
         juce::Component::SafePointer<juce::Component> dubWin, insWin;
         void timerCallback() override;
         void buildBar();
+        // automatizacion
+        bool autoRec = false, wasPlaying = false, uiDirty = false;
+        double autoLastPos = 0;
+        juce::uint32 autoApplied = 0;
+        std::map<juce::String, juce::var> autoLast;
+        std::set<juce::String> autoTouched;
+        void autoCapture();
+        void autoTick (bool playing);
+        void setAutoRec (bool on);
+        void refreshAutoInfo();
+        void rebuildKeepingView();
     };
 }

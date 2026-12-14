@@ -988,7 +988,7 @@ void Console::process (const float* const* inL, const float* const* inR, const b
             for (auto& b : matchBq) b.process (lr, 2, n);
             for (int i = 0; i < n; ++i) { const float g = matchG.next(); lr[0][i] *= g; lr[1][i] *= g; }
         }
-        for (auto& nd : masterIns) nd->process (lr, mono, n);
+        if (masterInsOn.load()) for (auto& nd : masterIns) nd->process (lr, mono, n);
         analog.process (lr, mono, n, tmp);
         machine.process (lr[0], lr[1], n);
         for (int i = 0; i < n; ++i) { const float g = masterGain.next(); lr[0][i] *= g; lr[1][i] *= g; }

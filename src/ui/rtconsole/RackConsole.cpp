@@ -55,6 +55,7 @@ static ConsoleTarget rackTarget (seq::SequencerEngine& e, std::function<String (
     t.name = std::move (nf);
     t.colour = [&e] (int i) { const auto col = e.channelColour[(size_t) jlimit (0, seq::SequencerEngine::maxChannels - 1, i)]; return col != 0 ? Colour (col) : Colour::fromHSV ((float) i * 0.13f, 0.55f, 0.95f, 1.0f); };
     t.playing = [&e] { return e.isPlaying(); };
+    t.position = [&e] { return (double) e.getCurrentTick() * 60.0 / (jmax (1.0, e.getTempo()) * seq::PPQ); };
     return t;
 }
 
@@ -161,6 +162,7 @@ void RackConsoleManager::openWindow (Component* centreAround)
     view->showTransport = [] { return false; };
     view->onChanged = [this] { dirty = true; dirtyAt = Time::getMillisecondCounter(); };
     view->isPlaying = [this] { return target.playing ? target.playing() : true; };
+    view->position = [this] { return target.position ? target.position() : 0.0; };
     auto* holder = new Holder (view, [this] { return enabled; }, [this] (bool on) { setEnabled (on); }, target.what);
     holder->setSize (1400, 900);
     auto* w = new InAppWindow (target.title, holder, true, centreAround, true);

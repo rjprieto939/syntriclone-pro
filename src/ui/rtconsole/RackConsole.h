@@ -17,6 +17,7 @@ namespace syntri::rtui
         std::function<juce::String (int)> name;
         std::function<juce::Colour (int)> colour;
         std::function<bool()> playing;
+        std::function<double()> position;   // segundos (automatizacion de la consola)
     };
 
     class RackConsoleManager : private juce::Timer

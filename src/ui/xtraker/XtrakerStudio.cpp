@@ -2196,6 +2196,7 @@ void XtrakerStudio::buildConsole()
         v.onLoop = [this] { loopBtn.setToggleState (! loopBtn.getToggleState(), sendNotification); };
         v.isPlaying = [this] { return player.isPlaying(); };
         v.isLooping = [this] { return player.loop.load(); };
+        v.position = [this] { return player.getPositionSeconds(); };
         v.timeText = [this] {
             auto f = [] (double t) { const int m = (int) (t / 60); return String (m) + ":" + String (t - m * 60, 1).paddedLeft ('0', 4); };
             return f (player.getPositionSeconds()) + " / " + f (player.lengthSeconds());

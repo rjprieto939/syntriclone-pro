@@ -27,10 +27,29 @@ AudioBuffer<float> renderMix (const ConsoleModel& model, const std::vector<std::
         s.pfl = false;
         con.setChannel (i, s);
     }
-    auto m = model.m;
-    if (onlyChannel >= 0) m.vol = 0;
-    m.mon = "stereo";
-    con.setMaster (m);
+    // automatizacion: copia del modelo con los valores de cada momento (como el render de Retracker)
+    ConsoleModel am = model;
+    const bool automated = ! model.autoEv.empty();
+    size_t nextEv = 0;
+    auto applyChannels = [&] (const ConsoleModel& src) {
+        for (int i = 0; i < n; ++i)
+        {
+            auto s = i < (int) src.ch.size() ? src.ch[(size_t) i].s : rtc::ChannelSettings();
+            if (onlyChannel >= 0) { if (i != onlyChannel) s.mute = true; else { s.mute = false; s.solo = false; } }
+            s.pfl = false;
+            con.setChannel (i, s);
+        }
+        auto m = src.m;
+        if (onlyChannel >= 0) m.vol = 0;
+        m.mon = "stereo";
+        con.setMaster (m);
+    };
+    if (automated)
+    {
+        autoSetValues (am, autoStateAt (model.autoEv, 0.0));
+        while (nextEv < model.autoEv.size() && model.autoEv[nextEv].t <= 0.0) ++nextEv;
+    }
+    applyChannels (am);
     Thread::sleep (700);   // las respuestas de las reverbs se cargan en segundo plano
     con.snapNextBlock();
     AudioBuffer<float> out (2, (int) len);
@@ -56,6 +75,13 @@ AudioBuffer<float> renderMix (const ConsoleModel& model, const std::vector<std::
                 pad.copyFrom (2 * i + 1, 0, *s, jmin (1, s->getNumChannels() - 1), (int) p, avail);
                 L[(size_t) i] = pad.getReadPointer (2 * i); R[(size_t) i] = pad.getReadPointer (2 * i + 1);
             }
+        }
+        if (automated && nextEv < model.autoEv.size())
+        {
+            const double t = (double) (p + m2) / sr;
+            std::map<String, var> ch;
+            while (nextEv < model.autoEv.size() && model.autoEv[nextEv].t <= t) { ch[model.autoEv[nextEv].p] = model.autoEv[nextEv].v; ++nextEv; }
+            if (! ch.empty()) { autoSetValues (am, ch); applyChannels (am); }
         }
         con.process (L.data(), R.data(), mb.get(), m2, out.getWritePointer (0, (int) p), out.getWritePointer (1, (int) p));
         if (progress && (p / blk) % 200 == 0 && ! progress ((float) p / (float) len)) return {};

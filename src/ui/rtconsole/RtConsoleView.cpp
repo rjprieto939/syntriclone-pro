@@ -38,6 +38,12 @@ var ConsoleModel::toVar() const
     for (auto& c : ch) chs->setProperty (c.role, c.s.toVar());
     o->setProperty ("ch", var (chs));
     o->setProperty ("master", m.toVar());
+    if (! autoEv.empty())
+    {
+        Array<var> a;
+        for (auto& e : autoEv) { auto* x = new DynamicObject(); x->setProperty ("t", e.t); x->setProperty ("p", e.p); x->setProperty ("v", e.v); a.add (var (x)); }
+        o->setProperty ("auto", a);
+    }
     return var (o);
 }
 
@@ -48,6 +54,88 @@ void ConsoleModel::fromVar (const var& v)
     for (auto& c : ch)
         if (chs.hasProperty (c.role)) c.s = ChannelSettings::fromVar (chs[Identifier (c.role)], c.role);
     if (v["master"].isObject()) m = rtc::MasterSettings::fromVar (v["master"]);
+    if (v.hasProperty ("auto"))
+    {
+        autoEv.clear();
+        if (auto* a = v["auto"].getArray())
+            for (auto& x : *a) autoEv.push_back ({ (double) x["t"], x["p"].toString(), x["v"] });
+        std::stable_sort (autoEv.begin(), autoEv.end(), [] (const AutoEv& a2, const AutoEv& b) { return a2.t < b.t; });
+    }
+}
+
+// ============================================================================================ automatizacion
+namespace
+{
+    const StringArray autoSkip { "ins", "insFile", "insSig", "pfl", "match" };
+    bool autoable (const var& v) { return v.isDouble() || v.isInt() || v.isInt64() || v.isBool(); }
+}
+
+std::map<String, var> autoSnapshot (const ConsoleModel& M)
+{
+    std::map<String, var> out;
+    for (auto& c : M.ch)
+    {
+        const auto v = c.s.toVar();
+        if (auto* o = v.getDynamicObject())
+            for (auto& p : o->getProperties())
+                if (! autoSkip.contains (p.name.toString()) && autoable (p.value)) out["c:" + c.role + ":" + p.name.toString()] = p.value;
+    }
+    const auto m = M.m.toVar();
+    if (auto* o = m.getDynamicObject())
+        for (auto& p : o->getProperties())
+            if (! autoSkip.contains (p.name.toString()) && (autoable (p.value) || (p.name.toString() == "mon" || p.name.toString() == "machine"))) out["m:" + p.name.toString()] = p.value;
+    if (auto* g = m["groups"].getArray())
+        for (int i = 0; i < g->size(); ++i)
+            if (auto* o = (*g)[i].getDynamicObject())
+                for (auto& p : o->getProperties())
+                    if (autoable (p.value)) out["g:" + String (i) + ":" + p.name.toString()] = p.value;
+    if (auto* o = m["dub"].getDynamicObject()) for (auto& p : o->getProperties()) if (autoable (p.value) || p.name.toString() == "time") out["d:" + p.name.toString()] = p.value;
+    if (auto* o = m["dubCh"].getDynamicObject()) for (auto& p : o->getProperties()) if (autoable (p.value)) out["k:" + p.name.toString()] = p.value;
+    return out;
+}
+
+void autoSetValues (ConsoleModel& M, const std::map<String, var>& vals)
+{
+    if (vals.empty()) return;
+    // cada canal y el master se rehacen en su sitio (los controles apuntan a sus campos)
+    std::map<String, var> chVars;
+    var m = M.m.toVar();
+    bool masterTouched = false;
+    for (auto& [path, v] : vals)
+    {
+        const auto kind = path.upToFirstOccurrenceOf (":", false, false);
+        const auto rest = path.fromFirstOccurrenceOf (":", false, false);
+        if (kind == "c")
+        {
+            const auto role = rest.upToLastOccurrenceOf (":", false, false), key = rest.fromLastOccurrenceOf (":", false, false);
+            for (auto& c : M.ch)
+                if (c.role == role)
+                {
+                    if (! chVars.count (role)) chVars[role] = c.s.toVar();
+                    if (auto* o = chVars[role].getDynamicObject()) o->setProperty (key, v);
+                }
+        }
+        else if (kind == "m") { if (auto* o = m.getDynamicObject()) o->setProperty (rest, v); masterTouched = true; }
+        else if (kind == "g")
+        {
+            const int gi = rest.upToFirstOccurrenceOf (":", false, false).getIntValue();
+            if (auto* g = m["groups"].getArray())
+                if (isPositiveAndBelow (gi, g->size()))
+                    if (auto* o = (*g)[gi].getDynamicObject()) { o->setProperty (rest.fromFirstOccurrenceOf (":", false, false), v); masterTouched = true; }
+        }
+        else if (kind == "d") { if (auto* o = m["dub"].getDynamicObject()) { o->setProperty (rest, v); masterTouched = true; } }
+        else if (kind == "k") { if (auto* o = m["dubCh"].getDynamicObject()) { o->setProperty (rest, v); masterTouched = true; } }
+    }
+    for (auto& c : M.ch)
+        if (chVars.count (c.role)) c.s = rtc::ChannelSettings::fromVar (chVars[c.role], c.role);
+    if (masterTouched) M.m = rtc::MasterSettings::fromVar (m);
+}
+
+std::map<String, var> autoStateAt (const std::vector<ConsoleModel::AutoEv>& ev, double pos)
+{
+    std::map<String, var> st;
+    for (auto& e : ev) if (e.t <= pos) st[e.p] = e.v;
+    return st;
 }
 
 void ConsoleModel::pushTo (rtc::Console& con) const
@@ -165,6 +253,8 @@ ConsoleView::ConsoleView (rtc::Console& c, ConsoleModel& m) : console (c), model
     vp.setScrollBarThickness (10);
     buildBar();
     rebuild();
+    autoLast = autoSnapshot (model);
+    refreshAutoInfo();
     startTimerHz (30);
 }
 
@@ -178,13 +268,111 @@ ConsoleView::~ConsoleView()
 void ConsoleView::channelChanged (int i)
 {
     if (isPositiveAndBelow (i, (int) model.ch.size())) console.setChannel (i, model.ch[(size_t) i].s);
+    autoCapture();
     if (onChanged) onChanged();
 }
 
 void ConsoleView::masterChanged()
 {
     console.setMaster (model.m);
+    autoCapture();
     if (onChanged) onChanged();
+}
+
+/** Tras cualquier cambio: si se esta grabando, guarda lo que cambio en ese instante de la cancion. */
+void ConsoleView::autoCapture()
+{
+    auto snap = autoSnapshot (model);
+    const bool playing = isPlaying ? isPlaying() : false;
+    if (autoRec && playing && ! autoLast.empty() && position)
+    {
+        const double t = std::round (position() * 1000.0) / 1000.0;
+        for (auto& [k, v] : snap)
+        {
+            auto it = autoLast.find (k);
+            if (it == autoLast.end() || it->second == v) continue;
+            if (! autoTouched.count (k))
+            {
+                // primera vez en esta pasada: reemplaza lo grabado antes desde aqui
+                autoTouched.insert (k);
+                model.autoEv.erase (std::remove_if (model.autoEv.begin(), model.autoEv.end(), [&] (const ConsoleModel::AutoEv& e) { return e.p == k && e.t >= t; }), model.autoEv.end());
+            }
+            bool before = false;
+            for (auto& e : model.autoEv) if (e.p == k && e.t < t) { before = true; break; }
+            if (! before) model.autoEv.push_back ({ jmax (0.0, t - 0.05), k, it->second });   // valor inicial
+            model.autoEv.push_back ({ t, k, v });
+        }
+        std::stable_sort (model.autoEv.begin(), model.autoEv.end(), [] (const ConsoleModel::AutoEv& a, const ConsoleModel::AutoEv& b) { return a.t < b.t; });
+        refreshAutoInfo();
+    }
+    autoLast = std::move (snap);
+}
+
+void ConsoleView::autoTick (bool playing)
+{
+    if (! position) return;
+    const double pos = position();
+    if (model.autoEv.empty()) { autoLastPos = pos; wasPlaying = playing; return; }
+    std::map<String, var> apply;
+    if (playing && (! wasPlaying || pos + 0.25 < autoLastPos || pos > autoLastPos + 1.0))
+    {
+        // al empezar, saltar o dar la vuelta al loop: el estado en esa posicion
+        apply = autoStateAt (model.autoEv, pos);
+    }
+    else if (playing)
+        for (auto& e : model.autoEv)
+            if (e.t > autoLastPos && e.t <= pos) apply[e.p] = e.v;
+    if (autoRec) for (auto& k : autoTouched) apply.erase (k);   // lo que se esta grabando manda el usuario
+    // solo lo que cambia
+    auto now = autoSnapshot (model);
+    for (auto it = apply.begin(); it != apply.end();) { auto f = now.find (it->first); if (f != now.end() && f->second == it->second) it = apply.erase (it); else ++it; }
+    if (! apply.empty())
+    {
+        autoSetValues (model, apply);
+        for (int i = 0; i < (int) model.ch.size(); ++i) console.setChannel (i, model.ch[(size_t) i].s);
+        console.setMaster (model.m);
+        autoLast = autoSnapshot (model);
+        uiDirty = true;
+    }
+    autoLastPos = pos;
+    wasPlaying = playing;
+    // la consola se redibuja con los valores automatizados (cada 250 ms, nunca mientras se arrastra un control)
+    if (uiDirty && ! ModifierKeys::currentModifiers.isAnyMouseButtonDown() && Time::getMillisecondCounter() - autoApplied > 250)
+    {
+        uiDirty = false;
+        autoApplied = Time::getMillisecondCounter();
+        rebuildKeepingView();
+    }
+}
+
+void ConsoleView::rebuildKeepingView()
+{
+    const auto vpPos = vp.getViewPosition();
+    rebuild();
+    vp.setViewPosition (vpPos);
+}
+
+void ConsoleView::setAutoRec (bool on)
+{
+    autoRec = on;
+    autoLast = autoSnapshot (model);
+    autoTouched.clear();
+    if (! on && onChanged) onChanged();
+    if (on && ! (isPlaying && isPlaying()) && onPlay) onPlay();
+    refreshAutoInfo();
+}
+
+void ConsoleView::refreshAutoInfo()
+{
+    for (auto* c : barItems)
+        if (c->getComponentID() == "autoInfo")
+            if (auto* d = dynamic_cast<DbBox*> (c))
+            {
+                std::set<String> ps;
+                for (auto& e : model.autoEv) ps.insert (e.p);
+                d->text = ps.empty() ? String ("SIN AUTOMATIZACION") : String ((int) ps.size()) + " AUTOMATIZADOS";
+                d->repaint();
+            }
 }
 
 void ConsoleView::buildBar()
@@ -202,6 +390,18 @@ void ConsoleView::buildBar()
         model.pushTo (console);
         MessageManager::callAsync ([sp = SafePointer<ConsoleView> (this)] { if (sp != nullptr) { sp->rebuild(); if (sp->onChanged) sp->onChanged(); } });
         return false; }, 8.5f));
+    // automatizacion (grabar movimientos de la consola en la cancion) y ESCUCHAR MASTER
+    auto* rec = (Switch*) add (new Switch (CharPointer_UTF8 ("\xe2\x97\x8f REC"), "mute", false, [this] { setAutoRec (! autoRec); return autoRec; }, 8.5f));
+    rec->setTooltip (CharPointer_UTF8 ("Automatizaci\xc3\xb3n: graba los movimientos de la consola en la canci\xc3\xb3n mientras suena (vuelve a pulsar para terminar)"));
+    rec->setComponentID ("autoRec");
+    auto* info = (DbBox*) add (new DbBox());
+    info->setComponentID ("autoInfo");
+    auto* clr = (Switch*) add (new Switch (CharPointer_UTF8 ("BORRAR AUTO"), "plain", false, [this] {
+        if (model.autoEv.empty()) return false;
+        model.autoEv.clear(); autoTouched.clear(); refreshAutoInfo(); if (onChanged) onChanged(); return false; }, 8.5f));
+    clr->setTooltip (CharPointer_UTF8 ("Borra la automatizaci\xc3\xb3n grabada"));
+    auto* lm = (Switch*) add (new Switch (CharPointer_UTF8 ("ESCUCHAR M\xc3\x81STER"), "lit", true, [this] { console.masterInsOn = ! console.masterInsOn.load(); return console.masterInsOn.load(); }, 8.5f));
+    lm->setTooltip (CharPointer_UTF8 ("Con la luz encendida se oyen los inserts del m\xc3\xa1ster; ap\xc3\xa1gala para comparar la mezcla sin ellos (A/B)"));
     play->setTooltip ("Reproducir / pausa"); stop->setTooltip ("Parar"); loop->setTooltip ("Loop");
     dubB->setTooltip ("Rack DUB FX: sirenas, golpes, eco de cinta y throws");
     reset->setTooltip ("Vuelve todos los canales y el master a los valores de fabrica (conserva inserts y mutes)");
@@ -502,7 +702,8 @@ void ConsoleView::resized()
         const bool transport = i <= 3;
         c->setVisible (bar || ! transport);
         if (! c->isVisible()) continue;
-        const int w = i <= 2 ? 30 : i == 3 ? 130 : i == 4 ? 60 : 72;
+        const auto id = c->getComponentID();
+        const int w = i <= 2 ? 30 : i == 3 ? 130 : i == 4 ? 60 : id == "autoRec" ? 58 : id == "autoInfo" ? 140 : 96;
         c->setBounds (x, 6, w, 20);
         x += w + 6;
     }
@@ -512,6 +713,7 @@ void ConsoleView::resized()
 void ConsoleView::timerCallback()
 {
     if (board == nullptr) return;
+    autoTick (isPlaying ? isPlaying() : false);
     // reloj del transporte
     if (barItems.size() > 3)
         if (auto* t = dynamic_cast<DbBox*> (barItems[3]))

@@ -1,5 +1,6 @@
 // Prueba de extremo a extremo del host VST3: escanear, cargar, procesar, latencia y estado.
 #include <JuceHeader.h>
+#include "ui/rtconsole/RtOffline.h"
 #include "core/PluginHost.h"
 #include "core/PluginPresets.h"
 #include "fx/NativeInserts.h"
@@ -432,6 +433,32 @@ int main (int argc, char** argv)
                     else { ok = false; why << id << ":" << key << "=" << got << " "; }
                 }
         check (ok && found == 7, "Efectos de los estilos: parametros ajustados por id (" + String (found) + "/7) " + why);
+    }
+
+    // ---- Consola RETRACKER: automatizacion grabada y su render
+    {
+        using namespace syntri::rtui;
+        ConsoleModel M;
+        ConsoleChannel c; c.role = "bass"; c.name = "Bajo"; c.s = syntri::rtc::ChannelSettings::defaultsFor ("bass");
+        M.ch.push_back (c);
+        auto snap = autoSnapshot (M);
+        const bool hasVol = snap.count ("c:bass:vol") > 0 && snap.count ("m:vol") > 0 && snap.count ("g:0:vol") > 0;
+        // el fader baja a -60 dB al segundo 1
+        M.autoEv.push_back ({ 0.0, "c:bass:vol", 0.0 });
+        M.autoEv.push_back ({ 1.0, "c:bass:vol", -60.0 });
+        auto st = autoStateAt (M.autoEv, 1.5);
+        ConsoleModel M2 = M; autoSetValues (M2, st);
+        const bool setOk = std::abs (M2.ch[0].s.vol + 60.0f) < 0.01f;
+        // guardar / cargar conserva la automatizacion
+        ConsoleModel M3; M3.ch = M.ch; M3.fromVar (JSON::parse (JSON::toString (M.toVar())));
+        const bool saved = M3.autoEv.size() == 2 && std::abs (M3.autoEv[1].t - 1.0) < 1e-9;
+        const double sr2 = 44100;
+        auto stem = std::make_shared<AudioBuffer<float>> (2, (int) sr2 * 2);
+        for (int i = 0; i < stem->getNumSamples(); ++i) { const float v = 0.3f * (float) std::sin (2 * MathConstants<double>::pi * 110 * i / sr2); stem->setSample (0, i, v); stem->setSample (1, i, v); }
+        auto out = renderMix (M, { stem }, { false }, sr2, -1, nullptr);
+        const float first = out.getRMSLevel (0, (int) (sr2 * 0.3), (int) (sr2 * 0.5)), second = out.getNumSamples() > (int) (sr2 * 1.3) ? out.getRMSLevel (0, (int) (sr2 * 1.3), jmin ((int) (sr2 * 0.5), out.getNumSamples() - (int) (sr2 * 1.3))) : 0.0f;   // el render recorta el silencio final
+        check (hasVol && setOk && saved && first > 0.01f && second < first * 0.01f,
+               "Consola RETRACKER: automatizacion (instantanea, aplicar, guardar y render: " + String (Decibels::gainToDecibels (first), 1) + " dB -> " + String (Decibels::gainToDecibels (second), 1) + " dB)");
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;

@@ -170,6 +170,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         t.name = [this] (int i) { const auto& tr = session.getState().tracks; return isPositiveAndBelow (i, (int) tr.size()) && tr[(size_t) i].name.isNotEmpty() ? tr[(size_t) i].name : "Pista " + String (i + 1); };
         t.colour = [this] (int i) { const auto& tr = session.getState().tracks; return isPositiveAndBelow (i, (int) tr.size()) ? Colour (tr[(size_t) i].colour) : Colours::grey; };
         t.playing = [this] { return engine.isPlaying() && multitrackMode; };
+        t.position = [this] { return (double) engine.getPosition() / jmax (1.0, session.getSampleRate()); };
         mtConsole = std::make_unique<rtui::RackConsoleManager> (std::move (t));
     }
     createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
