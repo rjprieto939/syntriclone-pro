@@ -12,5 +12,12 @@ namespace syntri::fx
         static void write (const float* const* inputs, int numInputs, int numSamples);
         /** Copia hasta n muestras del bloque actual (devuelve cuantas habia). */
         static int read (float* dest, int n);
+
+        /** Historial continuo de una entrada (para el afinador): solo se escribe mientras alguien lo usa. */
+        static constexpr int historySize = 1 << 16;
+        static std::atomic<int> historyUsers, historyChannel;
+        static std::atomic<double> rate;
+        /** Las ultimas n muestras (n <= historySize). Devuelve la posicion de escritura (cambia si llego audio nuevo). */
+        static long long readHistory (float* dest, int n);
     };
 }

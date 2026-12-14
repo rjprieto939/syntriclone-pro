@@ -220,6 +220,7 @@ void AudioEngine::updateMeters (const float* const* data, int numChans, int numS
 void AudioEngine::audioDeviceAboutToStart (AudioIODevice* dev)
 {
     deviceSampleRate = dev->getCurrentSampleRate();
+    fx::LiveInput::rate = deviceSampleRate.load();
     blockSize = dev->getCurrentBufferSizeSamples();
     const int bs = jmax (512, dev->getCurrentBufferSizeSamples());
     const int outs = jmax (2, dev->getActiveOutputChannels().countNumberOfSetBits());

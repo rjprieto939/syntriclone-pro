@@ -1,5 +1,6 @@
 #include "ui/xtraker/XtrakerStudio.h"
 #include "ui/StylesWindow.h"
+#include "ui/TunerWindow.h"
 #include "seq/GenreStyles.h"
 #include "core/ProjectsFolder.h"
 #include "core/XtrakerEngine.h"
@@ -697,6 +698,15 @@ void MainComponent::runUiSnapshots (const File& dir)
                             for (int s = 0; s < r->size(); ++s) rep << "  fx canal " << c << ": " << r->getSlotName (s) << "\n";
                 }
             dir.getChildFile ("estilos.txt").replaceWithText (rep);
+            ToolWindow::closeAll();
+            {
+                auto* tc = new TunerComponent ({ "Entrada 1", "Entrada 2" });
+                ToolWindow::show ("AFINADOR", tc, this);
+                std::vector<float> x (4096);
+                for (int i = 0; i < 4096; ++i) x[(size_t) i] = 0.3f * (float) std::sin (MathConstants<double>::twoPi * 110.0 * std::pow (2.0, 8.0 / 1200.0) * i / 44100.0);
+                for (int k = 0; k < 5; ++k) tc->analyse (x.data(), 4096, 44100.0);
+                save (*this, "afinador");
+            }
             ToolWindow::closeAll();
             save (*this, "estilos_rack");
         }

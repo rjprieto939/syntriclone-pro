@@ -9,14 +9,40 @@ using namespace juce;
 // Entrada en vivo para el microfono
 // ============================================================================
 std::atomic<int> LiveInput::users { 0 };
+std::atomic<int> LiveInput::historyUsers { 0 }, LiveInput::historyChannel { 0 };
+std::atomic<double> LiveInput::rate { 44100.0 };
 namespace
 {
     float liveBuf[LiveInput::capacity] {};
     std::atomic<int> liveCount { 0 };
+    float histBuf[LiveInput::historySize] {};
+    std::atomic<long long> histPos { 0 };
+}
+
+long long LiveInput::readHistory (float* dest, int n)
+{
+    n = jmin (n, historySize);
+    const long long end = histPos.load();
+    for (int i = 0; i < n; ++i)
+    {
+        const long long p = end - n + i;
+        dest[i] = p >= 0 ? histBuf[(size_t) (p & (historySize - 1))] : 0.0f;
+    }
+    return end;
 }
 
 void LiveInput::write (const float* const* inputs, int numInputs, int numSamples)
 {
+    if (historyUsers.load() > 0)
+    {
+        const int ch = historyChannel.load();
+        long long p = histPos.load();
+        if (inputs != nullptr && ch >= 0 && ch < numInputs && inputs[ch] != nullptr)
+            for (int i = 0; i < numSamples; ++i) histBuf[(size_t) ((p + i) & (historySize - 1))] = inputs[ch][i];
+        else
+            for (int i = 0; i < numSamples; ++i) histBuf[(size_t) ((p + i) & (historySize - 1))] = 0.0f;
+        histPos = p + numSamples;
+    }
     if (users.load() <= 0) return;
     const int n = jmin (numSamples, capacity);
     if (numInputs <= 0 || inputs == nullptr || inputs[0] == nullptr) { liveCount = 0; return; }

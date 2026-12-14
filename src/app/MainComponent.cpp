@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "ui/TunerWindow.h"
 #include "core/ProjectsFolder.h"
 #include "fx/NativeInserts.h"
 #include "seq/SampleChannel.h"
@@ -1282,7 +1283,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
-                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor });
+                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor, cmd::optTuner });
     addEditCommands (c);
     addMultiCommands (c);
 }
@@ -1370,6 +1371,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::optMidiMonitor:   info.setInfo ("Monitor MIDI...", "Muestra cada mensaje MIDI que llega", "Opciones", 0); break;
         case cmd::optProcMonitor:   info.setInfo ("Monitor de procesamiento (CPU / memoria)...", "Carga del audio, cortes, latencia, memoria y CPU por canal", "Opciones", 0);
                                     info.addDefaultKeypress ('p', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); break;
+        case cmd::optTuner:         info.setInfo ("AFINADOR...", "Afina guitarra, bajo, cuatro, voz... por la entrada de la tarjeta", "Opciones", 0);
+                                    info.addDefaultKeypress ('t', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); break;
         case cmd::optSurfaceSim:    info.setInfo ("Simulador de superficie y MIDI Clock...", "Prueba MCU/HUI y el reloj externo sin el aparato", "Opciones", 0); break;
         case cmd::optAbout:         info.setInfo ("Acerca de XStudio Suite...", "Acerca de", "Ayuda", 0); break;
         default: if (! getMultiCommandInfo (id, info)) getEditCommandInfo (id, info); break;
@@ -1578,6 +1581,9 @@ bool MainComponent::perform (const InvocationInfo& info)
             ToolWindow::show ("Monitor de procesamiento", new ProcessMonitor (engine, sequencer, [this] (int c) { return createView->channelName (c); }), this);
             return true;
         case cmd::optMidiMonitor:   ToolWindow::show ("Monitor MIDI", new MidiMonitor (engine.getDeviceManager()), this); return true;
+        case cmd::optTuner:
+            ToolWindow::show ("AFINADOR", new TunerComponent (engine.getActiveInputNames()), this);
+            return true;
         case cmd::optSurfaceSim:
         {
             applyAudioOptions(); // garantiza que la superficie exista
@@ -1660,6 +1666,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::optAudioSettings);
             add (cmd::optMidiMonitor);
             add (cmd::optProcMonitor);
+            add (cmd::optTuner);
             add (cmd::optSurfaceSim);
             add (cmd::pluginScan);
             add (cmd::transportLoop);

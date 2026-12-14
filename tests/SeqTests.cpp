@@ -25,6 +25,7 @@
 #include "seq/LoopCloner.h"
 #include "seq/GenreStyles.h"
 #include "seq/AcousticSynths.h"
+#include "core/PitchDetect.h"
 #include "seq/AcousticKits.h"
 #include "fx/rtconsole/RtConsole.h"
 
@@ -2330,6 +2331,32 @@ int main()
         check (missing.isEmpty(), "Estilos: todos los instrumentos de cuerdas / arco / vientos / percusion existen " + missing.joinIntoString (", "));
     }
 
+
+    // ---- Afinador: deteccion de tono (YIN)
+    {
+        String bad;
+        for (double f : { 41.2, 82.41, 110.0, 196.0, 440.0, 987.77 })
+        {
+            std::vector<float> x (4096);
+            for (int i = 0; i < 4096; ++i) x[(size_t) i] = 0.3f * (float) (std::sin (2 * MathConstants<double>::pi * f * i / sr) + 0.5 * std::sin (4 * MathConstants<double>::pi * f * i / sr + 0.7));
+            const auto r = syntri::detectPitch (x.data(), 4096, sr);
+            if (std::abs (1200 * std::log2 (jmax (1.0, r.hz) / f)) > 2.0) bad << f << "->" << String (r.hz, 2) << " ";
+        }
+        // cuerda real (modelo de cuerda) en Mi2 y La2
+        for (int note : { 40, 45, 52 })
+        {
+            CuerdasSynth gtr; gtr.prepare (sr, 512); gtr.applyPreset ("Guitarra acustica (acero)");
+            gtr.noteOn (note, 100);
+            AudioBuffer<float> b (2, 12288); b.clear(); gtr.render (b, 0, 12288);
+            const auto r = syntri::detectPitch (b.getReadPointer (0) + 8192, 4096, sr);
+            const double f = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+            if (std::abs (1200 * std::log2 (jmax (1.0, r.hz) / f)) > 5.0) bad << "cuerda " << note << "->" << String (r.hz, 2) << " ";
+        }
+        std::vector<float> nz (4096); Random rr (3); for (auto& v : nz) v = rr.nextFloat() - 0.5f;
+        const bool noiseOk = syntri::detectPitch (nz.data(), 4096, sr).hz == 0;
+        int m; double c; syntri::nearestNote (442.0, 440.0, m, c);
+        check (bad.isEmpty() && noiseOk && m == 69 && std::abs (c - 7.85) < 0.1, "Afinador: detecta Mi1..Si5 con error < 2 cents, cuerdas reales < 5 cents, y el ruido no da nota " + bad);
+    }
     // demo audible de los instrumentos acusticos (solo si se pide)
     if (auto demoDir = SystemStats::getEnvironmentVariable ("XSTUDIO_ACOUSTIC_DEMO", {}); demoDir.isNotEmpty())
     {
