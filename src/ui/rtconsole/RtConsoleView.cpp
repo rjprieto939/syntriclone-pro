@@ -14,6 +14,7 @@ Colour roleColour (const String& role)
         { "original", 0xffe9e4d2 }, { "drums_kick", 0xffff8a3d }, { "drums_snare", 0xffffd23f }, { "drums_toms", 0xffd6a21e }, { "drums_hihat", 0xfffff07a },
         { "drums_cymbals", 0xffffe9a8 }, { "drums_perc", 0xffffa36b }, { "inst_keys", 0xffc792ea }, { "inst_guitar", 0xff3ddc84 }, { "inst_synth", 0xff7a5cc8 },
         { "inst_strings", 0xff2a9d9a }, { "inst_winds", 0xff5fb3ff }, { "inst_rest", 0xff9aa5b8 } };
+    if (role.startsWith ("tape_")) return Colour (0xff33ffaa);   // pistas de la RT-8
     const auto r = role.upToFirstOccurrenceOf ("_midi", false, false);
     if (auto it = c.find (r); it != c.end()) return Colour (it->second);
     if (auto it = c.find (r.upToFirstOccurrenceOf ("_", false, false)); it != c.end()) return Colour (it->second);
@@ -28,6 +29,7 @@ String roleName (const String& role)
         { "drums_hihat", "Hi-hat" }, { "drums_cymbals", "Platos" }, { "drums_perc", CharPointer_UTF8 ("Percusi\xc3\xb3n") }, { "inst_keys", "Teclados" },
         { "inst_guitar", "Guitarras" }, { "inst_synth", "Synths" }, { "inst_strings", "Cuerdas" }, { "inst_winds", "Vientos" }, { "inst_rest", "Otros (resto)" } };
     if (auto it = n.find (role); it != n.end()) return it->second;
+    if (role.startsWith ("tape_")) return "Cinta " + role.substring (5);
     return role;
 }
 
@@ -38,6 +40,7 @@ var ConsoleModel::toVar() const
     for (auto& c : ch) chs->setProperty (c.role, c.s.toVar());
     o->setProperty ("ch", var (chs));
     o->setProperty ("master", m.toVar());
+    if (! tape.isVoid()) o->setProperty ("tape", tape);
     if (! autoEv.empty())
     {
         Array<var> a;
@@ -54,6 +57,7 @@ void ConsoleModel::fromVar (const var& v)
     for (auto& c : ch)
         if (chs.hasProperty (c.role)) c.s = ChannelSettings::fromVar (chs[Identifier (c.role)], c.role);
     if (v["master"].isObject()) m = rtc::MasterSettings::fromVar (v["master"]);
+    if (v.hasProperty ("tape")) tape = v["tape"];
     if (v.hasProperty ("auto"))
     {
         autoEv.clear();
@@ -345,6 +349,17 @@ void ConsoleView::autoTick (bool playing)
     }
 }
 
+void ConsoleView::setTopUnit (Component* unit, int height)
+{
+    if (topUnit != nullptr) removeChildComponent (topUnit);
+    topUnit = unit;
+    topUnitH = height;
+    if (topUnit != nullptr) addChildComponent (topUnit);
+    for (auto* c : barItems)
+        if (c->getComponentID() == "rt8") c->setVisible (topUnit != nullptr);
+    resized();
+}
+
 void ConsoleView::rebuildKeepingView()
 {
     const auto vpPos = vp.getViewPosition();
@@ -400,6 +415,10 @@ void ConsoleView::buildBar()
         if (model.autoEv.empty()) return false;
         model.autoEv.clear(); autoTouched.clear(); refreshAutoInfo(); if (onChanged) onChanged(); return false; }, 8.5f));
     clr->setTooltip (CharPointer_UTF8 ("Borra la automatizaci\xc3\xb3n grabada"));
+    auto* rt8 = (Switch*) add (new Switch ("RT-8", "lit", true, [this] { topUnitShown = ! topUnitShown; resized(); return topUnitShown; }, 8.5f));
+    rt8->setComponentID ("rt8");
+    rt8->setTooltip ("Muestra u oculta la grabadora RETRACKER RT-8 (8 pistas, 20 bits)");
+    rt8->setVisible (false);
     auto* lm = (Switch*) add (new Switch (CharPointer_UTF8 ("ESCUCHAR M\xc3\x81STER"), "lit", true, [this] { console.masterInsOn = ! console.masterInsOn.load(); return console.masterInsOn.load(); }, 8.5f));
     lm->setTooltip (CharPointer_UTF8 ("Con la luz encendida se oyen los inserts del m\xc3\xa1ster; ap\xc3\xa1gala para comparar la mezcla sin ellos (A/B)"));
     play->setTooltip ("Reproducir / pausa"); stop->setTooltip ("Parar"); loop->setTooltip ("Loop");
@@ -700,14 +719,20 @@ void ConsoleView::resized()
     {
         auto* c = barItems[i];
         const bool transport = i <= 3;
-        c->setVisible (bar || ! transport);
+        c->setVisible ((bar || ! transport) && (c->getComponentID() != "rt8" || topUnit != nullptr));
         if (! c->isVisible()) continue;
         const auto id = c->getComponentID();
-        const int w = i <= 2 ? 30 : i == 3 ? 130 : i == 4 ? 60 : id == "autoRec" ? 58 : id == "autoInfo" ? 140 : 96;
+        const int w = i <= 2 ? 30 : i == 3 ? 130 : i == 4 ? 60 : id == "autoRec" ? 58 : id == "autoInfo" ? 140 : id == "rt8" ? 44 : 96;
         c->setBounds (x, 6, w, 20);
         x += w + 6;
     }
-    vp.setBounds (getLocalBounds().withTrimmedTop (32).reduced (6, 4));
+    auto area = getLocalBounds().withTrimmedTop (32);
+    if (topUnit != nullptr)
+    {
+        topUnit->setVisible (topUnitShown);
+        if (topUnitShown) topUnit->setBounds (area.removeFromTop (topUnitH).reduced (6, 2).withWidth (jmin (area.getWidth() - 12, 1190)));
+    }
+    vp.setBounds (area.reduced (6, 4));
 }
 
 void ConsoleView::timerCallback()

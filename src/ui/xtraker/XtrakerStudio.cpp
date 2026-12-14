@@ -1,4 +1,6 @@
 #include "ui/xtraker/XtrakerStudio.h"
+#include "seq/DawExport.h"
+#include "core/ProjectsFolder.h"
 #include "ui/rtconsole/RtOffline.h"
 #include "core/XtrakerEngine.h"
 #include "core/AudioEngine.h"
@@ -1007,8 +1009,11 @@ XtrakerStudio::~XtrakerStudio()
     if (audio != nullptr && audio->getAuxSource() == &player) audio->setAuxSource (nullptr);
     Engine::get().onStateChanged = nullptr;
     if (busyCall > 0) Engine::get().cancel (busyCall);
+    console.tape = nullptr;
     session.save();
     saveConsole();
+    if (consoleView != nullptr) consoleView->setTopUnit (nullptr, 0);
+    tapeUnit.reset();
     consoleView.reset();
 }
 
@@ -2234,7 +2239,182 @@ void XtrakerStudio::buildConsole()
         v.onMatch = [this] { matchReference(); };
     }
     else consoleView->rebuild();
+    setupTape();
     resized();
+}
+
+// ============================================================================ grabadora RT-8
+int XtrakerStudio::stemIndexOf (const String& id) const
+{
+    for (int i = 0; i < (int) session.stems.size(); ++i) if (session.stems[(size_t) i].id == id) return i;
+    return -1;
+}
+
+void XtrakerStudio::setupTape()
+{
+    tapeSettings = rtc::TapeSettings::fromVar (consoleModel.tape);
+    const double r = player.getRate() > 0 ? player.getRate() : 44100.0;
+    console.tape = nullptr;
+    tape.prepare (r, 2048);
+    tape.setLength ((int64) std::ceil (player.lengthSeconds() * r));
+    for (int i = 0; i < rtc::TapeMachine::numTracks; ++i)
+    {
+        tape.eraseTrack (i);
+        const int si = stemIndexOf ("tape_" + String (i + 1));
+        if (si < 0) continue;
+        if (auto buf = xtk::StemPlayer::loadForRate (session.stems[(size_t) si].original, r))
+        {
+            std::vector<float> d ((size_t) buf->getNumSamples());
+            for (int k = 0; k < buf->getNumSamples(); ++k) d[(size_t) k] = buf->getSample (0, k);
+            tape.setTrack (i, std::move (d));
+        }
+    }
+    console.tape = &tape;
+    rtui::TapeHooks h;
+    h.play = [this] { if (! player.isPlaying()) playBtn.setToggleState (true, sendNotification); };
+    h.pause = [this] { if (player.isPlaying()) playBtn.setToggleState (false, sendNotification); };
+    h.seek = [this] (double s) { player.setPositionSeconds (s); repaint(); };
+    h.position = [this] { return player.getPositionSeconds(); };
+    h.length = [this] { return player.lengthSeconds(); };
+    h.isPlaying = [this] { return player.isPlaying(); };
+    h.sourceValues = [this] {
+        StringArray v { "", "stL", "stR", "g1", "g2", "g3", "g4", "dub" };
+        for (auto& c : consoleModel.ch) if (c.role != "original" && ! c.role.startsWith ("tape_")) v.add ("ch:" + c.role);
+        return v; };
+    h.sourceNames = [this] {
+        StringArray v { String (CharPointer_UTF8 ("\xe2\x80\x94")), String (CharPointer_UTF8 ("Est\xc3\xa9reo L")), String (CharPointer_UTF8 ("Est\xc3\xa9reo R")), "Grupo 1", "Grupo 2", "Grupo 3", "Grupo 4", "DUB FX" };
+        for (auto& c : consoleModel.ch) if (c.role != "original" && ! c.role.startsWith ("tape_")) v.add (c.name);
+        return v; };
+    h.hold = [this] (uint64 mask) {
+        uint64 bits = 0;
+        for (int i = 0; i < rtc::TapeMachine::numTracks; ++i)
+            if ((mask >> i) & 1) if (const int si = stemIndexOf ("tape_" + String (i + 1)); si >= 0 && si < 64) bits |= (uint64) 1 << si;
+        player.hold = bits; };
+    h.tracksRecorded = [this] (const std::set<int>& t) { tapeTracksRecorded (t); };
+    h.toConsole = [this] { std::set<int> all; for (int i = 0; i < rtc::TapeMachine::numTracks; ++i) if (tape.hasTrack (i)) all.insert (i); tapeTracksRecorded (all); };
+    h.mixdown = [this] { tapeMixdown(); };
+    h.toDaw = [this] { tapeToDaw(); };
+    h.erase = [this] (const std::set<int>& t) { tapeErase (t); };
+    h.changed = [this] { consoleModel.tape = tapeSettings.toVar(); consoleDirty = true; consoleDirtyAt = Time::getMillisecondCounter(); };
+    h.message = [this] (const String& m, bool err) { done (m, err); };
+    if (consoleView != nullptr) consoleView->setTopUnit (nullptr, 0);
+    tapeUnit = std::make_unique<rtui::TapeUnit> (tape, tapeSettings, std::move (h));
+    if (consoleView != nullptr) consoleView->setTopUnit (tapeUnit.get(), rtui::TapeUnit::preferredHeight);
+}
+
+void XtrakerStudio::tapeTracksRecorded (const std::set<int>& tracks)
+{
+    if (tracks.empty() || session.dir == File()) return;
+    const double r = tape.getSampleRate();
+    for (int i : tracks)
+    {
+        if (! tape.hasTrack (i)) continue;
+        AudioBuffer<float> b;
+        {
+            const SpinLock::ScopedLockType sl (tape.getLock());
+            const auto& d = tape.track (i);
+            b.setSize (1, (int) d.size());
+            for (size_t k = 0; k < d.size(); ++k) b.setSample (0, (int) k, d[k]);
+        }
+        const auto id = "tape_" + String (i + 1);
+        const auto f = session.dir.getChildFile (id + ".wav");
+        if (! rtui::writeWav24 (b, r, f)) { done ("No se pudo guardar la pista " + String (i + 1) + " de la cinta", true); continue; }
+        int si = stemIndexOf (id);
+        if (si < 0)
+        {
+            xtk::Stem st;
+            st.id = id; st.name = "RT-8 cinta " + String (i + 1); st.kind = "mono";
+            st.colour = rtui::roleColour (id);
+            session.stems.push_back (st);
+            si = (int) session.stems.size() - 1;
+        }
+        auto& st = session.stems[(size_t) si];
+        st.original = f; st.current = File(); st.printed = File();
+    }
+    consoleModel.tape = tapeSettings.toVar();
+    saveConsole();
+    session.save();
+    afterSessionLoaded();
+    showConsoleTab (true);
+    done ("RT-8: " + String ((int) tracks.size()) + " pista(s) grabadas, guardadas en la sesion y en la consola como canales CINTA.");
+}
+
+void XtrakerStudio::tapeMixdown()
+{
+    const double r = tape.getSampleRate();
+    AudioBuffer<float> mix (2, (int) jmax ((int64) 1, tape.getLength()));
+    mix.clear();
+    {
+        const SpinLock::ScopedLockType sl (tape.getLock());
+        for (int i = 0; i < rtc::TapeMachine::numTracks; ++i)
+        {
+            if (! tape.hasTrack (i)) continue;
+            const auto& d = tape.track (i);
+            const float v = tapeSettings.vol[(size_t) i] <= -39.9f ? 0.0f : Decibels::decibelsToGain (tapeSettings.vol[(size_t) i]);
+            const float p = tapeSettings.pan[(size_t) i];
+            const float gl = v * std::cos ((p + 1.0f) * 0.25f * MathConstants<float>::pi), gr = v * std::sin ((p + 1.0f) * 0.25f * MathConstants<float>::pi);
+            for (int k = 0; k < (int) jmin ((int64) mix.getNumSamples(), (int64) d.size()); ++k) { mix.addSample (0, k, d[(size_t) k] * gl); mix.addSample (1, k, d[(size_t) k] * gr); }
+        }
+    }
+    const auto f = projects::dir ("Exportaciones").getNonexistentChildFile (File::createLegalFileName ((session.songName.isNotEmpty() ? session.songName : String ("Cancion")) + " - RT-8 mezcla"), ".wav");
+    if (rtui::writeWav24 (mix, r, f)) { done ("Mezcla de la cinta en " + f.getFullPathName()); f.revealToUser(); }
+    else done ("No se pudo escribir la mezcla de la cinta", true);
+}
+
+void XtrakerStudio::tapeToDaw()
+{
+    const double r = tape.getSampleRate();
+    const String title = (session.songName.isNotEmpty() ? session.songName : String ("Cancion")) + " - RT-8";
+    auto folder = projects::dir ("Exportaciones").getNonexistentChildFile (File::createLegalFileName (title + " para DAW"), {}, true);
+    folder.getChildFile ("Audio").createDirectory();
+    seq::DawProjectInfo info;
+    info.title = title; info.bpm = session.bpm() > 0 ? session.bpm() : 120.0; info.sampleRate = r;
+    info.lengthBeats = tape.getLength() / r * info.bpm / 60.0;
+    for (int i = 0; i < rtc::TapeMachine::numTracks; ++i)
+    {
+        if (! tape.hasTrack (i)) continue;
+        AudioBuffer<float> b;
+        {
+            const SpinLock::ScopedLockType sl (tape.getLock());
+            const auto& d = tape.track (i);
+            b.setSize (2, (int) d.size());
+            for (size_t k = 0; k < d.size(); ++k) { b.setSample (0, (int) k, d[k]); b.setSample (1, (int) k, d[k]); }
+        }
+        seq::DawStem st;
+        st.name = "Cinta " + String (i + 1);
+        st.audioFile = "Audio/Cinta " + String (i + 1) + ".wav";
+        st.seconds = b.getNumSamples() / r;
+        st.volume = tapeSettings.vol[(size_t) i] <= -39.9f ? 0.0f : Decibels::decibelsToGain (tapeSettings.vol[(size_t) i]);
+        st.pan = tapeSettings.pan[(size_t) i];
+        st.colour = Colour (0xff33ffaa);
+        if (rtui::writeWav24 (b, r, folder.getChildFile (st.audioFile))) info.stems.push_back (st);
+    }
+    String err;
+    folder.getChildFile (File::createLegalFileName (title) + ".rpp").replaceWithText (seq::makeReaperProject (info));
+    seq::writeDawProject (folder.getChildFile (File::createLegalFileName (title) + ".dawproject"), folder, info, err);
+    folder.getChildFile ("LEEME - como abrirlo en tu DAW.txt").replaceWithText (seq::makeReadme (info, folder.getFileName()));
+    done ("Cinta para tu DAW en " + folder.getFullPathName() + (err.isNotEmpty() ? " (" + err + ")" : String()));
+    folder.startAsProcess();
+}
+
+void XtrakerStudio::tapeErase (const std::set<int>& tracks)
+{
+    for (int i : tracks)
+    {
+        tape.eraseTrack (i);
+        const int si = stemIndexOf ("tape_" + String (i + 1));
+        if (si >= 0)
+        {
+            session.stems[(size_t) si].original.deleteFile();
+            session.stems.erase (session.stems.begin() + si);
+        }
+    }
+    consoleModel.tape = tapeSettings.toVar();
+    saveConsole();
+    session.save();
+    afterSessionLoaded();
+    showConsoleTab (true);
+    done ("Cinta borrada (" + String ((int) tracks.size()) + " pista(s))");
 }
 
 void XtrakerStudio::saveConsole()

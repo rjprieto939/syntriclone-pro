@@ -27,6 +27,7 @@ namespace syntri::rtui
         /** Automatizacion grabada (como Retracker: "c:<rol>:<ajuste>", "m:<ajuste>", "g:<n>:<ajuste>", "d:<ajuste>", "k:<ajuste>"). */
         struct AutoEv { double t = 0; juce::String p; juce::var v; };
         std::vector<AutoEv> autoEv;
+        juce::var tape;   // ajustes de la RT-8 (si la hay)
         /** guarda / carga los ajustes (mismos nombres que Retracker) */
         juce::var toVar() const;
         void fromVar (const juce::var&);
@@ -68,8 +69,13 @@ namespace syntri::rtui
         void openInserts (int channel);                  // -1 = master
         void channelChanged (int i);
         void masterChanged();
+        /** Unidad encima de la consola (la grabadora RT-8 en XTRAKER); el boton RT-8 la muestra u oculta. */
+        void setTopUnit (juce::Component* unit, int height);
 
     private:
+        juce::Component* topUnit = nullptr;
+        int topUnitH = 0;
+        bool topUnitShown = true;
         class Board;
         rtc::Console& console;
         ConsoleModel& model;

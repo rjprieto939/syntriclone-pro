@@ -4,6 +4,7 @@
 #include "seq/Sequencer.h"
 #include "ui/xtraker/XtrakerSession.h"
 #include "ui/rtconsole/RtConsoleView.h"
+#include "ui/rtconsole/RtTapeView.h"
 #include "ui/Theme.h"
 
 namespace syntri
@@ -105,9 +106,18 @@ namespace syntri
         std::unique_ptr<StemStrip> masterStrip;
         std::unique_ptr<juce::FileChooser> chooser;
         // consola analogica RETRACKER (la mesa de mezcla de XTRAKER)
+        rtc::TapeMachine tape;            // grabadora RT-8 (antes que la consola: se destruye despues)
+        rtc::TapeSettings tapeSettings;
         rtc::Console console;
         rtui::ConsoleModel consoleModel;
         std::unique_ptr<rtui::ConsoleView> consoleView;
+        std::unique_ptr<rtui::TapeUnit> tapeUnit;
+        void setupTape();
+        void tapeTracksRecorded (const std::set<int>& tracks);
+        void tapeMixdown();
+        void tapeToDaw();
+        void tapeErase (const std::set<int>& tracks);
+        int stemIndexOf (const juce::String& id) const;
         juce::TextButton tabTracks { "PISTAS" }, tabConsole { "CONSOLA DE MEZCLA" };
         bool consoleTab = false, consoleDirty = false;
         juce::uint32 consoleDirtyAt = 0;

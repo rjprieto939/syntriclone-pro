@@ -98,6 +98,8 @@ namespace syntri::xtk
         float meter (int i) const { return isPositiveAndBelow (i, maxStems) ? meters[(size_t) i].load() : 0.0f; }
         float masterMeter (int ch) const { return masterPeak[(size_t) juce::jlimit (0, 1, ch)].load(); }
         std::atomic<bool> loop { false };
+        /** Stems que no suenan (pistas de la RT-8 que se estan grabando de nuevo). */
+        std::atomic<juce::uint64> hold { 0 };
 
     private:
         struct Slot

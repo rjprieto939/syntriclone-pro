@@ -397,7 +397,7 @@ void StemPlayer::addThroughConsole (rtc::Console& con, AudioBuffer<float>& out, 
         {
             inL[i] = inR[i] = nullptr; mono[i] = monoSlot[(size_t) i];
             const auto* a = slots[(size_t) i].audio.get();
-            if (! play || a == nullptr) continue;
+            if (! play || a == nullptr || ((hold.load() >> i) & 1) != 0) continue;
             const int avail = (int) jlimit<int64> (0, m, (int64) a->getNumSamples() - p);
             float m0 = 0;
             if (avail == m)
@@ -415,6 +415,7 @@ void StemPlayer::addThroughConsole (rtc::Console& con, AudioBuffer<float>& out, 
             if (inL[i] != nullptr) m0 = FloatVectorOperations::findMaximum (inL[i], m);
             meters[(size_t) i] = jmax (m0, meters[(size_t) i].load() * 0.85f);
         }
+        if (auto* tm = con.tape.load()) tm->setBlockPosition (p, play);
         con.process (inL, inR, mono, m, conOut.getWritePointer (0), conOut.getWritePointer (1));
         FloatVectorOperations::add (o0 + done, conOut.getReadPointer (0), m);
         if (o1 != nullptr) FloatVectorOperations::add (o1 + done, conOut.getReadPointer (1), m);

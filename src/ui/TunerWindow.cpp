@@ -14,7 +14,7 @@ namespace
 
 TunerComponent::TunerComponent (StringArray inputNames)
 {
-    if (inputNames.isEmpty()) inputNames.add ("(sin entradas activas: actívalas en Opciones > Configuracion de audio)");
+    if (inputNames.isEmpty()) inputNames.add ("(sin entradas activas: activalas en Opciones > Configuracion de audio)");
     for (int i = 0; i < inputNames.size(); ++i) input.addItem (inputNames[i], i + 1);
     input.setSelectedItemIndex (jlimit (0, inputNames.size() - 1, fx::LiveInput::historyChannel.load()), dontSendNotification);
     input.onChange = [this] { fx::LiveInput::historyChannel = jmax (0, input.getSelectedItemIndex()); recent.clear(); };
