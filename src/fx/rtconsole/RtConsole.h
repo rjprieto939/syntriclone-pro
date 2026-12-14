@@ -1,4 +1,5 @@
 #pragma once
+#include "fx/rtconsole/RtTape.h"
 #include "fx/rtconsole/RtNative.h"
 
 /** Consola analogica RETRACKER 16x4 (de Retracker v1.3.0): canales, grupos 1-4, retornos de reverb y
@@ -99,7 +100,9 @@ namespace syntri::rtc
         std::atomic<bool> gateOpen[maxChannels];
         std::atomic<bool> poke { false };
         /** ESCUCHAR MASTER: con false se oye la mezcla sin los inserts del master (comparar A/B). */
-        std::atomic<bool> masterInsOn { true };   // algo se toco (dub): quien la alimente debe seguir procesando
+        std::atomic<bool> masterInsOn { true };
+        /** Grabadora RT-8 conectada (nullptr = ninguna): recibe las tomas de la consola en cada bloque. */
+        std::atomic<TapeMachine*> tape { nullptr };   // algo se toco (dub): quien la alimente debe seguir procesando
         /** reduccion de ganancia de un insert: channel >= 0 canal, -1 master, -2..-5 grupo 1-4 */
         float insertGr (int channel, int slot) const;
         float groupGr (int g) const;
@@ -140,6 +143,7 @@ namespace syntri::rtc
         std::atomic<bool> killEcho { false };
         bool lastPfl = false, lastSolo = false;
         bool snapNext = false;
+        juce::AudioBuffer<float> tapBuf;   // 8 tomas para la RT-8
         void applyMasterLive();
         friend struct Strip;
     };

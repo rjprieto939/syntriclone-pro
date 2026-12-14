@@ -460,6 +460,61 @@ int main (int argc, char** argv)
         check (hasVol && setOk && saved && first > 0.01f && second < first * 0.01f,
                "Consola RETRACKER: automatizacion (instantanea, aplicar, guardar y render: " + String (Decibels::gainToDecibels (first), 1) + " dB -> " + String (Decibels::gainToDecibels (second), 1) + " dB)");
     }
+
+    // ---- RT-8: grabadora de 8 pistas de la consola
+    {
+        using namespace syntri::rtc;
+        const double sr3 = 44100; const int blk = 512;
+        Console con; con.prepare (sr3, blk); con.setNumChannels (1);
+        auto cs = ChannelSettings::defaultsFor ("bass"); con.setChannel (0, cs); con.setMaster (MasterSettings());
+        TapeMachine tm; tm.prepare (sr3, blk);
+        const int64 len = (int64) sr3 * 2;
+        tm.setLength (len);
+        TapeSettings ts; ts.src = { "ch:bass", "stL", "", "", "", "", "", "" }; ts.arm = { 1, 1, 0, 0, 0, 0, 0, 0 };
+        ts.autoRec = true; ts.locs = { 0.5, 1.5, -1, -1 };   // pinchado entre 0,5 s y 1,5 s
+        ts.digital = true;   // DIGITAL IN: sin la etapa analogica, para comparar exacto
+        tm.setSettings (ts, { "bass" });
+        tm.ensureTrack (0); tm.ensureTrack (1);
+        con.tape = &tm;
+        tm.rec = true;
+        con.snapNextBlock();
+        AudioBuffer<float> in (2, blk), out (2, blk);
+        std::vector<float> mix ((size_t) len);
+        for (int64 p0 = 0; p0 + blk <= len; p0 += blk)
+        {
+            for (int i = 0; i < blk; ++i) { const float v = 0.25f * (float) std::sin (2 * MathConstants<double>::pi * 220 * (p0 + i) / sr3); in.setSample (0, i, v); in.setSample (1, i, v); }
+            const float* l[1] = { in.getReadPointer (0) }; const float* r[1] = { in.getReadPointer (1) }; bool mono[1] = { false };
+            tm.setBlockPosition (p0, true);
+            con.process (l, r, mono, blk, out.getWritePointer (0), out.getWritePointer (1));
+            for (int i = 0; i < blk; ++i) mix[(size_t) (p0 + i)] = out.getSample (0, i);
+        }
+        con.tape = nullptr;
+        const auto& t0 = tm.track (0); const auto& t1 = tm.track (1);
+        auto rmsRange = [] (const std::vector<float>& v, int64 a, int64 b) { double s2 = 0; for (int64 i = a; i < b; ++i) s2 += (double) v[(size_t) i] * v[(size_t) i]; return std::sqrt (s2 / jmax ((int64) 1, b - a)); };
+        const double before = rmsRange (t0, 0, (int64) (sr3 * 0.45)), inside = rmsRange (t0, (int64) (sr3 * 0.6), (int64) (sr3 * 1.4)), after = rmsRange (t0, (int64) (sr3 * 1.55), len - blk);
+        // la pista del estereo L = salida L de la consola (cuantizada a 20 bits)
+        double maxDiff = 0;
+        for (int64 i = (int64) (sr3 * 0.6); i < (int64) (sr3 * 1.4); ++i) maxDiff = jmax (maxDiff, (double) std::abs (t1[(size_t) i] - mix[(size_t) i]));
+        // 20 bits: los valores son multiplos de 2^-19
+        bool q20 = true;
+        for (int64 i = (int64) (sr3 * 0.6); i < (int64) (sr3 * 0.6) + 2000; ++i) { const double v = t0[(size_t) i] * 524288.0; q20 = q20 && std::abs (v - std::round (v)) < 1e-3; }
+        // MONITOR TAPE: la salida es la cinta
+        ts.monitor = "tape"; ts.vol = {}; tm.setSettings (ts, { "bass" }); tm.rec = false;
+        con.tape = &tm;
+        float monPk = 0;
+        for (int64 p0 = (int64) (sr3 * 0.75); p0 < (int64) (sr3 * 0.75) + blk * 20; p0 += blk)
+        {
+            in.clear();
+            const float* l[1] = { in.getReadPointer (0) }; const float* r[1] = { in.getReadPointer (1) }; bool mono[1] = { false };
+            tm.setBlockPosition (p0, true);
+            con.process (l, r, mono, blk, out.getWritePointer (0), out.getWritePointer (1));
+            monPk = jmax (monPk, out.getMagnitude (0, blk));
+        }
+        con.tape = nullptr;
+        const bool ok = before < 1e-6 && after < 1e-6 && inside > 0.05 && maxDiff < 1e-4 && q20 && tm.dirty[0].load() && monPk > 0.05f;
+        check (ok, "RT-8: graba un canal y el estereo en su sitio, pincha entre LOCATE 1 y 2, cuantiza a 20 bits y MONITOR TAPE reproduce la cinta ("
+                   + String (inside, 3) + " rms, dif " + String (maxDiff, 6) + ", monitor " + String (monPk, 3) + ")");
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

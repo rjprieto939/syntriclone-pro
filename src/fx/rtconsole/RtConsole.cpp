@@ -439,6 +439,7 @@ void Console::prepare (double sampleRate, int maxBlock)
     sr = sampleRate; block = jmax (64, maxBlock);
     for (auto* b : { &bus12, &bus34, &efxBus, &fbBus, &pflBus, &dubIn, &stereoIn, &work, &tmp, &tmp2, &grpTmp })
         b->setSize (2, block);
+    tapBuf.setSize (TapeMachine::numTracks, block);
     for (auto& s : strips) s->prepare (sr, block);
     for (auto* p : { &masterGain, &efxM, &fbM, &ret1, &ret2, &soloLvl, &monSt, &monEfx, &monFb, &monPfl })
         p->prepare (sr);
@@ -701,6 +702,20 @@ void Console::process (const float* const* inL, const float* const* inR, const b
     lastPfl = anyPfl; lastSolo = anySolo;
 
     for (auto* b : { &bus12, &bus34, &efxBus, &fbBus, &pflBus, &dubIn, &stereoIn }) b->clear (0, n);
+    auto* tapeM = tape.load();
+    const bool taps = tapeM != nullptr && tapeM->wantsTaps() && tapBuf.getNumSamples() >= n;
+    int tapCode[TapeMachine::numTracks];
+    if (taps) { tapBuf.clear (0, n); for (int k = 0; k < TapeMachine::numTracks; ++k) tapCode[k] = tapeM->sourceCode (k); }
+    auto tapMono = [&] (int code, const float* a, const float* b) {   // la RT-8 graba en mono (como Retracker)
+        if (! taps) return;
+        for (int k = 0; k < TapeMachine::numTracks; ++k)
+            if (tapCode[k] == code)
+            {
+                float* d = tapBuf.getWritePointer (k);
+                if (b == nullptr || b == a) FloatVectorOperations::copy (d, a, n);
+                else for (int i = 0; i < n; ++i) d[i] = 0.5f * (a[i] + b[i]);
+            }
+    };
     // en Web Audio un bus es mono si todo lo que le llega es mono (cambia la ley del paneo de su retorno)
     bool fbMono = true;
 
@@ -822,6 +837,7 @@ void Console::process (const float* const* inL, const float* const* inR, const b
             db[0][i] += yl * dg; db[1][i] += yr * dg;
         }
         chPost[c].put (pk, (float) std::sqrt (sum / n));
+        tapMono (100 + c, x[0], mono ? nullptr : x[1]);
         // ---- paneo y asignacion a buses
         float* p[2] = { st.panned.getWritePointer (0), st.panned.getWritePointer (1) };
         st.pan.process (x[0], x[1], mono, p[0], p[1], n);
@@ -860,6 +876,7 @@ void Console::process (const float* const* inL, const float* const* inR, const b
         if (gm) FloatVectorOperations::copy (gb2, gb, n);
         for (int i = 0; i < n; ++i) { const float fg = grpFader[g].next(); gb[i] *= fg; gb2[i] *= fg; }
         groups[g].put (jmax (peakOf (gb, n), gm ? 0.0f : peakOf (gb2, n)), rmsOf (gb, n));
+        tapMono (2 + g, gb, gm ? nullptr : gb2);
         float* pl = tmp.getWritePointer (0); float* pr = tmp.getWritePointer (1);
         grpPan[g].process (gb, gb2, gm, pl, pr, n);
         FloatVectorOperations::add (lr[0], pl, n); FloatVectorOperations::add (lr[1], pr, n);
@@ -977,6 +994,7 @@ void Console::process (const float* const* inL, const float* const* inR, const b
         float* o[2] = { tmp2.getWritePointer (0), tmp2.getWritePointer (1) };
         d.cPan.process (ch[0], ch[1], false, o[0], o[1], n);
         dub.put (jmax (peakOf (o[0], n), peakOf (o[1], n)), 0);
+        tapMono (6, o[0], o[1]);
         FloatVectorOperations::add (lr[0], o[0], n); FloatVectorOperations::add (lr[1], o[1], n);
         ignoreUnused (anyVoice);
     }
@@ -994,6 +1012,8 @@ void Console::process (const float* const* inL, const float* const* inR, const b
         for (int i = 0; i < n; ++i) { const float g = masterGain.next(); lr[0][i] *= g; lr[1][i] *= g; }
         masterL.put (peakOf (lr[0], n), rmsOf (lr[0], n));
         masterR.put (peakOf (lr[1], n), rmsOf (lr[1], n));
+        tapMono (0, lr[0], nullptr);
+        tapMono (1, lr[1], nullptr);
     }
     // ---- seleccion de monitor
     const auto& mon = masterLive.mon;
@@ -1007,6 +1027,12 @@ void Console::process (const float* const* inL, const float* const* inR, const b
         const float a = monSt.next(), b = monEfx.next(), c = monFb.next(), d = monPfl.next() * soloLvl.next();
         outL[i] = a * lr[0][i] + b * e[0][i] + c * f[0][i] + d * pf[0][i];
         outR[i] = a * lr[1][i] + b * e[1][i] + c * f[1][i] + d * pf[1][i];
+    }
+    if (tapeM != nullptr)
+    {
+        const float* tp[TapeMachine::numTracks];
+        for (int k = 0; k < TapeMachine::numTracks; ++k) tp[k] = taps ? tapBuf.getReadPointer (k) : nullptr;
+        tapeM->process (tp, n, outL, outR);
     }
 }
 }
