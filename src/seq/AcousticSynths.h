@@ -6,6 +6,7 @@
       tres, cuatro y requinto (cuerdas dobles). Modelo de cuerda (Karplus-Strong extendido) + cuerpo.
     - Arco: seccion de cuerdas frotadas (ensemble, staccato, legato lento, solistas).
     - Vientos: metales (trompeta, trombon, trompas, secciones), saxo, flauta, acordeon, bandoneon, armonica.
+    - Karate: efectos de pelea (golpes, barridos, espadas, gritos).
     - Percusion: congas, bongos, timbales, tambora, surdo, panderos de plena, barriles de bomba,
       djembe, claves, campana, agogo, maracas, guiro, guira, chekere, pandereta, steel drum y cajon.
       Las notas Do4 / Re4 / Mi4 / Fa4 (60 / 62 / 64 / 65) son los cuatro golpes de cada instrumento
@@ -191,6 +192,47 @@ namespace syntri::seq
         std::atomic<int> active { 0 };
         float lpL = 0, lpR = 0;
         juce::Random rnd;
+    };
+
+    // ======================================================================
+    /** KARATE: efectos de pelea sintetizados (estilo peliculas de artes marciales), uno por tecla
+        desde Do3: punetazos, patadas, bofetada, golpe al cuerpo, bloqueo, barridos de aire, espada,
+        choque de espadas, nunchaku, caida, gritos (kiai, ha), impacto de cine y gong. Otras octavas
+        repiten los sonidos mas graves o mas agudos. */
+    class KarateSynth : public ParamInstrument
+    {
+    public:
+        KarateSynth();
+        juce::String getTypeName() const override { return "KARATE (efectos de pelea)"; }
+        juce::String getTypeId() const override { return "karate"; }
+        const std::vector<SynthParamInfo>& getParamInfo() const override;
+        std::vector<SynthPresetValues> getPresets() const override;
+        void prepare (double rate, int) override { sr = rate; allNotesOff(); }
+        void noteOn (int note, int velocity, int tuneSemis = 0) override;
+        void noteOff (int) override {}
+        void allNotesOff() override;
+        void render (juce::AudioBuffer<float>&, int start, int n) override;
+        int getActiveVoices() const override { return active.load(); }
+        static juce::StringArray soundNames();
+
+    private:
+        struct Voice
+        {
+            bool on = false;
+            int type = 0;
+            float t = 0, dur = 1, vel = 1, pm = 1, pan = 0, seed = 0;
+            double ph[6] {};
+            float lp[4] {};
+            Biq f[3];
+            int counter = 0;
+            juce::uint64 age = 0;
+        };
+        std::array<Voice, 12> voices;
+        double sr = 44100.0;
+        juce::uint64 counter = 0;
+        std::atomic<int> active { 0 };
+        juce::Random rnd;
+        float renderVoice (Voice&);
     };
 
     std::unique_ptr<ParamInstrument> createAcousticSynth (const juce::String& typeId);

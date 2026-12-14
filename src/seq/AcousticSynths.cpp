@@ -889,6 +889,172 @@ void PercusSynth::render (AudioBuffer<float>& out, int start, int n)
     active = count;
 }
 
+
+// ============================================================================
+// KARATE (efectos de pelea)
+// ============================================================================
+StringArray KarateSynth::soundNames()
+{
+    return { "Punetazo", "Punetazo fuerte", "Patada", "Bofetada", "Golpe al cuerpo", "Bloqueo", "Barrido rapido (aire)", "Barrido largo (aire)",
+             "Espada desenvainada", "Choque de espadas", "Nunchaku girando", "Caida al suelo", "Grito KIAI", "Grito HA", "Impacto de cine", "Gong" };
+}
+
+const std::vector<SynthParamInfo>& KarateSynth::getParamInfo() const
+{
+    static const std::vector<SynthParamInfo> info {
+        P ("weight", "Peso de los golpes (graves)", 0, 1, 0.6f, "", 0, 2, "Golpes"),
+        P ("snap", "Chasquido (agudos)", 0, 1, 0.5f, "", 0, 2, "Golpes"),
+        P ("size", "Tamano (afinacion)", -12, 12, 0, "st", 0, 1, "Golpes"),
+        P ("whoosh", "Duracion de los barridos", 0.5f, 2, 1, "x", 1, 2, "Aire"),
+        P ("voice", "Voz de los gritos", 0, 1, 0.3f, "", 0, 2, "Gritos"),
+        P ("vary", "Variacion en cada golpe", 0, 1, 0.4f, "", 0, 2, "Salida"),
+        P ("width", "Anchura estereo", 0, 1, 0.5f, "", 0, 2, "Salida"),
+        P ("vol", "Volumen", 0, 1, 0.8f, "", 0, 2, "Salida"),
+    };
+    return info;
+}
+
+std::vector<SynthPresetValues> KarateSynth::getPresets() const
+{
+    return {
+        { "Kung-fu de cine clasico (70s)", { { "weight", 0.55f }, { "snap", 0.75f }, { "vary", 0.5f } } },
+        { "Pelea moderna (pesada)", { { "weight", 0.9f }, { "snap", 0.45f }, { "size", -3 }, { "vary", 0.3f } } },
+        { "Videojuego de pelea", { { "weight", 0.7f }, { "snap", 0.9f }, { "size", 2 }, { "whoosh", 0.7f }, { "vary", 0.2f } } },
+        { "Espadas y samurai", { { "weight", 0.4f }, { "snap", 0.8f }, { "whoosh", 1.4f }, { "vary", 0.4f } } },
+        { "Gritos agudos", { { "voice", 0.9f } } },
+    };
+}
+
+KarateSynth::KarateSynth()
+{
+    initParams();
+    presetName = "Kung-fu de cine clasico (70s)";
+    applyPreset (presetName);
+}
+
+void KarateSynth::noteOn (int note, int velocity, int tuneSemis)
+{
+    if (velocity <= 0) return;
+    const int rel = note - 48;
+    const int type = ((rel % 16) + 16) % 16;
+    const int oct = (int) std::floor (rel / 16.0);
+    Voice* v = nullptr;
+    for (auto& x : voices) if (! x.on) { v = &x; break; }
+    if (v == nullptr) for (auto& x : voices) if (v == nullptr || x.age < v->age) v = &x;
+    const float vary = get ("vary");
+    *v = Voice();
+    v->on = true; v->type = type; v->age = ++counter; v->vel = velocity / 127.0f;
+    v->pm = std::pow (2.0f, (get ("size") + (float) tuneSemis + oct * 7.0f + (rnd.nextFloat() - 0.5f) * 3.0f * vary) / 12.0f);
+    v->pan = (rnd.nextFloat() - 0.5f) * get ("width");
+    v->seed = rnd.nextFloat();
+    const float wl = get ("whoosh");
+    static const float durs[16] = { 0.35f, 0.6f, 0.45f, 0.25f, 0.4f, 0.3f, 0.22f, 0.5f, 1.2f, 1.6f, 0.9f, 1.0f, 0.55f, 0.45f, 2.5f, 5.0f };
+    v->dur = durs[type] * ((type == 6 || type == 7 || type == 10) ? wl : 1.0f);
+    for (auto& p : v->ph) p = rnd.nextDouble();
+}
+
+void KarateSynth::allNotesOff() { for (auto& v : voices) v.on = false; active = 0; }
+
+float KarateSynth::renderVoice (Voice& v)
+{
+    const float t = v.t, d = v.dur;
+    const float weight = get ("weight"), snap = get ("snap");
+    auto noise = [this] { return rnd.nextFloat() * 2.0f - 1.0f; };
+    auto sine = [&v, this] (int i, double hz) { v.ph[i] += hz / sr; if (v.ph[i] >= 1.0) v.ph[i] -= std::floor (v.ph[i]); return (float) std::sin (twoPi * v.ph[i]); };
+    auto lp1 = [&v, this] (int i, float x, float hz) { const float a = (float) (1.0 - std::exp (-twoPi * hz / sr)); v.lp[i] += a * (x - v.lp[i]); return v.lp[i]; };
+    auto thump = [&] (float f0, float drop, float dec) { return sine (0, f0 * v.pm * (1.0f + drop * std::exp (-t / 0.015f))) * std::exp (-t / dec); };
+    auto crack = [&] (float hz, float dec) {
+        if ((v.counter++ & 31) == 0) v.f[0].bandpass (sr, hz * v.pm, 0.9);
+        return v.f[0].process (noise()) * std::exp (-t / dec) * 3.0f; };
+    auto whoosh = [&] (float lo, float hi, float len) {
+        // barrido de aire: ruido filtrado cuya frecuencia sube y baja (pasa el brazo o la pierna)
+        const float x = jlimit (0.0f, 1.0f, t / len);
+        const float bell = std::sin (MathConstants<float>::pi * x);
+        if ((v.counter++ & 15) == 0) v.f[1].bandpass (sr, (lo + (hi - lo) * bell) * v.pm, 1.8);
+        return v.f[1].process (noise()) * bell * bell * 2.5f; };
+    switch (v.type)
+    {
+        case 0: return thump (95, 2.0f, 0.09f) * (0.5f + weight) + crack (1800, 0.012f) * snap + lp1 (0, noise(), 600) * std::exp (-t / 0.03f) * 0.8f;
+        case 1: return thump (70, 2.5f, 0.16f) * (0.7f + weight) * 1.2f + crack (1400, 0.02f) * snap * 1.2f + lp1 (0, noise(), 400) * std::exp (-t / 0.06f)
+                       + whoosh (500, 1800, 0.08f) * (t < 0.08f ? 0.5f : 0.0f);
+        case 2: { const float pre = 0.09f;   // patada: aire y luego golpe
+                  if (t < pre) return whoosh (400, 2200, pre) * 0.8f;
+                  const float tt = t - pre; v.t = tt; const float h = thump (85, 2.2f, 0.12f) * (0.6f + weight) + crack (2200, 0.015f) * snap; v.t = tt + pre; return h; }
+        case 3: return crack (2800, 0.02f) * (0.6f + snap) + thump (240, 1.0f, 0.03f) * 0.5f;
+        case 4: return thump (65, 1.5f, 0.12f) * (0.6f + weight) + lp1 (0, noise(), 900) * std::exp (-t / 0.08f) * 1.2f;   // golpe sordo con ropa
+        case 5: return (sine (0, 420 * v.pm) * 0.6f + sine (1, 1130 * v.pm) * 0.3f) * std::exp (-t / 0.05f) + crack (3000, 0.01f) * 0.6f + thump (130, 1.0f, 0.05f) * 0.5f;
+        case 6: return whoosh (600, 3000, d);
+        case 7: return whoosh (300, 2000, d) * 1.1f;
+        case 8: { // espada desenvainada: raspado metalico y luego resonancia
+            const float scr = t < 0.35f ? (0.3f + 0.7f * std::pow (0.5f + 0.5f * std::sin ((float) twoPi * 90.0f * t), 4.0f)) : 0.0f;
+            if ((v.counter++ & 31) == 0) v.f[0].bandpass (sr, (4500 + 3000 * t) * v.pm, 2.0);
+            const float ring = (sine (2, 2637 * v.pm) * 0.5f + sine (3, 3951 * v.pm) * 0.35f + sine (4, 5612 * v.pm) * 0.25f) * (t > 0.3f ? std::exp (-(t - 0.3f) / 0.35f) : t / 0.3f * 0.3f);
+            return v.f[0].process (noise()) * scr * 2.0f + ring * 0.5f; }
+        case 9: { // choque de espadas: modos metalicos inarmonicos
+            const float m = sine (0, 1870 * v.pm) * 0.5f * std::exp (-t / 0.6f) + sine (1, 2731 * v.pm) * 0.4f * std::exp (-t / 0.45f)
+                          + sine (2, 4127 * v.pm) * 0.3f * std::exp (-t / 0.3f) + sine (3, 5293 * v.pm) * 0.25f * std::exp (-t / 0.25f) + sine (4, 7210 * v.pm) * 0.2f * std::exp (-t / 0.15f);
+            return m + crack (5000, 0.01f) * 0.8f; }
+        case 10: { // nunchaku: vueltas rapidas
+            const float rate = 7.0f / jmax (0.3f, get ("whoosh"));
+            const float ph = std::fmod (t * rate, 1.0f);
+            if ((v.counter++ & 15) == 0) v.f[1].bandpass (sr, (700 + 1800 * std::sin (MathConstants<float>::pi * ph)) * v.pm, 2.0);
+            const float env = std::pow (std::sin (MathConstants<float>::pi * ph), 2.0f) * (t > d - 0.2f ? (d - t) / 0.2f : 1.0f);
+            return v.f[1].process (noise()) * env * 2.5f; }
+        case 11: { // caida: golpe grave y retumbo
+            const float h = thump (55, 1.5f, 0.25f) * (0.7f + weight) + lp1 (0, noise(), 250) * std::exp (-t / 0.35f) * 2.0f;
+            const float h2 = t > 0.12f ? lp1 (1, noise(), 500) * std::exp (-(t - 0.12f) / 0.1f) * 1.2f : 0.0f;   // rebote
+            return h + h2; }
+        case 12: case 13: { // gritos: voz por formantes (i -> a para KIAI, a para HA)
+            const float vo = get ("voice");
+            const float f0 = (float) ((150.0 + vo * 170.0) * (1.25 - 0.35 * jmin (1.0f, t / d)) * (1.0 + 0.02 * std::sin (twoPi * 6.0 * t)));
+            v.ph[0] += f0 / sr; if (v.ph[0] >= 1.0) v.ph[0] -= 1.0;
+            const float src = (float) (1.0 - 2.0 * v.ph[0]) + noise() * 0.25f;   // pulso glotal + aire
+            const float x = v.type == 12 ? jlimit (0.0f, 1.0f, (t - 0.06f) / 0.07f) : 1.0f;
+            const float F1 = 300 + 450 * x, F2 = 2250 - 1100 * x, F3 = 2950 - 450 * x;
+            const float fs = 1.0f + vo * 0.18f;
+            if ((v.counter++ & 31) == 0) { v.f[0].bandpass (sr, F1 * fs, 6); v.f[1].bandpass (sr, F2 * fs, 8); v.f[2].bandpass (sr, F3 * fs, 9); }
+            const float y = v.f[0].process (src) * 1.0f + v.f[1].process (src) * 0.6f + v.f[2].process (src) * 0.35f;
+            const float env = jmin (1.0f, t / 0.012f) * (t > d * 0.6f ? jmax (0.0f, (d - t) / (d * 0.4f)) : 1.0f);
+            const float breath = (v.type == 13 && t < 0.05f) ? lp1 (0, noise(), 3000) * 0.6f : 0.0f;
+            return (std::tanh (y * 3.0f) * 0.7f + breath) * env; }
+        case 14: { // impacto de cine: golpe + caida grave larga
+            const float sub = sine (1, 45 * v.pm * (1.0f + 1.5f * std::exp (-t / 0.05f))) * std::exp (-t / 0.9f) * (0.8f + weight);
+            return thump (80, 2.0f, 0.2f) * 0.8f + crack (1500, 0.03f) * (0.4f + snap) + sub + lp1 (0, noise(), 200) * std::exp (-t / 0.6f) * 1.5f; }
+        default: { // gong
+            const float b = std::exp (-t / 2.2f);
+            const float sw = 1.0f + 0.004f * std::sin ((float) twoPi * 0.7f * t);
+            return (sine (0, 110 * v.pm * sw) * 0.5f + sine (1, 165.3 * v.pm) * 0.35f + sine (2, 232.7 * v.pm * sw) * 0.3f + sine (3, 318.1 * v.pm) * 0.22f
+                    + sine (4, 455.9 * v.pm) * 0.15f) * b * jmin (1.0f, t / 0.02f) + crack (900, 0.04f) * 0.3f; }
+    }
+}
+
+void KarateSynth::render (AudioBuffer<float>& out, int start, int n)
+{
+    float* L = out.getWritePointer (0) + start;
+    float* R = out.getWritePointer (out.getNumChannels() > 1 ? 1 : 0) + start;
+    const float vol = get ("vol");
+    const float dt1 = (float) (1.0 / sr);
+    int count = 0;
+    for (auto& v : voices)
+    {
+        if (! v.on) continue;
+        ++count;
+        const float g = (0.25f + 0.75f * v.vel) * vol * 0.6f;
+        const float gl = panL (v.pan), gr = panR (v.pan);
+        for (int i = 0; i < n; ++i)
+        {
+            float y = renderVoice (v);
+            if (v.t > v.dur - 0.01f) y *= jmax (0.0f, (v.dur - v.t) / 0.01f);
+            y = std::tanh (y * g * 1.2f);
+            L[i] += y * gl;
+            R[i] += y * gr;
+            v.t += dt1;
+            if (v.t >= v.dur) { v.on = false; break; }
+        }
+    }
+    active = count;
+}
+
 // ============================================================================
 std::unique_ptr<ParamInstrument> createAcousticSynth (const String& id)
 {
@@ -896,10 +1062,11 @@ std::unique_ptr<ParamInstrument> createAcousticSynth (const String& id)
     if (id == "arco") return std::make_unique<ArcoSynth>();
     if (id == "vientos") return std::make_unique<VientosSynth>();
     if (id == "percus") return std::make_unique<PercusSynth>();
+    if (id == "karate") return std::make_unique<KarateSynth>();
     return nullptr;
 }
 
-StringArray acousticSynthIds() { return { "cuerdas", "arco", "vientos", "percus" }; }
+StringArray acousticSynthIds() { return { "cuerdas", "arco", "vientos", "percus", "karate" }; }
 
 String acousticSynthName (const String& id)
 {
@@ -907,6 +1074,7 @@ String acousticSynthName (const String& id)
     if (id == "arco") return "ARCO: seccion de cuerdas (ensemble, staccato, legato, solistas)";
     if (id == "vientos") return "VIENTOS: trompeta, trombon, saxo, flauta, acordeon, bandoneon, armonica";
     if (id == "percus") return "PERCUSION: congas, bongos, timbales, tambora, guiro, guira, steel drum...";
+    if (id == "karate") return "KARATE: efectos de pelea (golpes, patadas, barridos, espadas, gritos, gong)";
     return {};
 }
 }

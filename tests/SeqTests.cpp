@@ -2278,16 +2278,17 @@ int main()
             {
                 inst->prepare (sr, 512);
                 inst->applyPreset (pr.name);
-                const bool perc = id == "percus";
-                const int notes[] = { 60, 62, 64, 65 };
+                const bool perc = id == "percus" || id == "karate";
+                const int notes[] = { 60, 62, 64, 65 }, fight[] = { 48, 51, 57, 60 };
                 AudioBuffer<float> out (2, (int) sr * 3); out.clear();
                 AudioBuffer<float> blk (2, 512);
                 int pos = 0;
                 for (int k = 0; k < (perc ? 4 : 1); ++k)
                 {
-                    inst->noteOn (perc ? notes[k] : 57, 110);
+                    const int nn = id == "karate" ? fight[k] : perc ? notes[k] : 57;
+                    inst->noteOn (nn, 110);
                     for (int b = 0; b < (perc ? 20 : 60); ++b, pos += 512) { blk.clear(); inst->render (blk, 0, 512); out.copyFrom (0, pos, blk, 0, 0, 512); out.copyFrom (1, pos, blk, 1, 0, 512); }
-                    inst->noteOff (perc ? notes[k] : 57);
+                    inst->noteOff (nn);
                 }
                 for (; pos + 512 <= out.getNumSamples(); pos += 512) { blk.clear(); inst->render (blk, 0, 512); out.copyFrom (0, pos, blk, 0, 0, 512); out.copyFrom (1, pos, blk, 1, 0, 512); }
                 bool finite = true; for (int c = 0; c < 2; ++c) for (int i = 0; i < out.getNumSamples(); ++i) finite = finite && std::isfinite (out.getSample (c, i));
@@ -2370,7 +2371,11 @@ int main()
                 inst->prepare (sr, 512); inst->applyPreset (pr.name);
                 // frase corta: Do mayor arpegiado y acorde (percusion: patron de los 4 golpes)
                 std::vector<std::tuple<double, double, int>> ev;   // inicio s, duracion s, nota
-                if (id == "percus" && pr.name != "Steel drum")
+                if (id == "karate")
+                {
+                    for (int i = 0; i < 16; ++i) ev.push_back ({ i * 0.42, 0.1, 48 + i });
+                }
+                else if (id == "percus" && pr.name != "Steel drum")
                 {
                     const int pat[] = { 60, 65, 62, 60, 64, 65, 62, 64 };
                     for (int i = 0; i < 16; ++i) ev.push_back ({ i * 0.18, 0.1, pat[i % 8] });
@@ -2381,7 +2386,7 @@ int main()
                     for (int i = 0; i < 6; ++i) ev.push_back ({ i * 0.3, 0.27, mel[i] - (pr.name.containsIgnoreCase ("bajo") || pr.name.containsIgnoreCase ("bass") || pr.name.containsIgnoreCase ("contrabajo") || pr.name.containsIgnoreCase ("trombon") || pr.name.containsIgnoreCase ("cello") ? 24 : 0) });
                     for (int nn : { 60, 64, 67 }) ev.push_back ({ 1.9, 1.2, nn - 12 * (pr.name.containsIgnoreCase ("bajo") || pr.name.containsIgnoreCase ("bass") || pr.name.containsIgnoreCase ("contrabajo") ? 2 : 0) });
                 }
-                const int total = (int) (sr * 3.6);
+                const int total = (int) (sr * (id == "karate" ? 9.0 : 3.6));
                 AudioBuffer<float> blk (2, 256);
                 for (int pos = 0; pos < total; pos += 256)
                 {
