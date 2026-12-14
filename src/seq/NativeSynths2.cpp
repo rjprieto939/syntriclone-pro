@@ -1,4 +1,5 @@
 #include "seq/NativeSynths2.h"
+#include "seq/AcousticSynths.h"
 #include "seq/SampleChannel.h"
 #include "seq/FM6Synth.h"
 #include "seq/OB8Synth.h"
@@ -897,10 +898,15 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "sfx") return std::make_unique<SFXSynth>();
     if (id == "latinws") return std::make_unique<LatinWavetable>();
     if (id == "thunder") return std::make_unique<ThunderDrum>();
-    return nullptr;
+    return createAcousticSynth (id);
 }
 
-StringArray extraSynthIds() { return { "sampler", "fm6", "ob8", "latinws", "thunder", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" }; }
+StringArray extraSynthIds()
+{
+    StringArray ids { "sampler", "fm6", "ob8", "latinws", "thunder", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" };
+    ids.addArray (acousticSynthIds());
+    return ids;
+}
 
 String extraSynthName (const String& id)
 {
@@ -916,6 +922,7 @@ String extraSynthName (const String& id)
     if (id == "dm909") return "Caja de ritmos 909";
     if (id == "dm707") return "Caja de ritmos 707";
     if (id == "cs01") return "Mono CS-01 (estilo Yamaha CS-01)";
+    if (auto a = acousticSynthName (id); a.isNotEmpty()) return a;
     return id;
 }
 }

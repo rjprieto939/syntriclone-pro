@@ -24,6 +24,7 @@
 #include "seq/KitImport.h"
 #include "seq/LoopCloner.h"
 #include "seq/GenreStyles.h"
+#include "seq/AcousticSynths.h"
 #include "seq/AcousticKits.h"
 #include "fx/rtconsole/RtConsole.h"
 
@@ -2263,6 +2264,116 @@ int main()
         AudioBuffer<float> tail (2, (int) sr); tail.clear(); b.render (tail, 0, (int) sr);
         check (mono == 1 && poly == 3 && finite && b.getActiveVoices() == 0 && buf.getMagnitude (0, 0, 512) > 0.01f,
                "Bajo 303: MONO toca 1 voz (con slide) y POLIFONICO toca el acorde de 3 notas (" + String (mono) + " / " + String (poly) + " voces)");
+    }
+
+    // ---- Instrumentos acusticos: cuerdas, arco, vientos y percusion (todos los presets)
+    {
+        String bad; int tested = 0;
+        for (auto id : acousticSynthIds())
+        {
+            auto inst = createNativeSynth (id);
+            if (inst == nullptr) { bad << id << " no se crea; "; continue; }
+            for (auto& pr : inst->getPresets())
+            {
+                inst->prepare (sr, 512);
+                inst->applyPreset (pr.name);
+                const bool perc = id == "percus";
+                const int notes[] = { 60, 62, 64, 65 };
+                AudioBuffer<float> out (2, (int) sr * 3); out.clear();
+                AudioBuffer<float> blk (2, 512);
+                int pos = 0;
+                for (int k = 0; k < (perc ? 4 : 1); ++k)
+                {
+                    inst->noteOn (perc ? notes[k] : 57, 110);
+                    for (int b = 0; b < (perc ? 20 : 60); ++b, pos += 512) { blk.clear(); inst->render (blk, 0, 512); out.copyFrom (0, pos, blk, 0, 0, 512); out.copyFrom (1, pos, blk, 1, 0, 512); }
+                    inst->noteOff (perc ? notes[k] : 57);
+                }
+                for (; pos + 512 <= out.getNumSamples(); pos += 512) { blk.clear(); inst->render (blk, 0, 512); out.copyFrom (0, pos, blk, 0, 0, 512); out.copyFrom (1, pos, blk, 1, 0, 512); }
+                bool finite = true; for (int c = 0; c < 2; ++c) for (int i = 0; i < out.getNumSamples(); ++i) finite = finite && std::isfinite (out.getSample (c, i));
+                const float pk = out.getMagnitude (0, out.getNumSamples());
+                // termina: tras soltar y esperar, sin voces (las cuerdas que "dejan sonar" pueden seguir)
+                for (int b = 0; b < 1200 && inst->getActiveVoices() > 0; ++b) { blk.clear(); inst->render (blk, 0, 512); }
+                const bool ends = inst->getActiveVoices() == 0;
+                // afinacion (instrumentos melodicos): La3 = 220 Hz, por cruces por cero del tramo sostenido
+                bool inTune = true;
+                if (! perc)
+                {
+                    const int a0 = (int) (sr * 0.25), len = (int) (sr * 0.3);
+                    // autocorrelacion en el rango 150..300 Hz
+                    double best = -1; int bestLag = 0;
+                    for (int lag = (int) (sr / 300); lag <= (int) (sr / 150); ++lag)
+                    {
+                        double acc = 0;
+                        for (int i = 0; i < len; ++i) acc += (double) out.getSample (0, a0 + i) * out.getSample (0, a0 + i + lag);
+                        if (acc > best) { best = acc; bestLag = lag; }
+                    }
+                    const double f = bestLag > 0 ? sr / bestLag : 0;
+                    inTune = std::abs (1200.0 * std::log2 (jmax (1.0, f) / 220.0)) < 60.0;
+                    if (! inTune) bad << id << "/" << pr.name << " afinacion " << String (f, 1) << " Hz; ";
+                }
+                if (! finite || pk < 0.02f || pk > 2.5f || ! ends) bad << id << "/" << pr.name << " (pico " << String (pk, 3) << (ends ? "" : ", no termina") << (finite ? "" : ", NaN") << "); ";
+                ++tested;
+            }
+        }
+        check (bad.isEmpty(), "Cuerdas, arco, vientos y percusion: " + String (tested) + " presets suenan, afinados, sin saturar y terminan " + bad);
+        // los estilos ya encuentran sus instrumentos (sin sustitutos)
+        StringArray missing;
+        for (auto& st : genreStyles())
+            for (auto& p : st.parts)
+            {
+                const auto first = p.instrument.upToFirstOccurrenceOf (";", false, false);
+                const auto id = first.upToFirstOccurrenceOf ("|", false, false).trim(), pn = first.fromFirstOccurrenceOf ("|", false, false).trim();
+                if (! acousticSynthIds().contains (id)) continue;
+                auto inst = createNativeSynth (id);
+                if (inst == nullptr || ! inst->applyPreset (pn)) missing.addIfNotAlreadyThere (id + "|" + pn);
+            }
+        check (missing.isEmpty(), "Estilos: todos los instrumentos de cuerdas / arco / vientos / percusion existen " + missing.joinIntoString (", "));
+    }
+
+    // demo audible de los instrumentos acusticos (solo si se pide)
+    if (auto demoDir = SystemStats::getEnvironmentVariable ("XSTUDIO_ACOUSTIC_DEMO", {}); demoDir.isNotEmpty())
+    {
+        File dir (demoDir); dir.createDirectory();
+        for (auto id : acousticSynthIds())
+        {
+            auto inst = createNativeSynth (id);
+            std::vector<float> L, R;
+            for (auto& pr : inst->getPresets())
+            {
+                inst->prepare (sr, 512); inst->applyPreset (pr.name);
+                // frase corta: Do mayor arpegiado y acorde (percusion: patron de los 4 golpes)
+                std::vector<std::tuple<double, double, int>> ev;   // inicio s, duracion s, nota
+                if (id == "percus" && pr.name != "Steel drum")
+                {
+                    const int pat[] = { 60, 65, 62, 60, 64, 65, 62, 64 };
+                    for (int i = 0; i < 16; ++i) ev.push_back ({ i * 0.18, 0.1, pat[i % 8] });
+                }
+                else
+                {
+                    const int mel[] = { 60, 64, 67, 72, 67, 64 };
+                    for (int i = 0; i < 6; ++i) ev.push_back ({ i * 0.3, 0.27, mel[i] - (pr.name.containsIgnoreCase ("bajo") || pr.name.containsIgnoreCase ("bass") || pr.name.containsIgnoreCase ("contrabajo") || pr.name.containsIgnoreCase ("trombon") || pr.name.containsIgnoreCase ("cello") ? 24 : 0) });
+                    for (int nn : { 60, 64, 67 }) ev.push_back ({ 1.9, 1.2, nn - 12 * (pr.name.containsIgnoreCase ("bajo") || pr.name.containsIgnoreCase ("bass") || pr.name.containsIgnoreCase ("contrabajo") ? 2 : 0) });
+                }
+                const int total = (int) (sr * 3.6);
+                AudioBuffer<float> blk (2, 256);
+                for (int pos = 0; pos < total; pos += 256)
+                {
+                    const double t0 = pos / sr, t1 = (pos + 256) / sr;
+                    for (auto& [st, du, nn] : ev) { if (st >= t0 && st < t1) inst->noteOn (nn, 105); if (st + du >= t0 && st + du < t1) inst->noteOff (nn); }
+                    blk.clear(); inst->render (blk, 0, 256);
+                    for (int i = 0; i < 256; ++i) { L.push_back (blk.getSample (0, i)); R.push_back (blk.getSample (1, i)); }
+                }
+                inst->allNotesOff();
+                for (int i = 0; i < (int) (sr * 0.25); ++i) { L.push_back (0); R.push_back (0); }
+            }
+            AudioBuffer<float> all (2, (int) L.size());
+            for (size_t i = 0; i < L.size(); ++i) { all.setSample (0, (int) i, L[i]); all.setSample (1, (int) i, R[i]); }
+            const float pk = all.getMagnitude (0, all.getNumSamples()); if (pk > 0.9f) all.applyGain (0.9f / pk);
+            WavAudioFormat wav;
+            auto f = dir.getChildFile ("demo_" + id + ".wav"); f.deleteFile();
+            if (auto os = f.createOutputStream())
+                if (std::unique_ptr<AudioFormatWriter> w { wav.createWriterFor (os.get(), sr, 2, 16, {}, 0) }) { os.release(); w->writeFromAudioSampleBuffer (all, 0, all.getNumSamples()); }
+        }
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
