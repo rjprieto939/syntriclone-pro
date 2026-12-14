@@ -717,6 +717,11 @@ void MainComponent::runUiSnapshots (const File& dir)
                     for (auto& s : mc->getSuggestions())
                         mixRep << s.channel << " " << s.name << " [" << s.role << "] " << String (s.a.rmsDb, 1) << " dB -> " << s.notes.joinIntoString (" | ") << "\n";
             dir.getChildFile ("asistente.txt").replaceWithText (mixRep);
+            {
+                String rep;
+                const auto f = exportForDawTo (dir, true, rep);
+                dir.getChildFile ("daw.txt").replaceWithText (f.getFullPathName() + "\n" + rep);
+            }
             ToolWindow::closeAll();
             save (*this, "estilos_rack");
         }

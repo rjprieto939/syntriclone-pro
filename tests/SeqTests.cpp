@@ -27,6 +27,7 @@
 #include "seq/AcousticSynths.h"
 #include "core/PitchDetect.h"
 #include "seq/MixAssistant.h"
+#include "seq/DawExport.h"
 #include "seq/AcousticKits.h"
 #include "fx/rtconsole/RtConsole.h"
 
@@ -2383,6 +2384,45 @@ int main()
         check (roles && hatsDown && hatsHpf && panned && padMud && kickSafe,
                "Asistente de mezcla: reconoce bombo / charles / pad, baja los charles (" + String (hatsDb, 1) + " dB), filtro a 300 Hz y paneo, limpia el barro del pad "
                + v[0].role + "/" + v[1].role + "/" + v[2].role + " " + v[2].eqSpec);
+    }
+
+    // ---- Exportar para otro DAW: cancion aplanada, MIDI, REAPER y .dawproject
+    {
+        SequencerEngine eng; eng.prepare (sr, 512);
+        GenreApplyOptions o;
+        const auto r = applyGenreStyle (eng, genreStyles()[0], o);
+        const auto notesSong = flattenArrangement (eng, true);
+        int total = 0; int64 last = 0;
+        for (auto& [ch, v] : notesSong) { total += (int) v.size(); if (! v.empty()) last = jmax (last, v.back().tick); }
+        const bool spans = last > (int64) (eng.getSong().lengthTicks() * 3 / 4);   // llega casi al final de la cancion
+        DawProjectInfo info;
+        info.title = "Prueba"; info.bpm = eng.getTempo(); info.sampleRate = sr; info.lengthBeats = eng.getSong().lengthTicks() / (double) PPQ;
+        info.notes = notesSong;
+        for (auto& [ch, v] : notesSong) info.channelNames[ch] = "Canal " + String (ch);
+        const auto dir = File::createTempFile ("dawexp"); dir.createDirectory();
+        dir.getChildFile ("Audio").createDirectory();
+        // un WAV de prueba
+        {
+            AudioBuffer<float> b (2, (int) sr); b.clear();
+            WavAudioFormat wav; auto f = dir.getChildFile ("Audio/Bajo.wav");
+            if (auto os = f.createOutputStream()) if (std::unique_ptr<AudioFormatWriter> w { wav.createWriterFor (os.get(), sr, 2, 24, {}, 0) }) { os.release(); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+        }
+        DawStem st; st.name = "Bajo"; st.audioFile = "Audio/Bajo.wav"; st.seconds = 1.0; info.stems.push_back (st);
+        String err;
+        const bool midiOk = writeArrangementMidi (dir.getChildFile ("song.mid"), info, err);
+        MidiFile mf; FileInputStream mi (dir.getChildFile ("song.mid"));
+        const bool midiRead = mi.openedOk() && mf.readFrom (mi) && mf.getNumTracks() == (int) notesSong.size() + 1;
+        const bool dpOk = writeDawProject (dir.getChildFile ("p.dawproject"), dir, info, err);
+        ZipFile zf (dir.getChildFile ("p.dawproject"));
+        const bool zipOk = zf.getIndexOfFileName ("project.xml") >= 0 && zf.getIndexOfFileName ("metadata.xml") >= 0 && zf.getIndexOfFileName ("Audio/Bajo.wav") >= 0;
+        const auto rpp = makeReaperProject (info);
+        dir.getChildFile ("project.xml").replaceWithText (makeDawProjectXml (info));
+        dir.getChildFile ("metadata.xml").replaceWithText (makeDawProjectMetadata (info));
+        if (auto keep = SystemStats::getEnvironmentVariable ("XSTUDIO_DAWEXPORT_KEEP", {}); keep.isNotEmpty())
+            dir.copyDirectoryTo (File (keep));
+        check (r.ok && total > 50 && spans && midiOk && midiRead && dpOk && zipOk && rpp.contains ("<SOURCE WAVE") && rpp.contains ("TEMPO"),
+               "Exportar a otro DAW: cancion en MIDI (" + String (total) + " notas, " + String ((int) notesSong.size()) + " pistas), .dawproject y REAPER " + err);
+        dir.deleteRecursively();
     }
     // demo audible de los instrumentos acusticos (solo si se pide)
     if (auto demoDir = SystemStats::getEnvironmentVariable ("XSTUDIO_ACOUSTIC_DEMO", {}); demoDir.isNotEmpty())

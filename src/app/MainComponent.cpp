@@ -1,4 +1,5 @@
 #include "app/MainComponent.h"
+#include "seq/DawExport.h"
 #include "ui/MixAssistantWindow.h"
 #include "ui/TunerWindow.h"
 #include "core/ProjectsFolder.h"
@@ -1629,6 +1630,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             m.addSeparator();
             add (cmd::fileSave); add (cmd::fileSaveAs);
             m.addItem ("Abrir la carpeta de PROYECTOS (" + projects::root().getFullPathName() + ")", [] { projects::root().startAsProcess(); });
+            m.addItem ("Exportar para OTRO DAW (Ableton, FL, Cubase, Studio One, Bitwig, Reaper, Pro Tools)...", [this] { exportForDaw(); });
             m.addSeparator();
             PopupMenu recent;
             RecentlyOpenedFilesList rl;
@@ -2179,5 +2181,97 @@ void MainComponent::showMixAssistant()
     auto* comp = new MixAssistantComponent (std::move (h));
     ToolWindow::show ("ASISTENTE DE MEZCLA (Channel Rack)", comp, this);
     comp->runAnalysis();
+}
+// ============================================================================
+// EXPORTAR PARA OTRO DAW
+// ============================================================================
+File MainComponent::exportForDawTo (const File& parent, bool splitPads, String& report)
+{
+    const bool song = sequencer.songMode.load() && sequencer.getSong().lengthTicks() > 0;
+    const String title = File (props->getUserSettings()->getValue ("beatFile")).existsAsFile() ? File (props->getUserSettings()->getValue ("beatFile")).getFileNameWithoutExtension()
+                       : (sequencer.currentSequence().name.isNotEmpty() ? sequencer.currentSequence().name : String ("Beat"));
+    auto folder = parent.getNonexistentChildFile (File::createLegalFileName (title + " - para DAW"), {}, true);
+    folder.createDirectory();
+    folder.getChildFile ("Audio").createDirectory();
+    folder.getChildFile ("MIDI").createDirectory();
+
+    seq::DawProjectInfo info;
+    info.title = title;
+    info.bpm = sequencer.getTempo();
+    info.sampleRate = sequencer.getSourceSampleRate();
+    info.beatsPerBar = sequencer.currentSequence().beatsPerBar;
+    info.lengthBeats = (double) sequencer.getPlayLength() / seq::PPQ;
+    info.notes = seq::flattenArrangement (sequencer, song);
+    for (auto& [ch, v] : info.notes) info.channelNames[ch] = ch == 0 ? String ("Bateria") : createView->channelName (ch);
+
+    // pistas de audio: cada canal (y cada pad si se pide), alineadas desde 0
+    struct Job { int ch, note; String name; };
+    std::vector<Job> jobs;
+    const String banks = "ABCD";
+    for (auto& [ch, v] : info.notes)
+    {
+        if (ch == 0 && splitPads)
+        {
+            std::set<int> pads;
+            for (auto& n : v) if (n.note >= seq::PadSampler::baseNote && n.note < seq::PadSampler::baseNote + seq::PadSampler::numPads) pads.insert (n.note - seq::PadSampler::baseNote);
+            for (int p : pads)
+            {
+                const auto& pd = sequencer.getDrumSampler().getPad (p);
+                jobs.push_back ({ 0, seq::PadSampler::baseNote + p, "Pad " + String::charToString (banks[p / 16]) + String (p % 16 + 1).paddedLeft ('0', 2) + (pd.name.isNotEmpty() ? " " + pd.name : String()) });
+            }
+            continue;
+        }
+        jobs.push_back ({ ch, -1, info.channelNames[ch] });
+    }
+    const Colour palette[] = { Colour (0xffe06666), Colour (0xfff6b26b), Colour (0xffffd966), Colour (0xff93c47d), Colour (0xff76a5af), Colour (0xff6fa8dc), Colour (0xff8e7cc3), Colour (0xffc27ba0) };
+    int k = 0;
+    for (auto& j : jobs)
+    {
+        sequencer.renderOnlyChannel = j.ch;
+        sequencer.renderOnlyNote = j.note;
+        auto buf = renderSequence (1);
+        seq::DawStem st;
+        st.name = j.name;
+        st.audioFile = "Audio/" + File::createLegalFileName (String (k + 1).paddedLeft ('0', 2) + " " + j.name) + ".wav";
+        st.seconds = buf.getNumSamples() / info.sampleRate;
+        st.channel = j.ch;
+        st.colour = palette[k % 8];
+        String err;
+        if (writeAudioFile (folder.getChildFile (st.audioFile), buf, info.sampleRate, 1, err)) info.stems.push_back (st);
+        else report << err << "\n";
+        ++k;
+    }
+    sequencer.renderOnlyChannel = -1;
+    sequencer.renderOnlyNote = -1;
+    String err;
+    if (! seq::writeArrangementMidi (folder.getChildFile ("MIDI").getChildFile (File::createLegalFileName (title) + ".mid"), info, err)) report << err << "\n";
+    folder.getChildFile (File::createLegalFileName (title) + ".rpp").replaceWithText (seq::makeReaperProject (info));
+    if (! seq::writeDawProject (folder.getChildFile (File::createLegalFileName (title) + ".dawproject"), folder, info, err)) report << err << "\n";
+    folder.getChildFile ("LEEME - como abrirlo en tu DAW.txt").replaceWithText (seq::makeReadme (info, folder.getFileName()));
+    report = String ((int) info.stems.size()) + " pistas de audio, MIDI con " + String ((int) info.notes.size()) + " pistas, proyecto .dawproject y .rpp\n" + report;
+    return folder;
+}
+
+void MainComponent::exportForDaw()
+{
+    std::vector<ParamSpec> specs { ParamSpec::check ("pads", "Separar cada pad de la bateria en su pista", true) };
+    ParamDialog::Callbacks cb;
+    cb.onApply = [this] (const ParamValues& v) {
+        saveParams ("dawExport", v);
+        const bool split = v.at ("pads") > 0.5;
+        chooser = std::make_unique<FileChooser> ("Donde crear la carpeta para el otro DAW", projects::dir ("Exportaciones"));
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this, split] (const FileChooser& fc) {
+            const auto dir = fc.getResult();
+            if (dir == File() || ! (dir.isDirectory() || dir.createDirectory())) return;
+            MouseCursor::showWaitCursor();
+            String rep;
+            const auto folder = exportForDawTo (dir, split, rep);
+            MouseCursor::hideWaitCursor();
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Exportar para otro DAW",
+                                              "Listo en " + folder.getFullPathName() + "\n\n" + rep + "\nLee el archivo LEEME para abrirlo en tu programa.", {}, this);
+            folder.startAsProcess();
+        });
+    };
+    ParamDialog::launch (this, "Exportar para otro DAW (lo de Crear: cancion o patron)", std::make_unique<ParamDialog> (specs, loadParams ("dawExport"), cb, nullptr, 0, false));
 }
 }

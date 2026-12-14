@@ -199,6 +199,9 @@ namespace syntri
         void showMixdown();
         void showExportStems();
         void exportCreateStems();
+        void exportForDaw();
+        /** Hace la exportacion para otro DAW en 'parent' (tambien la usan las pruebas). Devuelve la carpeta creada. */
+        juce::File exportForDawTo (const juce::File& parent, bool splitPads, juce::String& report);
         void showBusMixer();
         void doInsertAudio();
         void separateStemsToTracks (juce::AudioBuffer<float>&& data, double rate, const juce::String& name, double start);
