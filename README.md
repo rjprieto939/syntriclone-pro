@@ -32,6 +32,7 @@ Editor de audio y DAW multipista **gratuito, 100 % offline y ligero para Windows
 
 **Plugins**
 - Host **VST3** (efectos e instrumentos): escáner, racks de inserción por pista y en la vista de onda, editores, MIDI en vivo hacia el rack seleccionado, «Aplicar rack a la selección»
+- **ChromaSuite**: multiefecto de 4 módulos (CHARACTER, MOVEMENT, DIFFUSION, TEXTURE; 5 efectos cada uno) con orden libre (24 combinaciones), GESTURE, CAPTURE de 30 s, tap tempo / tempo del host y 80 presets (20 de fábrica). Va como insert nativo en todos los racks y también como **VST3 + Standalone** propio (`plugins/ChromaSuite`, se puede compilar solo). Diseño y logotipo propios, inspirado en el flujo de trabajo de los multiefectos de pedal de cuatro módulos.
 
 (*) El MP3 usa el codificador LAME: copia `lame.exe` junto a `XStudio Suite.exe` (o indícalo al exportar).
 

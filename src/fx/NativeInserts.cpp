@@ -1,3 +1,4 @@
+#include "fx/ChromaInsert.h"
 #include "fx/NativeInsertBase.h"
 #include "fx/ProInserts.h"
 #include "fx/VintageInserts.h"
@@ -453,6 +454,7 @@ namespace
             { "nanoverb", "Nano Verb (estilo Alesis NanoVerb)", "Espacio", [] { return makeNanoVerb(); } },
             { "machinefx", "Efectos de las maquinas (ASR-10, Triton, M1, SP-1200, MPC)", "Espacio", [] { return makeMachineFx(); } },
             { "lofi404", "Lo-Fi 404 (vinilo + lo-fi estilo SP-404)", "Calidez", [] { return makeLoFi404(); } },
+            { "chroma", "ChromaSuite (multiefecto de 4 modulos)", "Multiefecto", [] { return makeChromaSuite(); } },
             { "dubunit", "DUBWISE U-1 (unidad de dub en vivo, estilo FX-ONE)", "Espacio", [] { return makeDubUnit(); } },
             { "delay", "Delay estereo", "Espacio", [] { return std::make_unique<DelayInsert>(); } },
             { "chorus", "Chorus", "Modulacion", [] { return std::make_unique<ChorusInsert>(); } },

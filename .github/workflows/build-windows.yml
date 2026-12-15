@@ -108,6 +108,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "build/SyntriClonePro_artefacts/Release/XStudio Suite.exe" dist/
           Copy-Item -Recurse "xtraker/engine/dist/xtraker-engine" "dist/xtraker-engine"
+          New-Item -ItemType Directory -Force -Path dist/Plugins | Out-Null
+          Copy-Item -Recurse "build/plugins/ChromaSuite/ChromaSuite_artefacts/Release/VST3/ChromaSuite.vst3" "dist/Plugins/ChromaSuite.vst3"
+          Copy-Item "build/plugins/ChromaSuite/ChromaSuite_artefacts/Release/Standalone/ChromaSuite.exe" "dist/Plugins/"
           "Motor de Xtraker: {0:N0} MB" -f ((Get-ChildItem dist/xtraker-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           Get-ChildItem dist
 

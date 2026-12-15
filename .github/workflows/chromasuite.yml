@@ -1,0 +1,50 @@
+name: ChromaSuite VST3
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'plugins/ChromaSuite/**'
+      - '.github/workflows/chromasuite.yml'
+  pull_request:
+    paths:
+      - 'plugins/ChromaSuite/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build-chroma/_deps/juce-src
+          key: juce-8.0.17-security-chroma-${{ runner.os }}
+
+      - name: Configurar (solo el plugin)
+        shell: pwsh
+        run: cmake -S plugins/ChromaSuite -B build-chroma -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar VST3 y Standalone
+        shell: pwsh
+        run: cmake --build build-chroma --config Release --parallel --target ChromaSuite_VST3 ChromaSuite_Standalone
+
+      - name: Reunir
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item -Recurse "build-chroma/ChromaSuite_artefacts/Release/VST3/ChromaSuite.vst3" out/
+          Copy-Item "build-chroma/ChromaSuite_artefacts/Release/Standalone/ChromaSuite.exe" out/
+          Set-Content -Path out/LEEME.txt -Value "ChromaSuite: copia ChromaSuite.vst3 en C:\Program Files\Common Files\VST3. ChromaSuite.exe funciona sin DAW (Standalone)."
+          Get-ChildItem out -Recurse | Select-Object -First 20
+
+      - name: Subir VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChromaSuite-VST3-x64
+          path: out/
+          if-no-files-found: error

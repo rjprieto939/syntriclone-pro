@@ -1,10 +1,12 @@
 // Prueba de extremo a extremo del host VST3: escanear, cargar, procesar, latencia y estado.
 #include <JuceHeader.h>
+#include <set>
 #include "ui/rtconsole/RtOffline.h"
 #include "core/PluginHost.h"
 #include "core/PluginPresets.h"
 #include "fx/NativeInserts.h"
 #include "fx/DubUnit.h"
+#include "ChromaHost.h"
 #include "ui/xtraker/XtrakerSession.h"
 #include "core/XtrakerEngine.h"
 #include "seq/Sequencer.h"
@@ -189,7 +191,7 @@ int main (int argc, char** argv)
     // ---- Inserts nativos en tiempo real
     {
         const auto descs = fx::nativeInsertDescriptions();
-        check (descs.size() == 18, "Inserts nativos disponibles: " + String (descs.size()));
+        check (descs.size() == 19, "Inserts nativos disponibles: " + String (descs.size()));
         bool allOk = true;
         for (auto& d : descs)
         {
@@ -514,6 +516,172 @@ int main (int argc, char** argv)
         const bool ok = before < 1e-6 && after < 1e-6 && inside > 0.05 && maxDiff < 1e-4 && q20 && tm.dirty[0].load() && monPk > 0.05f;
         check (ok, "RT-8: graba un canal y el estereo en su sitio, pincha entre LOCATE 1 y 2, cuantiza a 20 bits y MONITOR TAPE reproduce la cinta ("
                    + String (inside, 3) + " rms, dif " + String (maxDiff, 6) + ", monitor " + String (monPk, 3) + ")");
+    }
+
+    // ---- ChromaSuite: 20 efectos, orden, bypass, CAPTURE, GESTURE, headroom y presets
+    {
+        const double sr = 48000.0; const int blk = 256;
+        auto defaults = [] {
+            std::vector<float> v;
+            for (auto& sp : chroma::paramSpecs()) v.push_back (sp.def);
+            for (auto id : { "aOn", "bOn", "cOn", "dOn" }) v[(size_t) chroma::paramIndex (id)] = 0;
+            return v;
+        };
+        auto set = [] (std::vector<float>& v, const char* id, float x) { v[(size_t) chroma::paramIndex (id)] = x; };
+        auto signal = [sr] (int i, float amp) {
+            const double t = i / sr;
+            return amp * (float) (0.6 * std::sin (2 * MathConstants<double>::pi * 220.0 * t) + 0.3 * std::sin (2 * MathConstants<double>::pi * 1330.0 * t)
+                                  + 0.1 * std::sin (2 * MathConstants<double>::pi * 87.0 * t));
+        };
+        // corre el motor sobre la senal; devuelve la salida izquierda completa
+        auto run = [&] (chroma::Engine& e, std::vector<float>& v, int samples, float amp, int start, std::function<void (int)> each = {}) {
+            std::vector<float> out;
+            AudioBuffer<float> b (2, blk);
+            for (int pos = 0; pos < samples; pos += blk)
+            {
+                if (each) each (pos);
+                for (int i = 0; i < blk; ++i) { const float x = signal (start + pos + i, amp); b.setSample (0, i, x); b.setSample (1, i, x * 0.9f); }
+                e.process (b, v.data());
+                for (int i = 0; i < blk; ++i) out.push_back (b.getSample (0, i));
+            }
+            return out;
+        };
+        auto rmsDb = [] (const std::vector<float>& x, size_t from) {
+            double s = 0; size_t n = 0; for (size_t i = from; i < x.size(); ++i) { s += x[i] * x[i]; ++n; }
+            return (float) Decibels::gainToDecibels (std::sqrt (s / jmax ((size_t) 1, n)), -200.0);
+        };
+        auto finite = [] (const std::vector<float>& x) { for (auto f : x) if (! std::isfinite (f) || std::abs (f) > 8.0f) return false; return true; };
+
+        // 1) los 20 efectos: estables, nivel sano y cambian la senal
+        const auto dry = [&] { chroma::Engine e; e.prepare (sr, blk); auto v = defaults(); set (v, "mix", 1); return run (e, v, (int) sr, 0.3f, 0); }();
+        const float dryDb = rmsDb (dry, 4800);
+        String bad;
+        const char* fxId[4] = { "aFx", "bFx", "cFx", "dFx" }; const char* onId[4] = { "aOn", "bOn", "cOn", "dOn" };
+        const char* amtId[4] = { "aAmount", "bAmount", "cAmount", "dAmount" };
+        for (int m = 0; m < 4; ++m)
+            for (int f = 0; f < 5; ++f)
+            {
+                chroma::Engine e; e.prepare (sr, blk);
+                auto v = defaults(); set (v, "mix", 1); set (v, onId[m], 1); set (v, fxId[m], (float) f); set (v, amtId[m], 0.7f);
+                if (m == 1) set (v, "bRate", 0.75f);                  // ~3 Hz: varios ciclos dentro de la ventana
+                if (m == 1 && f == 4) set (v, "bAmount", 1.0f);   // Pitch: +12 semitonos
+                const auto out = run (e, v, (int) (1.5 * sr), 0.3f, 0);
+                double diff = 0;
+                for (size_t i = 9600; i < dry.size(); ++i) diff += std::abs (out[i] - dry[i]);
+                diff /= (double) (dry.size() - 9600);
+                const float db = rmsDb (out, 9600);
+                if (! finite (out) || db < dryDb - 30 || db > dryDb + 14 || diff < 1.0e-3)
+                    bad << chroma::effectNames (m)[f] << " (" << String (db - dryDb, 1) << " dB, dif " << String (diff, 4) << ") ";
+            }
+        check (bad.isEmpty(), "ChromaSuite: los 20 efectos suenan estables, con nivel sano y transforman la senal " + bad);
+
+        // 2) cambio de efecto sin clics (fundido de 30 ms)
+        {
+            chroma::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); set (v, "mix", 1); set (v, "dOn", 1); set (v, "dFx", 0); set (v, "dAmount", 0.5f);
+            const int switchAt = (int) (0.5 * sr) / blk * blk;
+            const auto out = run (e, v, (int) sr, 0.3f, 0, [&] (int pos) { if (pos == switchAt) set (v, "dFx", 1); });
+            auto maxStep = [&] (size_t a, size_t b) { float m = 0; for (size_t i = a + 1; i < b; ++i) m = jmax (m, std::abs (out[i] - out[i - 1])); return m; };
+            const float before = maxStep (12000, (size_t) switchAt), during = maxStep ((size_t) switchAt, (size_t) switchAt + 2400), after = maxStep ((size_t) switchAt + 4800, out.size());
+            check (finite (out) && during <= 1.3f * jmax (before, after), "ChromaSuite: cambio de efecto sin clics (salto maximo " + String (during, 4) + " vs " + String (jmax (before, after), 4) + ")");
+        }
+
+        // 3) orden de los modulos: 24 permutaciones distintas y el orden cambia el sonido
+        {
+            std::set<String> labels; for (int i = 0; i < 24; ++i) labels.insert (chroma::orderLabel (i));
+            bool idx = true; for (int i = 0; i < 24; ++i) idx = idx && chroma::orderIndexOf (chroma::orderOf (i)) == i;
+            auto render = [&] (int order) {
+                chroma::Engine e; e.prepare (sr, blk);
+                auto v = defaults(); set (v, "mix", 1); set (v, "aOn", 1); set (v, "aFx", 2); set (v, "aAmount", 0.8f);
+                set (v, "dOn", 1); set (v, "dFx", 1); set (v, "dAmount", 0.9f); set (v, "order", (float) order);
+                return run (e, v, (int) sr, 0.3f, 0);
+            };
+            const auto ad = render (chroma::orderIndexOf ({ 0, 1, 2, 3 })), da = render (chroma::orderIndexOf ({ 3, 1, 2, 0 }));
+            double d = 0; for (size_t i = 9600; i < ad.size(); ++i) d += std::abs (ad[i] - da[i]);
+            d /= (double) (ad.size() - 9600);
+            check (labels.size() == 24 && idx && d > 1.0e-3, "ChromaSuite: 24 ordenes de modulos y el orden cambia el resultado (dif " + String (d, 4) + ")");
+        }
+
+        // 4) bypass: devuelve la senal original exacta
+        {
+            chroma::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); set (v, "mix", 1); set (v, "aOn", 1); set (v, "aFx", 2); set (v, "aAmount", 0.9f); set (v, "bypass", 1);
+            const auto out = run (e, v, (int) sr, 0.3f, 0);
+            float err = 0; for (size_t i = 24000; i < out.size(); ++i) err = jmax (err, std::abs (out[i] - signal ((int) i, 0.3f)));
+            check (err < 1.0e-5f, "ChromaSuite: BYPASS devuelve la senal original (error " + String (err, 7) + ")");
+        }
+
+        // 5) CAPTURE: graba 1 s, lo repite en bucle sin entrada y se detiene con fundido
+        {
+            chroma::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); set (v, "mix", 1);
+            e.captureButton();
+            run (e, v, (int) sr, 0.3f, 0);
+            e.captureButton();
+            const bool looping = e.captureState() == chroma::Engine::cLooping && std::abs (e.captureSeconds() - 1.0) < 0.02;
+            const auto loop = run (e, v, (int) (2 * sr), 0.0f, 0);
+            const float loopDb = rmsDb (loop, 0);
+            e.captureStop();
+            run (e, v, (int) sr, 0.0f, 0);
+            const auto silent = run (e, v, (int) (0.5 * sr), 0.0f, 0);
+            check (looping && finite (loop) && loopDb > dryDb - 3 && rmsDb (silent, 0) < -90 && e.captureState() == chroma::Engine::cIdle,
+                   "ChromaSuite: CAPTURE graba, repite en bucle (" + String (loopDb, 1) + " dB) y se apaga con fundido");
+        }
+
+        // 6) GESTURE: graba movimientos de perilla y los repite en bucle
+        {
+            chroma::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); set (v, "syncSource", 1); set (v, "tempo", 120);
+            const int ai = chroma::paramIndex ("aAmount");
+            e.gestureButton();
+            e.gestureTouch (ai, 0.1f);
+            run (e, v, (int) sr, 0.1f, 0);
+            e.gestureTouch (ai, 0.9f);
+            run (e, v, (int) sr, 0.1f, 0);
+            e.gestureButton();
+            const bool playing = e.gestureState() == chroma::Engine::gPlaying && std::abs (e.gestureLength() - 2.0) < 0.01;
+            std::set<int> seen;
+            run (e, v, (int) (4 * sr), 0.1f, 0, [&] (int) { seen.insert (roundToInt (e.effective[(size_t) ai].load() * 10)); });
+            const auto saved = e.gestureToVar();
+            chroma::Engine e2; e2.prepare (sr, blk); e2.gestureFromVar (saved);
+            check (playing && seen.count (1) && seen.count (9) && e2.gestureState() == chroma::Engine::gPlaying,
+                   "ChromaSuite: GESTURE graba 2 s de movimientos y los repite en bucle");
+        }
+
+        // 7) headroom: LED bajo con -30 dBFS, muy alto con -1 dBFS
+        {
+            chroma::Engine e; e.prepare (sr, blk);
+            auto v = defaults();
+            run (e, v, (int) sr, 0.03f, 0); const int low = e.headroom.load();
+            run (e, v, (int) sr, 0.95f, 0); const int high = e.headroom.load();
+            check (low == 0 && high == 3, "ChromaSuite: calibracion de entrada (LED " + String (low) + " -> " + String (high) + ")");
+        }
+
+        // 8) presets: 20 de fabrica, 80 posiciones, ida y vuelta en JSON y como insert nativo
+        {
+            const auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("chroma_presets_test.json");
+            chroma::Presets ps; ps.restoreFactory();
+            chroma::Preset mine = chroma::Presets::factory()[3]; mine.name = "Prueba"; mine.values["aAmount"] = 0.123f;
+            ps.set (79, mine);
+            const bool saved = ps.save (tmp);
+            chroma::Presets back; back.load (tmp);
+            const bool round = back.get (79).has_value() && back.get (79)->name == "Prueba" && std::abs (back.get (79)->values.at ("aAmount") - 0.123f) < 1e-6f
+                               && back.get (0).has_value() && back.get (0)->name == "Warm Tape Console" && ! back.get (40).has_value();
+            tmp.deleteFile();
+            PluginDescription d; for (auto& x : fx::nativeInsertDescriptions()) if (x.fileOrIdentifier == "native:chroma") d = x;
+            auto a = fx::createNativeInsert (d), b = fx::createNativeInsert (d);
+            auto* ha = dynamic_cast<chroma::Host*> (a.get()); auto* hb = dynamic_cast<chroma::Host*> (b.get());
+            bool insertOk = ha != nullptr && hb != nullptr;
+            if (insertOk)
+            {
+                ha->applyPreset (chroma::Presets::factory()[2]);   // Reverse Space Swell
+                MemoryBlock mb; a->getStateInformation (mb); b->setStateInformation (mb.getData(), (int) mb.getSize());
+                for (int i = 0; i < (int) chroma::paramSpecs().size(); ++i) insertOk = insertOk && std::abs (ha->getReal (i) - hb->getReal (i)) < 1e-3f;
+                insertOk = insertOk && hb->currentPresetName == "Reverse Space Swell" && (int) std::round (hb->getReal (chroma::paramIndex ("cFx"))) == 4;
+            }
+            check (chroma::Presets::factory().size() == 20 && chroma::Presets::total == 80 && saved && round && insertOk,
+                   "ChromaSuite: 20 presets de fabrica, 80 posiciones, guardado JSON e insert nativo con estado");
+        }
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;

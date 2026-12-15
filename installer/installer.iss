@@ -46,7 +46,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#AppName}"; GroupDescription: "Asociaciones de archivos:"
-Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 si no existe"; GroupDescription: "Plugins:"; Flags: unchecked
+Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite en ella"; GroupDescription: "Plugins:"; Flags: unchecked
 
 [Dirs]
 ; carpeta unica de proyectos (la misma que usa el programa); no se borra al desinstalar
@@ -60,6 +60,10 @@ Name: "{commoncf64}\VST3"; Tasks: vst3folder; Check: IsAdminInstallMode
 [Files]
 Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\xtraker-engine\*"; DestDir: "{app}\xtraker-engine"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; ChromaSuite: el VST3 en la carpeta de la app y, si la instalacion es para todos, tambien en la carpeta VST3 comun
+Source: "..\dist\Plugins\ChromaSuite.vst3\*"; DestDir: "{app}\Plugins\ChromaSuite.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\ChromaSuite.vst3\*"; DestDir: "{commoncf64}\VST3\ChromaSuite.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\ChromaSuite.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LEEME.md"; Flags: ignoreversion
 ; Codificador MP3 opcional: si el CI deja lame.exe en dist\, se incluye
 Source: "..\dist\lame.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
