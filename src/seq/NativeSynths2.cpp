@@ -1,3 +1,4 @@
+#include "seq/PolyMemorySynth.h"
 #include "seq/NativeSynths2.h"
 #include "seq/AcousticSynths.h"
 #include "seq/SampleChannel.h"
@@ -895,6 +896,7 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
     if (id == "sampler") return std::make_unique<SampleChannel>();
     if (id == "fm6") return std::make_unique<FM6Synth>();
     if (id == "ob8") return std::make_unique<OB8Synth>();
+    if (id == "polymemory") return std::make_unique<PolyMemorySynth>();
     if (id == "sfx") return std::make_unique<SFXSynth>();
     if (id == "latinws") return std::make_unique<LatinWavetable>();
     if (id == "thunder") return std::make_unique<ThunderDrum>();
@@ -903,7 +905,7 @@ std::unique_ptr<ParamInstrument> createExtraSynth (const String& id)
 
 StringArray extraSynthIds()
 {
-    StringArray ids { "sampler", "fm6", "ob8", "latinws", "thunder", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" };
+    StringArray ids { "sampler", "fm6", "ob8", "polymemory", "latinws", "thunder", "sfx", "cs01", "ws", "la", "dm808", "dm909", "dm707" };
     ids.addArray (acousticSynthIds());
     return ids;
 }
@@ -914,6 +916,7 @@ String extraSynthName (const String& id)
     if (id == "latinws") return "LX-8 Latin Workstation (wavetable: dembow, dancehall, reggae, tropical)";
     if (id == "sfx") return "SFX Box (disparos, laseres, videojuego, risas, scratches...)";
     if (id == "ob8") return "OB-8 (8 voces analogicas, estilo Oberheim OB-8)";
+    if (id == "polymemory") return "PolyMemory (6 voces x 3 VCO, estilo Memorymoog Plus, 100 programas)";
     if (id == "fm6") return "FM-6 (6 operadores, 32 algoritmos, estilo FM7/DX7)";
     if (id == "sampler") return "Sampler (muestra propia por canal, como FL)";
     if (id == "ws") return "Workstation (pianos, cuerdas, pads, coros...)";

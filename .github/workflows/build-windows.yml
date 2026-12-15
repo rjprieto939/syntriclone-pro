@@ -111,6 +111,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/Plugins | Out-Null
           Copy-Item -Recurse "build/plugins/ChromaSuite/ChromaSuite_artefacts/Release/VST3/ChromaSuite.vst3" "dist/Plugins/ChromaSuite.vst3"
           Copy-Item "build/plugins/ChromaSuite/ChromaSuite_artefacts/Release/Standalone/ChromaSuite.exe" "dist/Plugins/"
+          Copy-Item -Recurse "build/plugins/PolyMemory/PolyMemory_artefacts/Release/VST3/PolyMemory.vst3" "dist/Plugins/PolyMemory.vst3"
+          Copy-Item "build/plugins/PolyMemory/PolyMemory_artefacts/Release/Standalone/PolyMemory.exe" "dist/Plugins/"
           "Motor de Xtraker: {0:N0} MB" -f ((Get-ChildItem dist/xtraker-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           Get-ChildItem dist
 

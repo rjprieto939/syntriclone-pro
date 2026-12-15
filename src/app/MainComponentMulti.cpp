@@ -1,3 +1,5 @@
+#include "seq/PolyMemorySynth.h"
+#include "PMPanel.h"
 #include "ui/xtraker/XtrakerStudio.h"
 #include "ui/StylesWindow.h"
 #include "ui/TunerWindow.h"
@@ -732,6 +734,26 @@ void MainComponent::runUiSnapshots (const File& dir)
                         delete ed;
                     }
                 }
+            {
+                // frontal de PolyMemory (el mismo panel del VST3 y del Channel Rack)
+                struct SnapHost : pm::Host
+                {
+                    seq::PolyMemorySynth syn;
+                    float getReal (int i) const override { return syn.get (i); }
+                    void setReal (int i, float v) override { syn.set (i, v); }
+                    pm::ProgramBank& bank() override { return syn.bank(); }
+                    void keyboardNote (int, bool) override {}
+                    void wheels (float, float) override {}
+                    int activeVoices() const override { return 0; }
+                    float voiceLevel (int i) const override { return i < 3 ? 0.8f : 0.0f; }
+                } host;
+                host.loadProgram (0);
+                pm::Panel panel (host);
+                auto img = panel.createComponentSnapshot (panel.getLocalBounds());
+                PNGImageFormat png;
+                if (auto os = std::unique_ptr<OutputStream> (dir.getChildFile ("polymemory.png").createOutputStream()))
+                    png.writeImageToStream (img, *os);
+            }
             {
                 String rep;
                 const auto f = exportForDawTo (dir, true, rep);

@@ -7,6 +7,8 @@
 #include "fx/NativeInserts.h"
 #include "fx/DubUnit.h"
 #include "ChromaHost.h"
+#include "PMPanel.h"
+#include "seq/PolyMemorySynth.h"
 #include "ui/xtraker/XtrakerSession.h"
 #include "core/XtrakerEngine.h"
 #include "seq/Sequencer.h"
@@ -682,6 +684,27 @@ int main (int argc, char** argv)
             check (chroma::Presets::factory().size() == 20 && chroma::Presets::total == 80 && saved && round && insertOk,
                    "ChromaSuite: 20 presets de fabrica, 80 posiciones, guardado JSON e insert nativo con estado");
         }
+    }
+
+    // ---- PolyMemory: panel (captura si XSTUDIO_PM_SNAPSHOT apunta a un archivo .png)
+    {
+        struct SnapHost : pm::Host
+        {
+            seq::PolyMemorySynth syn;
+            float getReal (int i) const override { return syn.get (i); }
+            void setReal (int i, float v) override { syn.set (i, v); }
+            pm::ProgramBank& bank() override { return syn.bank(); }
+            void keyboardNote (int n, bool on) override { if (on) syn.noteOn (n, 100); else syn.noteOff (n); }
+            void wheels (float, float) override {}
+            int activeVoices() const override { return syn.getActiveVoices(); }
+        } host;
+        host.loadProgram (0);
+        pm::Panel panel (host);
+        auto img = panel.createComponentSnapshot (panel.getLocalBounds());
+        const auto out = SystemStats::getEnvironmentVariable ("XSTUDIO_PM_SNAPSHOT", {});
+        if (out.isNotEmpty()) { PNGImageFormat png; FileOutputStream os { File (out) }; os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
+        check (img.getWidth() == pm::Panel::baseW && host.programName == "Memory Brass" && std::abs (host.getReal (pm::paramIndex ("fA")) - 5.8f) < 1e-4f,
+               "PolyMemory: panel completo y programa 00 cargado desde la memoria");
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;

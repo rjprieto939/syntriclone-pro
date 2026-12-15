@@ -29,6 +29,7 @@
 #include "seq/MixAssistant.h"
 #include "seq/DawExport.h"
 #include "seq/AcousticKits.h"
+#include "seq/PolyMemorySynth.h"
 #include "fx/rtconsole/RtConsole.h"
 
 using namespace juce;
@@ -2471,6 +2472,100 @@ int main()
             auto f = dir.getChildFile ("demo_" + id + ".wav"); f.deleteFile();
             if (auto os = f.createOutputStream())
                 if (std::unique_ptr<AudioFormatWriter> w { wav.createWriterFor (os.get(), sr, 2, 16, {}, 0) }) { os.release(); w->writeFromAudioSampleBuffer (all, 0, all.getNumSamples()); }
+        }
+    }
+
+    // ---- PolyMemory: 6 voces x 3 VCO, 100 programas, afinacion, poly/unisono, filtro, Hold, arpegiador
+    {
+        const double sr = 48000.0;
+        auto make = [&] { auto p = std::make_unique<PolyMemorySynth>(); p->prepare (sr, 256); return p; };
+        auto run = [&] (PolyMemorySynth& s, double seconds) {
+            AudioBuffer<float> out (2, (int) (seconds * sr)); out.clear();
+            for (int pos = 0; pos < out.getNumSamples(); pos += 256) s.render (out, pos, jmin (256, out.getNumSamples() - pos));
+            return out;
+        };
+        auto init = [&] (PolyMemorySynth& s) { s.applyPreset ("99 Init Program"); };
+        {
+            auto s = make();
+            check (s->getPresets().size() == 100 && s->numParams() > 64 && s->numParams() <= ParamInstrument::maxParams,
+                   "PolyMemory: 100 programas de fabrica y " + String (s->numParams()) + " parametros");
+            String bad;
+            for (auto& p : s->getPresets())
+            {
+                auto x = make();
+                x->applyPreset (p.name);
+                x->noteOn (60, 100); x->noteOn (64, 100); x->noteOn (67, 100);
+                auto a = run (*x, 0.7);
+                x->noteOff (60); x->noteOff (64); x->noteOff (67);
+                auto b = run (*x, 0.3);
+                bool fin = true; float pk = 0; double e = 0;
+                for (auto* buf : { &a, &b })
+                    for (int i = 0; i < buf->getNumSamples(); ++i) { const float v = buf->getSample (0, i); fin = fin && std::isfinite (v); pk = jmax (pk, std::abs (v)); e += v * v; }
+                if (! fin || pk > 1.5f || e < 1.0e-3) bad << p.name << " (pico " << String (pk, 2) << ") ";
+            }
+            check (bad.isEmpty(), "PolyMemory: los 100 programas suenan sin desbordes " + bad);
+        }
+        auto pitchOf = [&] (const AudioBuffer<float>& b, double fromSec) { return syntri::detectPitch (b.getReadPointer (0) + (int) (fromSec * sr), 4096, sr).hz; };
+        {
+            auto s = make(); init (*s);
+            s->noteOn (60, 100); auto a = run (*s, 0.5);
+            const double c4 = pitchOf (a, 0.3);
+            s->allNotesOff(); run (*s, 0.5);
+            s->set ("o1Oct", 0); s->noteOn (69, 100); auto b = run (*s, 0.5);
+            const double a3 = pitchOf (b, 0.3);
+            s->allNotesOff(); run (*s, 0.5); s->set ("o1Oct", 1);
+            s->pitchBend (2.0f); s->noteOn (60, 100); auto c = run (*s, 0.5);
+            const double bent = pitchOf (c, 0.3);
+            s->pitchBend (0.0f);
+            check (std::abs (c4 - 261.63) < 1.5 && std::abs (a3 - 220.0) < 1.5 && std::abs (bent - 293.66) < 2.0,
+                   "PolyMemory: afinacion C4 " + String (c4, 1) + " Hz, 16' A " + String (a3, 1) + " Hz, bend +2 st " + String (bent, 1) + " Hz");
+        }
+        {
+            auto s = make(); init (*s);
+            for (int n = 0; n < 7; ++n) s->noteOn (48 + n * 3, 100);
+            run (*s, 0.2);
+            const int poly = s->getActiveVoices();
+            s->allNotesOff(); run (*s, 1.0);
+            s->set ("kbMode", 1); s->set ("monoVoices", 6);
+            s->noteOn (48, 100); run (*s, 0.2);
+            const int uni = s->getActiveVoices();
+            check (poly == 6 && uni == 6, "PolyMemory: 6 voces en poly (7 notas -> " + String (poly) + ") y unisono de 6 voces (18 osciladores) con una nota");
+        }
+        {
+            auto s = make(); init (*s);
+            s->set ("mix1", 0); s->set ("emphasis", 10); s->set ("cutoff", 5); s->set ("kbTrack", 3);
+            s->noteOn (60, 100); auto a = run (*s, 1.0);
+            const float lvl = Decibels::gainToDecibels (a.getRMSLevel (0, 24000, 24000));
+            const double f = pitchOf (a, 0.6);
+            check (lvl > -40.0f && f > 100.0, "PolyMemory: el filtro auto-oscila con EMPHASIS al maximo (" + String (lvl, 1) + " dB, " + String (f, 0) + " Hz)");
+        }
+        {
+            auto s = make(); init (*s);
+            s->noteOn (60, 100); s->noteOn (64, 100); s->noteOn (67, 100); run (*s, 0.05);
+            s->set ("hold", 1); run (*s, 0.05);
+            s->noteOff (60); s->noteOff (64); s->noteOff (67); run (*s, 1.5);
+            s->noteOn (62, 100); run (*s, 0.2);
+            const int chordVoices = s->getActiveVoices();
+            check (chordVoices == 3, "PolyMemory: HOLD memoriza el acorde y lo transporta (una tecla -> " + String (chordVoices) + " voces)");
+        }
+        {
+            auto s = make(); init (*s);
+            s->set ("arpMode", 1); s->set ("arpRate", 0); s->set ("aR", 0);
+            run (*s, 0.01);
+            s->noteOn (60, 100); s->noteOn (64, 100); s->noteOn (67, 100);
+            auto a = run (*s, 2.5);
+            const double p1 = pitchOf (a, 0.2), p2 = pitchOf (a, 1.2), p3 = pitchOf (a, 2.2);
+            check (std::abs (p1 - 261.6) < 3 && std::abs (p2 - 329.6) < 3 && std::abs (p3 - 392.0) < 3,
+                   "PolyMemory: arpegiador UP (" + String (p1, 0) + " > " + String (p2, 0) + " > " + String (p3, 0) + " Hz)");
+        }
+        {
+            pm::ProgramBank b; b.restoreFactory();
+            auto p = b.get (5); p.name = "Mi brass"; p.values["cutoff"] = 3.25f; b.set (42, p);
+            const auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("pm_bank_test.json");
+            const bool ok = b.save (f);
+            pm::ProgramBank c; c.load (f); f.deleteFile();
+            check (ok && c.get (42).name == "Mi brass" && std::abs (c.get (42).values.at ("cutoff") - 3.25f) < 1e-5f && c.get (0).name == "Memory Brass" && c.get (99).name == "Init Program",
+                   "PolyMemory: banco de 100 memorias se guarda y se carga en JSON");
         }
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL SECUENCIADOR PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;

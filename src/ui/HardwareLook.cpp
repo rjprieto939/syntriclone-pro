@@ -122,6 +122,12 @@ Skin skinFor (const String& id)
         s.panel = Colour (0xff151515); s.panel2 = Colour (0xff0b0b0b); s.silk = Colour (0xffe8e4d8); s.accent = Colour (0xff6fa8dc);
         s.knob = KnobStyle::blackSkirt; s.display = DisplayType::ledRed; s.finish = PanelFinish::paint; s.cheeks = Cheeks::wood;
     }
+    else if (id == "polymemory")
+    {
+        s.model = "POLYMEMORY"; s.subtitle = "6 VOCES  -  18 OSCILADORES";
+        s.panel = Colour (0xff2b2d2c); s.panel2 = Colour (0xff1a1b1a); s.silk = Colour (0xffe9e6da); s.accent = Colour (0xffff3b1f);
+        s.knob = KnobStyle::silverCap; s.display = DisplayType::ledRed; s.finish = PanelFinish::paint; s.cheeks = Cheeks::wood;
+    }
     else if (id == "latinws")
     {
         // workstation de los 2000: plata con pantalla azul retroiluminada grande

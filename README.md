@@ -32,6 +32,7 @@ Editor de audio y DAW multipista **gratuito, 100 % offline y ligero para Windows
 
 **Plugins**
 - Host **VST3** (efectos e instrumentos): escáner, racks de inserción por pista y en la vista de onda, editores, MIDI en vivo hacia el rack seleccionado, «Aplicar rack a la selección»
+- **PolyMemory**: sintetizador analógico virtual de 6 voces × 3 VCO (18 osciladores) con la arquitectura del Memorymoog Plus: sierra/triángulo/pulso combinables, 16'–2', sync 2→1, VCO 3 en baja frecuencia, ruido, filtro escalera ZDF de 24 dB que auto-oscila, contornos con Keyboard Follow / Return to Zero / Unconditional, LFO de 5 formas, Voice Modulation, poly y mono/unísono 1–6 voces, glide, HOLD (memoria de acorde), arpegiador, oversampling 2x/4x y 100 programas de fábrica propios. Instrumento del Channel Rack y **VST3 + Standalone** propio (`plugins/PolyMemory`, Windows y macOS Universal). Nombre y logotipo propios.
 - **ChromaSuite**: multiefecto de 4 módulos (CHARACTER, MOVEMENT, DIFFUSION, TEXTURE; 5 efectos cada uno) con orden libre (24 combinaciones), GESTURE, CAPTURE de 30 s, tap tempo / tempo del host y 80 presets (20 de fábrica). Va como insert nativo en todos los racks y también como **VST3 + Standalone** propio (`plugins/ChromaSuite`, se puede compilar solo). Diseño y logotipo propios, inspirado en el flujo de trabajo de los multiefectos de pedal de cuatro módulos.
 
 (*) El MP3 usa el codificador LAME: copia `lame.exe` junto a `XStudio Suite.exe` (o indícalo al exportar).

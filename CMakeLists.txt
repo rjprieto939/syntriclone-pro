@@ -55,6 +55,16 @@ endif()
 target_sources(SyntriClonePro PRIVATE ${CHROMA_CORE_SOURCES})
 target_include_directories(SyntriClonePro PRIVATE "${CHROMA_SOURCE_DIR}")
 
+# PolyMemory (6 voces / 18 osciladores): VST3/Standalone propios y tambien instrumento nativo de la app
+if(SYNTRI_BUILD_CHROMA_PLUGIN)
+    add_subdirectory(plugins/PolyMemory)
+else()
+    set(PM_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/plugins/PolyMemory/Source")
+    set(PM_CORE_SOURCES "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp")
+endif()
+target_sources(SyntriClonePro PRIVATE ${PM_CORE_SOURCES})
+target_include_directories(SyntriClonePro PRIVATE "${PM_SOURCE_DIR}")
+
 target_compile_definitions(SyntriClonePro PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -138,12 +148,12 @@ if(SYNTRI_BUILD_TESTS)
     juce_add_console_app(SyntriSeqTests PRODUCT_NAME "SyntriSeqTests")
     juce_generate_juce_header(SyntriSeqTests)
     file(GLOB SYNTRI_SEQ_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/seq/*.cpp")
-    target_sources(SyntriSeqTests PRIVATE tests/SeqTests.cpp ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp)
+    target_sources(SyntriSeqTests PRIVATE tests/SeqTests.cpp ${SYNTRI_SEQ_SOURCES} "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" src/core/Processing.cpp src/ui/ParamDialog.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp)
     if (MSVC)
         # main() de las pruebas crea varios motores en la pila: la pila por defecto de Windows (1 MB) se queda corta
         target_link_options(SyntriSeqTests PRIVATE /STACK:67108864)
     endif()
-    target_include_directories(SyntriSeqTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_include_directories(SyntriSeqTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${PM_SOURCE_DIR}")
     target_compile_definitions(SyntriSeqTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(SyntriSeqTests PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 
@@ -180,9 +190,9 @@ if(SYNTRI_BUILD_TESTS)
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
     target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/fx/InsertEditor.cpp src/ui/HardwareLook.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp
-        src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp src/fx/ChromaInsert.cpp ${CHROMA_CORE_SOURCES}
+        src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp src/fx/ChromaInsert.cpp ${CHROMA_CORE_SOURCES} "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp"
         ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
-    target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CHROMA_SOURCE_DIR}")
+    target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CHROMA_SOURCE_DIR}" "${PM_SOURCE_DIR}")
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
     target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)

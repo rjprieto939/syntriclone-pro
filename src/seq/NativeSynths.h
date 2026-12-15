@@ -21,7 +21,7 @@ namespace syntri::seq
     class ParamInstrument : public Instrument
     {
     public:
-        static constexpr int maxParams = 64;
+        static constexpr int maxParams = 128;
         virtual juce::String getTypeId() const = 0;
         virtual const std::vector<SynthParamInfo>& getParamInfo() const = 0;
         virtual std::vector<SynthPresetValues> getPresets() const = 0;
