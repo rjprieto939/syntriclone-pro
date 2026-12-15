@@ -203,6 +203,10 @@ if(SYNTRI_BUILD_TESTS)
         src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp src/fx/ChromaInsert.cpp ${CHROMA_CORE_SOURCES} "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp" src/fx/VocalStudioInsert.cpp ${VS_CORE_SOURCES}
         ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
     target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CHROMA_SOURCE_DIR}" "${PM_SOURCE_DIR}" "${VS_SOURCE_DIR}")
+    if (MSVC)
+        # main() de las pruebas reune muchos motores en la pila (cada VocalStudio/ChromaSuite usa cientos de KB)
+        target_link_options(SyntriHostTests PRIVATE /STACK:67108864)
+    endif()
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
     target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
