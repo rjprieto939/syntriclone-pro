@@ -1119,7 +1119,7 @@ void XtrakerStudio::startSeparation (const File& song)
                 if ((double) d.getProperty ("total", 0.0) > 0) m << "  " << String ((double) d["bytes"] / 1e6, 0) << " / " << String ((double) d["total"] / 1e6, 0) << " MB";
             }
             if (m.isNotEmpty()) sp->busyMsg = m;
-            sp->repaint();
+            sp->repaint (sp->statusArea);
         });
     busy ("Separando " + song.getFileName(), id);
 }
@@ -1127,10 +1127,12 @@ void XtrakerStudio::startSeparation (const File& song)
 void XtrakerStudio::onSeparated (const var& r, const File& dir, const File& src)
 {
     session = xtk::Session::fromSeparation (r, dir, src);
-    afterSessionLoaded();
     done ("Separada en " + String ((int) session.stems.size()) + " stems (" + r["seconds"].toString() + " s, " + r["name"].toString() + ")");
-    runAnalysis();
-    if (std::exchange (pendingClone, false)) cloneToRack();
+    afterSessionLoaded ([sp = SafePointer<XtrakerStudio> (this)] {
+        if (sp == nullptr) return;
+        sp->runAnalysis();
+        if (std::exchange (sp->pendingClone, false)) sp->cloneToRack();
+    });
 }
 
 bool XtrakerStudio::openSession (const File& dir)
@@ -1144,33 +1146,43 @@ bool XtrakerStudio::openSession (const File& dir)
     return true;
 }
 
-void XtrakerStudio::afterSessionLoaded()
+void XtrakerStudio::afterSessionLoaded (std::function<void()> then)
 {
     // envolventes en segundo plano (no bloquea la pantalla)
-    for (auto& st : session.stems) st.peaks.assign (1, 0.0f);
+    for (auto& st : session.stems) if (st.peaks.size() <= 1) st.peaks.assign (1, 0.0f);
     auto files = std::make_shared<Array<File>>();
     for (auto& st : session.stems) files->add (st.playing());
     SafePointer<XtrakerStudio> sp (this);
     Thread::launch ([sp, files] {
         auto peaks = std::make_shared<std::vector<std::vector<float>>>();
         for (auto& f : *files) peaks->push_back (xtk::computePeaks (f, 2400));
-        MessageManager::callAsync ([sp, peaks] {
+        MessageManager::callAsync ([sp, peaks, files] {
             if (sp == nullptr) return;
-            for (size_t i = 0; i < jmin (peaks->size(), sp->session.stems.size()); ++i) sp->session.stems[i].peaks = (*peaks)[i];
+            for (size_t i = 0; i < jmin (peaks->size(), sp->session.stems.size()); ++i)
+                if (sp->session.stems[i].playing() == (*files)[(int) i]) sp->session.stems[i].peaks = (*peaks)[i];
             sp->repaint();
         });
     });
-    player.load (session, deviceRate());
-    buildConsole();
-    if (session.duration <= 0) session.duration = player.lengthSeconds();
-    selected = session.stems.empty() ? -1 : 0;
-    for (int i = 0; i < (int) session.stems.size(); ++i) if (! session.stems[(size_t) i].mute) { selected = i; break; }
+    // las tiras y la seleccion se ven al instante; el audio llega cuando termina de cargar
+    selected = session.stems.empty() ? -1 : jlimit (0, (int) session.stems.size() - 1, selected < 0 ? 0 : selected);
+    if (selected == 0) for (int i = 0; i < (int) session.stems.size(); ++i) if (! session.stems[(size_t) i].mute) { selected = i; break; }
     rebuildStrips();
     session.save();
     UiPrefs::set ("xtrakerLastSession", session.dir.getFullPathName());
-    notes->fitPitchRange();
+    loadingMsg = "Cargando stems...";
     resized();
     repaint();
+    player.loadAsync (session, deviceRate(), [sp, then] {
+        if (sp == nullptr) return;
+        sp->loadingMsg.clear();
+        sp->buildConsole();
+        if (sp->session.duration <= 0) sp->session.duration = sp->player.lengthSeconds();
+        sp->rebuildStrips();
+        sp->notes->fitPitchRange();
+        sp->resized();
+        sp->repaint();
+        if (then) then();
+    });
 }
 
 void XtrakerStudio::runAnalysis()
@@ -1233,7 +1245,7 @@ void XtrakerStudio::printFx (int i)
     if (! s.hasFx())
     {
         s.printed = File();
-        player.reloadStem (i, s.playing(), deviceRate());
+        player.reloadStemAsync (i, s.playing(), deviceRate(), [sp = SafePointer<XtrakerStudio> (this)] { if (sp != nullptr) sp->repaint(); });
         session.save();
         return;
     }
@@ -1252,7 +1264,7 @@ void XtrakerStudio::printFx (int i)
             const File old = st.printed;
             st.printed = File (r["paths"][0].toString());
             if (old.existsAsFile() && old != st.printed && old.isAChildOf (sp->session.dir)) old.deleteFile();
-            sp->player.reloadStem (i, st.playing(), sp->deviceRate());
+            sp->player.reloadStemAsync (i, st.playing(), sp->deviceRate(), [sp] { if (sp != nullptr) sp->repaint(); });
             sp->session.save();
             if (isPositiveAndBelow (i, (int) sp->strips.size())) sp->strips[(size_t) i]->repaint();
         });
@@ -1341,7 +1353,7 @@ void XtrakerStudio::applyNoteEdits (int i)
             if (old != st.original && old.existsAsFile() && old != st.current) old.deleteFile();
             sp->dirtyNotes.erase (i);
             if (st.hasFx()) sp->printFx (i);
-            else sp->player.reloadStem (i, st.playing(), sp->deviceRate());
+            else sp->player.reloadStemAsync (i, st.playing(), sp->deviceRate(), [sp] { if (sp != nullptr) sp->repaint(); });
             st.peaks = xtk::computePeaks (st.playing(), 2400);
             sp->session.save();
             sp->done ("Cambios aplicados a " + st.name + " (re-sintesis de las notas editadas)");
@@ -1554,7 +1566,7 @@ int XtrakerStudio::drumsToRackChannels()
     const auto outDir = session.dir.getChildFile ("drumkit");
     SafePointer<XtrakerStudio> sp (this);
     const int id = Engine::get().call ("xs.drums.separate",
-        obj ({ { "input", input.getFullPathName() }, { "outDir", outDir.getFullPathName() }, { "isolate", isolate }, { "quality", "max" }, { "sensitivity", 0.5 } }),
+        obj ({ { "input", input.getFullPathName() }, { "outDir", outDir.getFullPathName() }, { "isolate", isolate }, { "quality", drumQuality() }, { "sensitivity", 0.5 } }),
         [sp] (const var& r, const String& err) {
             if (sp == nullptr) return;
             if (err.isNotEmpty())
@@ -1602,15 +1614,19 @@ void XtrakerStudio::cloneToRack()
     if (session.isEmpty()) { done ("Primero abre un loop o una cancion (se separa con IA y se clona)", true); return; }
     if (busyCall != -1) { done ("Espera a que termine la operacion en curso", true); return; }
     // tempo y primer tiempo: en loops (hasta 40 s) se mide del propio audio; en canciones, el analisis
-    AudioBuffer<float> mix;
-    double rate = 44100.0;
     const auto mixFile = session.mix.existsAsFile() ? session.mix : session.source;
-    if (! xtk::readAudio (mixFile, mix, rate)) { done ("No se pudo leer el audio de la sesion", true); return; }
+    AudioFormatManager fmx; fmx.registerBasicFormats();
+    std::unique_ptr<AudioFormatReader> mr (fmx.createReaderFor (mixFile));
+    if (mr == nullptr || mr->sampleRate <= 0) { done ("No se pudo leer el audio de la sesion", true); return; }
+    const double rate = mr->sampleRate;
     double bpm = session.bpm(), start = 0.0;
     int bars = 0;
-    const double dur = mix.getNumSamples() / rate;
+    const double dur = mr->lengthInSamples / rate;
     if (dur <= 40.0 || bpm <= 0)
     {
+        // solo se lee lo necesario (los loops son cortos; en canciones largas, los primeros 40 s)
+        AudioBuffer<float> mix ((int) jlimit (1u, 2u, mr->numChannels), (int) std::min<juce::int64> (mr->lengthInSamples, (juce::int64) (40.0 * rate)));
+        mr->read (&mix, 0, mix.getNumSamples(), 0, true, true);
         const auto lt = seq::analyseLoopTempo (mix, rate);
         bpm = lt.bpm;
         start = lt.startSample / rate;
@@ -1623,7 +1639,8 @@ void XtrakerStudio::cloneToRack()
     const Plan plan { bpm, start, bars };
 
     SafePointer<XtrakerStudio> sp (this);
-    auto build = [sp, plan] (std::vector<drumkit::Part> parts) {
+    using StemAudio = std::map<int, std::pair<std::shared_ptr<AudioBuffer<float>>, double>>;
+    auto assemble = [sp, plan] (std::vector<drumkit::Part> parts, std::shared_ptr<StemAudio> audio) {
         if (sp == nullptr) return;
         auto& st = *sp;
         const bool haveParts = std::any_of (parts.begin(), parts.end(), [] (const drumkit::Part& p) { return ! p.hits.empty(); });
@@ -1645,16 +1662,15 @@ void XtrakerStudio::cloneToRack()
         const double len = plan.bars * 240.0 / plan.bpm;
         std::vector<int> audioChans;
         int made = 0;
-        for (auto& s : st.session.stems)
+        for (int si = 0; si < (int) st.session.stems.size(); ++si)
         {
+            auto& s = st.session.stems[(size_t) si];
             if (s.mute || (haveParts && s.kind == "drums")) continue;
-            AudioBuffer<float> full; double r = 44100.0;
-            if (! xtk::readAudio (s.playing(), full, r)) continue;
-            const int s0 = jlimit (0, full.getNumSamples(), (int) std::llround (plan.start * r));
-            const int n = jmax (1, (int) std::llround (len * r));
-            AudioBuffer<float> part (full.getNumChannels(), n);
-            part.clear();
-            for (int c = 0; c < full.getNumChannels(); ++c) part.copyFrom (c, 0, full, c, s0, jmin (n, full.getNumSamples() - s0));
+            // el audio ya llega leido y recortado desde el hilo de fondo
+            auto it = audio->find (si);
+            if (it == audio->end() || it->second.first == nullptr) continue;
+            const double r = it->second.second;
+            AudioBuffer<float> part (std::move (*it->second.first));
             auto sc = std::make_unique<SampleChannel>();
             sc->set ("poly", 1.0f);
             sc->set ("sustain", 1.0f);
@@ -1719,6 +1735,37 @@ void XtrakerStudio::cloneToRack()
         st.done ("Clon exacto: " + String (made + jmax (0, drumChans)) + " canales en el Channel Rack, " + String (plan.bpm, 2) + " BPM, "
                  + String (plan.bars) + (plan.bars == 1 ? " compas" : " compases") + (haveParts ? " (bateria por piezas + MIDI silenciado)" : String()));
     };
+    // lee y recorta los stems en segundo plano (antes se leian enteros con la pantalla congelada)
+    auto build = [sp, plan, assemble] (std::vector<drumkit::Part> parts) {
+        if (sp == nullptr) return;
+        const bool haveParts = std::any_of (parts.begin(), parts.end(), [] (const drumkit::Part& p) { return ! p.hits.empty(); });
+        auto jobs = std::make_shared<std::vector<std::pair<int, File>>>();
+        for (int i = 0; i < (int) sp->session.stems.size(); ++i)
+        {
+            const auto& s = sp->session.stems[(size_t) i];
+            if (! s.mute && ! (haveParts && s.kind == "drums")) jobs->push_back ({ i, s.playing() });
+        }
+        sp->busyMsg = "Clonando: preparando el audio";
+        sp->repaint (sp->statusArea);
+        Thread::launch ([sp, plan, assemble, parts, jobs] {
+            auto audio = std::make_shared<StemAudio>();
+            const double len = plan.bars * 240.0 / plan.bpm;
+            for (auto& [idx, f] : *jobs)
+            {
+                AudioFormatManager fm; fm.registerBasicFormats();
+                std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+                if (rd == nullptr) continue;
+                const double r = rd->sampleRate;
+                const juce::int64 s0 = juce::jlimit<juce::int64> (0, rd->lengthInSamples, (juce::int64) std::llround (plan.start * r));
+                const int n = jmax (1, (int) std::llround (len * r));
+                auto part = std::make_shared<AudioBuffer<float>> ((int) jlimit (1u, 2u, rd->numChannels), n);
+                part->clear();
+                rd->read (part.get(), 0, (int) std::min<juce::int64> (n, rd->lengthInSamples - s0), s0, true, true);   // solo el tramo que se usa
+                (*audio)[idx] = { part, r };
+            }
+            MessageManager::callAsync ([assemble, parts, audio] { assemble (parts, audio); });
+        });
+    };
 
     // 1) notas del bajo (si hay bajo y faltan)  2) bateria por piezas con DrumSep  3) construir
     auto drumsThenBuild = [sp, build] {
@@ -1728,7 +1775,7 @@ void XtrakerStudio::cloneToRack()
         for (auto& s : st.session.stems) if (s.id == "drums" && ! s.mute) drums = s.playing();
         if (! drums.existsAsFile()) { build ({}); return; }
         const int id = Engine::get().call ("xs.drums.separate",
-            obj ({ { "input", drums.getFullPathName() }, { "outDir", st.session.dir.getChildFile ("drumkit").getFullPathName() }, { "quality", "max" }, { "sensitivity", 0.5 } }),
+            obj ({ { "input", drums.getFullPathName() }, { "outDir", st.session.dir.getChildFile ("drumkit").getFullPathName() }, { "quality", st.drumQuality() }, { "sensitivity", 0.5 } }),
             [sp, build] (const var& r, const String& err) {
                 if (sp == nullptr) return;
                 sp->busyCall = -1;
@@ -1828,7 +1875,7 @@ void XtrakerStudio::showStemMenu (int i)
     m.addItem ("Restaurar el original (quitar ediciones de notas)", s.current != s.original, false, [this, i] {
         auto& st = session.stems[(size_t) i];
         st.current = st.original;
-        if (st.hasFx()) printFx (i); else player.reloadStem (i, st.playing(), deviceRate());
+        if (st.hasFx()) printFx (i); else player.reloadStemAsync (i, st.playing(), deviceRate(), [sp = SafePointer<XtrakerStudio> (this)] { if (sp != nullptr) sp->repaint(); });
         session.save();
         repaint();
     });
@@ -2012,8 +2059,15 @@ void XtrakerStudio::timerCallback()
         repaint (headerArea);
         repaint (statusArea);
     }
-    for (auto& s : strips) s->repaint();
-    if (masterStrip != nullptr) masterStrip->repaint();
+    // los medidores solo se redibujan cuando hay audio (antes: 24 veces por segundo siempre, aunque todo estuviera parado)
+    const bool audible = player.isPlaying() || player.masterMeter (0) > 0.0005f || player.masterMeter (1) > 0.0005f;
+    if (audible || meterTail > 0)
+    {
+        for (auto& s : strips) s->repaint();
+        if (masterStrip != nullptr) masterStrip->repaint();
+        meterTail = audible ? 24 : meterTail - 1;   // un segundo mas para que caigan los medidores
+    }
+    if (player.isLoading() || loadingMsg.isNotEmpty()) repaint (statusArea);
     applyBtn.setEnabled (dirtyNotes.count (selected) > 0);
     if (consoleDirty && Time::getMillisecondCounter() - consoleDirtyAt > 600) saveConsole();
 }
@@ -2051,7 +2105,8 @@ void XtrakerStudio::paint (Graphics& g)
         g.fillEllipse ((float) statusArea.getX() + 8, (float) statusArea.getCentreY() - 5, 10, 10);
         g.setColour (Colours::white.withAlpha (0.85f));
         g.setFont (theme::uiFont (12.0f));
-        g.drawText (engineState + (statusText.isNotEmpty() ? "     " + statusText : String()), statusArea.withTrimmedLeft (26), Justification::centredLeft, true);
+        const String st = loadingMsg.isNotEmpty() ? loadingMsg : statusText;
+        g.drawText (engineState + (st.isNotEmpty() ? "     " + st : String()), statusArea.withTrimmedLeft (26), Justification::centredLeft, true);
     }
     // inspector
     g.setColour (panelC);
@@ -2430,14 +2485,23 @@ void XtrakerStudio::pickReference()
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c) {
         const auto f = c.getResult();
         if (! f.existsAsFile()) return;
-        auto buf = xtk::StemPlayer::loadForRate (f, player.getRate());
-        if (buf == nullptr) { done ("No se pudo leer la referencia", true); return; }
-        referenceFile = f;
-        player.setReference (buf, 1.0f);
-        if (session.dir != File()) session.dir.getChildFile ("reference.txt").replaceWithText (f.getFullPathName());
-        consoleModel.referenceName = f.getFileName();
-        if (consoleView) consoleView->rebuild();
-        done ("Referencia lista: " + f.getFileName() + ". Usa A/B para compararla y MATCH para acercar el sonido de tu mezcla.");
+        statusText = "Cargando referencia...";
+        repaint();
+        SafePointer<XtrakerStudio> sp (this);
+        const double r = player.getRate();
+        Thread::launch ([sp, f, r] {
+            auto buf = xtk::StemPlayer::loadForRate (f, r);
+            MessageManager::callAsync ([sp, f, buf] {
+                if (sp == nullptr) return;
+                if (buf == nullptr) { sp->done ("No se pudo leer la referencia", true); return; }
+                sp->referenceFile = f;
+                sp->player.setReference (buf, 1.0f);
+                if (sp->session.dir != File()) sp->session.dir.getChildFile ("reference.txt").replaceWithText (f.getFullPathName());
+                sp->consoleModel.referenceName = f.getFileName();
+                if (sp->consoleView) sp->consoleView->rebuild();
+                sp->done ("Referencia lista: " + f.getFileName() + ". Usa A/B para compararla y MATCH para acercar el sonido de tu mezcla.");
+            });
+        });
     });
 }
 
@@ -2446,8 +2510,25 @@ void XtrakerStudio::toggleReferenceAB()
     if (! player.hasReference())
     {
         if (referenceFile.existsAsFile())
-            if (auto buf = xtk::StemPlayer::loadForRate (referenceFile, player.getRate())) player.setReference (buf, 1.0f);
-        if (! player.hasReference()) { pickReference(); return; }
+        {
+            // se carga en segundo plano y la comparacion se activa al terminar
+            statusText = "Cargando referencia...";
+            repaint();
+            SafePointer<XtrakerStudio> sp (this);
+            const auto f = referenceFile; const double r = player.getRate();
+            Thread::launch ([sp, f, r] {
+                auto buf = xtk::StemPlayer::loadForRate (f, r);
+                MessageManager::callAsync ([sp, buf] {
+                    if (sp == nullptr) return;
+                    if (buf == nullptr) { sp->pickReference(); return; }
+                    sp->player.setReference (buf, 1.0f);
+                    sp->toggleReferenceAB();
+                });
+            });
+            return;
+        }
+        pickReference();
+        return;
     }
     player.refOn = ! player.refOn.load();
     if (! player.isPlaying()) playBtn.setToggleState (true, sendNotification);
@@ -2473,14 +2554,15 @@ void XtrakerStudio::matchReference()
         const bool ok = xtk::readAudio (ref, rb, rr);
         rtui::MatchResult res;
         if (ok && mix.getNumSamples() > 0) res = rtui::matchReference (mix, sr, rb, rr, 0.7f);
-        MessageManager::callAsync ([sp, res, ok, refName = ref.getFileName()] {
+        auto refBuf = ok ? xtk::StemPlayer::loadForRate (ref, sr) : nullptr;
+        MessageManager::callAsync ([sp, res, ok, refBuf, refName = ref.getFileName()] {
             if (sp == nullptr) return;
             sp->busyCall = -1;
             if (! ok || res.bands.empty()) { sp->done ("No se pudo comparar con la referencia", true); return; }
             auto& m = sp->consoleModel.m;
             m.matchOn = true; m.matchBands = res.bands; m.matchGain = jlimit (-12.0f, 12.0f, res.gainDb); m.matchRef = refName;
-            if (auto buf = xtk::StemPlayer::loadForRate (sp->referenceFile, sp->player.getRate()))
-                sp->player.setReference (buf, Decibels::decibelsToGain (-(res.refLoud - res.mixLoud)));   // A/B al mismo volumen
+            if (refBuf != nullptr)
+                sp->player.setReference (refBuf, Decibels::decibelsToGain (-(res.refLoud - res.mixLoud)));   // A/B al mismo volumen
             sp->console.setMaster (m);
             sp->consoleDirty = true; sp->consoleDirtyAt = 0;
             if (sp->consoleView) sp->consoleView->rebuild();

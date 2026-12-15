@@ -404,8 +404,22 @@ void Engine::handleLine (const String& line)
         const int id = (int) msg["id"];
         ProgressFn fn;
         {
+            // el motor puede mandar cientos de avisos por segundo: a la interfaz le llegan como mucho ~12 por segundo
+            // (siempre pasan los cambios de etapa y el 100 %), asi la cola de mensajes no se llena y la pantalla no se traba
             std::lock_guard<std::mutex> g (lock);
-            if (auto it = pending.find (id); it != pending.end()) fn = it->second.onProgress;
+            if (auto it = pending.find (id); it != pending.end())
+            {
+                const double now = Time::getMillisecondCounterHiRes();
+                const auto data = msg["data"];
+                const String stage = data["stage"].toString();
+                const double pct = (double) data.getProperty ("pct", 0.0);
+                if (now - it->second.lastProgress >= 80.0 || stage != it->second.lastStage || pct >= 100.0)
+                {
+                    it->second.lastProgress = now;
+                    it->second.lastStage = stage;
+                    fn = it->second.onProgress;
+                }
+            }
         }
         if (fn) { auto data = msg["data"]; deliver ([fn, data] { fn (data); }); }
         return;

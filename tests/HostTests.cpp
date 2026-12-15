@@ -848,6 +848,26 @@ int main (int argc, char** argv)
             }
         }
     }
+
+    // ---- rendimiento de la consola RETRACKER (lo que usa XTRAKER al reproducir): debe ir muy por debajo del tiempo real
+    {
+        rtc::Console con;
+        const int nch = 8, blk = 512; const double sr = 48000;
+        con.prepare (sr, blk);
+        con.setNumChannels (nch);
+        for (int c = 0; c < nch; ++c) con.setChannel (c, rtc::ChannelSettings::defaultsFor (c == 0 ? "vocals" : c == 1 ? "drums" : c == 2 ? "bass" : "other"));
+        AudioBuffer<float> in (2 * nch, blk), out (2, blk);
+        Random rnd (3);
+        for (int c = 0; c < 2 * nch; ++c) for (int i = 0; i < blk; ++i) in.setSample (c, i, rnd.nextFloat() * 0.2f - 0.1f);
+        std::vector<const float*> L, R; std::vector<char> mono (nch, 0);
+        for (int c = 0; c < nch; ++c) { L.push_back (in.getReadPointer (2 * c)); R.push_back (in.getReadPointer (2 * c + 1)); }
+        const int blocks = (int) (10 * sr / blk);
+        const double t0 = Time::getMillisecondCounterHiRes();
+        for (int b = 0; b < blocks; ++b) con.process (L.data(), R.data(), (const bool*) mono.data(), blk, out.getWritePointer (0), out.getWritePointer (1));
+        const double ms = Time::getMillisecondCounterHiRes() - t0;
+        const double load = ms / 10000.0 * 100.0;
+        check (load < 35.0, "Consola RETRACKER: 8 canales = " + String (load, 1) + " % de un nucleo en tiempo real");
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

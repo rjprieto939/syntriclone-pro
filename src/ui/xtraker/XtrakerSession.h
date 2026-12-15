@@ -1,4 +1,7 @@
 #pragma once
+#include <map>
+#include <mutex>
+#include <thread>
 #include <JuceHeader.h>
 #include "core/AudioEngine.h"
 #include "fx/rtconsole/RtConsole.h"
@@ -65,6 +68,12 @@ namespace syntri::xtk
         ~StemPlayer() override;
         /** Carga (o recarga) los archivos que suenan de cada stem. Llamar desde el hilo de mensajes. */
         void load (const Session&, double deviceRate);
+        /** Igual que load() pero en segundo plano (varios stems a la vez y con cache de los que no
+            cambiaron): la interfaz no se congela. 'onLoaded' llega en el hilo de mensajes. */
+        void loadAsync (const Session&, double deviceRate, std::function<void()> onLoaded);
+        /** reloadStem() en segundo plano. */
+        void reloadStemAsync (int index, const juce::File&, double deviceRate, std::function<void()> onLoaded = {});
+        bool isLoading() const { return loadingJobs.load() > 0; }
         /** Consola analogica RETRACKER: si esta puesta, los stems (y la cancion original, silenciada como
             referencia) pasan por ella en lugar de la mesa simple. */
         void setConsole (rtc::Console* c) { console = c; }
@@ -125,6 +134,14 @@ namespace syntri::xtk
         juce::SpinLock swapLock;
         static std::shared_ptr<juce::AudioBuffer<float>> loadResampled (const juce::File&, double targetRate);
         void recomputeLength();
+        void install (std::array<std::shared_ptr<juce::AudioBuffer<float>>, maxStems>& loaded, int total, int stems, double deviceRate);
+        std::shared_ptr<juce::AudioBuffer<float>> cached (const juce::File&, double rate);
+        static bool isMonoBuffer (const std::shared_ptr<juce::AudioBuffer<float>>&);
+        // cache de stems ya remuestreados (ruta + fecha + frecuencia)
+        std::map<juce::String, std::shared_ptr<juce::AudioBuffer<float>>> cache;
+        std::mutex cacheLock;
+        std::atomic<int> loadingJobs { 0 }, generation { 0 };
+        std::unique_ptr<juce::ThreadPool> pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions{}.withThreadName ("Xtraker carga").withNumberOfThreads (2));
     };
 
     /** Envolvente de un archivo de audio para dibujar (bins valores 0..1). */

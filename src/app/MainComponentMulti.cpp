@@ -856,8 +856,20 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
     auto* studio = w != nullptr ? dynamic_cast<XtrakerStudio*> (w->getContentComponent()) : nullptr;
     if (studio == nullptr) { outDir.getChildFile ("xtraker_test.txt").replaceWithText ("FALLO: no se abrio XTRAKER\n"); JUCEApplication::quit(); return; }
     auto started = std::make_shared<int64> (Time::currentTimeMillis());
+    // medidor de bloqueos de la interfaz: un temporizador de 20 ms anota cuanto tarda en volver a ejecutarse
+    struct StallMeter : Timer
+    {
+        double last = Time::getMillisecondCounterHiRes(), maxGap = 0; int over200 = 0, over1000 = 0;
+        void timerCallback() override
+        {
+            const double now = Time::getMillisecondCounterHiRes(), gap = now - last; last = now;
+            maxGap = jmax (maxGap, gap); if (gap > 200) ++over200; if (gap > 1000) ++over1000;
+        }
+    };
+    auto stall = std::make_shared<StallMeter>();
+    stall->startTimer (20);
     auto poll = std::make_shared<std::function<void()>>();
-    *poll = [this, studio, outDir, chBefore, started, poll, loop] {
+    *poll = [this, studio, outDir, chBefore, started, poll, loop, stall] {
         const bool timeout = Time::currentTimeMillis() - *started > 40 * 60 * 1000;
         const auto status = studio->getStatus();
         if (! timeout && (studio->isBusy() || ! (status.startsWith ("Clon exacto") || status.startsWith ("ERROR"))))
@@ -867,6 +879,9 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
         }
         String rep;
         rep << "estado: " << status << "\n";
+        stall->stopTimer();
+        rep << "interfaz: bloqueo maximo " << String (stall->maxGap, 0) << " ms, pausas >200 ms: " << stall->over200 << ", >1 s: " << stall->over1000
+            << "  (tiempo total " << String ((Time::currentTimeMillis() - *started) / 1000.0, 1) << " s)\n";
         // suma de los canales de audio nuevos (no silenciados) contra el loop original desde el primer tiempo
         AudioBuffer<float> sum;
         double rate = 44100.0;

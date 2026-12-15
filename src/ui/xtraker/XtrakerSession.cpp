@@ -261,7 +261,114 @@ std::vector<float> computePeaks (const File& f, int bins)
 
 // ============================================================================
 StemPlayer::StemPlayer() = default;
-StemPlayer::~StemPlayer() = default;
+StemPlayer::~StemPlayer()
+{
+    // las cargas en curso terminan antes de destruir el reproductor
+    generation += 1000;
+    pool->removeAllJobs (true, 20000);
+}
+
+bool StemPlayer::isMonoBuffer (const std::shared_ptr<AudioBuffer<float>>& b)
+{
+    if (b == nullptr || b->getNumChannels() < 2) return true;
+    const float* l = b->getReadPointer (0); const float* r = b->getReadPointer (1);
+    for (int i = 0; i < b->getNumSamples(); ++i) if (std::abs (l[i] - r[i]) > 1.0e-6f) return false;
+    return true;
+}
+
+std::shared_ptr<AudioBuffer<float>> StemPlayer::cached (const File& f, double r)
+{
+    const String key = f.getFullPathName() + "|" + String (f.getLastModificationTime().toMilliseconds()) + "|" + String (f.getSize()) + "|" + String (r, 1);
+    {
+        std::lock_guard<std::mutex> g (cacheLock);
+        if (auto it = cache.find (key); it != cache.end()) return it->second;
+    }
+    auto b = loadResampled (f, r);
+    if (b != nullptr)
+    {
+        std::lock_guard<std::mutex> g (cacheLock);
+        // la cache solo guarda lo que esta en uso: se limpia si crece mucho
+        if (cache.size() > 48) cache.clear();
+        cache[key] = b;
+    }
+    return b;
+}
+
+void StemPlayer::install (std::array<std::shared_ptr<AudioBuffer<float>>, maxStems>& loaded, int total, int n, double deviceRate)
+{
+    std::array<bool, maxStems> mono {};
+    for (int i = 0; i < total; ++i) mono[(size_t) i] = isMonoBuffer (loaded[(size_t) i]);
+    {
+        const SpinLock::ScopedLockType sl (swapLock);
+        for (int i = 0; i < maxStems; ++i) { slots[(size_t) i].audio = i < total ? loaded[(size_t) i] : nullptr; monoSlot[(size_t) i] = i < total && mono[(size_t) i]; }
+        count = total;
+        stemCount = n;
+        rate = deviceRate > 0 ? deviceRate : 44100.0;
+        scratch.setSize (2 * maxStems, 2048);
+        conOut.setSize (2, 2048);
+        if (auto* c = console.load())
+        {
+            c->prepare (rate.load(), 2048);
+            c->setNumChannels (total);
+        }
+    }
+    recomputeLength();
+}
+
+void StemPlayer::loadAsync (const Session& s, double deviceRate, std::function<void()> onLoaded)
+{
+    // lista de archivos (el hilo de fondo no toca la sesion)
+    auto files = std::make_shared<Array<File>>();
+    const int n = jmin (maxStems - 1, (int) s.stems.size());
+    for (int i = 0; i < n; ++i) files->add (s.stems[(size_t) i].playing());
+    if (s.source.existsAsFile()) files->add (s.source);
+    const int gen = ++generation;
+    ++loadingJobs;
+    // ganancias / mute / solo se aplican ya (no dependen del audio)
+    syncMix (s);
+    pool->addJob ([this, files, n, deviceRate, gen, onLoaded] {
+        std::array<std::shared_ptr<AudioBuffer<float>>, maxStems> loaded;
+        // varios stems a la vez: lectura + remuestreo en paralelo
+        const int total = jmin (maxStems, files->size());
+        std::vector<std::thread> workers;
+        std::atomic<int> next { 0 };
+        const int threads = jlimit (1, 4, (int) std::thread::hardware_concurrency() - 1);
+        for (int t = 0; t < threads; ++t)
+            workers.emplace_back ([&] {
+                for (int i; (i = next++) < total;)
+                    if (generation.load() == gen) loaded[(size_t) i] = cached ((*files)[i], deviceRate);
+            });
+        for (auto& w : workers) w.join();
+        if (generation.load() == gen)
+        {
+            install (loaded, total, n, deviceRate);
+        }
+        --loadingJobs;
+        if (generation.load() == gen && onLoaded) MessageManager::callAsync (onLoaded);
+    });
+}
+
+void StemPlayer::reloadStemAsync (int i, const File& f, double deviceRate, std::function<void()> onLoaded)
+{
+    if (! isPositiveAndBelow (i, maxStems)) return;
+    ++loadingJobs;
+    const int gen = generation.load();
+    pool->addJob ([this, i, f, deviceRate, onLoaded, gen] {
+        auto a = cached (f, deviceRate);
+        const bool mono = isMonoBuffer (a);
+        if (generation.load() == gen)
+        {
+            {
+                const SpinLock::ScopedLockType sl (swapLock);
+                slots[(size_t) i].audio = a;
+                monoSlot[(size_t) i] = mono;
+            }
+            recomputeLength();
+        }
+        --loadingJobs;
+        if (generation.load() == gen && onLoaded) MessageManager::callAsync (onLoaded);
+    });
+}
 
 std::shared_ptr<AudioBuffer<float>> StemPlayer::loadResampled (const File& f, double target)
 {

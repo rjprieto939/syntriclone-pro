@@ -36,7 +36,7 @@ namespace syntri
 
         // ---- API (tambien para las pruebas)
         void startSeparation (const juce::File& song);
-        bool isBusy() const { return busyCall != -1; }
+        bool isBusy() const { return busyCall != -1 || player.isLoading(); }
         juce::String getStatus() const { return statusText; }
         bool openSession (const juce::File& dir);
         xtk::Session& getSession() { return session; }
@@ -148,7 +148,11 @@ namespace syntri
         void showSessionsMenu();
         void showExportMenu();
         void onSeparated (const juce::var& result, const juce::File& dir, const juce::File& src);
-        void afterSessionLoaded();
+        /** Carga los stems en segundo plano; 'then' se ejecuta cuando ya suenan. */
+        void afterSessionLoaded (std::function<void()> then = {});
+        /** Calidad de la bateria por piezas segun el selector RAPIDO / EQUILIBRADO / ESTUDIO
+            ("auto" = maxima con tarjeta grafica, punto medio en CPU). */
+        juce::String drumQuality() const { return presetBox.getSelectedId() == 1 ? "fast" : presetBox.getSelectedId() == 3 ? "max" : "auto"; }
         void runAnalysis();
         void rebuildStrips();
         void syncMix();
@@ -166,7 +170,8 @@ namespace syntri
         void sendMixToMultitrack (std::function<bool (const xtk::Stem&)> include, const juce::String& name);
         void showFxEditor (int stem, int fxIndex);
         void showStemMenu (int stem);
-        juce::String statusText;
+        juce::String statusText, loadingMsg;
+        int meterTail = 0;
         juce::Rectangle<int> titleProduce, titleNotes;
         static int UiPrefsPreset();
         void timerCallback() override;

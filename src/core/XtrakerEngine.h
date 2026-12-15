@@ -86,7 +86,7 @@ namespace syntri::xtk
 
     private:
         Engine() = default;
-        struct Pending { juce::String method; ResultFn onResult; ProgressFn onProgress; };
+        struct Pending { juce::String method; ResultFn onResult; ProgressFn onProgress; double lastProgress = 0; juce::String lastStage; };
         class Reader;
         std::unique_ptr<PipeProcess> proc;
         std::unique_ptr<juce::Thread> outReader, errReader;

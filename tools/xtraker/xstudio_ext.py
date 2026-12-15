@@ -2,7 +2,7 @@
 
 Se registran encima del servidor RPC original de Xtraker (mismo protocolo, mismos modelos):
 
-  xs.drums.separate  {input, outDir, isolate?, sensitivity?, quality? ("max" | "fast")}
+  xs.drums.separate  {input, outDir, isolate?, sensitivity?, quality? ("max" | "auto" | "balanced" | "fast")}
       Separa una bateria en piezas con MDX23C DrumSep (bombo, caja, toms, charles, ride, crash),
       reconcilia las piezas para que sumen exactamente la bateria y detecta los golpes de cada
       pieza (tiempos y velocidades) para crear un canal con sus notas MIDI por pieza.
@@ -132,12 +132,22 @@ def h_drums_separate(p, ctx):
     drums = to_2d(drums)
     if drums.shape[0] == 1:
         drums = np.repeat(drums, 2, axis=0)
-    r = _Runner(progress, ctx["cancelled"], "studio")
-    if p.get("quality", "max") == "max":
-        # maxima calidad tambien en CPU: mas solapamiento (menos artefactos en las uniones) y
+    from .separation import device_info
+    quality = p.get("quality", "max")
+    gpu = device_info().get("device") in ("cuda", "mps")
+    if quality == "auto":
+        # con tarjeta grafica sale gratis la maxima calidad; en CPU, el punto medio (unas 3-4 veces mas rapido)
+        quality = "max" if gpu else "balanced"
+    r = _Runner(progress, ctx["cancelled"], "studio" if quality != "fast" else "fast")
+    if quality == "max":
+        # maxima calidad: mas solapamiento (menos artefactos en las uniones) y
         # desplazamientos aleatorios en HTDemucs (promedia varias pasadas)
         r.params["mdxc_params"]["overlap"] = 8
         r.params["demucs_params"]["shifts"] = 2
+        r.params["demucs_params"]["overlap"] = 0.25
+    elif quality == "balanced":
+        r.params["mdxc_params"]["overlap"] = 4
+        r.params["demucs_params"]["shifts"] = 0
         r.params["demucs_params"]["overlap"] = 0.25
     if p.get("isolate"):
         progress({"stage": "drums", "message": "Aislando la bateria de la mezcla (HTDemucs 6s)", "pct": 5})
