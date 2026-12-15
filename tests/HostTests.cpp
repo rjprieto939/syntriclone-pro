@@ -8,6 +8,8 @@
 #include "fx/DubUnit.h"
 #include "ChromaHost.h"
 #include "PMPanel.h"
+#include "VSPanel.h"
+#include "core/PitchDetect.h"
 #include "seq/PolyMemorySynth.h"
 #include "ui/xtraker/XtrakerSession.h"
 #include "core/XtrakerEngine.h"
@@ -193,7 +195,7 @@ int main (int argc, char** argv)
     // ---- Inserts nativos en tiempo real
     {
         const auto descs = fx::nativeInsertDescriptions();
-        check (descs.size() == 19, "Inserts nativos disponibles: " + String (descs.size()));
+        check (descs.size() == 20, "Inserts nativos disponibles: " + String (descs.size()));
         bool allOk = true;
         for (auto& d : descs)
         {
@@ -705,6 +707,146 @@ int main (int argc, char** argv)
         if (out.isNotEmpty()) { PNGImageFormat png; FileOutputStream os { File (out) }; os.setPosition (0); os.truncate(); png.writeImageToStream (img, os); }
         check (img.getWidth() == pm::Panel::baseW && host.programName == "Memory Brass" && std::abs (host.getReal (pm::paramIndex ("fA")) - 5.8f) < 1e-4f,
                "PolyMemory: panel completo y programa 00 cargado desde la memoria");
+    }
+
+    // ---- VocalStudio Pro: afinacion, latencia, dinamica, puerta, de-esser, referencia, presets, orden, VST3 externo
+    {
+        const double sr = 48000.0; const int blk = 256;
+        auto defaults = [] { std::vector<float> v; for (auto& s : vs::paramSpecs()) v.push_back (s.def); return v; };
+        auto allOff = [&] (std::vector<float>& v) { for (int m = 0; m < vs::numModules; ++m) v[(size_t) vs::paramIndex (vs::moduleOnParam (m))] = 0; };
+        auto set = [] (std::vector<float>& v, const char* id, float x) { v[(size_t) vs::paramIndex (id)] = x; };
+        auto run = [&] (vs::Engine& e, std::vector<float>& v, std::function<float (int)> sig, int len) {
+            AudioBuffer<float> out (2, len);
+            AudioBuffer<float> b (2, blk);
+            for (int pos = 0; pos < len; pos += blk)
+            {
+                const int n = jmin (blk, len - pos);
+                for (int i = 0; i < n; ++i) { const float x = sig (pos + i); b.setSample (0, i, x); b.setSample (1, i, x); }
+                AudioBuffer<float> view (b.getArrayOfWritePointers(), 2, n);
+                e.process (view, v.data());
+                for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, b, c, 0, n);
+            }
+            return out;
+        };
+        auto voiceLike = [sr] (double hz, float amp) {
+            return [sr, hz, amp] (int i) { const double t = i / sr; double s = 0; for (int h = 1; h <= 8; ++h) s += std::sin (2 * MathConstants<double>::pi * hz * h * t) / h; return (float) (s * amp * 0.5); };
+        };
+        // 1) afinacion: 452 Hz (desafinado +46 ct) -> 440 cromatica; 285 Hz en Do mayor -> Re (293.7)
+        {
+            vs::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); allOff (v); set (v, "tuneOn", 1); set (v, "tuneSpeed", 0);
+            auto a = run (e, v, voiceLike (452.0, 0.3f), (int) sr);
+            const double hz1 = syntri::detectPitch (a.getReadPointer (0) + 30000, 4096, sr).hz;
+            vs::Engine e2; e2.prepare (sr, blk);
+            auto v2 = defaults(); allOff (v2); set (v2, "tuneOn", 1); set (v2, "tuneSpeed", 0); set (v2, "tuneScale", 1); set (v2, "tuneKey", 0);
+            auto b = run (e2, v2, voiceLike (285.0, 0.3f), (int) sr);
+            const double hz2 = syntri::detectPitch (b.getReadPointer (0) + 30000, 4096, sr).hz;
+            const float det = e.tune.detectedHz.load();
+            check (std::abs (hz1 - 440.0) < 3.0 && std::abs (hz2 - 293.66) < 3.0 && std::abs (det - 452) < 3,
+                   "VocalStudio: afinacion 452 Hz -> " + String (hz1, 1) + " Hz (cromatica), 285 Hz -> " + String (hz2, 1) + " Hz (Do mayor), detectado " + String (det, 1));
+        }
+        // 2) latencia fija informada y camino limpio sin cambios (todo apagado)
+        {
+            vs::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); allOff (v);
+            Random rnd (5);
+            std::vector<float> src ((size_t) sr / 2);
+            for (auto& x : src) x = rnd.nextFloat() * 0.5f - 0.25f;
+            auto a = run (e, v, [&] (int i) { return src[(size_t) i]; }, (int) src.size());
+            const int L = e.latencySamples();
+            float err = 0; for (int i = L; i < (int) src.size(); ++i) err = jmax (err, std::abs (a.getSample (0, i) - src[(size_t) (i - L)]));
+            check (L == (int) std::round (0.02 * sr) && err < 1.0e-4f, "VocalStudio: latencia " + String (L) + " muestras (20 ms) y cadena apagada transparente (error " + String (err, 6) + ")");
+        }
+        // 3) dinamica: FET y opto reducen, puerta atenua el ruido, de-esser baja las eses
+        {
+            vs::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); allOff (v); set (v, "fetOn", 1); set (v, "fetInput", 24); set (v, "optoOn", 1); set (v, "optoPeak", 70);
+            run (e, v, voiceLike (220, 0.6f), (int) sr);
+            const float fetGr = e.gr[vs::mFet].load(), optoGr = e.gr[vs::mOpto].load();
+            vs::Engine g; g.prepare (sr, blk);
+            auto vg = defaults(); allOff (vg); set (vg, "gateOn", 1); set (vg, "gateThresh", -50); set (vg, "gateRange", 40);
+            Random rnd (9);
+            auto noise = run (g, vg, [&] (int) { return (rnd.nextFloat() * 2 - 1) * 0.0005f; }, (int) sr);
+            const float noiseDb = Decibels::gainToDecibels (noise.getRMSLevel (0, 24000, 24000) + 1e-12f, -300.0f);
+            vs::Engine d; d.prepare (sr, blk);
+            auto vd = defaults(); allOff (vd); set (vd, "desOn", 1); set (vd, "desThresh", -40); set (vd, "desRange", 15); set (vd, "desFreq", 7000);
+            auto ess = run (d, vd, [sr] (int i) { return (float) (0.3 * std::sin (2 * MathConstants<double>::pi * 7000.0 * i / sr)); }, (int) sr);
+            const float essDb = Decibels::gainToDecibels (ess.getRMSLevel (0, 24000, 24000));
+            check (fetGr > 3 && optoGr > 3 && noiseDb < -100 && essDb < -14.0f,
+                   "VocalStudio: FET GR " + String (fetGr, 1) + " dB, opto GR " + String (optoGr, 1) + " dB, puerta deja el ruido en " + String (noiseDb, 0) + " dB, de-esser 7 kHz -> " + String (essDb, 1) + " dB");
+        }
+        // 4) presets (25 por estilo + basicos) estables; reverb y delay dejan cola
+        {
+            String bad; int styles = 0;
+            for (auto& p : vs::factoryPresets())
+            {
+                if (p.category != "Basicos") ++styles;
+                vs::Engine e; e.prepare (sr, blk);
+                std::vector<float> v; for (auto& s : vs::paramSpecs()) v.push_back (p.values.at (s.id));
+                auto a = run (e, v, voiceLike (196.0, 0.3f), (int) (sr * 0.6));
+                bool ok = true; for (int i = 0; i < a.getNumSamples(); ++i) ok = ok && std::isfinite (a.getSample (0, i)) && std::abs (a.getSample (0, i)) < 4.0f;
+                if (! ok || a.getRMSLevel (0, 0, a.getNumSamples()) < 1e-4f) bad << p.name << " ";
+            }
+            vs::Engine e; e.prepare (sr, blk);
+            auto v = defaults(); allOff (v); set (v, "revOn", 1); set (v, "revMix", 50); set (v, "dlyOn", 1); set (v, "dlyMix", 50); set (v, "dlyDuck", 0);
+            auto a = run (e, v, [&] (int i) { return i < 4800 ? voiceLike (300, 0.3f) (i) : 0.0f; }, (int) sr);
+            const float tail = a.getRMSLevel (0, 24000, 12000);
+            check (bad.isEmpty() && styles >= 25 && tail > 1e-4f, "VocalStudio: " + String (styles) + " presets por estilo estables; reverb/eco con cola " + String (tail, 5) + " " + bad);
+        }
+        // 5) referencia: una brillante pide mas agudos que una oscura; curva y ajustes
+        {
+            AudioBuffer<float> bright (1, (int) sr * 3), dark (1, (int) sr * 3);
+            Random rnd (1); float lp = 0;
+            for (int i = 0; i < bright.getNumSamples(); ++i)
+            {
+                const float w = rnd.nextFloat() * 2 - 1; lp += 0.05f * (w - lp);
+                const float env = 0.5f + 0.5f * (float) std::sin (i / sr * 6.0);
+                bright.setSample (0, i, w * 0.2f * env); dark.setSample (0, i, lp * 0.6f * env);
+            }
+            auto pb = vs::analyseBuffer (bright, sr), pd = vs::analyseBuffer (dark, sr);
+            auto cb = vs::matchCurve (pb, &pd);
+            const auto st = vs::matchSettings (pb, nullptr);
+            check (pb.valid && pd.valid && pb.brightness > pd.brightness + 10 && cb[22] > cb[3] + 6 && st.count ("optoPeak") && st.count ("airGain"),
+                   "VocalStudio: Reference Match (brillo " + String (pb.brightness, 1) + " vs " + String (pd.brightness, 1) + " dB, curva 8k " + String (cb[22], 1) + " dB)");
+        }
+        // 6) orden de la cadena y ranura VST3 externa (el plugin de prueba: ganancia -6 dB)
+        {
+            vs::Engine e; e.prepare (sr, blk);
+            e.moveModule (vs::mTune, -2);
+            const auto o = e.getOrder();
+            std::array<int, vs::numChain> bad {}; bad.fill (0);
+            e.setOrder (bad);   // no es permutacion: se rechaza
+            const bool orderOk = o[0] == vs::mTune && e.getOrder() == o;
+            vs::SlotHost sh;
+            sh.prepare (sr, blk);
+            e.slots = &sh;
+            OwnedArray<PluginDescription> found;
+            VST3PluginFormat fmt; fmt.findAllTypesForFile (found, pluginFile.getFullPathName());
+            String err;
+            const bool loaded = ! found.isEmpty() && sh.load (0, *found[0], err);
+            auto v = defaults(); allOff (v); set (v, "slotAOn", 1);
+            auto a = run (e, v, [] (int i) { return i < 1000 ? 0.0f : 0.5f; }, 20000);
+            const float lvl = a.getSample (0, 19000);
+            check (orderOk && loaded && std::abs (lvl - 0.25f) < 0.01f, "VocalStudio: cadena reordenable y VST3 externo en INSERT A (" + sh.slotName (0) + ", salida " + String (lvl, 3) + ")");
+            e.slots = nullptr;
+        }
+        // 7) panel (captura si XSTUDIO_VS_SNAPSHOT apunta a un .png)
+        {
+            PluginDescription d; for (auto& x : fx::nativeInsertDescriptions()) if (x.fileOrIdentifier == "native:vocalstudio") d = x;
+            auto ins = fx::createNativeInsert (d);
+            ins->prepareToPlay (sr, 512);
+            auto* hv = dynamic_cast<vs::Host*> (ins.get());
+            if (hv != nullptr) hv->applyPreset (vs::factoryPresets()[0]);
+            if (auto* ed = ins->createEditorIfNeeded())
+            {
+                ed->setSize (vs::Panel::baseW, vs::Panel::baseH);
+                auto img = ed->createComponentSnapshot (ed->getLocalBounds());
+                const auto out = SystemStats::getEnvironmentVariable ("XSTUDIO_VS_SNAPSHOT", {});
+                if (out.isNotEmpty()) { File (out).deleteFile(); FileOutputStream os { File (out) }; PNGImageFormat png; png.writeImageToStream (img, os); }
+                check (img.getWidth() > 0 && ins->getLatencySamples() == (int) std::round (0.02 * sr), "VocalStudio: efecto nativo con su frontal de rack y latencia informada al host");
+                ins->editorBeingDeleted (ed); delete ed;
+            }
+        }
     }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;

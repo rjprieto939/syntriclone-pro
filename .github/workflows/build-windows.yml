@@ -113,6 +113,8 @@ jobs:
           Copy-Item "build/plugins/ChromaSuite/ChromaSuite_artefacts/Release/Standalone/ChromaSuite.exe" "dist/Plugins/"
           Copy-Item -Recurse "build/plugins/PolyMemory/PolyMemory_artefacts/Release/VST3/PolyMemory.vst3" "dist/Plugins/PolyMemory.vst3"
           Copy-Item "build/plugins/PolyMemory/PolyMemory_artefacts/Release/Standalone/PolyMemory.exe" "dist/Plugins/"
+          Copy-Item -Recurse "build/plugins/VocalStudio/VocalStudio_artefacts/Release/VST3/VocalStudio Pro.vst3" "dist/Plugins/VocalStudio Pro.vst3"
+          Copy-Item "build/plugins/VocalStudio/VocalStudio_artefacts/Release/Standalone/VocalStudio Pro.exe" "dist/Plugins/"
           "Motor de Xtraker: {0:N0} MB" -f ((Get-ChildItem dist/xtraker-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           Get-ChildItem dist
 

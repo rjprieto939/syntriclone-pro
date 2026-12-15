@@ -63,6 +63,16 @@ else()
     set(PM_CORE_SOURCES "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp")
 endif()
 target_sources(SyntriClonePro PRIVATE ${PM_CORE_SOURCES})
+
+# VocalStudio Pro (cadena vocal): VST3/Standalone propios y efecto nativo de la app
+if(SYNTRI_BUILD_CHROMA_PLUGIN)
+    add_subdirectory(plugins/VocalStudio)
+else()
+    set(VS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/plugins/VocalStudio/Source")
+    file(GLOB VS_CORE_SOURCES "${VS_SOURCE_DIR}/VS*.cpp")
+endif()
+target_sources(SyntriClonePro PRIVATE ${VS_CORE_SOURCES})
+target_include_directories(SyntriClonePro PRIVATE "${VS_SOURCE_DIR}")
 target_include_directories(SyntriClonePro PRIVATE "${PM_SOURCE_DIR}")
 
 target_compile_definitions(SyntriClonePro PRIVATE
@@ -190,9 +200,9 @@ if(SYNTRI_BUILD_TESTS)
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
     target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/fx/InsertEditor.cpp src/ui/HardwareLook.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp
-        src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp src/fx/ChromaInsert.cpp ${CHROMA_CORE_SOURCES} "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp"
+        src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp src/fx/ChromaInsert.cpp ${CHROMA_CORE_SOURCES} "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp" src/fx/VocalStudioInsert.cpp ${VS_CORE_SOURCES}
         ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
-    target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CHROMA_SOURCE_DIR}" "${PM_SOURCE_DIR}")
+    target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CHROMA_SOURCE_DIR}" "${PM_SOURCE_DIR}" "${VS_SOURCE_DIR}")
     target_compile_definitions(SyntriHostTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
     target_link_libraries(SyntriHostTests PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
