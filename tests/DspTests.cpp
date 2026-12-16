@@ -675,6 +675,88 @@ int main()
                "Stems por pista: cada pista sola y la suma = mezcla (error " + String (err, 6) + ")");
     }
 
+    {   // Pistas MIDI: eventos por bloque, grabacion desde el controlador y render de la sesion
+        MidiClipData d;
+        d.notes = { { 0.0, 0.5, 60, 100 }, { 0.25, 0.5, 64, 90 }, { 1.2, 0.5, 67, 80 } };
+        // clip en 2 s, material desde 0.1 s, dura 1.0 s -> la nota de 0.0 no se dispara (empieza antes del recorte)
+        MidiBuffer mb;
+        midiclip::collectEvents (d, 2.0, 0.1, 1.0, 1000.0, 2000, 2000, mb);
+        int ons = 0, offs = 0, onTime = -1, cutOff = -1;
+        for (const auto m : mb)
+        {
+            if (m.getMessage().isNoteOn()) { ++ons; if (m.getMessage().getNoteNumber() == 64) onTime = m.samplePosition; }
+            if (m.getMessage().isNoteOff()) { ++offs; if (m.getMessage().getNoteNumber() == 67) cutOff = m.samplePosition; }
+        }
+        // 64 suena en 2 + 0.25 - 0.1 = 2.15 s; 67 (1.2) queda fuera; 60 se apaga en 2.4 s; 64 en 2.65 s
+        check (ons == 1 && offs == 2 && onTime == 150 && cutOff == -1, "Clip MIDI: eventos con recorte y desplazamiento (" + String (ons) + " on / " + String (offs) + " off)");
+        MidiBuffer mb2;   // nota que pasa del final del clip: se apaga en el final
+        midiclip::collectEvents (d, 0.0, 0.0, 1.0, 1000.0, 0, 1000, mb2);
+        midiclip::collectEvents (d, 0.0, 0.0, 1.5, 1000.0, 1000, 1000, mb2);
+        int off67 = -1;
+        for (const auto m : mb2) if (m.getMessage().isNoteOff() && m.getMessage().getNoteNumber() == 67) off67 = m.samplePosition;
+        check (off67 == 500, "Clip MIDI: la nota cortada por el final del clip se apaga en el final (" + String (off67) + ")");
+
+        auto back = midiclip::fromString (midiclip::toString (d));
+        check (back->notes.size() == 3 && back->notes[1].note == 64 && std::abs (back->notes[2].start - 1.2) < 1e-6, "Clip MIDI: guardar y leer notas");
+
+        MidiRecorder rec;
+        rec.start (10000.0, 8.0, 0.02);   // salida con 20 ms de latencia
+        rec.add (MidiMessage::noteOn (1, 40, (uint8) 70), 10000.0 + 520.0);
+        rec.add (MidiMessage::controllerEvent (1, 64, 127), 10000.0 + 600.0);
+        rec.add (MidiMessage::noteOff (1, 40), 10000.0 + 700.0);   // sostenido por el pedal
+        rec.add (MidiMessage::controllerEvent (1, 64, 0), 10000.0 + 1100.0);
+        rec.add (MidiMessage::noteOn (1, 43, (uint8) 50), 10000.0 + 1200.0);
+        auto take = rec.stop (8.0, 10.0);
+        check (take->notes.size() == 2 && std::abs (take->notes[0].start - 0.5) < 1e-6 && std::abs (take->notes[0].length - 0.58) < 1e-6
+                   && std::abs (take->notes[1].length - (10.0 - 8.0 - 1.18)) < 1e-6,
+               "Grabacion MIDI: latencia descontada, pedal de sostenido y nota colgada cerrada al parar");
+        seq::TimingCorrect tc; tc.division = seq::Division::q8; tc.swing = 50; tc.strength = 100;
+        auto q = midiclip::quantize (*take, 8.0, 120.0, tc);   // 1/8 a 120 = 0.25 s
+        check (std::abs (q->notes[0].start - 0.5) < 1e-6 && std::abs (q->notes[1].start - 1.25) < 1e-6, "Grabacion MIDI cuantizada con Timing Correct");
+
+        // la sesion manda las notas del clip al rack de la pista MIDI y apaga todo al parar
+        struct Probe : TrackInsertProcessor
+        {
+            int ons = 0, offs = 0, allOff = 0;
+            void prepare (double, int) override {}
+            void process (AudioBuffer<float>&, int) override {}
+            bool isEmpty() const override { return false; }
+            void processWithMidi (AudioBuffer<float>& b, int n, const MidiBuffer& m) override
+            {
+                for (const auto e : m)
+                {
+                    if (e.getMessage().isNoteOn()) ++ons;
+                    if (e.getMessage().isNoteOff()) ++offs;
+                    if (e.getMessage().isAllNotesOff()) ++allOff;
+                }
+                for (int i = 0; i < n; ++i) b.setSample (0, i, 0.25f), b.setSample (1, i, 0.25f);
+            }
+        };
+        Session sess;
+        sess.reset (1000.0, 1);
+        sess.prepare (256);
+        auto probe = std::make_shared<Probe>();
+        const int uid = sess.getState().tracks[0].uid;
+        sess.setInsertProcessor (uid, probe);
+        sess.modify ("midi", [] (SessionState& st) {
+            st.tracks[0].midi = true;
+            Clip c;
+            c.id = 1;
+            auto md = std::make_shared<MidiClipData>();
+            md->notes = { { 0.0, 0.2, 60, 100 }, { 0.5, 0.2, 62, 100 } };
+            c.midi = md;
+            c.start = 0.0;
+            c.length = 1.0;
+            st.tracks[0].clips.push_back (c);
+        });
+        AudioBuffer<float> out (2, 256);
+        for (int64 p = 0; p < 1024; p += 256) { out.clear(); sess.renderBlock (out, 256, p); }
+        out.clear();
+        sess.renderIdle (out, 256);   // parada
+        check (probe->ons == 2 && probe->offs == 2 && probe->allOff == 1 && out.getMagnitude (0, 0, 256) > 0.1f,
+               "Pista MIDI: la sesion manda las notas al instrumento y al parar apaga todo (" + String (probe->ons) + "/" + String (probe->offs) + "/" + String (probe->allOff) + ")");
+    }
+
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

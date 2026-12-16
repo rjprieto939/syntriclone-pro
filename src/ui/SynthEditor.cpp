@@ -35,10 +35,11 @@ namespace
     }
 }
 
-SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : SynthEditor (e, ch, [&e, ch] {
-        Model m;
-        auto* s = dynamic_cast<seq::ParamInstrument*> (e.getInstrument (ch));
-        jassert (s != nullptr);
+namespace
+{
+    SynthEditor::Model modelFor (seq::ParamInstrument* s)
+    {
+        SynthEditor::Model m;
         m.typeId = s->getTypeId();
         m.typeName = s->getTypeName();
         m.params = s->getParamInfo();
@@ -53,9 +54,30 @@ SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch) : SynthEditor (e, ch,
         m.isUserPreset = [] (const String& n) { return seq::ParamInstrument::isUserPreset (n); };
         m.identity = s;
         return m;
-    }())
+    }
+}
+
+SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch)
+    : SynthEditor (&e, ch, modelFor (dynamic_cast<seq::ParamInstrument*> (e.getInstrument (ch))))
 {
 }
+
+SynthEditor* SynthEditor::forInstrument (seq::ParamInstrument& s, std::function<void (int, int)> playNote)
+{
+    auto m = modelFor (&s);
+    m.playNote = std::move (playNote);
+    return new SynthEditor (nullptr, seq::SequencerEngine::maxChannels, std::move (m));
+}
+
+void SynthEditor::key (int note, int velocity)
+{
+    if (model.playNote) { model.playNote (note, velocity); return; }
+    if (engine == nullptr) return;
+    engine->selectedChannel = channel;
+    engine->keyInput (note, velocity);
+}
+
+bool SynthEditor::sequencerPlaying() const { return engine != nullptr && engine->isPlaying(); }
 
 SynthEditor* SynthEditor::forSubSynth (seq::SequencerEngine& e, int ch, seq::SubSynth& sub)
 {
@@ -164,10 +186,10 @@ SynthEditor* SynthEditor::forSubSynth (seq::SequencerEngine& e, int ch, seq::Sub
     m.presetName = [s] { return s->presetName; };
     m.init = [s] { s->setParams (seq::SynthParams()); s->presetName = "Init"; };
     m.identity = s;
-    return new SynthEditor (e, ch, std::move (m));
+    return new SynthEditor (&e, ch, std::move (m));
 }
 
-SynthEditor::SynthEditor (seq::SequencerEngine& e, int ch, Model m)
+SynthEditor::SynthEditor (seq::SequencerEngine* e, int ch, Model m)
     : engine (e), channel (ch), model (std::move (m)), skin (hw::skinFor (model.typeId)), look (skin)
 {
     setLookAndFeel (&look);
@@ -239,9 +261,9 @@ void SynthEditor::build()
                 s.setColour (Slider::textBoxOutlineColourId, Colours::black);
                 s.setTooltip (pi.group + ": " + pi.name + " (doble clic = valor por defecto)");
                 s.onValueChange = [this, i, sp = &s] { moved (i, (float) sp->getValue(), sp->isMouseButtonDown()); };
-                s.onDragStart = [this] { if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 4; };
+                s.onDragStart = [this] { if (engine != nullptr && channel < seq::SequencerEngine::maxChannels) engine->autoTouched[(size_t) channel] = 4; };
                 s.onDragEnd = [this] {
-                    if (channel < seq::SequencerEngine::maxChannels) engine.autoTouched[(size_t) channel] = 0;
+                    if (engine != nullptr && channel < seq::SequencerEngine::maxChannels) engine->autoTouched[(size_t) channel] = 0;
                     audition();   // escucha en tiempo real al soltar el control
                 };
                 addAndMakeVisible (s);
@@ -299,8 +321,7 @@ void SynthEditor::build()
     noteBox.setSelectedId (model.typeId == "bass303" || pn.containsIgnoreCase ("bajo") || pn.containsIgnoreCase ("sub") ? 36 + 1 : 60 + 1, dontSendNotification);
     noteBox.setTooltip ("Nota para el boton PROBAR y para la escucha al mover controles");
     playBtn.onPress = [this] (bool down) {
-        engine.selectedChannel = channel;
-        engine.keyInput (noteBox.getSelectedId() - 1, down ? 100 : 0);
+        key (noteBox.getSelectedId() - 1, down ? 100 : 0);
     };
     // teclado para tocar (como el de los ajustes de canal)
     keyboard = std::make_unique<MidiKeyboardComponent> (keyState, MidiKeyboardComponent::horizontalKeyboard);
@@ -350,26 +371,24 @@ void SynthEditor::moved (int index, float value, bool byUser)
 
 void SynthEditor::audition()
 {
-    if (engine.isPlaying()) return;   // si el patron suena ya se oye el cambio
+    if (sequencerPlaying()) return;   // si el patron suena ya se oye el cambio
     const int note = noteBox.getSelectedId() - 1;
-    engine.selectedChannel = channel;
-    engine.keyInput (note, 100);
+    key (note, 100);
     SafePointer<SynthEditor> safe (this);
-    Timer::callAfterDelay (500, [safe, note] { if (safe != nullptr) safe->engine.keyInput (note, 0); });
+    Timer::callAfterDelay (500, [safe, note] { if (safe != nullptr) safe->key (note, 0); });
 }
 
 void SynthEditor::handleNoteOn (MidiKeyboardState*, int, int note, float vel)
 {
     MessageManager::callAsync ([sp = SafePointer<SynthEditor> (this), note, vel] {
         if (sp == nullptr) return;
-        sp->engine.selectedChannel = sp->channel;
-        sp->engine.keyInput (note, jlimit (1, 127, roundToInt (vel * 127.0f)));
+        sp->key (note, jlimit (1, 127, roundToInt (vel * 127.0f)));
     });
 }
 
 void SynthEditor::handleNoteOff (MidiKeyboardState*, int, int note, float)
 {
-    MessageManager::callAsync ([sp = SafePointer<SynthEditor> (this), note] { if (sp != nullptr) sp->engine.keyInput (note, 0); });
+    MessageManager::callAsync ([sp = SafePointer<SynthEditor> (this), note] { if (sp != nullptr) sp->key (note, 0); });
 }
 
 void SynthEditor::rebuildPresetList()
@@ -419,7 +438,8 @@ void SynthEditor::timerCallback()
     }
     if (changed) repaint (displayArea);
     // si el canal desaparece (proyecto nuevo o cambio de instrumento), cierra el panel
-    auto* inst = engine.getInstrument (channel);
+    if (engine == nullptr) return;   // en un rack: el panel se cierra con el rack
+    auto* inst = engine->getInstrument (channel);
     if ((const void*) inst != model.identity && dynamic_cast<const void*> (inst) != model.identity)
     {
         stopTimer();
@@ -533,7 +553,7 @@ void SynthEditor::paint (Graphics& g)
         const auto& p = model.params[(size_t) lastParamIndex];
         line2 = (p.group.isNotEmpty() ? p.group.toUpperCase() + " " : String()) + shortLabel (p.name) + " = " + valueText (lastParamIndex);
     }
-    else line2 = "CANAL " + String (channel) + "   " + model.typeName.toUpperCase();
+    else line2 = (engine == nullptr ? String ("PISTA MIDI") : "CANAL " + String (channel)) + "   " + model.typeName.toUpperCase();
     const auto pn = model.presetName();
     hw::drawDisplay (g, displayArea, skin.display, (pn.isEmpty() ? String ("INIT") : pn).toUpperCase(), line2);
     // secciones serigrafiadas

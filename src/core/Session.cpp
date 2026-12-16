@@ -398,6 +398,7 @@ void Session::prepare (int maxBlockSize)
     masterMix.setSize (2, maxBlockSize);
     busMix.setSize (2 * 16, maxBlockSize);
     gainScratch.resize ((size_t) maxBlockSize);
+    midiBlock.ensureSize (4096);
     panScratch.resize ((size_t) maxBlockSize);
 }
 
@@ -497,7 +498,12 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
             TrackInsertProcessor* ins2 = insIt2 != inserts.end() && ! insIt2->second->isEmpty() ? insIt2->second.get() : nullptr;
             if (idle && ins2 == nullptr) continue;
             if (idle) trackBuf.clear(); else renderTrack (t, trackBuf, n, start);
-            if (ins2 != nullptr) { if (! idle) applyFxAutomation (ins2, t.automation, t.autoMode, tb, tsec); ins2->process (trackBuf, n); }
+            if (ins2 != nullptr)
+            {
+                if (! idle) applyFxAutomation (ins2, t.automation, t.autoMode, tb, tsec);
+                if (t.midi) ins2->processWithMidi (trackBuf, n, buildMidi (ti, t, n, start, idle));
+                else ins2->process (trackBuf, n);
+            }
             conIn.copyFrom (2 * (int) ti, 0, trackBuf, 0, 0, n);
             conIn.copyFrom (2 * (int) ti + 1, 0, trackBuf, 1, 0, n);
             conActive[ti] = 1;
@@ -528,7 +534,8 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
         if (ins != nullptr)
         {
             if (! idle) applyFxAutomation (ins, t.automation, t.autoMode, tb, tsec);
-            ins->process (trackBuf, n);
+            if (t.midi) ins->processWithMidi (trackBuf, n, buildMidi (ti, t, n, start, idle));
+            else ins->process (trackBuf, n);
         }
 
         // Volumen en rampa (sin saltos al automatizar)
@@ -634,6 +641,31 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
             dest.copyFrom (ch, 0, masterMix, jmin (ch, 1), 0, n);
             dest.applyGain (ch, 0, n, mg);
         }
+}
+
+const MidiBuffer& Session::buildMidi (size_t ti, const Track& t, int n, int64 start, bool idle)
+{
+    midiBlock.clear();
+    if (ti >= (size_t) maxTracks)
+        return midiBlock;
+    auto& sounding = midiSounding[ti];
+    auto& next = midiNextPos[ti];
+    const bool jumped = idle || next != start;
+    if (sounding && jumped)
+    {
+        // parada, salto o vuelta del bucle: nada se queda colgado
+        midiBlock.addEvent (MidiMessage::controllerEvent (1, 64, 0), 0);
+        midiBlock.addEvent (MidiMessage::allNotesOff (1), 0);
+        sounding = false;
+    }
+    if (idle)
+        return midiBlock;
+    for (auto& c : t.clips)
+        if (! c.muted && c.midi != nullptr)
+            midiclip::collectEvents (*c.midi, c.start, c.offset, c.length, sampleRate, start, n, midiBlock);
+    next = start + n;
+    sounding = true;
+    return midiBlock;
 }
 
 void Session::renderBlock (AudioBuffer<float>& dest, int numSamples, int64 startSample)
@@ -765,6 +797,7 @@ bool Session::saveProject (const File& f, String& error)
     root.setAttribute ("version", 1);
     root.setAttribute ("sampleRate", sampleRate);
     root.setAttribute ("masterDb", (double) state.masterDb);
+    root.setAttribute ("bpm", state.bpm);
     for (auto& b : state.buses)
     {
         auto* x = root.createNewChildElement ("BUS");
@@ -793,11 +826,23 @@ bool Session::saveProject (const File& f, String& error)
         x->setAttribute ("output", t.output);
         x->setAttribute ("input", t.inputPair);
         x->setAttribute ("colour", String::toHexString ((int) t.colour));
+        if (t.midi) x->setAttribute ("midi", true);
         if (t.pluginState.isNotEmpty())
             x->setAttribute ("plugins", t.pluginState);
         writeAutomationXml (*x, t.automation, t.autoMode);
         for (auto& c : t.clips)
         {
+            if (c.midi != nullptr)
+            {
+                auto* mx = x->createNewChildElement ("MIDICLIP");
+                mx->setAttribute ("name", c.midi->name);
+                mx->setAttribute ("start", c.start);
+                mx->setAttribute ("offset", c.offset);
+                mx->setAttribute ("length", c.length);
+                mx->setAttribute ("muted", c.muted);
+                mx->setAttribute ("notes", midiclip::toString (*c.midi));
+                continue;
+            }
             if (c.audio == nullptr)
                 continue;
             File src = c.audio->file;
@@ -858,6 +903,7 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
     }
     SessionState s;
     s.masterDb = (float) root->getDoubleAttribute ("masterDb");
+    s.bpm = jlimit (20.0, 400.0, root->getDoubleAttribute ("bpm", 120.0));
     const double sr = root->getDoubleAttribute ("sampleRate", 44100.0);
     {
         const ScopedLock sl (lock);
@@ -894,7 +940,21 @@ bool Session::loadProject (const File& f, AudioFormatManager& fm, String& error)
         t.inputPair = x->getIntAttribute ("input", -1);
         t.colour = (uint32) x->getStringAttribute ("colour", "ff00ff66").getHexValue32();
         t.pluginState = x->getStringAttribute ("plugins");
+        t.midi = x->getBoolAttribute ("midi");
         readAutomationXml (*x, t.automation, t.autoMode);
+        for (auto* mx : x->getChildWithTagNameIterator ("MIDICLIP"))
+        {
+            auto data = midiclip::fromString (mx->getStringAttribute ("notes"));
+            data->name = mx->getStringAttribute ("name");
+            Clip c;
+            c.id = nextClipId();
+            c.midi = data;
+            c.start = mx->getDoubleAttribute ("start");
+            c.offset = mx->getDoubleAttribute ("offset");
+            c.length = jmax (0.01, mx->getDoubleAttribute ("length", 1.0));
+            c.muted = mx->getBoolAttribute ("muted");
+            t.clips.push_back (c);
+        }
         for (auto* cx : x->getChildWithTagNameIterator ("CLIP"))
         {
             const auto path = cx->getStringAttribute ("file");

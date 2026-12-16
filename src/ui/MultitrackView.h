@@ -30,7 +30,7 @@ namespace syntri
         float peak = 0.0f, shownPeak = 0.0f;
         int lastBuses = -1, lastInputs = -1;
         juce::String lastInputNames;
-        bool selected = false;
+        bool selected = false, isMidi = false;
     };
 
     /** Vista multipista: pistas, clips arrastrables, envolventes de volumen/paneo con nodos. */
@@ -52,6 +52,15 @@ namespace syntri
         std::function<void (const juce::String&)> onError;
         /** Parametros automatizables de los inserts de una pista: (destino "fx:r:p", nombre). */
         std::function<std::vector<std::pair<juce::String, juce::String>> (int track)> getFxTargets;
+        /** Pistas MIDI: crear una (elegir instrumento), abrir el piano roll de un clip, Timing Correct del motor. */
+        std::function<void()> onAddMidiTrack;
+        std::function<void (int clipId)> onEditMidiClip;
+        std::function<seq::TimingCorrect()> getTimingCorrect;
+        /** Crea un clip MIDI vacio de un compas en la pista y el tiempo dados; devuelve su id. */
+        int createMidiClip (int track, double time, double lengthSec = 0.0);
+        /** Desplaza la vista para que la pista se vea. */
+        void scrollToTrack (int track);
+        void insertMidi (std::shared_ptr<MidiClipData>, int track, double time, const juce::String& actionName);
 
         Session& getSession() noexcept { return session; }
         void zoomIn();
@@ -97,7 +106,7 @@ namespace syntri
         juce::OwnedArray<TrackHeader> headers;
         juce::ScrollBar hScroll { false }, vScroll { true };
         juce::TextButton volEnvBtn { "Env. volumen" }, panEnvBtn { "Env. paneo" }, editEnvBtn { "Editar envolventes" },
-                         addTrackBtn { "+ Pista" }, addBusBtn { "+ Bus" }, busMixBtn { "Consola (F6)" }, insertBtn { "Insertar audio..." },
+                         addTrackBtn { "+ Pista" }, addMidiBtn { "+ MIDI" }, addBusBtn { "+ Bus" }, busMixBtn { "Consola (F6)" }, insertBtn { "Insertar audio..." },
                          mixdownBtn { "Mezcla final..." }, autoBtn { "Automatizacion: no" };
         juce::String autoTarget;   // carril de automatizacion mostrado ("" = ninguno)
         int dragAutoTrack = -1, dragAutoPoint = -1;
@@ -142,6 +151,7 @@ namespace syntri
         void updateScrollBars();
         void clipMenu (int track, int clipIdx);
         void drawClip (juce::Graphics&, int track, const Clip&, juce::Rectangle<float>);
+        void drawMidiNotes (juce::Graphics&, const Clip&, juce::Rectangle<float>, juce::Colour);
         void drawEnvelope (juce::Graphics&, const Clip&, bool isPan, juce::Rectangle<float>);
 
         void changeListenerCallback (juce::ChangeBroadcaster*) override;

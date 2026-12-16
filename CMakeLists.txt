@@ -140,6 +140,7 @@ if(SYNTRI_BUILD_TESTS)
         src/dsp/NoiseReduction.cpp
         src/core/Processing.cpp
         src/core/Session.cpp
+        src/core/MidiClip.cpp
         src/core/LivePreview.cpp
         src/ui/ParamDialog.cpp
         src/fx/rtconsole/RtDsp.cpp
@@ -199,7 +200,7 @@ if(SYNTRI_BUILD_TESTS)
 
     juce_add_console_app(SyntriHostTests PRODUCT_NAME "SyntriHostTests")
     juce_generate_juce_header(SyntriHostTests)
-    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/fx/InsertEditor.cpp src/ui/HardwareLook.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp
+    target_sources(SyntriHostTests PRIVATE tests/HostTests.cpp src/core/PluginHost.cpp src/fx/NativeInstrumentPlugin.cpp src/core/PluginPresets.cpp src/core/WaveDocument.cpp src/fx/NativeInserts.cpp src/fx/ProInserts.cpp src/fx/VintageInserts.cpp src/fx/DubUnit.cpp src/fx/InsertEditor.cpp src/ui/HardwareLook.cpp src/core/XtrakerEngine.cpp src/ui/xtraker/XtrakerSession.cpp src/fx/rtconsole/RtDsp.cpp src/fx/rtconsole/RtNative.cpp src/fx/rtconsole/RtConsole.cpp src/fx/rtconsole/RtTape.cpp
         src/ui/rtconsole/RtConsoleView.cpp src/ui/rtconsole/RtWidgets.cpp src/ui/rtconsole/RtOffline.cpp src/ui/rtconsole/RtDigitalDesk.cpp src/fx/ChromaInsert.cpp ${CHROMA_CORE_SOURCES} "${PM_SOURCE_DIR}/PMEngine.cpp" "${PM_SOURCE_DIR}/PMPrograms.cpp" "${PM_SOURCE_DIR}/PMPanel.cpp" src/fx/VocalStudioInsert.cpp ${VS_CORE_SOURCES}
         ${SYNTRI_SEQ_SOURCES} src/core/Processing.cpp src/ui/ParamDialog.cpp)
     target_include_directories(SyntriHostTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CHROMA_SOURCE_DIR}" "${PM_SOURCE_DIR}" "${VS_SOURCE_DIR}")

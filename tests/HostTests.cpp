@@ -16,6 +16,7 @@
 #include "seq/Sequencer.h"
 #include "seq/PluginInstrument.h"
 #include "seq/PluginSafety.h"
+#include "fx/NativeInstrumentPlugin.h"
 
 using namespace juce;
 using namespace syntri;
@@ -112,6 +113,74 @@ int main (int argc, char** argv)
                 for (int k = 0; k < 10; ++k) { out.clear(); eng.renderBlock (out, block, 0); live = jmax (live, out.getMagnitude (0, block)); }
                 eng.keyInput (60, 0);
                 check (live > 0.05f, "VSTi externo suena en vivo (bloque " + String (block) + ")");
+            }
+        }
+    }
+
+    {   // Pistas MIDI de la multipista: instrumento (VSTi o sinte nativo) + efecto en el rack, notas del clip y en vivo
+        PluginDescription vsti;
+        for (auto& t : host.known.getTypes()) if (t.isInstrument && t.name == "SyntriTestSynth") vsti = t;
+        PluginDescription fm;
+        const auto natives = fx::nativeInstrumentDescriptions();
+        for (auto& d : natives) if (d.fileOrIdentifier.endsWith (":fm4")) fm = d;
+        check (natives.size() >= 20 && fm.isInstrument, "Instrumentos nativos para pistas MIDI: " + String (natives.size()));
+        int idx = 0;
+        for (auto* desc : { &vsti, &fm })
+        {
+            ++idx;
+            if (desc->name.isEmpty()) { check (false, "Descripcion del instrumento " + String (idx)); continue; }
+            PluginRack r (host, "MIDI");
+            r.prepare (44100.0, 512);
+            String e3;
+            const bool okInst = r.add (*desc, e3);
+            const bool okFx = r.add (*found[0], e3);   // efecto VST3 despues del instrumento
+            check (okInst && okFx && r.hasInstrument(), desc->name + ": instrumento + efecto VST3 en el rack de la pista " + e3);
+            AudioBuffer<float> io (2, 512);
+            MidiBuffer notes;
+            notes.addEvent (MidiMessage::noteOn (1, 69, (uint8) 100), 10);
+            float peak = 0;
+            for (int k = 0; k < 12; ++k)
+            {
+                io.clear();
+                r.processWithMidi (io, 512, k == 0 ? notes : MidiBuffer());
+                peak = jmax (peak, io.getMagnitude (0, 512));
+            }
+            MidiBuffer stop;
+            stop.addEvent (MidiMessage::allNotesOff (1), 0);
+            float tail = 0;
+            io.clear(); r.processWithMidi (io, 512, stop);
+            for (int k = 0; k < 400; ++k) { io.clear(); r.processWithMidi (io, 512, {}); }
+            tail = io.getMagnitude (0, 512);
+            check (peak > 0.02f && tail < 1.0e-3f, desc->name + ": suena con las notas del clip y calla al parar (pico " + String (peak, 3) + ", cola " + String (tail, 5) + ")");
+            // en vivo: el controlador toca la pista seleccionada
+            host.midiTarget = &r;
+            host.midi.reset (44100.0);
+            auto on = MidiMessage::noteOn (1, 64, (uint8) 110);
+            on.setTimeStamp (Time::getMillisecondCounterHiRes() * 0.001);
+            host.midi.addMessageToQueue (on);
+            float live = 0;
+            for (int k = 0; k < 10; ++k) { io.clear(); r.processWithMidi (io, 512, {}); live = jmax (live, io.getMagnitude (0, 512)); }
+            host.midiTarget = nullptr;
+            check (live > 0.02f, desc->name + ": suena en vivo desde el teclado USB (pico " + String (live, 3) + ")");
+            // estado del rack (instrumento con su sonido) se guarda y vuelve
+            if (auto* pl = dynamic_cast<fx::NativeInstrumentPlugin*> (r.getPlugin (0)))
+            {
+                pl->getInstrument().applyPreset (pl->getInstrument().getPresets().back().name);
+                const auto want = pl->getInstrument().presetName;
+                const float v3 = pl->getInstrument().get (3);
+                StringArray errs;
+                PluginRack r2 (host, "MIDI2");
+                r2.prepare (44100.0, 512);
+                r2.fromString (r.toString(), errs);
+                auto* p2 = dynamic_cast<fx::NativeInstrumentPlugin*> (r2.getPlugin (0));
+                check (errs.isEmpty() && p2 != nullptr && p2->getInstrument().presetName == want && std::abs (p2->getInstrument().get (3) - v3) < 1e-5f,
+                       "Sinte nativo: el preset y los parametros vuelven al abrir el proyecto (" + want + ")");
+                // automatizacion por parametro del host
+                int cont = 0;
+                while (cont < pl->getInstrument().numParams() && ! pl->getInstrument().getParamInfo()[(size_t) cont].choices.isEmpty()) ++cont;
+                auto* hp = pl->getHostedParameter (cont);
+                if (hp != nullptr) hp->setValue (0.25f);
+                check (hp != nullptr && std::abs (hp->getValue() - 0.25f) < 0.02f, "Sinte nativo: parametros automatizables desde el rack");
             }
         }
     }

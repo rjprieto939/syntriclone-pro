@@ -39,14 +39,19 @@ namespace syntri
             std::function<void (const juce::String&)> deletePreset;
             std::function<bool (const juce::String&)> isUserPreset;
             const void* identity = nullptr;   // instrumento editado (para cerrar si desaparece)
+            std::function<void (int, int)> playNote;   // tocar sin secuenciador (nota, velocidad; 0 = soltar)
         };
         /** Panel para el sinte sustractivo clasico (SubSynth). */
         static SynthEditor* forSubSynth (seq::SequencerEngine&, int channel, seq::SubSynth&);
+        /** Panel para un sinte nativo cargado en un rack (pistas MIDI de la multipista). */
+        static SynthEditor* forInstrument (seq::ParamInstrument&, std::function<void (int, int)> playNote);
 
     private:
-        SynthEditor (seq::SequencerEngine&, int channel, Model);
+        SynthEditor (seq::SequencerEngine*, int channel, Model);
         void build();
-        seq::SequencerEngine& engine;
+        void key (int note, int velocity);
+        bool sequencerPlaying() const;
+        seq::SequencerEngine* engine;
         int channel;
         Model model;
         hw::Skin skin;

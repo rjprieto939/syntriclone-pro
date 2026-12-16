@@ -40,6 +40,8 @@ namespace syntri
         /** Prueba de extremo a extremo de XTRAKER (variable XSTUDIO_XTRAKER_TEST = loop.wav;carpeta): separa, clona al rack
             y comprueba que la suma de los canales de audio sea el loop original. Escribe xtraker_test.txt y sale. */
         void runXtrakerTest (const juce::File& loop, const juce::File& outDir);
+        /** Prueba (XSTUDIO_MIDI_TEST): pista MIDI con sinte nativo, clip dibujado, toma grabada y render. */
+        void runMidiTrackTest (const juce::File& outDir);
         explicit MainComponent (juce::ApplicationCommandManager&);
         ~MainComponent() override;
 
@@ -234,6 +236,17 @@ namespace syntri
         std::optional<Clip> clipClipboard;
         std::vector<int> recordingTracks;
         double recordStartSec = 0.0;
+        // ---- Pistas MIDI (MainComponentMidi.cpp)
+        MidiRecorder midiRecorder;
+        std::vector<int> midiRecordingTracks;   // uids
+        bool midiRecording = false;
+        void showAddMidiTrackMenu();
+        void addMidiTrack (const juce::PluginDescription* instrument);
+        void openMidiClipEditor (int clipId);
+        bool startMidiRecording();
+        void finishMidiRecording();
+        int armedMidiTrack() const;
+        double midiRecordAnchorMs = 0.0;
 
         void addMultiCommands (juce::Array<juce::CommandID>&);
         bool getMultiCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&);

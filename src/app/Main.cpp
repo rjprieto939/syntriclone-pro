@@ -75,6 +75,10 @@ public:
                     mainWindow->content->runXtrakerTest (juce::File (xt.upToFirstOccurrenceOf (";", false, false)), juce::File (xt.fromFirstOccurrenceOf (";", false, false)));
             });
 
+        const auto mt = juce::SystemStats::getEnvironmentVariable ("XSTUDIO_MIDI_TEST", {});
+        if (mt.isNotEmpty())
+            juce::Timer::callAfterDelay (2500, [this, mt] { if (mainWindow != nullptr) mainWindow->content->runMidiTrackTest (juce::File (mt)); });
+
         auto arg = commandLine.unquoted().trim();
         if (arg.isNotEmpty() && juce::File::isAbsolutePath (arg) && juce::File (arg).existsAsFile())
             mainWindow->content->openAny (juce::File (arg));

@@ -79,8 +79,12 @@ void MainComponent::updateMidiTarget()
     if (multitrackMode)
     {
         const auto& tracks = session.getState().tracks;
-        if (isPositiveAndBelow (session.selectedTrack, (int) tracks.size()))
-            if (auto it = trackRacks.find (tracks[(size_t) session.selectedTrack].uid); it != trackRacks.end())
+        // el controlador toca la pista seleccionada; si esa no es MIDI, la pista MIDI armada
+        int ti = session.selectedTrack;
+        if (! (isPositiveAndBelow (ti, (int) tracks.size()) && tracks[(size_t) ti].midi) && armedMidiTrack() >= 0)
+            ti = armedMidiTrack();
+        if (isPositiveAndBelow (ti, (int) tracks.size()))
+            if (auto it = trackRacks.find (tracks[(size_t) ti].uid); it != trackRacks.end())
                 target = it->second.get();
     }
     else

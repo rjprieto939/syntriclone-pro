@@ -86,6 +86,9 @@ namespace syntri
         // TrackInsertProcessor
         void prepare (double sampleRate, int blockSize) override;
         void process (juce::AudioBuffer<float>& stereo, int numSamples) override;
+        void processWithMidi (juce::AudioBuffer<float>& stereo, int numSamples, const juce::MidiBuffer& events) override;
+        /** Tiene un instrumento (VSTi o sinte nativo) en alguna ranura. */
+        bool hasInstrument() const;
         bool isEmpty() const override { return numActive.load() == 0; }
         void setAutomatedParameter (int slot, int param, float normalized) override;
         /** Valores de parametros para escribir automatizacion (hilo de mensajes). */
@@ -109,7 +112,7 @@ namespace syntri
         double sampleRate = 44100.0;
         int blockSize = 512;
         juce::AudioBuffer<float> work;
-        juce::MidiBuffer midiBuf;
+        juce::MidiBuffer midiBuf, liveBuf;
         std::atomic<int> numActive { 0 };
 
         void updateActive();

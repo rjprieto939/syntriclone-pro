@@ -1,5 +1,6 @@
 #pragma once
 #include "core/WaveDocument.h"
+#include "core/MidiClip.h"
 
 namespace syntri::rtc { class Console; }
 
@@ -59,6 +60,7 @@ namespace syntri
     {
         int id = 0;
         std::shared_ptr<ClipAudio> audio;
+        std::shared_ptr<const MidiClipData> midi;   // clip MIDI (pistas de instrumento); audio = nullptr
         double start = 0.0;    // posicion en la sesion (s)
         double offset = 0.0;   // inicio dentro del audio fuente (s)
         double length = 0.0;  // duracion (s)
@@ -74,6 +76,7 @@ namespace syntri
         juce::String name;
         float volumeDb = 0.0f, pan = 0.0f;
         bool mute = false, solo = false, armed = false;
+        bool midi = false;     // pista MIDI / de instrumento: sus clips son notas y su rack lleva el instrumento
         int output = 0;        // 0 = maestro, n = bus n
         int inputPair = 0;     // entrada de grabacion: 0 = 1+2, 1 = 3+4... (negativo = mono -(n+1))
         juce::uint32 colour = 0xff00ff66;
@@ -99,6 +102,7 @@ namespace syntri
         std::vector<Track> tracks;
         std::vector<Bus> buses;
         float masterDb = 0.0f;
+        double bpm = 120.0;             // tempo de la rejilla MIDI (cuantizar, piano roll)
         juce::String masterPluginState; // inserts del maestro
         std::vector<AutomationLane> masterAutomation;
         AutoMode masterAutoMode = AutoMode::read;
@@ -222,6 +226,12 @@ namespace syntri
         std::array<std::atomic<float>, maxTracks> trackPeaks;
         std::array<std::atomic<float>, 16> busPeaks;
         std::array<std::atomic<float>, 2> masterPeaks;
+
+        // MIDI: continuidad por pista (si el bloque no sigue al anterior se apagan las notas)
+        std::array<juce::int64, maxTracks> midiNextPos {};
+        std::array<bool, maxTracks> midiSounding {};
+        juce::MidiBuffer midiBlock;
+        const juce::MidiBuffer& buildMidi (size_t trackIndex, const Track&, int numSamples, juce::int64 start, bool idle);
 
         int renderOnlyTrack = -1; // >= 0: solo suena esa pista (render de stems)
         void mixInto (juce::AudioBuffer<float>& out, int numSamples, juce::int64 startSample, bool realtime, bool idle = false);

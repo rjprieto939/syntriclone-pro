@@ -83,6 +83,14 @@ void TrackHeader::refresh (const Track& t, int numBuses, int numInputs)
     if (! pan.isMouseButtonDown())
         pan.setValue (t.pan * 100.0, dontSendNotification);
     fxBtn.setColour (TextButton::textColourOffId, t.pluginState.isNotEmpty() ? theme::wave : theme::text);
+    if (t.midi != isMidi)
+    {
+        isMidi = t.midi;
+        fxBtn.setButtonText (isMidi ? "INST" : "FX");
+        fxBtn.setTooltip (isMidi ? "Instrumento (VSTi o sinte nativo) y efectos VST3 / nativos de la pista MIDI" : "Rack de efectos (VST/VST3) de la pista");
+        armBtn.setTooltip (isMidi ? "Armar: lo que toques en el controlador USB se graba como notas" : "Armar para grabacion");
+        resized();
+    }
 
     if (numBuses != lastBuses)
     {
@@ -145,13 +153,22 @@ void TrackHeader::paint (Graphics& g)
     const int h = (int) ((db + 60.0f) / 60.0f * m.getHeight());
     g.setColour (db > -3 ? theme::meterRed : db > -12 ? theme::meterYellow : theme::meterGreen);
     g.fillRect (m.getX(), m.getBottom() - h, m.getWidth(), h);
+    if (isMidi && output.isVisible())
+    {
+        auto tag = output.getBounds().translated (0, 18);
+        g.setColour (Colour (0xff2a1f3a));
+        g.fillRoundedRectangle (tag.toFloat(), 3.0f);
+        g.setColour (Colour (0xffc9a6ff));
+        g.setFont (theme::uiFont (10.5f, true));
+        g.drawText (String (CharPointer_UTF8 ("\xe2\x99\xaa MIDI  \xc2\xb7  teclado USB")), tag.reduced (4, 0), Justification::centredLeft);
+    }
 }
 
 void TrackHeader::resized()
 {
     auto r = getLocalBounds().reduced (8, 3).withTrimmedRight (8);
     auto row1 = r.removeFromTop (20);
-    fxBtn.setBounds (row1.removeFromRight (28));
+    fxBtn.setBounds (row1.removeFromRight (isMidi ? 38 : 28));
     row1.removeFromRight (2);
     armBtn.setBounds (row1.removeFromRight (22));
     soloBtn.setBounds (row1.removeFromRight (22));
@@ -170,6 +187,7 @@ void TrackHeader::resized()
         input.setBounds (combos.removeFromTop (16));
         for (auto* c : { (Component*) &vol, (Component*) &pan, (Component*) &output, (Component*) &input })
             c->setVisible (true);
+        input.setVisible (! isMidi);   // las pistas MIDI reciben del controlador
     }
     else
     {
@@ -191,8 +209,11 @@ MultitrackView::MultitrackView (Session& s, AudioFormatManager& fm, ApplicationC
     hScroll.setAutoHide (false);
     vScroll.setAutoHide (false);
 
-    for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn, &addTrackBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn, &autoBtn })
+    for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn, &addTrackBtn, &addMidiBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn, &autoBtn })
         addAndMakeVisible (b);
+    addMidiBtn.setTooltip ("Nueva pista MIDI con instrumento (VST3 o sinte nativo de XStudio): toca, dibuja y graba notas");
+    addMidiBtn.setColour (TextButton::textColourOffId, Colour (0xffc9a6ff));
+    addMidiBtn.onClick = [this] { if (onAddMidiTrack) onAddMidiTrack(); };
     autoBtn.setTooltip ("Muestra y edita los carriles de automatizacion de las pistas (clic = punto, arrastrar = mover, clic derecho = borrar)");
     autoBtn.onClick = [this] { showAutoMenu(); };
     for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn })
@@ -362,9 +383,9 @@ void MultitrackView::resized()
         tb.removeFromLeft (2);
     }
     tb.removeFromLeft (10);
-    for (auto* b : { &addTrackBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn })
+    for (auto* b : { &addTrackBtn, &addMidiBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn })
     {
-        b->setBounds (tb.removeFromLeft (b == &insertBtn || b == &mixdownBtn ? 120 : 70));
+        b->setBounds (tb.removeFromLeft (b == &insertBtn || b == &mixdownBtn ? 120 : b == &addMidiBtn ? 62 : 70));
         tb.removeFromLeft (2);
     }
     masterVol.setBounds (tb.removeFromRight (200));
@@ -537,9 +558,18 @@ void MultitrackView::drawClip (Graphics& g, int track, const Clip& c, Rectangle<
     g.fillRect (title);
     g.setColour (Colours::black);
     g.setFont (theme::uiFont (11.0f, true));
-    g.drawText ((c.muted ? "[M] " : "") + (c.audio ? c.audio->name : String ("?"))
-                    + (std::abs (c.gainDb) > 0.05f ? "  (" + String (c.gainDb, 1) + " dB)" : String()),
+    const String clipName = c.midi != nullptr ? (c.midi->name.isNotEmpty() ? c.midi->name : String ("MIDI")) + "  (" + String ((int) c.midi->notes.size()) + " notas)"
+                                              : (c.audio ? c.audio->name : String ("?"));
+    g.drawText ((c.muted ? "[M] " : "") + clipName
+                    + (c.midi == nullptr && std::abs (c.gainDb) > 0.05f ? "  (" + String (c.gainDb, 1) + " dB)" : String()),
                 title.reduced (4, 0).toNearestInt(), Justification::centredLeft);
+    if (c.midi != nullptr)
+    {
+        drawMidiNotes (g, c, r, col);
+        g.setColour (sel ? Colours::white : col.withAlpha (0.8f));
+        g.drawRect (r.withTop (r.getY() - 14.0f), sel ? 2.0f : 1.0f);
+        return;
+    }
 
     // Onda (min/max de todos los canales)
     if (c.audio != nullptr && ! c.audio->peaks.empty())
@@ -582,6 +612,39 @@ void MultitrackView::drawClip (Graphics& g, int track, const Clip& c, Rectangle<
 
     g.setColour (sel ? Colours::white : col.withAlpha (0.8f));
     g.drawRect (r.withTop (r.getY() - 14.0f), sel ? 2.0f : 1.0f);
+}
+
+void MultitrackView::drawMidiNotes (Graphics& g, const Clip& c, Rectangle<float> r, Colour col)
+{
+    const auto& ns = c.midi->notes;
+    if (ns.empty())
+    {
+        g.setColour (col.withAlpha (0.5f));
+        g.setFont (theme::uiFont (10.0f));
+        g.drawText ("doble clic: piano roll", r.reduced (4, 2).toNearestInt(), Justification::centredLeft);
+        return;
+    }
+    int lo = 127, hi = 0;
+    for (auto& n : ns) { lo = jmin (lo, n.note); hi = jmax (hi, n.note); }
+    lo = jmax (0, lo - 2);
+    hi = jmin (127, hi + 2);
+    const float rowH = jlimit (1.5f, 6.0f, (r.getHeight() - 4.0f) / (float) (hi - lo + 1));
+    const float span = rowH * (float) (hi - lo + 1);
+    const float y0 = r.getY() + (r.getHeight() - span) * 0.5f;
+    const auto lanes = lanesArea().toFloat();
+    g.saveState();
+    g.reduceClipRegion (r.getIntersection (lanes).toNearestInt());
+    for (auto& n : ns)
+    {
+        if (n.start + n.length <= c.offset || n.start >= c.offset + c.length) continue;
+        const float x0 = timeToX (c.start + jmax (n.start, c.offset) - c.offset);
+        const float x1 = timeToX (c.start + jmin (n.start + n.length, c.offset + c.length) - c.offset);
+        if (x1 < lanes.getX() || x0 > lanes.getRight()) continue;
+        const float y = y0 + (float) (hi - n.note) * rowH;
+        g.setColour ((c.muted ? theme::waveDim : col.brighter (0.3f)).withAlpha (0.45f + 0.55f * (float) n.velocity / 127.0f));
+        g.fillRect (x0, y, jmax (1.5f, x1 - x0 - 0.5f), jmax (1.2f, rowH - 0.6f));
+    }
+    g.restoreState();
 }
 
 float MultitrackView::envValueToY (const Clip&, bool isPan, float v, Rectangle<float> r) const
@@ -862,9 +925,9 @@ void MultitrackView::mouseDrag (const MouseEvent& e)
             session.modifyLive ([id, left, d, s0, o0, l0, sr, vol0, pan0] (SessionState& s) {
                 for (auto& tr : s.tracks)
                     for (auto& c : tr.clips)
-                        if (c.id == id && c.audio != nullptr)
+                        if (c.id == id && (c.audio != nullptr || c.midi != nullptr))
                         {
-                            const double srcLen = c.audio->buffer.getNumSamples() / sr;
+                            const double srcLen = c.audio != nullptr ? c.audio->buffer.getNumSamples() / sr : 1.0e7;
                             if (left)
                             {
                                 const double dd = jlimit (-o0, l0 - 0.01, d);
@@ -949,10 +1012,28 @@ void MultitrackView::mouseMove (const MouseEvent& e)
 
 void MultitrackView::mouseDoubleClick (const MouseEvent& e)
 {
+    if (! lanesArea().contains (e.getPosition()))
+        return;
     const int track = trackAtY (e.y);
     const int ci = clipIndexAt (track, xToTime ((float) e.x));
+    if (track < 0)
+        return;
+    const auto& tr = session.getState().tracks[(size_t) track];
+    if (ci >= 0 && tr.clips[(size_t) ci].midi != nullptr)
+    {
+        if (onEditMidiClip) onEditMidiClip (tr.clips[(size_t) ci].id);
+        return;
+    }
+    if (ci < 0 && tr.midi)
+    {
+        // clip nuevo de un compas en el compas donde se hizo doble clic
+        const double bar = 240.0 / jmax (20.0, session.getState().bpm);
+        const int id = createMidiClip (track, std::floor (jmax (0.0, xToTime ((float) e.x)) / bar) * bar);
+        if (onEditMidiClip) onEditMidiClip (id);
+        return;
+    }
     if (ci >= 0 && onEditClipInWave && ! editEnvelopes)
-        onEditClipInWave (session.getState().tracks[(size_t) track].clips[(size_t) ci]);
+        onEditClipInWave (tr.clips[(size_t) ci]);
 }
 
 void MultitrackView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
@@ -996,6 +1077,29 @@ void MultitrackView::clipMenu (int track, int ci)
     const auto& c = session.getState().tracks[(size_t) track].clips[(size_t) ci];
     const int id = c.id;
     PopupMenu m;
+    if (c.midi != nullptr)
+    {
+        m.addItem ("Editar notas (piano roll)...", [this, id] { if (onEditMidiClip) onEditMidiClip (id); });
+        m.addItem ("Cuantizar (Timing Correct del motor)", [this, id] {
+            seq::TimingCorrect tc;
+            if (getTimingCorrect) tc = getTimingCorrect();
+            if (tc.division == seq::Division::off) tc.division = seq::Division::q16;
+            const double bpmV = session.getState().bpm;
+            session.modify ("Cuantizar clip MIDI", [id, tc, bpmV] (SessionState& s) {
+                for (auto& t : s.tracks) for (auto& cc : t.clips)
+                    if (cc.id == id && cc.midi != nullptr) cc.midi = midiclip::quantize (*cc.midi, cc.start - cc.offset, bpmV, tc);
+            });
+        });
+        m.addItem ("Dividir en el cursor", c.start < session.cursor && c.end() > session.cursor, false, [this] { splitSelectedClip(); });
+        m.addItem ("Duplicar", [this] { duplicateSelectedClip(); });
+        m.addItem (c.muted ? "Activar clip" : "Silenciar clip", [this, id] {
+            session.modify ("Silenciar clip", [id] (SessionState& s) { for (auto& t : s.tracks) for (auto& cc : t.clips) if (cc.id == id) cc.muted = ! cc.muted; });
+        });
+        m.addSeparator();
+        m.addItem ("Eliminar clip", [this] { deleteSelectedClip(); });
+        m.showMenuAsync ({});
+        return;
+    }
     m.addItem ("Dividir en el cursor", c.start < session.cursor && c.end() > session.cursor, false, [this] { splitSelectedClip(); });
     m.addItem ("Duplicar", [this] { duplicateSelectedClip(); });
     m.addItem ("Separar stems (voz, bateria, bajo, resto)...", [this] { commands.invokeDirectly (cmd::mtSeparateStems, true); });
@@ -1126,12 +1230,84 @@ void MultitrackView::insertAudio (std::shared_ptr<ClipAudio> audio, int track, d
     session.selectedClip = id;
 }
 
+void MultitrackView::scrollToTrack (int track)
+{
+    const auto lanes = lanesArea();
+    const int top = track * trackH, bottom = top + trackH;
+    if (top < scrollY) scrollY = top;
+    else if (bottom > scrollY + lanes.getHeight()) scrollY = bottom - lanes.getHeight();
+    scrollY = jmax (0, scrollY);
+    updateScrollBars();
+    layoutHeaders();
+    repaint();
+}
+
+int MultitrackView::createMidiClip (int track, double time, double len)
+{
+    auto d = std::make_shared<MidiClipData>();
+    d->name = "MIDI";
+    if (len <= 0.0) len = 240.0 / jmax (20.0, session.getState().bpm);   // un compas de 4/4
+    const int id = session.nextClipId();
+    track = jlimit (0, jmax (0, (int) session.getState().tracks.size() - 1), track);
+    session.modify ("Nuevo clip MIDI", [d, track, time, id, len] (SessionState& s) {
+        if (! isPositiveAndBelow (track, (int) s.tracks.size())) return;
+        Clip c;
+        c.id = id;
+        c.midi = d;
+        c.start = jmax (0.0, time);
+        c.length = len;
+        s.tracks[(size_t) track].midi = true;
+        s.tracks[(size_t) track].clips.push_back (c);
+    });
+    session.selectedClip = id;
+    return id;
+}
+
+void MultitrackView::insertMidi (std::shared_ptr<MidiClipData> d, int track, double time, const String& actionName)
+{
+    if (d == nullptr)
+        return;
+    double len = 0.0;
+    for (auto& n : d->notes) len = jmax (len, n.start + n.length);
+    const double bar = 240.0 / jmax (20.0, session.getState().bpm);
+    len = jmax (bar, std::ceil (len / bar - 1.0e-6) * bar);   // redondeado a compases
+    const int id = session.nextClipId();
+    track = jlimit (0, jmax (0, (int) session.getState().tracks.size() - 1), track);
+    session.modify (actionName, [d, track, time, id, len] (SessionState& s) {
+        if (! isPositiveAndBelow (track, (int) s.tracks.size())) return;
+        Clip c;
+        c.id = id;
+        c.midi = d;
+        c.start = jmax (0.0, time);
+        c.length = len;
+        s.tracks[(size_t) track].midi = true;
+        s.tracks[(size_t) track].clips.push_back (c);
+    });
+    session.selectedClip = id;
+}
+
 void MultitrackView::insertFiles (const StringArray& files, int track, double time)
 {
     StringArray errors;
     for (auto& path : files)
     {
         String err;
+        if (File (path).hasFileExtension ("mid;midi;smf"))
+        {
+            double fileBpm = 120.0;
+            auto d = midiclip::fromMidiFile (File (path), fileBpm, err);
+            if (d == nullptr) { errors.add (err); continue; }
+            if (! isPositiveAndBelow (track, (int) session.getState().tracks.size()) || ! session.getState().tracks[(size_t) track].midi)
+            {
+                track = session.addTrack();
+                const auto nm = File (path).getFileNameWithoutExtension();
+                session.modify ("Pista MIDI", [track, nm] (SessionState& s) { s.tracks[(size_t) track].midi = true; s.tracks[(size_t) track].name = nm; });
+            }
+            // el archivo trae su tiempo en segundos (a su tempo): se conserva tal cual
+            insertMidi (d, track, time, "Insertar " + File (path).getFileName());
+            ++track;
+            continue;
+        }
         auto audio = session.importAudio (File (path), formats, err);
         if (audio == nullptr)
         {
@@ -1150,7 +1326,7 @@ void MultitrackView::insertFiles (const StringArray& files, int track, double ti
 bool MultitrackView::isInterestedInFileDrag (const StringArray& files)
 {
     for (auto& f : files)
-        if (formats.findFormatForFileExtension (File (f).getFileExtension()) != nullptr)
+        if (formats.findFormatForFileExtension (File (f).getFileExtension()) != nullptr || File (f).hasFileExtension ("mid;midi;smf"))
             return true;
     return false;
 }

@@ -315,7 +315,7 @@ void MainComponent::saveSession (bool saveAs)
 void MainComponent::doInsertAudio()
 {
     chooser = std::make_unique<FileChooser> ("Insertar audio en la pista", File (props->getUserSettings()->getValue ("lastDir")),
-                                             "*.wav;*.wave;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+                                             "*.wav;*.wave;*.aif;*.aiff;*.flac;*.ogg;*.mp3;*.mid;*.midi");
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                           [this] (const FileChooser& fc) {
                               StringArray paths;
@@ -394,9 +394,11 @@ void MainComponent::doRecordMulti()
     recordingTracks.clear();
     std::vector<std::vector<int>> map;
     const auto& tracks = session.getState().tracks;
+    bool anyMidi = false;
     for (int i = 0; i < (int) tracks.size(); ++i)
         if (tracks[(size_t) i].armed)
         {
+            if (tracks[(size_t) i].midi) { anyMidi = true; continue; }   // las pistas MIDI graban notas
             recordingTracks.push_back (i);
             const int code = tracks[(size_t) i].inputPair;
             if (code < 0)
@@ -404,16 +406,16 @@ void MainComponent::doRecordMulti()
             else
                 map.push_back ({ code * 2, code * 2 + 1 });
         }
-    if (map.empty())
+    if (map.empty() && ! anyMidi)
     {
         AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Grabacion multipista",
-                                          "Arma al menos una pista con el boton R y elige su entrada.", {}, this);
+                                          "Arma al menos una pista con el boton R (de audio con su entrada, o una pista MIDI para grabar lo que toques en el controlador).", {}, this);
         return;
     }
     // Si la tarjeta (p. ej. Model 12 a 48 kHz) no esta a la frecuencia de la sesion, se graba igual a la de la
     // tarjeta y la toma se convierte al terminar; la reproduccion de las demas pistas se convierte en tiempo real.
     String err;
-    if (! engine.startRecording (map, err))
+    if (! map.empty() && ! engine.startRecording (map, err))
     {
         AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Grabacion", err, {}, this);
         return;
@@ -421,6 +423,8 @@ void MainComponent::doRecordMulti()
     recordStartSec = session.hasTimeSelection() ? session.selStart : session.cursor;
     // reproduce el resto de pistas mientras graba (sobregrabacion)
     engine.play ((int64) (recordStartSec * session.getSampleRate()), session.getSourceLength(), false);
+    if (anyMidi)
+        startMidiRecording();
 }
 
 void MainComponent::finishMultiRecording (const Array<File>& files)

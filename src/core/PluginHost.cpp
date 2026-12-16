@@ -1,4 +1,5 @@
 #include "core/PluginHost.h"
+#include "fx/NativeInstrumentPlugin.h"
 #include "core/PluginPresets.h"
 #include "ui/Theme.h"
 #include "ui/InAppWindow.h"
@@ -259,6 +260,12 @@ std::unique_ptr<AudioPluginInstance> PluginHost::create (const PluginDescription
 {
     if (d.pluginFormatName == fx::nativeFormatName)
     {
+        if (d.fileOrIdentifier.startsWith (fx::nativeInstrumentPrefix))
+        {
+            auto inst = fx::createNativeInstrument (d);
+            if (inst == nullptr) error = "Instrumento nativo desconocido: " + d.fileOrIdentifier;
+            return inst;
+        }
         auto p = fx::createNativeInsert (d);
         if (p == nullptr) error = "Insert nativo desconocido: " + d.fileOrIdentifier;
         return p;
@@ -358,6 +365,10 @@ void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> 
     for (auto& d : fx::nativeInsertDescriptions())
         native.addItem (d.name + "  [" + d.category + "]", [onChosen, d] { onChosen (d); });
     root.addSubMenu ("Nativos de XStudio Suite (tiempo real)", native);
+    PopupMenu nativeInst;
+    for (auto& d : fx::nativeInstrumentDescriptions())
+        nativeInst.addItem (d.name, [onChosen, d] { onChosen (d); });
+    root.addSubMenu ("Instrumentos nativos de XStudio (sintes, pianos, cajas de ritmo)", nativeInst);
     root.addSeparator();
     root.addSubMenu ("Efectos VST", fx, ! fxBy.empty());
     root.addSubMenu ("Instrumentos VST", inst, ! instBy.empty());
@@ -619,6 +630,7 @@ void PluginRack::prepare (double sr, int bs)
     blockSize = jmax (64, bs);
     work.setSize (8, blockSize);
     midiBuf.ensureSize (2048);
+    liveBuf.ensureSize (2048);
     for (auto& s : slots)
     {
         if (s->faulted) continue;
@@ -736,6 +748,41 @@ void PluginRack::process (AudioBuffer<float>& io, int numSamples)
             processSlot (*s, sub, n, m);
         }
     }
+}
+
+void PluginRack::processWithMidi (AudioBuffer<float>& io, int numSamples, const MidiBuffer& events)
+{
+    const ScopedTryLock sl (lock);
+    if (! sl.isLocked() || io.getNumChannels() < 2)
+        return;
+    for (int pos = 0; pos < numSamples; pos += blockSize)
+    {
+        const int n = jmin (blockSize, numSamples - pos);
+        AudioBuffer<float> sub (io.getArrayOfWritePointers(), 2, pos, n);
+        midiBuf.clear();
+        midiBuf.addEvents (events, pos, n, -pos);   // notas de los clips
+        if (host.midiTarget.load() == this)
+        {
+            host.midi.removeNextBlockOfMessages (liveBuf, n);   // lo que se toca en vivo
+            midiBuf.addEvents (liveBuf, 0, n, 0);
+        }
+        for (auto& s : slots)
+        {
+            if (s->bypass)
+                continue;
+            MidiBuffer m (midiBuf);
+            processSlot (*s, sub, n, m);
+        }
+    }
+}
+
+bool PluginRack::hasInstrument() const
+{
+    const ScopedLock sl (lock);
+    for (auto& s : slots)
+        if (s->plugin != nullptr && s->plugin->getTotalNumInputChannels() == 0)
+            return true;
+    return false;
 }
 
 bool PluginRack::processOffline (AudioBuffer<float>& data, double sr, const std::function<bool (double)>& progress)

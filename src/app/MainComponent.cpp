@@ -100,7 +100,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     nav.onSection = [this] (int s) { setSection (s); };
     nav.onBack = [this] { goBackSection(); };
     nav.lampState = [this] {
-        if (engine.isRecording() || sequencer.isRecording()) return 2;
+        if (engine.isRecording() || sequencer.isRecording() || midiRecording) return 2;
         auto* xs = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get());
         if (engine.isPlaying() || sequencer.isPlaying() || (xs != nullptr && xs->isPlayingAudio())) return 1;
         return 0;
@@ -153,6 +153,9 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     };
     multiView->getInputNames = [this] { return engine.getActiveInputNames(); };
     multiView->onOpenRack = [this] (int t) { openTrackRack (t); };
+    multiView->onAddMidiTrack = [this] { showAddMidiTrackMenu(); };
+    multiView->onEditMidiClip = [this] (int id) { openMidiClipEditor (id); };
+    multiView->getTimingCorrect = [this] { return sequencer.timingCorrect; };
     multiView->onError = [this] (const String& e) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "XStudio Suite", e, {}, this); };
     multiView->onEditClipInWave = [this] (const Clip& c) {
         if (c.audio == nullptr) return;
@@ -411,7 +414,8 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     nav.setSection (currentSection());
     // firma sonora de bienvenida (solo al abrir; se puede quitar en Opciones)
     if (props->getUserSettings()->getBoolValue ("welcomeSound", true)
-        && SystemStats::getEnvironmentVariable ("XSTUDIO_SNAPSHOTS", {}).isEmpty() && SystemStats::getEnvironmentVariable ("XSTUDIO_XTRAKER_TEST", {}).isEmpty())
+        && SystemStats::getEnvironmentVariable ("XSTUDIO_SNAPSHOTS", {}).isEmpty() && SystemStats::getEnvironmentVariable ("XSTUDIO_XTRAKER_TEST", {}).isEmpty()
+        && SystemStats::getEnvironmentVariable ("XSTUDIO_MIDI_TEST", {}).isEmpty())
     {
         SafePointer<MainComponent> sp (this);
         Timer::callAfterDelay (900, [sp] {
@@ -2140,6 +2144,8 @@ void MainComponent::doPlay (bool toEnd)
 void MainComponent::doStop()
 {
     pausedAt = -1;
+    if (midiRecording)
+        finishMidiRecording();
     if (createMode)
     {
         engine.stop();
