@@ -424,6 +424,14 @@ void Es5510::host_w(uint32_t offset, uint8_t data)
 			gpr_latch = gpr[data] & 0xffffff;
 		} else if (data >= 0xea) {
 			gpr_latch = read_reg(data);
+			// (ASR10-Studio) lo que el sistema del ASR-10 espera al verificar (rutina F974FC del ROM): los bits
+			// que no existen se leen a uno. DLENGTH/ABASE/BBASE (20 bits): nibble bajo; ser3: byte bajo;
+			// SIGREG, CCR y CMR: los bits altos sin uso del byte superior
+			if (data >= 0xf5 && data <= 0xf7) gpr_latch |= 0x0f;
+			if (data == 0xf0 || data == 0xf1) gpr_latch |= 0xff;
+			if (data == 0xf9) gpr_latch |= 0x3f0000;
+			if (data == 0xfa) gpr_latch |= 0x070000;
+			if (data == 0xfb) gpr_latch |= 0x030000;
 		}
 		break;
 

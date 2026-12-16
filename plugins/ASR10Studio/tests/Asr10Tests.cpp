@@ -254,6 +254,23 @@ int main (int, char**)
                 check (recording && askRoot && fs > 425 && fs < 455,
                        "Sampleo por la entrada: grabado y tocado en la raiz a " + String (fs, 1) + " Hz (La = 440)");
 
+                // los 50 efectos de la ROM: el OS descarga cada microcodigo al ESP y lo verifica (incluye los
+                // bits sin uso que se leen a uno); ninguno puede dar "EFFECT DOWNLOAD FAILED"
+                {
+                    auto pr = [&] (int code) { m.kpc.button (code, true); m.run (3000000); m.kpc.button (code, false); for (int t = 0; t < 42; ++t) m.run (1000000); };
+                    pr (0x06); pr (0x07);
+                    int failedAt = -1; String last;
+                    for (int k = 0; k < 52 && failedAt < 0; ++k)
+                    {
+                        pr (0x0a);
+                        const String sc (m.kpc.screenText());
+                        if (sc.contains ("FAILED")) failedAt = k;
+                        last = sc.trim();
+                    }
+                    check (failedAt < 0 && last.contains ("ROM-50"), "Efectos: los 50 de la ROM se descargan al ESP (ultimo \"" + last + "\")");
+                    pr (0x1a);
+                }
+
                 // MIDI IN real (canal A del DUART a 31250 baudios) y MIDI OUT
                 std::vector<uint8_t> outBytes;
                 m.onMidiOut = [&outBytes] (uint8_t b, uint64_t) { if (b < 0xF8) outBytes.push_back (b); };

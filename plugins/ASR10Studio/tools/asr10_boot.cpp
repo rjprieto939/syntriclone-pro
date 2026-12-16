@@ -47,7 +47,8 @@ int main (int argc, char** argv)
     if (getenv ("ESPLOG"))
         m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
             static int n = 0;
-            if ((a & 0xFFFE00) != 0xFC3000 || m.totalCycles() < 176000000) return;
+            static unsigned long long from = getenv ("ESPFROM") ? strtoull (getenv ("ESPFROM"), nullptr, 10) * 1000000ull : 176000000ull;
+            if ((a & 0xFFFE00) != 0xFC3000 || m.totalCycles() < from) return;
             if (n++ < 400000) std::printf ("ESP %s %02x %02x pc %06x c%llu\n", w ? "W" : "R", (unsigned) ((a - 0xFC3001) >> 1), v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
         };
     if (getenv ("OTTOLOG"))
