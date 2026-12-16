@@ -54,6 +54,7 @@ namespace asr10
         // ---- IDMA (canal de DMA independiente)
         struct Idma { uint16_t cmr = 0, csr = 0; uint32_t sapr = 0, dapr = 0; uint16_t bcr = 0; };
         Idma idma;
+        int idmaInternalWait = -1;   // copia memoria-memoria pendiente (REQG interno): ciclos que faltan
         /** Un dispositivo externo (DREQ) entrega/pide bytes al IDMA. Devuelve false al acabar la cuenta (TC). */
         bool idmaTransfer (uint8_t* data, int len, bool toMemory);
         bool idmaArmed() const { return (idma.cmr & 1) != 0 && idma.bcr != 0; }
@@ -66,7 +67,7 @@ namespace asr10
         // ---- SCC (UART): bytes que salen y que entran
         std::function<void (int scc, uint8_t)> onSerialOut;
         /** SCC en modo sincrono (audio del conversor A/D): byte siguiente que llega por la linea. */
-        std::function<uint8_t (int scc)> syncSource;
+        std::function<uint8_t (int scc, int bytePos)> syncSource;   // bytePos: posicion dentro del bufer (par = byte alto)
         double syncBytesPerSecond = 88200.0;   // 16 bits a 44.1 kHz por SCC
         void serialIn (int scc, uint8_t byte);
 

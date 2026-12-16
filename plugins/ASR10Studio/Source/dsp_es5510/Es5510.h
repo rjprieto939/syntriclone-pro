@@ -117,6 +117,10 @@ public:
 
 	// for testing purposes
 	uint64_t &_instr(int pc) { return instr[pc % 160]; }
+public:
+	uint64_t instrAt (int pc) const { return instr[pc % 160]; }
+	int32_t gprAt (int r) const { return gpr[r % 0xc0]; }
+
 	int16_t &_dram(int addr) { return dram[addr & DRAM_MASK]; }
 
 	// publicly visible for testing purposes

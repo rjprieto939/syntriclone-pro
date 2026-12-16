@@ -31,6 +31,13 @@ void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         else if (msg.isNoteOff()) host.panel().key (msg.getNoteNumber(), 0);
         else if (msg.isAftertouch()) host.panel().pressure (msg.getNoteNumber(), msg.getAfterTouchValue());
     }
+    // la entrada del plugin (si el DAW la conecta) es la entrada de sampleo del XS-10
+    if (getTotalNumInputChannels() >= 1)
+    {
+        const float* inL = buffer.getReadPointer (0);
+        const float* inR = buffer.getReadPointer (getTotalNumInputChannels() >= 2 ? 1 : 0);
+        host.feedInput (inL, inR, buffer.getNumSamples(), getSampleRate());
+    }
     buffer.clear();
     if (buffer.getNumChannels() >= 2)
         host.renderAudio (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), getSampleRate());

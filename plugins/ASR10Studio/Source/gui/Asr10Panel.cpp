@@ -486,11 +486,13 @@ void Asr10Panel::paint (Graphics& g)
     drawVfd (g);
     const auto lights = host.panel().lights();
     for (auto& b : buttons) drawButton (g, b, b.light >= 0 ? lights[(size_t) (b.light & 63)] : 0);
-    // medidores de entrada (verde SIGNAL / rojo PEAK por canal)
+    // medidores de entrada (verde SIGNAL / rojo PEAK): en el ASR-10 los maneja la placa analogica directamente
+    // con el nivel que entra al conversor, no el sistema; aqui salen del nivel de la entrada de sampleo
+    const float inPk = host.machine().inputPeak();
     for (int ch = 0; ch < 2; ++ch)
     {
         const float x = meterArea.getX() + ch * 24.0f;
-        const uint8_t sig = lights[(size_t) (36 + ch)], pk = lights[(size_t) (38 + ch)];
+        const uint8_t sig = inPk > 0.01f ? 1 : 0, pk = inPk > 0.89f ? 1 : 0;
         auto led = [&] (float y, uint8_t st, Colour c) {
             const bool on = st == 1 || (st == 2 && blinkOn);
             if (on) { g.setColour (c.withAlpha (0.35f)); g.fillEllipse (x - 3, y - 3, 14, 14); }

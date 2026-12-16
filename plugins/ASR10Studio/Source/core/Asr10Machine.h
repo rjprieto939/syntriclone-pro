@@ -51,6 +51,13 @@ namespace asr10
         std::array<std::atomic<uint16_t>, 8> analog {};
         /** Audio generado (estereo, a la frecuencia del OTTO). Lo lee el hilo de audio. */
         int readAudio (float* left, float* right, int maxFrames);
+        /** Frecuencia del conversor A/D (y de LRCLK). El sistema samplea por defecto a 29,76 kHz, la misma
+            frecuencia de reproduccion del OTTO: asi una muestra grabada suena a su altura real en la tecla raiz
+            (comprobado: con 44,1 kHz un La 440 volvia como 297 Hz = 440 * 29762 / 44100). */
+        static constexpr double adcRate = 29761.9;
+        /** Entrada de sampleo (estereo a adcRate). Un solo escritor. */
+        void pushInput (const float* left, const float* right, int numFrames);
+        float inputPeak() const { return inPeak.load(); }   // para los LED SIGNAL/PEAK del panel
         int audioRate() const { return otto.sampleRate(); }
         int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete
         std::function<void (uint8_t)> onMidiOut;
@@ -80,6 +87,13 @@ namespace asr10
         std::vector<float> ring;   // estereo intercalado
         std::atomic<uint32_t> ringW { 0 }, ringR { 0 };
         void runOtto (int cycles);
+        std::vector<int16_t> inRing = std::vector<int16_t> (1 << 17);   // estereo intercalado
+        std::atomic<uint32_t> inW { 0 };
+        uint32_t inR[2] = { 0, 0 };
+        int inPhase[2] = { 0, 0 };
+        int16_t inCur[2] = { 0, 0 };
+        std::atomic<float> inPeak { 0.0f };
+        uint8_t inputByte (int scc, int bytePos);
         std::vector<uint8_t> cpuContext;
         bool romValid = false;
         void noteUnknown (uint32_t a, bool write, uint8_t v);

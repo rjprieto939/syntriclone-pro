@@ -77,6 +77,7 @@ uint8_t Mc68302::read8 (uint32_t a)
 {
     const uint32_t off = (a - base) & 0xFFF;
     if (off == 0x860) return (uint8_t) cr;   // registro de comandos del CP (8 bits)
+    if (off == 0x80E) return (uint8_t) idma.csr;   // CSR del IDMA: registro de 8 bits en direccion par (bit 0 DONE)
     if (off >= 0x800)
     {
         const uint16_t w = regRead16 (off & ~1u);
@@ -89,6 +90,7 @@ void Mc68302::write8 (uint32_t a, uint8_t v)
 {
     const uint32_t off = (a - base) & 0xFFF;
     if (off == 0x860) { regWrite16 (0x860, v); return; }
+    if (off == 0x80E) { idma.csr &= (uint8_t) ~v; return; }   // escribir 1 borra
     if (off >= 0x800)
     {
         // registros de eventos de 8 bits: escribir 1 borra
@@ -140,7 +142,7 @@ uint16_t Mc68302::regRead16 (uint32_t off)
         case 0x804: return (uint16_t) (idma.sapr >> 16); case 0x806: return (uint16_t) idma.sapr;
         case 0x808: return (uint16_t) (idma.dapr >> 16); case 0x80A: return (uint16_t) idma.dapr;
         case 0x80C: return idma.bcr;
-        case 0x80E: return idma.csr;
+        case 0x80E: return (uint16_t) ((idma.csr & 0xFF) << 8);
         case 0x812: return gimr;
         case 0x814: return ipr;
         case 0x816: return imr;
@@ -187,13 +189,19 @@ void Mc68302::regWrite16 (uint32_t off, uint16_t v)
     mem[off + 1] = (uint8_t) v;
     switch (off)
     {
-        case 0x802: idma.cmr = v; if (log) log ("IDMA CMR " + std::to_string (v)); return;
+        case 0x802:
+            idma.cmr = v;
+            if (log) log ("IDMA CMR " + std::to_string (v));
+            // REQG 00/01 = peticiones internas: el IDMA copia memoria a memoria por su cuenta (el OS lo usa al
+            // samplear para pasar cada bufer del SCC a la memoria de muestras). ~4 ciclos por byte de bus.
+            if ((v & 1) && ((v >> 10) & 2) == 0) idmaInternalWait = 16 + idma.bcr * 4;
+            return;
         case 0x804: idma.sapr = (idma.sapr & 0xFFFF) | ((uint32_t) v << 16); return;
         case 0x806: idma.sapr = (idma.sapr & 0xFFFF0000) | v; return;
         case 0x808: idma.dapr = (idma.dapr & 0xFFFF) | ((uint32_t) v << 16); return;
         case 0x80A: idma.dapr = (idma.dapr & 0xFFFF0000) | v; return;
         case 0x80C: idma.bcr = v; return;
-        case 0x80E: idma.csr &= (uint16_t) ~v; return;   // escribir 1 borra los bits de estado
+        case 0x80E: idma.csr &= (uint16_t) ~(v >> 8); return;   // escribir 1 borra los bits de estado
         case 0x812: gimr = v; return;
         case 0x816: if (log) log ("IMR " + std::to_string (v)); imr = v; return;
         case 0x81E: if (log) log ("PACNT " + std::to_string (v)); pacnt = v; return;
@@ -259,7 +267,7 @@ bool Mc68302::idmaTransfer (uint8_t* data, int len, bool toMemory)
     }
     if (idma.bcr == 0)
     {
-        idma.csr |= 0x80 | 0x01;   // DONE
+        idma.csr |= 0x01;   // DONE
         idma.cmr &= (uint16_t) ~1u;
         raise (IDMA);
         return false;
@@ -313,6 +321,26 @@ void Mc68302::tick (int cycles)
     stepTimer (0, cycles);
     stepTimer (1, cycles);
     for (int i = 0; i < 3; ++i) stepScc (i, cycles);
+    if (idmaInternalWait >= 0 && (idmaInternalWait -= cycles) < 0)
+    {
+        idmaInternalWait = -1;
+        if ((idma.cmr & 1) && idma.bcr > 0)
+        {
+            const bool sapi = (idma.cmr & 0x200) != 0, dapi = (idma.cmr & 0x100) != 0;
+            if (log) log ("IDMA interno " + std::to_string (idma.sapr) + " -> " + std::to_string (idma.dapr) + " bytes " + std::to_string (idma.bcr));
+            while (idma.bcr > 0)
+            {
+                const uint8_t b = busRead8 ? busRead8 (idma.sapr & 0xFFFFFF) : 0;
+                if (busWrite8) busWrite8 (idma.dapr & 0xFFFFFF, b);
+                if (sapi) ++idma.sapr;
+                if (dapi) ++idma.dapr;
+                --idma.bcr;
+            }
+            idma.csr |= 0x01;   // DONE
+            idma.cmr &= (uint16_t) ~1u;
+            raise (IDMA);
+        }
+    }
 }
 
 void Mc68302::stepTimer (int i, int cycles)
@@ -361,7 +389,7 @@ void Mc68302::stepScc (int i, int cycles)
             if ((st & 0x8000) == 0) { s.scce |= 0x10; continue; }   // sin buffer libre: desbordamiento (BSY)
             const uint32_t ptr = (uint32_t) dpr16 (bd + 4) << 16 | dpr16 (bd + 6);
             const uint16_t mrblr = dpr16 (pr + 0x82);
-            if (busWrite8) busWrite8 (ptr + (uint32_t) s.rxPos, syncSource ? syncSource (i) : 0);
+            if (busWrite8) busWrite8 (ptr + (uint32_t) s.rxPos, syncSource ? syncSource (i, s.rxPos) : 0);
             const uint16_t len = (uint16_t) ++s.rxPos;
             if (len >= (mrblr == 0 ? 1 : mrblr))
             {

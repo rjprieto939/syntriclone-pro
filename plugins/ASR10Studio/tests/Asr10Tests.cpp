@@ -169,6 +169,17 @@ int main (int, char**)
                     buf.insert (buf.end(), l.begin(), l.begin() + got);
                 }
                 m.kpc.key (60, 0);
+                // cola del efecto del banco (HALL REVERB en el ESP): entre 1,2 y 1,8 s despues de soltar la tecla
+                // la voz ya termino, pero la reverb sigue sonando
+                float tail = 0;
+                for (int t = 0; t < 30; ++t)
+                {
+                    m.run (1000000);
+                    std::vector<float> l (8192), r (8192);
+                    const int got = m.readAudio (l.data(), r.data(), 8192);
+                    if (t >= 19) for (int q = 0; q < got; ++q) tail = jmax (tail, std::abs (l[(size_t) q]), std::abs (r[(size_t) q]));
+                }
+                check (tail > 0.0008f, "Efectos: la reverb del ESP deja cola al soltar la tecla (pico " + String (tail, 4) + ")");
                 float peak = 0; for (float v : buf) peak = jmax (peak, std::abs (v));
                 // frecuencia fundamental por autocorrelacion
                 double best = 0; int lag = 0;
@@ -181,6 +192,50 @@ int main (int, char**)
                 const double f0 = lag > 0 ? m.audioRate() / (double) lag : 0;
                 check (loaded && peak > 0.01f && f0 > 125 && f0 < 137,
                        "Instrumento del disco cargado por DMA y tocado: pico " + String (peak, 3) + ", " + String (f0, 1) + " Hz (Do3 = 130,8)");
+
+                // sampleo: un La 440 entra por los SCC (como el conversor A/D), SAMPLE -> instrumento 1 -> ENTER
+                // graba (el OS copia cada bufer con el IDMA a la memoria de muestras) -> ENTER para -> tecla raiz
+                // Do4 -> tocar Do4: tiene que sonar a 440 Hz
+                double ph = 0;
+                auto runFeed = [&] (int mcycles) {
+                    for (int t = 0; t < mcycles; ++t)
+                    {
+                        const int nIn = (int) (Asr10Machine::adcRate / 16.0);
+                        std::vector<float> in ((size_t) nIn);
+                        for (auto& v : in) { v = 0.5f * (float) std::sin (ph); ph += MathConstants<double>::twoPi * 440.0 / Asr10Machine::adcRate; }
+                        m.pushInput (in.data(), in.data(), nIn);
+                        m.run (1000000);
+                        std::vector<float> l (8192), r (8192); while (m.readAudio (l.data(), r.data(), 8192) > 0) {}
+                    }
+                };
+                auto pressFeed = [&] (int code) { m.kpc.button (code, true); runFeed (3); m.kpc.button (code, false); runFeed (40); };
+                pressFeed (0x20); pressFeed (0x08); pressFeed (0x23);   // instrumento 2 (el 1 tiene JM DIGI SYN)
+                const bool recording = String (m.kpc.screenText()).contains ("RECORDING");
+                runFeed (20);
+                pressFeed (0x23);
+                const bool askRoot = String (m.kpc.screenText()).contains ("ROOT KEY");
+                m.kpc.key (60, 100); runFeed (3); m.kpc.key (60, 0); runFeed (40);
+                m.kpc.key (60, 100);
+                runFeed (3);
+                std::vector<float> sb;
+                for (int t = 0; t < 6; ++t)
+                {
+                    m.run (1000000);
+                    std::vector<float> l (8192), r (8192);
+                    const int got = m.readAudio (l.data(), r.data(), 8192);
+                    sb.insert (sb.end(), l.begin(), l.begin() + got);
+                }
+                m.kpc.key (60, 0);
+                double best2 = 0; int lag2 = 0;
+                const int n2 = jmin ((int) sb.size() - 200, 4096);
+                for (int L2 = 30; L2 < 200 && n2 > 0; ++L2)
+                {
+                    double acc = 0; for (int i = 0; i < n2; ++i) acc += sb[(size_t) i] * sb[(size_t) (i + L2)];
+                    if (acc > best2) { best2 = acc; lag2 = L2; }
+                }
+                const double fs = lag2 > 0 ? m.audioRate() / (double) lag2 : 0;
+                check (recording && askRoot && fs > 425 && fs < 455,
+                       "Sampleo por la entrada: grabado y tocado en la raiz a " + String (fs, 1) + " Hz (La = 440)");
             }
         }
 

@@ -7,6 +7,9 @@ extern "C" {
 
 namespace asr10
 {
+    static int roundToIntF (float v) { return (int) std::lround (v); }
+    static int jlimitInt (int v) { return std::clamp (v, -32768, 32767); }
+
 namespace
 {
     // Musashi es de una sola instancia: la maquina activa se cambia con su contexto bajo un cerrojo
@@ -38,7 +41,7 @@ Asr10Machine::Asr10Machine()
     imp.busWrite8 = [this] (uint32_t a, uint8_t v) { write8 (a & 0xFFFFFF, v); };
     // PB3 = LRCLK (reloj de palabra del conversor, 44.1 kHz) que llega de la placa analogica
     imp.readPortB = [this] {
-        const uint64_t half = (cycles + (uint64_t) m68k_cycles_run()) * 88200ull / Mc68302::clockHz;
+        const uint64_t half = (cycles + (uint64_t) m68k_cycles_run()) * (uint64_t) (adcRate * 2.0) / Mc68302::clockHz;
         return (uint16_t) (0xFFF7 | ((half & 1) ? 0x0008 : 0));
     };
     // OTTO: memoria de muestras = la DRAM (banco = bits 22-23), IRQ en PB9, A/D por el multiplexor de PB0-2
@@ -59,6 +62,8 @@ Asr10Machine::Asr10Machine()
     ring.assign (1 << 16, 0.0f);
     fdc.dmaTransfer = [this] (uint8_t* d, int len, bool toMem) { return imp.idmaTransfer (d, len, toMem); };
     fdc.dmaReady = [this] { return imp.idmaArmed(); };
+    imp.syncSource = [this] (int scc, int pos) { return inputByte (scc, pos); };
+    imp.syncBytesPerSecond = adcRate * 2.0;   // 16 bits por muestra y por SCC
     duart.onTransmit = [this] (int ch, uint8_t b) {
         if (ch == 1) kpc.fromBoard (b);
         else if (onMidiOut) onMidiOut (b);
@@ -223,8 +228,8 @@ void Asr10Machine::runOtto (int c)
     const int ch = otto.channels() * 2;
     ottoTmp.resize ((size_t) (n * ch));
     otto.generate_samples (ottoTmp.data(), n);
-    // como la "bomba" de la familia: canal 0 del OTTO = salida auxiliar directa; canales 1-3 entran al ESP
-    // (FX1, FX2, seco) y el ESP devuelve la mezcla con efectos por ser6/ser7
+    // Cableado del ASR-10 (deducido del microcodigo que el OS carga en el ESP: lee ser0, ser2 y ser3 y escribe
+    // su mezcla en ser1): canales 0-2 del OTTO entran al ESP; el canal 3 sale directo (sin efectos)
     const uint32_t mask = (uint32_t) ring.size() - 1;
     uint32_t w = ringW.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i)
@@ -233,13 +238,17 @@ void Asr10Machine::runOtto (int c)
         float l, r;
         if (espEnabled)
         {
-            for (int k = 0; k < 6 && k + 2 < ch; ++k) esp.ser_w (k, (int16_t) std::clamp (f[k + 2] >> 4, -32768, 32767));
+            auto in = [&] (int otto, int ser) {   // ser_w: 2*ser = izquierda, 2*ser+1 = derecha
+                esp.ser_w (ser * 2, (int16_t) std::clamp (f[otto * 2] >> 4, -32768, 32767));
+                esp.ser_w (ser * 2 + 1, (int16_t) std::clamp (f[otto * 2 + 1] >> 4, -32768, 32767));
+            };
+            in (0, 0); in (1, 2); in (2, 3);
             // PA4 del 68302 es la linea /HALT del ESP: el OS la baja (y escribe "halt enable") mientras descarga y
             // verifica el microcodigo; si el ESP siguiera corriendo cambiaria sus GPR y la verificacion fallaria
             const bool espHalt = (imp.paddr & 0x10) != 0 && (imp.padat & 0x10) == 0;
             if (! espHalt) esp.run_once();
-            l = (float) esp.ser_r (6) + (float) (f[0] >> 4);
-            r = (float) esp.ser_r (7) + (float) (f[1] >> 4);
+            l = (float) esp.ser_r (2) + (float) (f[6] >> 4);
+            r = (float) esp.ser_r (3) + (float) (f[7] >> 4);
         }
         else
         {
@@ -252,6 +261,40 @@ void Asr10Machine::runOtto (int c)
     }
     if (w - ringR.load() > mask) ringR = w - mask + 1;   // nadie lee: se descarta lo viejo
     ringW.store (w, std::memory_order_release);
+}
+
+void Asr10Machine::pushInput (const float* left, const float* right, int numFrames)
+{
+    const uint32_t frames = (uint32_t) inRing.size() / 2, mask = frames - 1;
+    uint32_t w = inW.load (std::memory_order_relaxed);
+    float pk = inPeak.load() * 0.97f;
+    for (int i = 0; i < numFrames; ++i)
+    {
+        inRing[(size_t) ((w & mask) * 2)] = (int16_t) jlimitInt (roundToIntF (left[i] * 32767.0f));
+        inRing[(size_t) ((w & mask) * 2 + 1)] = (int16_t) jlimitInt (roundToIntF (right[i] * 32767.0f));
+        pk = std::max (pk, std::max (std::abs (left[i]), std::abs (right[i])));
+        ++w;
+    }
+    inPeak = pk;
+    inW.store (w, std::memory_order_release);
+}
+
+uint8_t Asr10Machine::inputByte (int scc, int bytePos)
+{
+    // SCC1 = canal izquierdo, SCC2 = derecho; cada muestra llega en 16 bits, el byte alto primero. En la placa
+    // real LRCLK alinea cada palabra; aqui la alineacion la da la posicion dentro del bufer (par = byte alto)
+    if (scc > 1) return 0;
+    inPhase[scc] = bytePos & 1;
+    if (inPhase[scc] == 0)
+    {
+        const uint32_t frames = (uint32_t) inRing.size() / 2, w = inW.load (std::memory_order_acquire);
+        if (w - inR[scc] > frames) inR[scc] = w - frames / 2;
+        if (inR[scc] != w) { inCur[scc] = inRing[(size_t) (((inR[scc]) & (frames - 1)) * 2 + (uint32_t) scc)]; ++inR[scc]; }
+        else inCur[scc] = 0;   // sin entrada: silencio
+    }
+    const uint8_t b = inPhase[scc] == 0 ? (uint8_t) ((uint16_t) inCur[scc] >> 8) : (uint8_t) (inCur[scc] & 0xFF);
+    inPhase[scc] ^= 1;
+    return b;
 }
 
 int Asr10Machine::readAudio (float* left, float* right, int maxFrames)

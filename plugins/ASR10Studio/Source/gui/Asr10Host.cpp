@@ -210,4 +210,24 @@ void Asr10Host::renderAudio (float* left, float* right, int numFrames, double ho
         resPos += step;
     }
 }
+
+void Asr10Host::feedInput (const float* left, const float* right, int numFrames, double hostRate)
+{
+    if (! running.load() || hostRate <= 0 || numFrames <= 0) return;
+    const double step = hostRate / Asr10Machine::adcRate;
+    inTmpL.clear(); inTmpR.clear();
+    // interpolacion lineal: inPos recorre el bloque de entrada en pasos de 1/adcRate s
+    while (inPos < (double) numFrames)
+    {
+        const int i = (int) inPos;
+        const float t = (float) (inPos - i);
+        const float l0 = i == 0 ? inPrevL : left[i - 1], r0 = i == 0 ? inPrevR : right[i - 1];
+        inTmpL.push_back (l0 + (left[i] - l0) * t);
+        inTmpR.push_back (r0 + (right[i] - r0) * t);
+        inPos += step;
+    }
+    inPos -= numFrames;
+    inPrevL = left[numFrames - 1]; inPrevR = right[numFrames - 1];
+    m.pushInput (inTmpL.data(), inTmpR.data(), (int) inTmpL.size());
+}
 }

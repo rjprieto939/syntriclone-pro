@@ -129,7 +129,10 @@ int main (int argc, char** argv)
         static int hits = 0;
         static int skip = getenv ("BREAKSKIP") ? atoi (getenv ("BREAKSKIP")) : 0;
         m.onInstruction = [&m, bp] (uint32_t pc) {
-            if ((pc & 0xFFFFFF) != bp || hits++ != skip) return;
+            static unsigned long long after = getenv ("BREAKAFTER") ? strtoull (getenv ("BREAKAFTER"), nullptr, 10) * 1000000ull : 0;
+            if ((pc & 0xFFFFFF) != bp || m.totalCycles() < after || hits++ != skip) return;
+            { const uint32_t sp = m68k_get_reg (nullptr, M68K_REG_SP) & 0xFFFFFF; std::printf ("BREAK pila %06x: ret %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x  a %.1fM\n", sp, m.dram[sp+2], m.dram[sp+3], m.dram[sp+4], m.dram[sp+5], m.dram[sp+6], m.dram[sp+7], m.dram[sp+8], m.dram[sp+9], m.dram[sp+10], m.dram[sp+11], m.dram[sp+12], m.dram[sp+13], m.totalCycles() / 1e6); }
+            if (getenv ("BREAKQUIET")) { hits = skip; ++skip; return; }
             std::printf ("BREAK %06x: ultimas instrucciones:\n", bp);
             if (const char* bm = getenv ("BREAKMEM"))
             {
@@ -148,6 +151,19 @@ int main (int argc, char** argv)
     {
         m.run (2000);
         pcs[m.pc()]++;
+        if (const char* is = getenv ("INPUTSINE"))   // seno de 440 Hz en la entrada de sampleo (amplitud)
+        {
+            static double ph = 0, acc = 0; const float amp = (float) atof (is);
+            acc += 2000.0 * asr10::Asr10Machine::adcRate / 16000000.0;
+            float l[64], r[64]; int n = 0;
+            while (acc >= 1.0 && n < 64) { acc -= 1.0; l[n] = r[n] = amp * (float) std::sin (ph); ph += 2 * 3.14159265358979 * 440.0 / asr10::Asr10Machine::adcRate; ++n; }
+            m.pushInput (l, r, n);
+        }
+        if (const char* ps = getenv ("PCSAMPLE"))   // PC cada 0,5 M ciclos a partir de PCSAMPLE millones
+        {
+            static long long np = atoll (ps) * 1000000ll;
+            if ((long long) m.totalCycles() > np) { np += 500000; std::printf ("PC %06x sr %04x b7e %02x b7f %02x d04 %02x%02x a %.1fM\n", m68k_get_reg (nullptr, M68K_REG_PC) & 0xFFFFFF, m68k_get_reg (nullptr, M68K_REG_SR), m.dram[0xb7e], m.dram[0xb7f], m.dram[0xd04], m.dram[0xd05], m.totalCycles() / 1e6); }
+        }
         if (getenv ("VOICES"))
         {
             static long long nv = 0;
@@ -239,5 +255,6 @@ int main (int argc, char** argv)
     for (auto& [p, n] : pcs) v.push_back ({ n, p });
     std::sort (v.rbegin(), v.rend());
     for (size_t i = 0; i < v.size() && i < 12; ++i) std::printf ("%06x  %d\n", v[i].second, v[i].first);
+    if (getenv ("ESPDUMP")) for (int pc = 0; pc < 160; ++pc) std::printf ("ESPI %3d %012llx\n", pc, (unsigned long long) m.esp.instrAt (pc));
     return 0;
 }

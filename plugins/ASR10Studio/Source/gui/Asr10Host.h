@@ -42,6 +42,8 @@ namespace asr10
         Asr10Machine& machine() { return m; }
         /** Saca audio de la maquina remuestreado a la frecuencia del anfitrion (un solo lector). */
         void renderAudio (float* left, float* right, int numFrames, double hostRate);
+        /** Audio para samplear (del DAW o de la entrada del PC), remuestreado a la frecuencia del A/D (Asr10Machine::adcRate). */
+        void feedInput (const float* left, const float* right, int numFrames, double hostRate);
         Kpc& panel() { return m.kpc; }
         juce::String status() const;
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
@@ -56,7 +58,9 @@ namespace asr10
         juce::String lastError;
         juce::File bootDisk;
         double bootInsertAt = -1.0;
-        double resPos = 1.0;
+        double resPos = 1.0, inPos = 0.0;
+        float inPrevL = 0, inPrevR = 0;
+        std::vector<float> inTmpL, inTmpR;
         float prevL = 0, prevR = 0, curL = 0, curR = 0;
         void run() override;
     };
