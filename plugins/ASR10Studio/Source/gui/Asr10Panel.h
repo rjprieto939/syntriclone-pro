@@ -46,6 +46,9 @@ namespace asr10
         void sendAnalog();
         int dragTarget = -1;      // 0 vol, 1 data, 2 pitch, 3 mod, 10+ tecla, 100+ boton
         int heldKey = -1, hoverButton = -1;
+        int recLatch = -1;                 // RECORD retenido para poder pulsar PLAY con el raton
+        juce::uint32 recLatchUntil = 0;
+        void releaseRecLatch();
         std::array<int, 128> keyVel {};
         std::array<bool, 128> extKeys {};
         uint32_t lastChanges = 0;

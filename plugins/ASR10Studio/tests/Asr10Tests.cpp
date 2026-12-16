@@ -291,6 +291,83 @@ int main (int, char**)
                 for (size_t q = 0; q + 1 < outBytes.size(); ++q) if ((outBytes[q] & 0xF0) == 0x90 && outBytes[q + 1] == 64) sawNote = true;
                 m.onMidiOut = nullptr;
                 check (mpk > 0.01f && sawNote, "MIDI: una nota por el MIDI IN suena (pico " + String (mpk, 3) + ") y el teclado sale por el MIDI OUT");
+
+                // SECUENCIADOR del OS real: grabar (RECORD mantenido + PLAY, un compas de cuenta atras a 100 BPM),
+                // 8 negras tocadas fuera de tiempo, STOP, guardar la pista, QUANTIZE TRACK a 1/4 y reproducir.
+                // El reloj MIDI tiene que salir cada 25,000 ms (24 por negra a 100 BPM) y las notas
+                // cuantizadas cada 600 ms exactos: la base de tiempo es el temporizador del 2681 a 1 kHz.
+                {
+                    std::vector<std::pair<uint8_t, uint64_t>> mo;
+                    m.onMidiOut = [&mo] (uint8_t b, uint64_t c) { if (b != 0xFE) mo.push_back ({ b, c }); };
+                    auto runTo = [&] (uint64_t c) { while (m.totalCycles() < c) m.run (10000); };
+                    press (0x02);                       // pista 1 (JM DIGI SYN)
+                    press (0x05); press (0x15);         // EDIT + SEQ
+                    mo.clear();
+                    m.kpc.button (0x03, true); m.run (3000000);
+                    m.kpc.button (0x1d, true); m.run (2000000); m.kpc.button (0x1d, false); m.run (3000000);
+                    m.kpc.button (0x03, false);
+                    uint64_t t0 = 0;
+                    for (int t = 0; t < 400 && t0 == 0; ++t)
+                    {
+                        m.run (100000);
+                        for (auto& e : mo) if (e.first == 0xF8) { t0 = e.second; break; }
+                    }
+                    const uint64_t beat = 9600000, bar1 = t0 + 4 * beat;   // 600 ms a 16 MHz
+                    const int64_t offs[8] = { 400000, -300000, 500000, -450000, 200000, -600000, 350000, 100000 };
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        runTo ((uint64_t) ((int64_t) (bar1 + (uint64_t) i * beat) + offs[i]));
+                        m.kpc.key (60 + (i % 3) * 2, 100); m.run (2000000); m.kpc.key (60 + (i % 3) * 2, 0);
+                    }
+                    runTo (bar1 + 8 * beat + 2000000);
+                    const uint64_t stopAt = m.totalCycles();
+                    press (0x17);
+                    const bool askKeep = String (m.kpc.screenText()).contains ("KEEP TRACK");
+                    press (0x23);
+                    std::vector<uint64_t> clk;
+                    for (auto& e : mo) if (e.first == 0xF8 && e.second < stopAt) clk.push_back (e.second);
+                    const double clkMs = clk.size() > 10 ? (double) (clk.back() - clk.front()) / (double) (clk.size() - 1) / 16000.0 : 0.0;
+
+                    press (0x06); press (0x0c);
+                    const bool qPage = String (m.kpc.screenText()).contains ("QUANTIZE TRACK");
+                    String qSteps;
+                    bool qKeep = false;
+                    for (int k = 0; k < 5 && ! qKeep; ++k)   // TRACK=1 -> QUANTIZE TO 1/4 -> RANGE -> KEEP = OLD NEW
+                    {
+                        press (0x23);
+                        qSteps << String (m.kpc.screenText()).trim() << " | ";
+                        qKeep = String (m.kpc.screenText()).contains ("KEEP");
+                    }
+                    press (0x23);
+
+                    mo.clear();
+                    m.kpc.button (0x1d, true); m.run (2000000); m.kpc.button (0x1d, false);
+                    for (int t = 0; t < 90; ++t) m.run (1000000);
+                    press (0x17);
+                    std::vector<uint64_t> on;
+                    uint8_t st = 0; int nd = 0; uint8_t d0 = 0; uint64_t tc = 0;
+                    for (auto& e : mo)
+                    {
+                        if (e.first >= 0xF8) continue;
+                        if (e.first & 0x80) { st = e.first; nd = 0; continue; }
+                        if (nd == 0) { d0 = e.first; tc = e.second; nd = 1; continue; }
+                        nd = 0;
+                        if ((st & 0xF0) == 0x90 && e.first > 0) on.push_back (tc);
+                        (void) d0;
+                    }
+                    double worst = 1e9; int good = 0;
+                    for (size_t q = 1; q < on.size(); ++q)
+                    {
+                        const double ms = (double) (on[q] - on[q - 1]) / 16000.0;
+                        if (std::abs (ms - 600.0) < 1.5) ++good;
+                        worst = jmin (worst, 1.5 - std::abs (ms - 600.0));
+                    }
+                    m.onMidiOut = nullptr;
+                    check (t0 > 0 && askKeep && std::abs (clkMs - 25.0) < 0.01,
+                           "Secuenciador: graba con RECORD+PLAY y el reloj MIDI sale cada " + String (clkMs, 4) + " ms (100 BPM = 25,000)");
+                    check (qPage && qKeep && on.size() >= 8 && good == (int) on.size() - 1,
+                           "Secuenciador: QUANTIZE TRACK 1/4 y reproduccion con " + String ((int) on.size()) + " notas cada 600 ms (" + String (good) + " intervalos exactos +-1,5 ms)" + (qPage && qKeep ? String() : " pasos: " + qSteps));
+                }
             }
         }
 

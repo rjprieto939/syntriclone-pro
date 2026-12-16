@@ -33,7 +33,7 @@ namespace asr10
         void serialize (StateIO& s)
         {
             s.tag (0x32363831);
-            s.all (acr, isr, imr, ivr, opcr, op, ipState, ipDelta, ctur, ctlr, counter, counterRunning, ctAcc);
+            s.all (acr, isr, imr, ivr, opcr, op, ipState, ipDelta, ctur, ctlr, counter, counterRunning, ctAcc, ctHalf);
             for (auto& c : chan) { s.all (c.mr1, c.mr2, c.csr, c.sr, c.mrPtr2, c.txEnabled, c.rxEnabled, c.rxHold, c.txByte, c.txHold, c.txCount, c.rxCount); s.deq (c.rx); }
         }
     private:
@@ -52,6 +52,8 @@ namespace asr10
         uint16_t ctur = 0, ctlr = 0, counter = 0;
         bool counterRunning = false;
         double ctAcc = 0.0;
+        bool ctHalf = false;
+        static constexpr double x1Hz = 4000000.0;   // cristal del 2681 en el ASR-10
         void updateStatus (int ch);
         double charCycles (int ch) const;
     };

@@ -1,3 +1,4 @@
+#include <cmath>
 #include "io/Duart2681.h"
 #include <algorithm>
 
@@ -11,7 +12,7 @@ void Duart2681::reset()
     ivr = 0x0F;
     ctur = ctlr = counter = 0;
     counterRunning = false;
-    ctAcc = 0.0;
+    ctAcc = 0.0; ctHalf = false;
 }
 
 double Duart2681::charCycles (int ch) const
@@ -146,19 +147,28 @@ void Duart2681::tick (int cycles)
         }
         updateStatus (ch);
     }
-    // contador/temporizador: ACR[6:4] elige el reloj (X1 = cristal de 3.6864 MHz, o X1/16); en modo
-    // temporizador corre siempre y marca ISR[3] cada vez que pasa por cero
+    // contador/temporizador: ACR[6:4] elige el reloj (X1, o X1/16). En el ASR-10 el X1 del 2681 es de
+    // 4 MHz (como en el SD-1 de la misma familia). En modo temporizador la salida es una onda cuadrada de
+    // periodo 2 x (CTUR:CTLR) y ISR[3] se activa una vez por ciclo de la onda (hoja de datos del SCN2681):
+    // con el valor que programa el OS (2000) da la base de tiempo de 1 kHz del sistema y del secuenciador.
+    // En modo contador cuenta una sola vez hasta cero.
     const int mode = (acr >> 4) & 7;
-    const double clk = mode == 6 ? 3686400.0 : (mode == 7 || mode == 3) ? 3686400.0 / 16.0 : 0.0;
-    if (clk > 0.0 && (counterRunning || (acr & 0x40)))
+    const double clk = mode == 6 ? x1Hz : (mode == 7 || mode == 3) ? x1Hz / 16.0 : 0.0;
+    const bool timerMode = (acr & 0x40) != 0;
+    if (clk > 0.0 && (counterRunning || timerMode))
     {
         ctAcc += cycles * (clk / 16000000.0);
         const uint16_t preset = (uint16_t) (ctur << 8 | ctlr);
         while (ctAcc >= 1.0)
         {
-            const double step = std::min (ctAcc, (double) (counter == 0 ? 1 : counter));
+            const double step = std::floor (std::min (ctAcc, (double) (counter == 0 ? 1 : counter)));   // pasos enteros: no perder la fraccion
             ctAcc -= step;
-            if (counter <= (uint16_t) step) { counter = preset; isr |= 0x08; }
+            if (counter <= (uint16_t) step)
+            {
+                counter = preset;
+                if (timerMode) { ctHalf = ! ctHalf; if (! ctHalf) isr |= 0x08; }   // un aviso por ciclo completo
+                else { isr |= 0x08; counterRunning = false; }
+            }
             else counter = (uint16_t) (counter - (uint16_t) step);
         }
     }

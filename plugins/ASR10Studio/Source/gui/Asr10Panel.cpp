@@ -58,10 +58,10 @@ void Asr10Panel::buildLayout()
     // modos
     code = 0x1a; add ("LOAD", "(SELECT PRESET)", "MODE", { 330, 86, bw, bh }, -1);
     code = 0x06; add ("COMMAND", "(CREATE PRESET)", "MODE", { 330, 136, bw, bh }, -1);
-    code = 0x07; add ("EDIT", "", "MODE", { 330, 186, bw, bh }, -1);
+    code = 0x05; add ("EDIT", "", "MODE", { 330, 186, bw, bh }, -1);
     // paginas: 4 arriba y el teclado numerico 1-0 en dos filas
     const char* top[] = { "INSTRUMENT", "SEQ \xe2\x80\xa2 SONG", "SYSTEM \xe2\x80\xa2 MIDI", "EFFECTS" };
-    const int topCode[] = { 0x05, 0x15, 0x1b, 0x09 };
+    const int topCode[] = { 0x0f, 0x15, 0x1b, 0x09 };
     for (int i = 0; i < 4; ++i)
     {
         code = topCode[i];
@@ -92,7 +92,7 @@ void Asr10Panel::buildLayout()
     }
     // sampleo y efectos
     code = 0x20; add ("SAMPLE", "SOURCE SELECT", "", { 1196, 196, 56, bh }, -1);
-    code = 0x0f; add ("FX SELECT", "FX BYPASS", "", { 1264, 196, 56, bh }, -1);
+    code = 0x07; add ("FX SELECT", "FX BYPASS", "", { 1264, 196, 56, bh }, -1);
     // transporte
     code = 0x17; add ("STOP", "CONTINUE", "SEQUENCER", { 1196, 256, 46, bh }, -1);
     code = 0x03; add ("RECORD", "", "SEQUENCER", { 1250, 256, 46, bh }, -1);
@@ -522,6 +522,12 @@ void Asr10Panel::mouseDown (const MouseEvent& e)
     for (size_t i = 0; i < buttons.size(); ++i)
         if (buttons[i].r.expanded (2).contains (p))
         {
+            if (recLatch >= 0 && (int) i == recLatch)   // segundo clic en RECORD: soltarlo
+            {
+                releaseRecLatch();
+                return;
+            }
+            if (recLatch >= 0) recLatchUntil = 0;       // se suelta al levantar este boton (RECORD + PLAY)
             buttons[i].down = true;
             dragTarget = 100 + (int) i;
             host.panel().button (buttons[i].code, true);
@@ -583,8 +589,20 @@ void Asr10Panel::mouseUp (const MouseEvent&)
     if (dragTarget >= 100)
     {
         auto& b = buttons[(size_t) (dragTarget - 100)];
-        b.down = false;
-        host.panel().button (b.code, false);
+        if (b.code == 0x03 && recLatch < 0)
+        {
+            // En el ASR-10 se graba MANTENIENDO RECORD y pulsando PLAY. Con un raton no se pueden mantener
+            // dos botones, asi que RECORD queda pulsado hasta 3 s (o hasta el siguiente boton, que se toca
+            // con RECORD aun abajo, como en la maquina) y entonces se suelta.
+            recLatch = dragTarget - 100;
+            recLatchUntil = Time::getMillisecondCounter() + 3000;
+        }
+        else
+        {
+            b.down = false;
+            host.panel().button (b.code, false);
+            if (recLatch >= 0 && recLatchUntil == 0) releaseRecLatch();
+        }
     }
     if (dragTarget == 10 && heldKey >= 0)
     {
@@ -630,8 +648,19 @@ void Asr10Panel::noteFromMidi (int note, int velocity)
     if (note >= firstNote && note < firstNote + numKeys) host.panel().key (note, velocity);
 }
 
+void Asr10Panel::releaseRecLatch()
+{
+    if (recLatch < 0) return;
+    auto& r = buttons[(size_t) recLatch];
+    r.down = false;
+    host.panel().button (r.code, false);
+    recLatch = -1;
+    repaint();
+}
+
 void Asr10Panel::timerCallback()
 {
+    if (recLatch >= 0 && recLatchUntil != 0 && Time::getMillisecondCounter() > recLatchUntil) releaseRecLatch();
     if (++blinkCount >= 12) { blinkCount = 0; blinkOn = ! blinkOn; repaint(); return; }
     const auto c = host.panel().changes();
     const bool busy = host.driveActive();

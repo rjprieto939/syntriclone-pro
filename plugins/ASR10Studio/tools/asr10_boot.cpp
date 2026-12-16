@@ -51,6 +51,14 @@ int main (int argc, char** argv)
             if ((a & 0xFFFE00) != 0xFC3000 || m.totalCycles() < from) return;
             if (n++ < 400000) std::printf ("ESP %s %02x %02x pc %06x c%llu\n", w ? "W" : "R", (unsigned) ((a - 0xFC3001) >> 1), v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
         };
+    if (getenv ("DUARTLOG"))
+        m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
+            static unsigned long long from = getenv ("DUARTFROM") ? strtoull (getenv ("DUARTFROM"), nullptr, 10) * 1000000ull : 0;
+            if ((a & 0xFFFFE0) != 0xFC4800 || m.totalCycles() < from) return;
+            const int reg = (int) ((a - 0xFC4801) >> 1);
+            if (reg == 3 || reg == 11 || reg == 1 || reg == 9) return;   // datos y estado de los canales
+            static int n = 0; if (n++ < 2000) std::printf ("DUART %s r%02d %02x pc %06x c %llu\n", w ? "W" : "R", reg, v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
+        };
     if (getenv ("OTTOLOG"))
         m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
             static uint8_t page = 0; static uint32_t latch = 0; static int n = 0;
@@ -93,10 +101,25 @@ int main (int argc, char** argv)
     }
     if (getenv ("INTLOG"))
         m.onInterrupt = [&m] (int l, int v) {
+            if (l == 6 && getenv ("ISRSTAT")) { static unsigned long long from = strtoull (getenv ("ISRSTAT"), nullptr, 10) * 1000000ull; static int hist[256]; static unsigned long long last = 0;
+                if (m.totalCycles() >= from) { hist[m.duart.getIsr() & m.duart.getImr()]++; if (m.totalCycles() - last > 16000000ull) { last = m.totalCycles(); std::printf ("ISR6 @%lluM:", last / 1000000); for (int k = 0; k < 256; ++k) if (hist[k]) std::printf (" %02x:%d", k, hist[k]); std::printf ("\n"); } } }
             if (l == 6 && getenv ("INT6TIME")) { static int c6 = 0; if ((++c6 % 50) == 0) std::printf ("int6 #%d ciclo %llu\n", c6, (unsigned long long) m.totalCycles()); }
             if (seen[l * 256 + v]++ == 0) std::printf ("INT nivel %d vector %d (0x%02x) ciclo %llu GIMR %04x DUART imr %02x isr %02x acr %02x ivr %02x\n", l, v, v, (unsigned long long) m.totalCycles(),
                                                         m.imp.getGimr(), m.duart.getImr(), m.duart.getIsr(), m.duart.getAcr(), m.duart.vector());
         };
+    if (const char* pt = getenv ("PCTRACE"))   // PCTRACE=desde:hasta (millones): PCs nuevos en orden de primera ejecucion
+    {
+        static unsigned long long a0 = (unsigned long long) (atof (pt) * 1e6), a1 = (unsigned long long) (atof (strchr (pt, ':') + 1) * 1e6);
+        static std::vector<uint8_t> seenPc (1 << 24, 0);
+        static auto prev = m.onInstruction;
+        m.onInstruction = [&m] (uint32_t pc) {
+            if (prev) prev (pc);
+            const auto c = m.totalCycles();
+            if (c < a0 || c > a1) return;
+            pc &= 0xFFFFFF;
+            if (! seenPc[pc]) { seenPc[pc] = 1; std::printf ("PCT %06x %llu\n", pc, (unsigned long long) c); }
+        };
+    }
     if (getenv ("IMPLOG")) m.imp.log = [] (const std::string& s) { std::printf ("IMP %s\n", s.c_str()); };
     m.kpc.onUnknownByte = [] (uint8_t b) { std::printf ("[KPC?] %02x\n", b); };
     static std::string kpcLog;
@@ -122,7 +145,7 @@ int main (int argc, char** argv)
                 std::printf ("\n");
             }
             if (ch == 1) m.kpc.fromBoard (b);
-            else std::printf ("MIDI %02x  a %lluM\n", b, (unsigned long long) (m.totalCycles() / 1000000));
+            else std::printf ("MIDI %02x  c %llu\n", b, (unsigned long long) m.totalCycles());
         };
     if (const char* b = getenv ("BREAK"))
     {
@@ -215,6 +238,26 @@ int main (int argc, char** argv)
             int got; while ((got = m.readAudio (buf[0], buf[1], 8192)) > 0) for (int q = 0; q < got; ++q) { peak = std::max (peak, std::max (std::abs (buf[0][q]), std::abs (buf[1][q]))); if (wf && m.totalCycles() > 1150000000ull) { float fr[2] = { buf[0][q], buf[1][q] }; std::fwrite (fr, 4, 2, wf); } }
             if ((long long) m.totalCycles() > nextT) { if (peak > 0.0005f) std::printf ("audio pico %.4f a %lluM\n", peak, (unsigned long long) (m.totalCycles() / 1000000)); peak = 0; nextT = (long long) m.totalCycles() + 10000000; }
         }
+        if (const char* es = getenv ("EVSEQ"))   // eventos exactos: k18+@1268.5 (tecla), b03+@1200 (boton), n3c+@... (MIDI); '-' suelta; s@t = mostrar pantalla
+        {
+            struct Ev { char type; int code; bool down; double t; };
+            static std::vector<Ev> evs; static size_t ei = 0;
+            if (evs.empty()) { std::string str (es); size_t p = 0; while (p < str.size()) { size_t c = str.find (',', p); if (c == std::string::npos) c = str.size(); auto it = str.substr (p, c - p); auto at = it.find ('@');
+                Ev e { it[0], 0, true, atof (it.substr (at + 1).c_str()) };
+                if (it[0] != 's') { e.code = (int) strtol (it.substr (1, at - 2).c_str(), nullptr, 16); e.down = it[at - 1] == '+'; }
+                evs.push_back (e); p = c + 1; }
+                std::sort (evs.begin(), evs.end(), [] (const Ev& a, const Ev& b) { return a.t < b.t; }); }
+            const double now = m.totalCycles() / 1.0e6;
+            while (ei < evs.size() && now >= evs[ei].t)
+            {
+                auto& e = evs[ei++];
+                if (e.type == 'k') { if (e.down) m.kpc.keyRaw (e.code, 100); else m.kpc.keyRaw (e.code, 0); }
+                else if (e.type == 'b') m.kpc.button (e.code, e.down);
+                else if (e.type == 'n') { uint8_t mm[3] = { (uint8_t) (e.down ? 0x90 : 0x80), (uint8_t) e.code, (uint8_t) (e.down ? 100 : 0) }; m.midiIn (mm, 3); }
+                else if (e.type == 's') { auto L = m.kpc.lights(); std::string ls; for (int q = 0; q < 48; ++q) if (L[(size_t) q]) { char b[16]; std::snprintf (b, sizeof b, " %d:%d", q, L[(size_t) q]); ls += b; } std::printf ("   [%.1fM] pantalla: [%s] luces:%s\n", now, m.kpc.screenText().substr (0, 22).c_str(), ls.c_str()); }
+                if (e.type != 's') std::printf ("EV %c%02x%c en c %llu\n", e.type, e.code, e.down ? '+' : '-', (unsigned long long) m.totalCycles());
+            }
+        }
         if (const char* ps = getenv ("PRESSSEQ"))   // "1a@1000,21@1100": boton (hex) en el millon de ciclos indicado
         {
             static std::vector<std::pair<int, double>> seq;
@@ -259,6 +302,20 @@ int main (int argc, char** argv)
     }
     if (! kpcLog.empty()) std::printf ("--- bytes al KPC ---\n%s\n", kpcLog.c_str());
     std::printf ("--- VFD ---\n%s", m.kpc.screenText().c_str());
+    if (const char* da = getenv ("DISASM"))
+    {
+        std::string spec = da; size_t st = 0;
+        while (st < spec.size())
+        {
+            size_t e = spec.find (',', st); if (e == std::string::npos) e = spec.size();
+            std::string one = spec.substr (st, e - st); st = e + 1;
+            unsigned a = (unsigned) strtoul (one.c_str(), nullptr, 16); int n = 40;
+            if (auto c = one.find (':'); c != std::string::npos) n = atoi (one.c_str() + c + 1);
+            std::printf ("--- disasm %06x ---\n", a);
+            for (int k = 0; k < n; ++k) { char buf[128]; unsigned l = m68k_disassemble (buf, a, M68K_CPU_TYPE_68000); std::printf ("%06x  %s\n", a, buf); a += l; }
+        }
+    }
+    if (getenv ("DUMPRAM")) { FILE* f = std::fopen ("/tmp/ram.bin", "wb"); for (uint32_t k = 0; k < 0x80000; ++k) { uint8_t b = m.read8 (k); std::fwrite (&b, 1, 1, f); } std::fclose (f); }
     if (getenv ("DUMPDPR")) { FILE* f = std::fopen ("/tmp/dpr.bin", "wb"); for (uint32_t k = 0; k < 0x800; ++k) { uint8_t b = m.imp.read8 (m.imp.getBase() + k); std::fwrite (&b, 1, 1, f); } std::fclose (f); }
     if (const char* dr = getenv ("DUMPRAM")) { FILE* f = std::fopen (dr, "wb"); std::fwrite (m.dram.data(), 1, m.dram.size(), f); std::fclose (f); }
     for (auto& [k, n] : seen) std::printf ("interrupcion nivel %d vector %d: %d veces\n", k / 256, k % 256, n);
