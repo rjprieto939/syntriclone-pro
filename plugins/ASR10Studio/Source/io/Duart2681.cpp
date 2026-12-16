@@ -1,0 +1,160 @@
+#include "io/Duart2681.h"
+
+namespace asr10
+{
+void Duart2681::reset()
+{
+    chan = {};
+    acr = isr = imr = opcr = op = 0;
+    ipState = ipDelta = 0;
+    ivr = 0x0F;
+    ctur = ctlr = counter = 0;
+    counterRunning = false;
+    ctAcc = 0.0;
+}
+
+double Duart2681::charCycles (int ch) const
+{
+    // la velocidad exacta depende del reloj de baudios de la placa; MIDI y el enlace del panel van a 31250
+    (void) ch;
+    return 16000000.0 / 31250.0 * 10.0;
+}
+
+void Duart2681::setInputs (uint8_t ip)
+{
+    const uint8_t changed = (uint8_t) ((ip ^ ipState) & 0x0F);
+    if (changed)
+    {
+        ipDelta |= changed;
+        if (acr & changed) isr |= 0x80;   // interrupcion por cambio en IP0-IP3 (si ACR lo permite)
+    }
+    ipState = ip;
+}
+
+void Duart2681::updateStatus (int ch)
+{
+    auto& c = chan[(size_t) ch];
+    c.sr = (uint8_t) (c.sr & ~0x0F);
+    if (c.rxHold >= 0) c.sr |= 0x01;               // RxRDY
+    if (c.rx.size() >= 2) c.sr |= 0x02;            // FFULL (aprox.)
+    if (c.txEnabled && c.txHold < 0) c.sr |= 0x04;                    // TxRDY: THR libre
+    if (c.txEnabled && c.txHold < 0 && c.txByte < 0) c.sr |= 0x08;    // TxEMT: todo enviado
+    const uint8_t txBit = ch == 0 ? 0x01 : 0x10, rxBit = ch == 0 ? 0x02 : 0x20;
+    isr = (uint8_t) ((isr & ~(txBit | rxBit)) | ((c.sr & 0x04) ? txBit : 0) | ((c.sr & 0x01) ? rxBit : 0));
+}
+
+uint8_t Duart2681::read (int reg)
+{
+    const int ch = reg >= 8 && reg < 12 ? 1 : 0;
+    auto& c = chan[(size_t) ch];
+    switch (reg)
+    {
+        case 0: case 8: { const uint8_t v = c.mrPtr2 ? c.mr2 : c.mr1; c.mrPtr2 = true; return v; }
+        case 1: case 9: updateStatus (ch); return c.sr;
+        case 3: case 11:
+        {
+            const uint8_t v = c.rxHold >= 0 ? (uint8_t) c.rxHold : 0;
+            c.rxHold = -1;
+            updateStatus (ch);
+            return v;
+        }
+        case 4: { const uint8_t v = (uint8_t) ((ipDelta << 4) | (ipState & 0x0F)); ipDelta = 0; isr &= (uint8_t) ~0x80; return v; }   // IPCR
+        case 5: updateStatus (0); updateStatus (1); return isr;
+        case 6: return (uint8_t) (counter >> 8);
+        case 7: return (uint8_t) counter;
+        case 12: return ivr;
+        case 13: return (uint8_t) (inputPort ? inputPort() : (0x80 | ipState));
+        case 14: counterRunning = true; counter = (uint16_t) (ctur << 8 | ctlr); return 0xFF;   // arranca el contador
+        case 15: counterRunning = false; isr &= (uint8_t) ~0x08; return 0xFF;                   // lo para
+        default: return 0xFF;
+    }
+}
+
+void Duart2681::write (int reg, uint8_t v)
+{
+    const int ch = reg >= 8 && reg < 12 ? 1 : 0;
+    auto& c = chan[(size_t) ch];
+    switch (reg)
+    {
+        case 0: case 8: if (c.mrPtr2) c.mr2 = v; else { c.mr1 = v; c.mrPtr2 = true; } break;
+        case 1: case 9: c.csr = v; break;
+        case 2: case 10:
+        {
+            if (v & 0x01) c.rxEnabled = true;
+            if (v & 0x02) c.rxEnabled = false;
+            if (v & 0x04) c.txEnabled = true;
+            if (v & 0x08) c.txEnabled = false;
+            switch ((v >> 4) & 7)
+            {
+                case 1: c.mrPtr2 = false; break;                         // reset MR pointer
+                case 2: c.rxEnabled = false; c.rx.clear(); c.rxHold = -1; break;   // reset receptor
+                case 3: c.txEnabled = false; c.txByte = c.txHold = -1; break;   // reset transmisor
+                case 4: c.sr &= 0x0F; break;                             // reset errores
+                default: break;
+            }
+            updateStatus (ch);
+            break;
+        }
+        case 3: case 11:
+            if (c.txEnabled)
+            {
+                if (c.txByte < 0) { c.txByte = v; c.txCount = 0.0; }
+                else c.txHold = v;
+                updateStatus (ch);
+            }
+            break;
+        case 4: acr = v; break;
+        case 5: imr = v; break;
+        case 6: ctur = v; break;
+        case 7: ctlr = v; break;
+        case 12: ivr = v; break;
+        case 13: opcr = v; break;
+        case 14: op |= v; if (outputPort) outputPort (op); break;              // poner bits OP
+        case 15: op &= (uint8_t) ~v; if (outputPort) outputPort (op); break;   // borrar bits OP
+        default: break;
+    }
+}
+
+void Duart2681::tick (int cycles)
+{
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        auto& c = chan[(size_t) ch];
+        const double cc = charCycles (ch);
+        if (c.txByte >= 0)
+        {
+            c.txCount += cycles;
+            if (c.txCount >= cc)
+            {
+                const uint8_t b = (uint8_t) c.txByte;
+                c.txByte = c.txHold;
+                c.txHold = -1;
+                c.txCount = 0.0;
+                if (onTransmit) onTransmit (ch, b);
+            }
+        }
+        if (c.rxHold < 0 && ! c.rx.empty())
+        {
+            c.rxCount += cycles;
+            if (c.rxCount >= cc)
+            {
+                c.rxCount = 0.0;
+                c.rxHold = c.rx.front();
+                c.rx.pop_front();
+            }
+        }
+        updateStatus (ch);
+    }
+    // contador/temporizador (reloj X1/16 = 3.6864 MHz / 16 en la placa tipica)
+    if (counterRunning || (acr & 0x40))
+    {
+        ctAcc += cycles * (3686400.0 / 16.0 / 16000000.0);
+        while (ctAcc >= 1.0)
+        {
+            ctAcc -= 1.0;
+            if (counter == 0) { counter = (uint16_t) (ctur << 8 | ctlr); isr |= 0x08; }
+            else --counter;
+        }
+    }
+}
+}

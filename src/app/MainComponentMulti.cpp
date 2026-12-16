@@ -847,11 +847,12 @@ void MainComponent::runUiSnapshots (const File& dir)
     {
         const auto oldBounds = getBounds();
         setSize (1600, 940);
-        const char* names[4] = { "sala_crear", "sala_multipista", "sala_onda", "sala_xtraker" };
-        for (int s : { 0, 1, 2, 3 })
+        const char* names[5] = { "sala_crear", "sala_multipista", "sala_onda", "sala_xtraker", "sala_xs10" };
+        for (int s : { 0, 1, 2, 3, 4 })
         {
             setSection (s);
             resized();
+            if (s == 4) Thread::sleep (3500);   // deja arrancar la placa (si hay EPROM guardadas)
             save (*this, names[s]);
         }
         setBounds (oldBounds);

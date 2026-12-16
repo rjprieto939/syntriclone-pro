@@ -1,0 +1,81 @@
+#pragma once
+// La placa del ASR-10: MC68302 + EPROM del sistema + DRAM + perifericos externos (OTTO ES5506, ESP ES5510,
+// controlador de disquete uPD72069, SCSI, panel/VFD). El mapa se va completando leyendo el firmware.
+#include "cpu/Mc68302.h"
+#include "io/Duart2681.h"
+#include "io/Kpc.h"
+#include "storage/Upd72069.h"
+#include "sound_es5506/Es5506.h"
+#include <atomic>
+#include <map>
+#include <mutex>
+#include <vector>
+
+namespace asr10
+{
+    class Asr10Machine
+    {
+    public:
+        Asr10Machine();
+        ~Asr10Machine();
+
+        /** EPROM alta (bytes pares) y baja (impares), 128 KB cada una. */
+        bool loadRoms (const std::vector<uint8_t>& hi, const std::vector<uint8_t>& lo, std::string& error);
+        void reset();
+        /** Ejecuta ciclos de CPU (16 MHz). */
+        void run (int cycles);
+
+        uint32_t pc() const;
+        uint64_t totalCycles() const { return cycles; }
+
+        // acceso de bus (los llama el nucleo 68000)
+        uint8_t read8 (uint32_t a);
+        void write8 (uint32_t a, uint8_t v);
+        uint16_t read16 (uint32_t a);
+        void write16 (uint32_t a, uint16_t v);
+        int intAck (int level);
+
+        Mc68302 imp;
+        Duart2681 duart;
+        Kpc kpc;
+        Upd72069 fdc;
+        Es5506 otto { 16000000, 4 };
+        /** Entradas analogicas (A/D del OTTO, 10 bits a la izquierda de 16): 0 pitch, 1 patch select,
+            2 rueda de modulacion, 3 Data Entry, 4 pedal, 5 volumen, 6 bateria, 7 referencia. */
+        std::array<std::atomic<uint16_t>, 8> analog {};
+        /** Audio generado (estereo, a la frecuencia del OTTO). Lo lee el hilo de audio. */
+        int readAudio (float* left, float* right, int maxFrames);
+        int audioRate() const { return otto.sampleRate(); }
+        int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete
+        std::function<void (uint8_t)> onMidiOut;
+        std::function<void (int level, int vector)> onInterrupt;   // depuracion
+        std::function<void (uint32_t addr, bool write, uint8_t v)> onDeviceAccess;   // depuracion
+        std::vector<uint8_t> rom, dram;
+
+        // registro de accesos a zonas aun no emuladas (para la ingenieria inversa)
+        struct Unknown { uint32_t firstPc = 0; uint32_t reads = 0, writes = 0; uint8_t lastWrite = 0; };
+        std::map<uint32_t, Unknown> unknown;
+        bool traceUnknown = true;
+        std::array<uint32_t, 4096> pcRing {};   // ultimas instrucciones (depuracion)
+        uint32_t pcRingPos = 0;
+        std::function<void (uint32_t)> onInstruction;
+        std::function<uint8_t (uint32_t, int& handled)> extRead;   // perifericos externos (por direccion)
+        std::function<bool (uint32_t, uint8_t)> extWrite;
+        void setRamSize (int megabytes);
+        uint32_t ramMask = 0x1FFFFF;
+
+    private:
+        uint64_t cycles = 0;
+        double ottoAcc = 0.0;
+        bool ottoIrq = false;
+        std::vector<int32_t> ottoTmp;
+        std::vector<float> ring;   // estereo intercalado
+        std::atomic<uint32_t> ringW { 0 }, ringR { 0 };
+        void runOtto (int cycles);
+        std::vector<uint8_t> cpuContext;
+        bool romValid = false;
+        void noteUnknown (uint32_t a, bool write, uint8_t v);
+        bool deviceRead (uint32_t a, uint8_t& v);
+        bool deviceWrite (uint32_t a, uint8_t v);
+    };
+}

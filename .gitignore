@@ -6,3 +6,13 @@ out/
 *.user
 CMakeUserPresets.json
 installer/Output/
+
+# Firmware, sistemas y discos del usuario (ASR10-Studio): nunca al repositorio
+*.bin
+*.rom
+*.img
+*.hfe
+*.eda
+*.efe
+*.ede
+!third_party/**/*.bin

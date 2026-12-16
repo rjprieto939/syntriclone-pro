@@ -6,10 +6,10 @@ using namespace juce;
 
 namespace
 {
-    const Colour sectionCol[StudioNav::numSections] = { Colour (0xffff9a2e), Colour (0xffff4a3a), Colour (0xff3ec8ff), Colour (0xff3ddc8a) };
-    const char* titles[StudioNav::numSections] = { "CREAR", "MULTIPISTA", "ONDA", "XTRAKER" };
-    const char* subs[StudioNav::numSections] = { "PRODUCCION", "GRABACION", "EDICION", "STEMS CON IA" };
-    const char* keys[StudioNav::numSections] = { "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4" };
+    const Colour sectionCol[StudioNav::numSections] = { Colour (0xffff9a2e), Colour (0xffff4a3a), Colour (0xff3ec8ff), Colour (0xff3ddc8a), Colour (0xffcfa968) };
+    const char* titles[StudioNav::numSections] = { "CREAR", "MULTIPISTA", "ONDA", "XTRAKER", "XS-10" };
+    const char* subs[StudioNav::numSections] = { "PRODUCCION", "GRABACION", "EDICION", "STEMS CON IA", "SAMPLER ASR" };
+    const char* keys[StudioNav::numSections] = { "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5" };
 }
 
 String StudioNav::sectionName (int s) { return s >= 0 && s < numSections ? String (titles[s]) : String(); }
@@ -30,7 +30,7 @@ void StudioNav::resized()
     r.removeFromLeft (8);
     for (int i = 0; i < numSections; ++i)
     {
-        btn[(size_t) i] = r.removeFromLeft (128);
+        btn[(size_t) i] = r.removeFromLeft (116);
         r.removeFromLeft (4);
     }
     lampArea = r.removeFromRight (r.getHeight() + 30);

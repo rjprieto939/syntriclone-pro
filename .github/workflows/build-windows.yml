@@ -68,6 +68,10 @@ jobs:
         shell: pwsh
         run: '& "build/SyntriHostTests_artefacts/Release/SyntriHostTests.exe" "build/SyntriTestGain_artefacts/Release/VST3/SyntriTestGain.vst3"'
 
+      - name: Pruebas del emulador ASR10-Studio (68302, DUART, panel, programa 68000 propio)
+        shell: pwsh
+        run: '& "build/plugins/ASR10Studio/Asr10Tests_artefacts/Release/Asr10Tests.exe"'
+
       # ------------------------------------------------------------ motor de Xtraker (IA) incluido
       - name: Descargar Xtraker (ultima version)
         uses: actions/checkout@v4
@@ -115,6 +119,13 @@ jobs:
           Copy-Item "build/plugins/PolyMemory/PolyMemory_artefacts/Release/Standalone/PolyMemory.exe" "dist/Plugins/"
           Copy-Item -Recurse "build/plugins/VocalStudio/VocalStudio_artefacts/Release/VST3/VocalStudio Pro.vst3" "dist/Plugins/VocalStudio Pro.vst3"
           Copy-Item "build/plugins/VocalStudio/VocalStudio_artefacts/Release/Standalone/VocalStudio Pro.exe" "dist/Plugins/"
+          Copy-Item -Recurse "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/VST3/ASR10-Studio.vst3" "dist/Plugins/ASR10-Studio.vst3"
+          Copy-Item "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/Standalone/ASR10-Studio.exe" "dist/Plugins/"
+          New-Item -ItemType Directory -Force -Path asr10 | Out-Null
+          Copy-Item -Recurse "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/VST3/ASR10-Studio.vst3" asr10/
+          Copy-Item "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/Standalone/ASR10-Studio.exe" asr10/
+          Copy-Item "third_party/musashi/readme.txt" "asr10/LICENSE-Musashi.txt"
+          Set-Content -Path asr10/LEEME.txt -Value "ASR10-Studio: copia ASR10-Studio.vst3 en C:\Program Files\Common Files\VST3. ASR10-Studio.exe funciona sin DAW. No incluye firmware: al abrir, elige la carpeta con TUS EPROM y discos del sistema."
           "Motor de Xtraker: {0:N0} MB" -f ((Get-ChildItem dist/xtraker-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           Get-ChildItem dist
 
@@ -143,6 +154,13 @@ jobs:
         with:
           name: XStudioSuite-portable-x64
           path: dist/
+          if-no-files-found: error
+
+      - name: Subir artefacto (ASR10-Studio VST3 + exe)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASR10-Studio-Windows-x64
+          path: asr10/
           if-no-files-found: error
 
       - name: Subir artefacto (instalador)

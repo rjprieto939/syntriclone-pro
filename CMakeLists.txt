@@ -64,6 +64,11 @@ else()
 endif()
 target_sources(SyntriClonePro PRIVATE ${PM_CORE_SOURCES})
 
+# ASR10-Studio (emulador con las EPROM del usuario): VST3/Standalone propios y sala ASR de la app
+add_subdirectory(plugins/ASR10Studio)
+target_sources(SyntriClonePro PRIVATE ${ASR_GUI_SOURCES})
+target_include_directories(SyntriClonePro PRIVATE "${ASR_SOURCE_DIR}")
+
 # VocalStudio Pro (cadena vocal): VST3/Standalone propios y efecto nativo de la app
 if(SYNTRI_BUILD_CHROMA_PLUGIN)
     add_subdirectory(plugins/VocalStudio)
@@ -113,6 +118,7 @@ endif()
 
 target_link_libraries(SyntriClonePro
     PRIVATE
+        asr10emu
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

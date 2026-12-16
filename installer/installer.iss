@@ -46,7 +46,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#AppName}"; GroupDescription: "Asociaciones de archivos:"
-Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory y VocalStudio Pro en ella"; GroupDescription: "Plugins:"; Flags: unchecked
+Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory, VocalStudio Pro y ASR10-Studio en ella"; GroupDescription: "Plugins:"; Flags: unchecked
 
 [Dirs]
 ; carpeta unica de proyectos (la misma que usa el programa); no se borra al desinstalar
@@ -70,6 +70,9 @@ Source: "..\dist\Plugins\PolyMemory.exe"; DestDir: "{app}\Plugins"; Flags: ignor
 Source: "..\dist\Plugins\VocalStudio Pro.vst3\*"; DestDir: "{app}\Plugins\VocalStudio Pro.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\VocalStudio Pro.vst3\*"; DestDir: "{commoncf64}\VST3\VocalStudio Pro.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\VocalStudio Pro.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\ASR10-Studio.vst3\*"; DestDir: "{app}\Plugins\ASR10-Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\ASR10-Studio.vst3\*"; DestDir: "{commoncf64}\VST3\ASR10-Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\ASR10-Studio.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LEEME.md"; Flags: ignoreversion
 ; Codificador MP3 opcional: si el CI deja lame.exe en dist\, se incluye
 Source: "..\dist\lame.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

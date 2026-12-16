@@ -1,4 +1,5 @@
 #pragma once
+#include "gui/Asr10Studio.h"
 #include "ui/rtconsole/RackConsole.h"
 #include "seq/MixAssistant.h"
 #include "ui/AudioMidiSettings.h"
@@ -108,6 +109,10 @@ namespace syntri
         void goBackSection();
         void noteSectionChange (int previous);
         void hideXtrakerSection();
+        std::unique_ptr<asr10::Asr10Host> asrHost;          // sala XS-10 (emulador con las EPROM del usuario)
+        std::unique_ptr<asr10::Asr10Studio> asrRoom;
+        void showAsr();
+        bool asrVisible() const;
         std::unique_ptr<juce::Component> xtrakerOwner;   // XTRAKER como sala de la app (no como ventana)
         std::map<juce::String, std::shared_ptr<PluginRack>> stemRacks;   // inserts VST / nativos de cada stem de XTRAKER
         /** XTRAKER dentro de la app (una sola ventana interna). */
