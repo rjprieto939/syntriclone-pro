@@ -307,7 +307,7 @@ uint8_t Es5510::host_r(uint32_t offset)
 
 	case 0x12: LOG("ES5510: Host Reading Host Control\n"); return 0; // Host Control
 
-	case 0x16: return pc; // Program Counter (ASR10-Studio: el contador real; MAME devolvia 0x27 fijo)
+	case 0x16: return state == STATE_HALTED ? 0 : pc; // Program Counter (ASR10-Studio: el real; parado = al inicio del programa)
 	}
 
 	// default: 0.
@@ -848,6 +848,33 @@ void Es5510::run_once()
 		execute_run();
 	}
 	if (state != STATE_HALTED) { state = STATE_HALTED; pc = 0; }   // (ASR10-Studio) nunca se queda colgado
+}
+
+void Es5510::startFrame()
+{
+	set_HALT(false);
+	icount = 1;
+	execute_run();
+	set_HALT(true);
+}
+
+int Es5510::stepFrame(int n)
+{
+	int done = 0;
+	for (; done < n && state != STATE_HALTED; ++done) {
+		icount = 1;
+		execute_run();
+	}
+	return done;
+}
+
+void Es5510::finishFrame()
+{
+	for (int guard = 0; state != STATE_HALTED && guard < 200; ++guard) {
+		icount = 1;
+		execute_run();
+	}
+	if (state != STATE_HALTED) { state = STATE_HALTED; pc = 0; }
 }
 
 int8_t countLowOnes(int32_t x) {

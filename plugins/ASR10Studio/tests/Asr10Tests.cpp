@@ -200,9 +200,9 @@ int main (int, char**)
                 auto runFeed = [&] (int mcycles) {
                     for (int t = 0; t < mcycles; ++t)
                     {
-                        const int nIn = (int) (Asr10Machine::adcRate / 16.0);
+                        const int nIn = (int) (m.adcRate() / 16.0);
                         std::vector<float> in ((size_t) nIn);
-                        for (auto& v : in) { v = 0.5f * (float) std::sin (ph); ph += MathConstants<double>::twoPi * 440.0 / Asr10Machine::adcRate; }
+                        for (auto& v : in) { v = 0.5f * (float) std::sin (ph); ph += MathConstants<double>::twoPi * 440.0 / m.adcRate(); }
                         m.pushInput (in.data(), in.data(), nIn);
                         m.run (1000000);
                         std::vector<float> l (8192), r (8192); while (m.readAudio (l.data(), r.data(), 8192) > 0) {}

@@ -114,6 +114,10 @@ public:
 	bool get_HALT() { return halt_asserted; }
 
 	void run_once();
+	// (ASR10-Studio) ejecucion repartida en el tiempo: el contador de programa que ve el 68000 es el real
+	void startFrame();          // empieza la trama de una muestra (primera instruccion)
+	int stepFrame (int n);      // hasta n instrucciones mas; devuelve cuantas ejecuto (0 = trama terminada)
+	void finishFrame();         // termina la trama
 
 	// for testing purposes
 	uint64_t &_instr(int pc) { return instr[pc % 160]; }

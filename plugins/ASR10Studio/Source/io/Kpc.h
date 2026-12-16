@@ -52,7 +52,8 @@ namespace asr10
         std::deque<uint8_t> out;
         std::deque<uint8_t> pendingEvents;
         int expect = 0;          // byte siguiente esperado: 1 = posicion, 2 = luz, 3 = calibracion, 4 = atributo, 5 = luz por bancos
-        int lightCmd = 0;        // orden 0x74-0x7C pendiente (banco * 3 + estado)
+        int lightCmd = 0;
+        int savedCol = 0;        // orden 0x74-0x7C pendiente (banco * 3 + estado)
         uint8_t curAttr = 0;
         uint32_t changeCount = 0;
         void put (char c);

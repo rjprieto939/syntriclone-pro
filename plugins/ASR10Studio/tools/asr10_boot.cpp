@@ -60,7 +60,7 @@ int main (int argc, char** argv)
             if ((off & 3) != 3) return;
             const int reg = off >> 2;
             if (reg == 15) page = (uint8_t) latch;
-            if (n++ < 300) std::printf ("OTTO pag %02x reg %2d = %08x\n", page, reg, latch);
+            if (n++ < 3000 && (! getenv ("OTTOREG") || reg == atoi (getenv ("OTTOREG")))) std::printf ("OTTO pag %02x reg %2d = %08x\n", page, reg, latch);
         };
     if (getenv ("E0PC"))
         m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
@@ -129,6 +129,13 @@ int main (int argc, char** argv)
         static int hits = 0;
         static int skip = getenv ("BREAKSKIP") ? atoi (getenv ("BREAKSKIP")) : 0;
         m.onInstruction = [&m, bp] (uint32_t pc) {
+            if (const char* anyA = getenv ("BREAKANYA"))   // para en cualquier pc si algun registro a0-a6 vale esto
+            {
+                static uint32_t want = (uint32_t) strtoul (anyA, nullptr, 16); static bool done = false;
+                if (! done) for (int r = 0; r < 7; ++r) if ((m68k_get_reg (nullptr, (m68k_register_t) (M68K_REG_A0 + r)) & 0xFFFFFF) == (want & 0xFFFFFF))
+                { done = true; std::printf ("ANYA a%d = %06x en pc %06x a %.1fM\n", r, want, pc & 0xFFFFFF, m.totalCycles() / 1e6);
+                  uint32_t last = 0; for (int k = 300; k >= 1; --k) { uint32_t p = m.pcRing[(m.pcRingPos - (uint32_t) k) & 4095] & 0xFFFFFF; if (p < last || p > last + 8) std::printf ("  ~%06x\n", p); last = p; } }
+            }
             static unsigned long long after = getenv ("BREAKAFTER") ? strtoull (getenv ("BREAKAFTER"), nullptr, 10) * 1000000ull : 0;
             if ((pc & 0xFFFFFF) != bp || m.totalCycles() < after || hits++ != skip) return;
             { const uint32_t sp = m68k_get_reg (nullptr, M68K_REG_SP) & 0xFFFFFF; std::printf ("BREAK pila %06x: ret %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x  a %.1fM\n", sp, m.dram[sp+2], m.dram[sp+3], m.dram[sp+4], m.dram[sp+5], m.dram[sp+6], m.dram[sp+7], m.dram[sp+8], m.dram[sp+9], m.dram[sp+10], m.dram[sp+11], m.dram[sp+12], m.dram[sp+13], m.totalCycles() / 1e6); }
@@ -154,15 +161,24 @@ int main (int argc, char** argv)
         if (const char* is = getenv ("INPUTSINE"))   // seno de 440 Hz en la entrada de sampleo (amplitud)
         {
             static double ph = 0, acc = 0; const float amp = (float) atof (is);
-            acc += 2000.0 * asr10::Asr10Machine::adcRate / 16000000.0;
+            acc += 2000.0 * m.adcRate() / 16000000.0;
             float l[64], r[64]; int n = 0;
-            while (acc >= 1.0 && n < 64) { acc -= 1.0; l[n] = r[n] = amp * (float) std::sin (ph); ph += 2 * 3.14159265358979 * 440.0 / asr10::Asr10Machine::adcRate; ++n; }
+            while (acc >= 1.0 && n < 64) { acc -= 1.0; l[n] = r[n] = amp * (float) std::sin (ph); ph += 2 * 3.14159265358979 * 440.0 / m.adcRate(); ++n; }
             m.pushInput (l, r, n);
         }
         if (const char* ps = getenv ("PCSAMPLE"))   // PC cada 0,5 M ciclos a partir de PCSAMPLE millones
         {
             static long long np = atoll (ps) * 1000000ll;
-            if ((long long) m.totalCycles() > np) { np += 500000; std::printf ("PC %06x sr %04x b7e %02x b7f %02x d04 %02x%02x a %.1fM\n", m68k_get_reg (nullptr, M68K_REG_PC) & 0xFFFFFF, m68k_get_reg (nullptr, M68K_REG_SR), m.dram[0xb7e], m.dram[0xb7f], m.dram[0xd04], m.dram[0xd05], m.totalCycles() / 1e6); }
+            if ((long long) m.totalCycles() > np) { np += (long long) (getenv ("PCSTEP") ? atof (getenv ("PCSTEP")) : 500000); std::printf ("espPC %d halted %d ", (int) m.esp.host_r (0x16), (int) m.esp.isHalted()); std::printf ("PC %06x sr %04x b7e %02x b7f %02x d04 %02x%02x a %.1fM\n", m68k_get_reg (nullptr, M68K_REG_PC) & 0xFFFFFF, m68k_get_reg (nullptr, M68K_REG_SR), m.dram[0xb7e], m.dram[0xb7f], m.dram[0xd04], m.dram[0xd05], m.totalCycles() / 1e6); }
+        }
+        if (getenv ("PORTLOG"))
+        {
+            static uint16_t pa = 0xFFFF, pb = 0xFFFF; static uint8_t op = 0xFF; static int act = -1;
+            if (m.imp.padat != pa || (m.imp.pbdat & ~0x000F) != (pb & ~0x000F) || m.duart.opBits() != op || m.otto.sampleRate() != act)
+            {
+                std::printf ("PUERTOS PA %04x PB %04x OP %02x otto %d Hz  a %.1fM\n", m.imp.padat, m.imp.pbdat, m.duart.opBits(), m.otto.sampleRate(), m.totalCycles() / 1e6);
+                pa = m.imp.padat; pb = m.imp.pbdat; op = m.duart.opBits(); act = m.otto.sampleRate();
+            }
         }
         if (getenv ("VOICES"))
         {
@@ -191,7 +207,7 @@ int main (int argc, char** argv)
             if (si < seq.size())
             {
                 if (phase == 0 && now >= seq[si].second) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 100); else m.kpc.button (seq[si].first, true); std::printf ("== pulso %02x a %.0fM\n", seq[si].first, now); phase = 1; t0 = now; }
-                else if (phase == 1 && now >= t0 + 3) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 0); else m.kpc.button (seq[si].first, false); phase = 2; }
+                else if (phase == 1 && now >= t0 + (getenv ("HOLD") ? atof (getenv ("HOLD")) : 3.0)) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 0); else m.kpc.button (seq[si].first, false); phase = 2; }
                 else if (phase == 2 && now >= t0 + 25) { auto t = m.kpc.screenText(); auto L = m.kpc.lights(); std::string ls; for (int q = 0; q < 48; ++q) if (L[(size_t) q]) { char b[16]; std::snprintf (b, sizeof b, " %d:%d", q, L[(size_t) q]); ls += b; } std::printf ("   pantalla: [%s]  luces:%s\n", t.substr (0, 22).c_str(), ls.c_str()); phase = 0; ++si; }
             }
         }

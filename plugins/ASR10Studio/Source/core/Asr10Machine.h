@@ -51,10 +51,11 @@ namespace asr10
         std::array<std::atomic<uint16_t>, 8> analog {};
         /** Audio generado (estereo, a la frecuencia del OTTO). Lo lee el hilo de audio. */
         int readAudio (float* left, float* right, int maxFrames);
-        /** Frecuencia del conversor A/D (y de LRCLK). El sistema samplea por defecto a 29,76 kHz, la misma
-            frecuencia de reproduccion del OTTO: asi una muestra grabada suena a su altura real en la tecla raiz
-            (comprobado: con 44,1 kHz un La 440 volvia como 297 Hz = 440 * 29762 / 44100). */
-        static constexpr double adcRate = 29761.9;
+        /** Frecuencia del conversor A/D. Es la misma trama del OTTO (su puerto serie da el LRCLK del codec): con
+            los efectos de "31 VOICES AT 30 KHZ" 32 voces = 29,76 kHz; con los de "23 VOICES AT 44 KHZ" 24 voces.
+            Comprobado con el sistema original: en los dos modos pone la frecuencia de la voz grabada a 1,0 en la
+            raiz, asi que solo con A/D = salida del OTTO un La 440 sampleado vuelve a 440. */
+        double adcRate() const { return adc.load(); }
         /** Entrada de sampleo (estereo a adcRate). Un solo escritor. */
         void pushInput (const float* left, const float* right, int numFrames);
         float inputPeak() const { return inPeak.load(); }   // para los LED SIGNAL/PEAK del panel
@@ -82,6 +83,8 @@ namespace asr10
     private:
         uint64_t cycles = 0;
         double ottoAcc = 0.0;
+        int espPos = 0;   // instrucciones del ESP ya ejecutadas en la trama actual
+        int espLen = 160; // largo del programa (instrucciones por trama), medido en la trama anterior
         bool ottoIrq = false;
         std::vector<int32_t> ottoTmp;
         std::vector<float> ring;   // estereo intercalado
@@ -93,6 +96,7 @@ namespace asr10
         int inPhase[2] = { 0, 0 };
         int16_t inCur[2] = { 0, 0 };
         std::atomic<float> inPeak { 0.0f };
+        std::atomic<double> adc { 29761.9 };
         uint8_t inputByte (int scc, int bytePos);
         std::vector<uint8_t> cpuContext;
         bool romValid = false;

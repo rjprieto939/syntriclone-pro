@@ -41,7 +41,7 @@ Asr10Machine::Asr10Machine()
     imp.busWrite8 = [this] (uint32_t a, uint8_t v) { write8 (a & 0xFFFFFF, v); };
     // PB3 = LRCLK (reloj de palabra del conversor, 44.1 kHz) que llega de la placa analogica
     imp.readPortB = [this] {
-        const uint64_t half = (cycles + (uint64_t) m68k_cycles_run()) * (uint64_t) (adcRate * 2.0) / Mc68302::clockHz;
+        const uint64_t half = (cycles + (uint64_t) m68k_cycles_run()) * (uint64_t) (adcRate() * 2.0) / Mc68302::clockHz;
         return (uint16_t) (0xFFF7 | ((half & 1) ? 0x0008 : 0));
     };
     // OTTO: memoria de muestras = la DRAM (banco = bits 22-23), IRQ en PB9, A/D por el multiplexor de PB0-2
@@ -63,7 +63,11 @@ Asr10Machine::Asr10Machine()
     fdc.dmaTransfer = [this] (uint8_t* d, int len, bool toMem) { return imp.idmaTransfer (d, len, toMem); };
     fdc.dmaReady = [this] { return imp.idmaArmed(); };
     imp.syncSource = [this] (int scc, int pos) { return inputByte (scc, pos); };
-    imp.syncBytesPerSecond = adcRate * 2.0;   // 16 bits por muestra y por SCC
+    imp.syncBytesPerSecond = adcRate() * 2.0;   // 16 bits por muestra y por SCC
+    otto.onRateChanged = [this] (int rate) {
+        adc = (double) rate;
+        imp.syncBytesPerSecond = adc.load() * 2.0;
+    };
     duart.onTransmit = [this] (int ch, uint8_t b) {
         if (ch == 1) kpc.fromBoard (b);
         else if (onMidiOut) onMidiOut (b);
@@ -221,10 +225,24 @@ void Asr10Machine::write8 (uint32_t a, uint8_t v)
 
 void Asr10Machine::runOtto (int c)
 {
+    // PA4 del 68302 es la linea /HALT del ESP: el OS la baja (y escribe "halt enable") mientras descarga y
+    // verifica el microcodigo; si el ESP siguiera corriendo cambiaria sus GPR y la verificacion fallaria
+    const bool espHalt = (imp.paddr & 0x10) != 0 && (imp.padat & 0x10) == 0;
     ottoAcc += (double) c * otto.sampleRate() / Mc68302::clockHz;
     int n = (int) ottoAcc;
-    if (n <= 0) return;
     ottoAcc -= n;
+    if (n <= 0)
+    {
+        // dentro de la muestra: el ESP avanza su programa al ritmo real (160 instrucciones por trama), asi el
+        // contador de programa que lee el sistema al cambiar de efecto es el verdadero
+        if (espEnabled && ! espHalt)
+        {
+            // el programa ocupa la muestra entera: se reparte segun su largo (el de la trama anterior)
+            const int target = (int) (ottoAcc * (double) espLen);
+            if (target > espPos) espPos += esp.stepFrame (target - espPos);
+        }
+        return;
+    }
     const int ch = otto.channels() * 2;
     ottoTmp.resize ((size_t) (n * ch));
     otto.generate_samples (ottoTmp.data(), n);
@@ -242,13 +260,18 @@ void Asr10Machine::runOtto (int c)
                 esp.ser_w (ser * 2, (int16_t) std::clamp (f[otto * 2] >> 4, -32768, 32767));
                 esp.ser_w (ser * 2 + 1, (int16_t) std::clamp (f[otto * 2 + 1] >> 4, -32768, 32767));
             };
-            in (0, 0); in (1, 2); in (2, 3);
-            // PA4 del 68302 es la linea /HALT del ESP: el OS la baja (y escribe "halt enable") mientras descarga y
-            // verifica el microcodigo; si el ESP siguiera corriendo cambiaria sus GPR y la verificacion fallaria
-            const bool espHalt = (imp.paddr & 0x10) != 0 && (imp.padat & 0x10) == 0;
-            if (! espHalt) esp.run_once();
+            // fin de la trama anterior: sale su resultado y entran las muestras nuevas
+            if (! espHalt)
+            {
+                int left = 0; while (left < 200) { const int k = esp.stepFrame (8); if (k == 0) break; left += k; }
+                esp.finishFrame();
+                if (espPos > 0) espLen = std::clamp (espPos + left, 8, 160);
+            }
             l = (float) esp.ser_r (2) + (float) (f[6] >> 4);
             r = (float) esp.ser_r (3) + (float) (f[7] >> 4);
+            in (0, 0); in (1, 2); in (2, 3);
+            if (! espHalt) { esp.startFrame(); espPos = 1; }
+            else espPos = 0;
         }
         else
         {
@@ -318,15 +341,7 @@ bool Asr10Machine::deviceRead (uint32_t a, uint8_t& v)
     if (a >= 0xFC3000 && a < 0xFC3200)
     {
         const uint32_t off = (a - 0xFC3001) >> 1;
-        if (off == 0x16)
-        {
-            // el ESP real recorre su programa sin parar (~3.3 M instrucciones/s); aqui se ejecuta entero en cada
-            // muestra, asi que el contador de programa visible se deduce del instante dentro de la muestra
-            const uint64_t now = cycles + (uint64_t) m68k_cycles_run();
-            const double perSample = (double) Mc68302::clockHz / otto.sampleRate();
-            v = (uint8_t) ((uint32_t) (std::fmod ((double) now, perSample) / perSample * 160.0) % 160);
-        }
-        else v = (a & 1) ? esp.host_r (off) : 0xFF;
+        v = (a & 1) ? esp.host_r (off) : 0xFF;   // 0x16 = contador de programa real (el ESP avanza con el tiempo)
         if (onDeviceAccess) onDeviceAccess (a, false, v);
         return true;
     }

@@ -214,7 +214,7 @@ void Asr10Host::renderAudio (float* left, float* right, int numFrames, double ho
 void Asr10Host::feedInput (const float* left, const float* right, int numFrames, double hostRate)
 {
     if (! running.load() || hostRate <= 0 || numFrames <= 0) return;
-    const double step = hostRate / Asr10Machine::adcRate;
+    const double step = hostRate / m.adcRate();
     inTmpL.clear(); inTmpR.clear();
     // interpolacion lineal: inPos recorre el bloque de entrada en pasos de 1/adcRate s
     while (inPos < (double) numFrames)
