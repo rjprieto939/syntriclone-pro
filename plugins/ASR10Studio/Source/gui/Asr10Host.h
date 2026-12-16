@@ -14,7 +14,7 @@ namespace asr10
         bool complete() const { return hi.existsAsFile() && lo.existsAsFile(); }
     };
 
-    class Asr10Host : private juce::Thread
+    class Asr10Host : private juce::Thread, private juce::Timer
     {
     public:
         Asr10Host();
@@ -26,9 +26,30 @@ namespace asr10
         static juce::File savedFolder();
         static void saveFolder (const juce::File&);
 
-        /** Carga la carpeta y arranca la maquina. */
+        /** Busca sola la carpeta con las EPROM: la guardada, junto al programa (ROM/), en AppData
+            (ASR10-Studio/ROM) y en Escritorio, Documentos, Descargas y Musica (hasta 2 niveles). */
+        static juce::File findRomFolder();
+        /** Carga las EPROM y los discos del sistema con la maquina APAGADA (se enciende con POWER). */
+        bool prepareFolder (const juce::File& folder, juce::String& message);
+        /** Carga la carpeta y arranca la maquina directamente con el disco de sistema elegido. */
         bool loadFolder (const juce::File& folder, juce::String& message);
         void powerCycle();
+        // ---- interruptor POWER del panel
+        /** Enciende: si hay varios sistemas aparece el menu de arranque en la pantalla del XS-10
+            (flechas arriba/abajo eligen, ENTER arranca, si no se toca arranca solo a los 6 s). */
+        void powerOn (bool withMenu = true);
+        void powerOff();
+        void togglePower() { if (isPoweredOn()) powerOff(); else powerOn(); }
+        bool isPoweredOn() const { return running.load() || bootMenu.load(); }
+        bool inBootMenu() const { return bootMenu.load(); }
+        /** Botones y teclas del panel pasan por aqui: con la maquina apagada no hacen nada y en el menu
+            de arranque las flechas y ENTER/CANCEL eligen el sistema. */
+        void button (int code, bool down);
+        void key (int note, int velocity) { if (running.load()) m.kpc.key (note, velocity); }
+        /** Sistemas disponibles para arrancar (uno por version; .img preferido a .hfe). */
+        juce::Array<juce::File> bootChoices() const;
+        void bootSelected();   // arranca con el sistema mostrado en el menu (ENTER)
+        static juce::String osLabel (const juce::File& f);   // "3.53", "1.61"...
         /** Mete una imagen de disco en la disquetera (como el usuario al meter el disquete). */
         bool insertDisk (const juce::File& image, juce::String& message);
         void ejectDisk();
@@ -88,6 +109,12 @@ namespace asr10
         std::vector<float> inTmpL, inTmpR;
         float prevL = 0, prevR = 0, curL = 0, curR = 0;
         void run() override;
+        void timerCallback() override;
+        void showBootMenu();
+        std::atomic<bool> bootMenu { false };
+        int menuIndex = 0;
+        double menuDeadline = 0.0;
+        void startMachine();
         juce::File insertedFile;
         // archivo -> entrada
         juce::SpinLock fileLock, inputLock;

@@ -39,6 +39,8 @@ namespace asr10
         };
         Screen screen() const { std::lock_guard<std::mutex> g (lock); return scr; }
         std::string screenText() const;
+        /** Texto escrito por el anfitrion con la maquina apagada (menu de arranque del XS-10). */
+        void hostScreen (const std::string& text, int blinkFrom = -1, int blinkTo = -1);
         /** Luces: 0-7 LED rojo de instrumento/pista, 8-15 LED amarillo, 16-31 y 32-47 indicadores de la pantalla.
             Valor 0 apagada, 1 encendida, 2 parpadeando. */
         std::array<uint8_t, 64> lights() const { std::lock_guard<std::mutex> g (lock); return light; }

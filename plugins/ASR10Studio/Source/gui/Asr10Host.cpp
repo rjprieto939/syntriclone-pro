@@ -308,7 +308,7 @@ String Asr10Host::diskName() const
     return m.fdc.disk.inserted() ? String (m.fdc.disk.name) : String();
 }
 
-bool Asr10Host::loadFolder (const File& folder, String& message)
+bool Asr10Host::prepareFolder (const File& folder, String& message)
 {
     auto set = scanFolder (folder);
     if (! set.complete())
@@ -322,7 +322,10 @@ bool Asr10Host::loadFolder (const File& folder, String& message)
     set.lo.loadFileAsData (lb);
     std::vector<uint8_t> hi ((const uint8_t*) hb.getData(), (const uint8_t*) hb.getData() + hb.getSize());
     std::vector<uint8_t> lo ((const uint8_t*) lb.getData(), (const uint8_t*) lb.getData() + lb.getSize());
+    stopTimer();
+    bootMenu = false;
     stopThread (3000);
+    running = false;
     {
         const ScopedLock sl (machineLock);
         std::string err;
@@ -333,32 +336,208 @@ bool Asr10Host::loadFolder (const File& folder, String& message)
         }
         m.traceUnknown = false;
         m.reset();
+        m.kpc.reset();
     }
     romSet = set;
     saveFolder (folder);
-    if (! bootDisk.existsAsFile())
-        for (auto& f : set.osImages)
-            if (f.hasFileExtension ("img") && (f.getFileName().contains ("3.5") || bootDisk == File())) bootDisk = f;
-    bootInsertAt = 2600.0;   // ms de maquina: el disco entra cuando ya pide "INSERT DISK"
+    // sistema de arranque: el ultimo elegido en el menu; si no, el 3.53
+    if (! bootDisk.existsAsFile() || ! set.osImages.contains (bootDisk))
+    {
+        bootDisk = File();
+        if (auto x = parseXML (settingsFile()))
+        {
+            const File last (x->getStringAttribute ("bootOs"));
+            if (set.osImages.contains (last)) bootDisk = last;
+        }
+        if (bootDisk == File())
+            for (auto& f : set.osImages)
+                if (f.hasFileExtension ("img") && (f.getFileName().contains ("3.5") || bootDisk == File())) bootDisk = f;
+    }
     message = "EPROM " + set.hi.getFileName() + " + " + set.lo.getFileName()
-            + (set.osImages.isEmpty() ? String() : String (CharPointer_UTF8 ("  \xc2\xb7  ")) + String (set.osImages.size()) + " discos del sistema");
+            + (set.osImages.isEmpty() ? String() : String (CharPointer_UTF8 ("  \xc2\xb7  ")) + String (bootChoices().size()) + " sistemas");
+    return true;
+}
+
+bool Asr10Host::loadFolder (const File& folder, String& message)
+{
+    if (! prepareFolder (folder, message)) return false;
+    startMachine();
+    return true;
+}
+
+void Asr10Host::startMachine()
+{
+    stopTimer();
+    bootMenu = false;
+    stopThread (3000);
+    {
+        const ScopedLock sl (machineLock);
+        m.fdc.disk.eject();
+        insertedFile = File();
+        m.reset();
+        m.kpc.reset();
+    }
+    bootInsertAt = 2600.0;   // ms de maquina: el disco entra cuando ya pide "INSERT DISK"
     running = true;
     startThread (Priority::high);
-    return true;
 }
 
 void Asr10Host::powerCycle()
 {
     if (! romSet.complete()) return;
-    stopThread (3000);
+    startMachine();
+}
+
+// ---------------------------------------------------------------- interruptor POWER y menu de arranque
+String Asr10Host::osLabel (const File& f)
+{
+    // "Ensoniq ASR-10 OS v3.53 (for ROM v1.5 machines).img" -> "3.53"
+    const auto n = f.getFileNameWithoutExtension();
+    const auto lower = n.toLowerCase();
+    int p = lower.indexOf ("os v");
+    if (p < 0) p = lower.indexOf ("os ");
+    String v = p >= 0 ? n.substring (p + 3).trimStart().trimCharactersAtStart ("vV") : n;
+    v = v.initialSectionContainingOnly ("0123456789.");
+    return v.isNotEmpty() ? v : n.substring (0, 12).toUpperCase();
+}
+
+Array<File> Asr10Host::bootChoices() const
+{
+    Array<File> out;
+    StringArray labels;
+    auto add = [&] (const File& f) {
+        const auto l = osLabel (f);
+        const int i = labels.indexOf (l);
+        if (i < 0) { labels.add (l); out.add (f); }
+        else if (f.hasFileExtension ("img") && ! out[i].hasFileExtension ("img")) out.set (i, f);
+    };
+    for (auto& f : romSet.osImages)
+        if (! f.getFileName().contains ("(XS10)")) add (f);
+    // en orden de version
+    struct Cmp { static int compareElements (const File& a, const File& b) { return osLabel (a).compareNatural (osLabel (b)); } } cmp;
+    out.sort (cmp);
+    return out;
+}
+
+void Asr10Host::showBootMenu()
+{
+    const auto choices = bootChoices();
+    if (choices.isEmpty()) return;
+    menuIndex = jlimit (0, choices.size() - 1, menuIndex);
+    const auto& f = choices[menuIndex];
+    String v = osLabel (f);
+    // un sistema para EPROM 1.0 no arranca en una maquina con EPROM 1.5 (y al reves): se avisa
+    const auto fn = f.getFileName().toLowerCase();
+    const bool forV10 = fn.contains ("rom v1.0"), forV15 = fn.contains ("rom v1.5");
+    const bool mismatch = (forV10 && romSet.romVersion == "1.5") || (forV15 && romSet.romVersion == "1.0");
+    String line = "BOOT OS=" + v;
+    const String tail = mismatch ? "ROM1.0" : String (menuIndex + 1) + "/" + String (choices.size());
+    line = line.paddedRight (' ', Kpc::cols - tail.length()) + tail;
+    m.kpc.hostScreen (line.toStdString(), 8, 8 + v.length());
+}
+
+void Asr10Host::powerOn (bool withMenu)
+{
+    if (! romSet.complete() || isPoweredOn()) return;
+    const auto choices = bootChoices();
+    if (! withMenu || choices.size() <= 1)
+    {
+        if (choices.size() == 1) bootDisk = choices[0];
+        startMachine();
+        return;
+    }
+    menuIndex = 0;
+    for (int i = 0; i < choices.size(); ++i)
+        if (osLabel (choices[i]) == osLabel (bootDisk)) menuIndex = i;
     {
         const ScopedLock sl (machineLock);
-        m.fdc.disk.eject();
-        m.reset();
+        m.kpc.reset();
     }
-    bootInsertAt = 2600.0;
-    running = true;
-    startThread (Priority::high);
+    bootMenu = true;
+    menuDeadline = Time::getMillisecondCounterHiRes() + 6000.0;
+    showBootMenu();
+    startTimer (100);
+}
+
+void Asr10Host::powerOff()
+{
+    stopTimer();
+    bootMenu = false;
+    String msg;
+    if (m.fdc.disk.inserted() && m.fdc.disk.dirty) saveDisk (msg);   // lo grabado en el disquete no se pierde
+    stopThread (3000);
+    running = false;
+    const ScopedLock sl (machineLock);
+    m.fdc.disk.eject();
+    insertedFile = File();
+    m.kpc.reset();
+}
+
+void Asr10Host::button (int code, bool down)
+{
+    if (running.load()) { m.kpc.button (code, down); return; }
+    if (! bootMenu.load() || ! down) return;
+    const auto choices = bootChoices();
+    menuDeadline = Time::getMillisecondCounterHiRes() + 6000.0;
+    if (code == 0x0a || code == 0x10) { menuIndex = (menuIndex + 1) % jmax (1, choices.size()); showBootMenu(); }        // arriba / derecha
+    else if (code == 0x0b || code == 0x11) { menuIndex = (menuIndex + choices.size() - 1) % jmax (1, choices.size()); showBootMenu(); }   // abajo / izquierda
+    else if (code == 0x23) bootSelected();                        // ENTER: arranca ya
+    else if (code == 0x21) { powerOff(); }                        // CANCEL: se queda apagado
+}
+
+void Asr10Host::timerCallback()
+{
+    if (! bootMenu.load()) { stopTimer(); return; }
+    if (Time::getMillisecondCounterHiRes() >= menuDeadline) bootSelected();
+}
+
+void Asr10Host::bootSelected()
+{
+    if (! bootMenu.load()) return;
+    const auto choices = bootChoices();
+    if (isPositiveAndBelow (menuIndex, choices.size()))
+    {
+        bootDisk = choices[menuIndex];
+        XmlElement x ("ASR10STUDIO");
+        if (auto old = parseXML (settingsFile())) x = *old;
+        x.setAttribute ("bootOs", bootDisk.getFullPathName());
+        settingsFile().getParentDirectory().createDirectory();
+        x.writeTo (settingsFile());
+    }
+    startMachine();
+}
+
+File Asr10Host::findRomFolder()
+{
+    auto ok = [] (const File& d) { return d.isDirectory() && scanFolder (d).complete(); };
+    if (const auto saved = savedFolder(); ok (saved)) return saved;
+    const auto exeDir = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory();
+    const auto home = File::getSpecialLocation (File::userHomeDirectory);
+    Array<File> direct { exeDir.getChildFile ("ROM"), exeDir.getChildFile ("ROMs"), exeDir.getParentDirectory().getChildFile ("ROM"),
+                         File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("ASR10-Studio").getChildFile ("ROM") };
+    for (auto& d : direct) if (ok (d)) return d;
+    // busqueda corta (2 niveles) de una EPROM alta del ASR-10 en las carpetas habituales del usuario
+    Array<File> roots { File::getSpecialLocation (File::userDesktopDirectory), File::getSpecialLocation (File::userDocumentsDirectory),
+                        home.getChildFile ("Downloads"), File::getSpecialLocation (File::userMusicDirectory),
+                        home.getChildFile ("OneDrive").getChildFile ("Desktop"), home.getChildFile ("OneDrive").getChildFile ("Documents"),
+                        home.getChildFile ("OneDrive").getChildFile ("Escritorio"), home.getChildFile ("OneDrive").getChildFile ("Documentos") };
+    int visited = 0;
+    std::function<File (const File&, int)> walk = [&] (const File& dir, int depth) -> File {
+        if (++visited > 3000 || ! dir.isDirectory()) return {};
+        for (auto& f : dir.findChildFiles (File::findFiles, false, "*.bin"))
+        {
+            const auto n = f.getFileName().toLowerCase();
+            if (n.startsWith ("asr") && n.contains ("hi") && f.getSize() == 131072 && ok (dir)) return dir;
+        }
+        if (depth >= 2) return {};
+        for (auto& sub : dir.findChildFiles (File::findDirectories, false))
+            if (! sub.getFileName().startsWithChar ('.'))
+                if (auto r = walk (sub, depth + 1); r != File()) return r;
+        return {};
+    };
+    for (auto& r : roots)
+        if (auto found = walk (r, 0); found != File()) return found;
+    return {};
 }
 
 String Asr10Host::status() const
@@ -512,6 +691,8 @@ bool Asr10Host::loadProject (const MemoryBlock& in, String& message)
     GZIPDecompressorInputStream gz (pin);
     std::vector<uint8_t> st ((size_t) rawSize);
     if (gz.read (st.data(), (int) rawSize) != (int) rawSize) { message = "Proyecto danado."; return false; }
+    stopTimer();
+    bootMenu = false;
     stopThread (3000);
     bool ok;
     {

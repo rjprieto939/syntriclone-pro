@@ -64,6 +64,7 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
     addAndMakeVisible (hint);
     folderBtn.setTooltip ("Elige la carpeta con tus EPROM (alta y baja) y los discos del sistema. Se guarda en AppData; nunca se copia ni se sube a ningun sitio.");
     folderBtn.onClick = [this] { chooseFolder(); };
+    powerBtn.setTooltip ("Reinicia la maquina (como apagar y encender). El interruptor POWER del panel la enciende con el menu de sistemas.");
     powerBtn.onClick = [this] { host.powerCycle(); refresh(); };
     diskBox.setTextWhenNothingSelected ("Disquetera: elige un disco");
     diskBox.setTooltip ("Discos (.img) de tu carpeta: el elegido entra en la disquetera virtual; al encender se mete solo el del sistema.");
@@ -89,12 +90,13 @@ Asr10Studio::~Asr10Studio() = default;
 
 void Asr10Studio::autoStart()
 {
-    if (host.isRunning()) return;
-    const auto f = Asr10Host::savedFolder();
+    // la maquina se queda APAGADA con tus EPROM y sistemas ya cargados: se enciende con POWER en el panel
+    if (host.isPoweredOn() || host.roms().complete()) { refresh(); return; }
+    const auto f = Asr10Host::findRomFolder();
     if (f.isDirectory())
     {
         String msg;
-        host.loadFolder (f, msg);
+        if (host.prepareFolder (f, msg)) msg << String (CharPointer_UTF8 ("  \xc2\xb7  pulsa POWER en el panel"));
         status.setText (msg, dontSendNotification);
     }
     refresh();
@@ -108,8 +110,9 @@ void Asr10Studio::chooseFolder()
         const auto f = fc.getResult();
         if (! f.isDirectory()) return;
         String msg;
-        if (! host.loadFolder (f, msg))
+        if (! host.prepareFolder (f, msg))
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "ASR10-Studio", msg, {}, this);
+        else host.powerOn();
         status.setText (msg, dontSendNotification);
         refresh();
     });

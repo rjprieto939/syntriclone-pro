@@ -9,8 +9,9 @@ Asr10Processor::Asr10Processor()
     : AudioProcessor (BusesProperties().withOutput ("Salida", AudioChannelSet::stereo(), true)
                                        .withInput ("Entrada de sampleo", AudioChannelSet::stereo(), false))
 {
-    const auto f = Asr10Host::savedFolder();
-    if (f.isDirectory()) { String msg; host.loadFolder (f, msg); }
+    // EPROM y sistemas cargados con la maquina apagada: se enciende con POWER (o al abrir una sesion guardada)
+    const auto f = Asr10Host::findRomFolder();
+    if (f.isDirectory()) { String msg; host.prepareFolder (f, msg); }
 }
 
 Asr10Processor::~Asr10Processor() = default;
@@ -61,9 +62,9 @@ void Asr10Processor::setStateInformation (const void* d, int n)
     {
         const File f (x->getStringAttribute ("romFolder"));
         String msg;
-        if (f.isDirectory() && ! host.isRunning()) host.loadFolder (f, msg);
+        if (f.isDirectory() && ! host.roms().complete()) host.prepareFolder (f, msg);
         MemoryBlock proj;
-        if (host.isRunning() && proj.fromBase64Encoding (x->getStringAttribute ("machine"))) host.loadProject (proj, msg);
+        if (host.roms().complete() && proj.fromBase64Encoding (x->getStringAttribute ("machine"))) host.loadProject (proj, msg);
     }
 }
 

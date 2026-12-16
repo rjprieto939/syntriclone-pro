@@ -46,6 +46,8 @@ namespace asr10
         void sendAnalog();
         int dragTarget = -1;      // 0 vol, 1 data, 2 pitch, 3 mod, 10+ tecla, 100+ boton
         int heldKey = -1, hoverButton = -1;
+        static constexpr int powerCode = 0x100;   // no es un boton del enlace KPC
+        bool lastPower = false;
         int recLatch = -1;                 // RECORD retenido para poder pulsar PLAY con el raton
         juce::uint32 recLatchUntil = 0;
         void releaseRecLatch();

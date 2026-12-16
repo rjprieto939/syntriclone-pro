@@ -16,6 +16,20 @@ void Kpc::reset()
     ++changeCount;
 }
 
+void Kpc::hostScreen (const std::string& text, int blinkFrom, int blinkTo)
+{
+    std::lock_guard<std::mutex> g (lock);
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols; ++c)
+        {
+            const size_t i = (size_t) (r * cols + c);
+            scr.text[(size_t) r][(size_t) c] = i < text.size() ? text[i] : ' ';
+            scr.attr[(size_t) r][(size_t) c] = (c >= blinkFrom && c < blinkTo) ? 2 : 0;
+        }
+    scr.cursorOn = false;
+    ++changeCount;
+}
+
 std::string Kpc::screenText() const
 {
     std::lock_guard<std::mutex> g (lock);

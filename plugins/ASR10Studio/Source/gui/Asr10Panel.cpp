@@ -97,6 +97,8 @@ void Asr10Panel::buildLayout()
     code = 0x17; add ("STOP", "CONTINUE", "SEQUENCER", { 1196, 256, 46, bh }, -1);
     code = 0x03; add ("RECORD", "", "SEQUENCER", { 1250, 256, 46, bh }, -1);
     code = 0x1d; add ("PLAY", "", "SEQUENCER", { 1304, 256, 46, bh }, -1);
+    // interruptor POWER (en el original esta detras; aqui en el panel, junto al piloto)
+    code = powerCode; add ("POWER", "ON / OFF", "", { 70, 250, 56, 22 }, -1);
     // patch select (junto a las ruedas)
     code = 0x00; add ("", "", "PATCH SELECT", { 92, 352, 40, 14 }, -1);
     code = 0x01; add ("", "", "PATCH SELECT", { 150, 352, 40, 14 }, -1);
@@ -118,7 +120,8 @@ Point<float> Asr10Panel::toDesign (Point<float> p) const
 
 void Asr10Panel::renderChassis()
 {
-    const float scale = jmax (1.0f, transform * (float) Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale);
+    const auto* disp = Desktop::getInstance().getDisplays().getPrimaryDisplay();   // sin pantalla (pruebas) no hay
+    const float scale = jmax (1.0f, transform * (disp != nullptr ? (float) disp->scale : 1.0f));
     const int w = roundToInt (designW * scale), h = roundToInt (designH * scale);
     if (w <= 0 || h <= 0) return;
     chassis = Image (Image::RGB, w, h, true);
@@ -226,7 +229,7 @@ void Asr10Panel::drawVfd (Graphics& g)
     // archivo) y 22 caracteres de matriz de puntos abajo
     const auto scr = host.panel().screen();
     const auto lights = host.panel().lights();
-    const bool powered = host.isRunning();
+    const bool powered = host.isPoweredOn();
     g.setColour (vfdBg);
     g.fillRect (vfdArea);
     auto top = vfdArea.withHeight (vfdArea.getHeight() * 0.38f).reduced (8, 4);
@@ -508,10 +511,19 @@ void Asr10Panel::paint (Graphics& g)
     drawWheel (g, modWheel, mod, false, "MOD");
     drawKeyboard (g);
     // piloto de encendido
-    const bool on = host.isRunning();
-    g.setColour (on ? Colour (0xff40ff60) : Colour (0xff103018));
-    g.fillEllipse (40, 60, 9, 9);
-    if (on) { g.setColour (Colour (0xff40ff60).withAlpha (0.3f)); g.fillEllipse (35, 55, 19, 19); }
+    const bool on = host.isPoweredOn();
+    for (auto pos : { Point<float> (40, 60), Point<float> (54, 256) })   // piloto de la disquetera y el del POWER
+    {
+        g.setColour (on ? Colour (0xff40ff60) : Colour (0xff103018));
+        g.fillEllipse (pos.x, pos.y, 9, 9);
+        if (on) { g.setColour (Colour (0xff40ff60).withAlpha (0.3f)); g.fillEllipse (pos.x - 5, pos.y - 5, 19, 19); }
+    }
+    if (! host.roms().complete())
+    {
+        g.setColour (Colour (0xffd6b37a));
+        g.setFont (FontOptions (11.0f));
+        g.drawText ("Sin EPROM: elige la carpeta arriba", vfdArea.reduced (8), Justification::centred);
+    }
     g.restoreState();
 }
 
@@ -522,6 +534,13 @@ void Asr10Panel::mouseDown (const MouseEvent& e)
     for (size_t i = 0; i < buttons.size(); ++i)
         if (buttons[i].r.expanded (2).contains (p))
         {
+            if (buttons[i].code == powerCode)
+            {
+                if (recLatch >= 0) releaseRecLatch();
+                host.togglePower();
+                repaint();
+                return;
+            }
             if (recLatch >= 0 && (int) i == recLatch)   // segundo clic en RECORD: soltarlo
             {
                 releaseRecLatch();
@@ -530,7 +549,7 @@ void Asr10Panel::mouseDown (const MouseEvent& e)
             if (recLatch >= 0) recLatchUntil = 0;       // se suelta al levantar este boton (RECORD + PLAY)
             buttons[i].down = true;
             dragTarget = 100 + (int) i;
-            host.panel().button (buttons[i].code, true);
+            host.button (buttons[i].code, true);
             repaint();
             return;
         }
@@ -546,7 +565,7 @@ void Asr10Panel::mouseDown (const MouseEvent& e)
         heldKey = k;
         dragTarget = 10;
         keyVel[(size_t) k] = jlimit (1, 127, roundToInt (vel * 127.0f));
-        host.panel().key (k, keyVel[(size_t) k]);
+        host.key (k, keyVel[(size_t) k]);
         if (onLocalNote) onLocalNote (k, keyVel[(size_t) k]);
         repaint();
     }
@@ -569,10 +588,10 @@ void Asr10Panel::mouseDrag (const MouseEvent& e)
             const int k = keyAt (p, &vel);
             if (k >= 0 && k != heldKey)
             {
-                if (heldKey >= 0) { keyVel[(size_t) heldKey] = 0; host.panel().key (heldKey, 0); if (onLocalNote) onLocalNote (heldKey, 0); }
+                if (heldKey >= 0) { keyVel[(size_t) heldKey] = 0; host.key (heldKey, 0); if (onLocalNote) onLocalNote (heldKey, 0); }
                 heldKey = k;
                 keyVel[(size_t) k] = jlimit (1, 127, roundToInt (vel * 127.0f));
-                host.panel().key (k, keyVel[(size_t) k]);
+                host.key (k, keyVel[(size_t) k]);
                 if (onLocalNote) onLocalNote (k, keyVel[(size_t) k]);
             }
             else if (heldKey >= 0)
@@ -600,14 +619,14 @@ void Asr10Panel::mouseUp (const MouseEvent&)
         else
         {
             b.down = false;
-            host.panel().button (b.code, false);
+            host.button (b.code, false);
             if (recLatch >= 0 && recLatchUntil == 0) releaseRecLatch();
         }
     }
     if (dragTarget == 10 && heldKey >= 0)
     {
         keyVel[(size_t) heldKey] = 0;
-        host.panel().key (heldKey, 0);
+        host.key (heldKey, 0);
         if (onLocalNote) onLocalNote (heldKey, 0);
         heldKey = -1;
     }
@@ -645,7 +664,7 @@ void Asr10Panel::mouseExit (const MouseEvent&)
 void Asr10Panel::noteFromMidi (int note, int velocity)
 {
     if (isPositiveAndBelow (note, 128)) extKeys[(size_t) note] = velocity > 0;
-    if (note >= firstNote && note < firstNote + numKeys) host.panel().key (note, velocity);
+    if (note >= firstNote && note < firstNote + numKeys) host.key (note, velocity);
 }
 
 void Asr10Panel::releaseRecLatch()
@@ -653,7 +672,7 @@ void Asr10Panel::releaseRecLatch()
     if (recLatch < 0) return;
     auto& r = buttons[(size_t) recLatch];
     r.down = false;
-    host.panel().button (r.code, false);
+    host.button (r.code, false);
     recLatch = -1;
     repaint();
 }
@@ -664,6 +683,7 @@ void Asr10Panel::timerCallback()
     if (++blinkCount >= 12) { blinkCount = 0; blinkOn = ! blinkOn; repaint(); return; }
     const auto c = host.panel().changes();
     const bool busy = host.driveActive();
-    if (c != lastChanges || busy != lastBusy) { lastChanges = c; lastBusy = busy; repaint(); }
+    const bool pw = host.isPoweredOn();
+    if (c != lastChanges || busy != lastBusy || pw != lastPower) { lastChanges = c; lastBusy = busy; lastPower = pw; repaint(); }
 }
 }

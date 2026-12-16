@@ -463,11 +463,43 @@ int main (int, char**)
             dir.deleteRecursively();
         }
 
+        // interruptor POWER y menu de arranque: la carpeta se carga con la maquina apagada, POWER muestra el
+        // menu en la pantalla del XS-10, las flechas cambian de sistema y ENTER arranca con el elegido
+        {
+            Asr10Host host;
+            String msg;
+            const bool prep = host.prepareFolder (File (romDir), msg);
+            const bool offOk = prep && ! host.isPoweredOn() && String (host.panel().screenText()).trim().isEmpty();
+            host.button (0x23, true); host.button (0x23, false);   // apagada: no hace nada
+            const bool stillOff = ! host.isPoweredOn();
+            host.powerOn();
+            const String s0 = String (host.panel().screenText()).trim();
+            host.button (0x0b, true); host.button (0x0b, false);
+            const String s1 = String (host.panel().screenText()).trim();
+            host.button (0x0a, true); host.button (0x0a, false);
+            const String s2 = String (host.panel().screenText()).trim();
+            const auto choices = host.bootChoices();
+            check (offOk && stillOff && host.inBootMenu() && s0.startsWith ("BOOT OS=3.53") && s1 != s0 && s2 == s0 && choices.size() == 3,
+                   "POWER: apagada con las EPROM cargadas; al encender el menu \"" + s0 + "\" / \"" + s1 + "\" elige entre " + String (choices.size()) + " sistemas");
+            host.button (0x23, true); host.button (0x23, false);
+            bool booted = false;
+            for (int t = 0; t < 900 && ! booted; ++t)
+            {
+                Thread::sleep (100);
+                booted = String (host.panel().screenText()).contains ("TUTORIAL");
+            }
+            const bool runOk = host.isRunning() && booted && host.diskName().contains ("3.53");
+            host.powerOff();
+            check (runOk && ! host.isPoweredOn() && String (host.panel().screenText()).trim().isEmpty(),
+                   "POWER: ENTER arranca el 3.53 elegido hasta la pantalla principal y POWER la vuelve a apagar");
+        }
+
         if (auto snap = SystemStats::getEnvironmentVariable ("ASR10_SNAP", {}); snap.isNotEmpty())
         {
             Asr10Host host;
             String msg;
-            host.loadFolder (File (romDir), msg);
+            if (SystemStats::getEnvironmentVariable ("ASR10_SNAPMENU", {}).isNotEmpty()) { host.prepareFolder (File (romDir), msg); host.powerOn(); }
+            else host.loadFolder (File (romDir), msg);
             Thread::sleep (SystemStats::getEnvironmentVariable ("ASR10_SNAPWAIT", "9000").getIntValue());
             Asr10Studio studio (host);
             studio.setSize (1500, 560);

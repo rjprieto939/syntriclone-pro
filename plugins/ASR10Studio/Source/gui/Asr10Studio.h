@@ -20,7 +20,7 @@ namespace asr10
         static constexpr int barH = 66;
         Asr10Host& host;
         Asr10Panel panel;
-        juce::TextButton folderBtn { "Carpeta EPROM / OS..." }, powerBtn { "Encender / reiniciar" };
+        juce::TextButton folderBtn { "Carpeta EPROM / OS..." }, powerBtn { "Reiniciar" };
         juce::ComboBox diskBox;
         juce::TextButton openDiskBtn { "Abrir disco..." }, saveDiskBtn { "Guardar disco" }, newDiskBtn { "Disco nuevo..." };
         juce::TextButton sampleFileBtn { "Samplear archivo..." }, playFileBtn { "Reproducir en la entrada" };
