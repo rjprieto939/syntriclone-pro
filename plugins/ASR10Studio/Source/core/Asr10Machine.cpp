@@ -70,7 +70,7 @@ Asr10Machine::Asr10Machine()
     };
     duart.onTransmit = [this] (int ch, uint8_t b) {
         if (ch == 1) kpc.fromBoard (b);
-        else if (onMidiOut) onMidiOut (b);
+        else if (ch == 0 && onMidiOut) onMidiOut (b, cycles);
     };
 }
 
@@ -153,6 +153,11 @@ void Asr10Machine::run (int n)
         imp.tick (c);
         duart.tick (c);
         while (kpc.hasOutput()) duart.receive (1, kpc.popOutput());
+        if (cycles >= nextMidiByte)   // un byte de MIDI cada 320 us (10 bits a 31250 baudios)
+        {
+            std::lock_guard<std::mutex> ml (midiLock);
+            if (! midiQueue.empty()) { duart.receive (0, midiQueue.front()); midiQueue.pop_front(); nextMidiByte = cycles + Mc68302::clockHz * 10 / 31250; }
+        }
         fdc.tick (c);
         runOtto (c);
         // IP0 = pulso de indice de la disquetera (300 rpm: cada 200 ms, ~3 ms de ancho) con motor y disco;
@@ -284,6 +289,13 @@ void Asr10Machine::runOtto (int c)
     }
     if (w - ringR.load() > mask) ringR = w - mask + 1;   // nadie lee: se descarta lo viejo
     ringW.store (w, std::memory_order_release);
+}
+
+void Asr10Machine::midiIn (const uint8_t* data, int len)
+{
+    std::lock_guard<std::mutex> ml (midiLock);
+    for (int i = 0; i < len; ++i) midiQueue.push_back (data[i]);
+    while (midiQueue.size() > 4096) midiQueue.pop_front();
 }
 
 void Asr10Machine::pushInput (const float* left, const float* right, int numFrames)

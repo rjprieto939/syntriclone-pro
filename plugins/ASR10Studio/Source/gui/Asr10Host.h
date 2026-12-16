@@ -45,6 +45,25 @@ namespace asr10
         /** Audio para samplear (del DAW o de la entrada del PC), remuestreado a la frecuencia del A/D (Asr10Machine::adcRate). */
         void feedInput (const float* left, const float* right, int numFrames, double hostRate);
         Kpc& panel() { return m.kpc; }
+
+        // ---- Studio Bridge
+        bool saveDisk (juce::String& message);                                  // lo grabado por la maquina, a archivo
+        bool createBlankDisk (const juce::File& f, juce::String& message);       // disquete HD en blanco
+        juce::File insertedDiskFile() const { return insertedFile; }
+        bool loadFileForInput (const juce::File& f, juce::String& message);      // WAV/AIFF/FLAC/OGG/MP3 para samplear
+        void playFileToInput (bool play);
+        bool fileInputPlaying() const { return filePlaying; }
+        double fileInputProgress() const;
+        juce::String fileInputName() const { return fileName; }
+        bool startWavRecording (const juce::File& f, juce::String& message);    // la salida del XS-10 a WAV
+        void stopWavRecording();
+        bool isRecordingWav() const { return wavWriter != nullptr; }
+        juce::File wavRecordingFile() const { return wavFile; }
+        void midiFromHost (const juce::MidiMessage&);                           // MIDI IN real (DUART)
+        void startMidiRecording();                                              // MIDI OUT a .mid
+        bool stopMidiRecording (const juce::File& f, juce::String& message);
+        bool isRecordingMidi() const { return midiRecording; }
+        void popMidiOut (juce::MidiBuffer& out, int sampleOffset);              // MIDI OUT hacia el DAW
         juce::String status() const;
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
         double speed() const { return speedRatio.load(); }
@@ -63,5 +82,28 @@ namespace asr10
         std::vector<float> inTmpL, inTmpR;
         float prevL = 0, prevR = 0, curL = 0, curR = 0;
         void run() override;
+        juce::File insertedFile;
+        // archivo -> entrada
+        juce::SpinLock fileLock, inputLock;
+        juce::AudioBuffer<float> fileBuf;
+        double fileRate = 44100.0, filePos = 0.0, fileAcc = 0.0;
+        std::atomic<bool> filePlaying { false };
+        juce::String fileName;
+        void pumpFileToInput (double ms);
+        // salida -> WAV
+        juce::SpinLock wavLock;
+        juce::TimeSliceThread wavThread { "XS10 WAV" };
+        std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> wavWriter;
+        juce::File wavFile;
+        std::atomic<double> lastHostRate { 0.0 };
+        // MIDI
+        juce::CriticalSection midiRecLock;
+        std::vector<std::pair<uint8_t, uint64_t>> midiRec;
+        uint64_t midiRecStart = 0;
+        std::atomic<bool> midiRecording { false };
+        juce::SpinLock midiOutLock;
+        std::vector<uint8_t> midiOutPending;
+        uint8_t outStatus = 0;
+        std::vector<uint8_t> outData;
     };
 }

@@ -202,12 +202,12 @@ int main (int argc, char** argv)
         {
             static std::vector<std::pair<int, double>> seq;
             static size_t si = 0; static int phase = 0; static double t0 = 0;
-            if (seq.empty()) { std::string str (ps); size_t p = 0; while (p < str.size()) { size_t c = str.find (',', p); if (c == std::string::npos) c = str.size(); auto it = str.substr (p, c - p); auto at = it.find ('@'); seq.push_back ({ it[0] == 'k' ? 0x100 + (int) strtol (it.substr (1, at - 1).c_str(), nullptr, 16) : (int) strtol (it.substr (0, at).c_str(), nullptr, 16), atof (it.substr (at + 1).c_str()) }); p = c + 1; } }
+            if (seq.empty()) { std::string str (ps); size_t p = 0; while (p < str.size()) { size_t c = str.find (',', p); if (c == std::string::npos) c = str.size(); auto it = str.substr (p, c - p); auto at = it.find ('@'); seq.push_back ({ it[0] == 'k' ? 0x100 + (int) strtol (it.substr (1, at - 1).c_str(), nullptr, 16) : it[0] == 'n' ? 0x200 + (int) strtol (it.substr (1, at - 1).c_str(), nullptr, 16) : (int) strtol (it.substr (0, at).c_str(), nullptr, 16), atof (it.substr (at + 1).c_str()) }); p = c + 1; } }
             const double now = m.totalCycles() / 1.0e6;
             if (si < seq.size())
             {
-                if (phase == 0 && now >= seq[si].second) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 100); else m.kpc.button (seq[si].first, true); std::printf ("== pulso %02x a %.0fM\n", seq[si].first, now); phase = 1; t0 = now; }
-                else if (phase == 1 && now >= t0 + (getenv ("HOLD") ? atof (getenv ("HOLD")) : 3.0)) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 0); else m.kpc.button (seq[si].first, false); phase = 2; }
+                if (phase == 0 && now >= seq[si].second) { if (seq[si].first >= 0x200) { uint8_t mm[3] = { 0x90, (uint8_t) (seq[si].first & 0x7F), 100 }; m.midiIn (mm, 3); } else if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 100); else m.kpc.button (seq[si].first, true); std::printf ("== pulso %02x a %.0fM\n", seq[si].first, now); phase = 1; t0 = now; }
+                else if (phase == 1 && now >= t0 + (getenv ("HOLD") ? atof (getenv ("HOLD")) : 3.0)) { if (seq[si].first >= 0x200) { uint8_t mm[3] = { 0x80, (uint8_t) (seq[si].first & 0x7F), 0 }; m.midiIn (mm, 3); } else if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 0); else m.kpc.button (seq[si].first, false); phase = 2; }
                 else if (phase == 2 && now >= t0 + 25) { auto t = m.kpc.screenText(); auto L = m.kpc.lights(); std::string ls; for (int q = 0; q < 48; ++q) if (L[(size_t) q]) { char b[16]; std::snprintf (b, sizeof b, " %d:%d", q, L[(size_t) q]); ls += b; } std::printf ("   pantalla: [%s]  luces:%s\n", t.substr (0, 22).c_str(), ls.c_str()); phase = 0; ++si; }
             }
         }

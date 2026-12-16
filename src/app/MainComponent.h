@@ -123,8 +123,24 @@ namespace syntri
                 out.addFrom (0, 0, tmp, 0, 0, numSamples);
                 out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, tmp, 1, 0, numSamples);
             }
+            // las entradas 1-2 de la interfaz de audio son la entrada de sampleo del XS-10
+            void takeInput (const float* const* inputs, int numInputs, int numSamples, double deviceRate) override
+            {
+                if (host == nullptr || numInputs < 1 || inputs == nullptr || inputs[0] == nullptr) return;
+                const float* r = numInputs > 1 && inputs[1] != nullptr ? inputs[1] : inputs[0];
+                host->feedInput (inputs[0], r, numSamples, deviceRate);
+            }
         };
         AsrAux asrAux;
+        struct AsrMidi : juce::MidiInputCallback
+        {
+            std::atomic<asr10::Asr10Host*> host { nullptr };
+            void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+            {
+                if (auto* h = host.load()) h->midiFromHost (m);
+            }
+        };
+        AsrMidi asrMidi;
         AuxSource* auxBeforeAsr = nullptr;
         void showAsr();
         bool asrVisible() const;

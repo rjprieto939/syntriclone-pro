@@ -1,4 +1,6 @@
 #pragma once
+#include <deque>
+#include <mutex>
 // La placa del ASR-10: MC68302 + EPROM del sistema + DRAM + perifericos externos (OTTO ES5506, ESP ES5510,
 // controlador de disquete uPD72069, SCSI, panel/VFD). El mapa se va completando leyendo el firmware.
 #include "cpu/Mc68302.h"
@@ -60,8 +62,11 @@ namespace asr10
         void pushInput (const float* left, const float* right, int numFrames);
         float inputPeak() const { return inPeak.load(); }   // para los LED SIGNAL/PEAK del panel
         int audioRate() const { return otto.sampleRate(); }
+        /** MIDI IN real del ASR-10 (canal A del DUART), al ritmo del cable (31250 baudios). Hilo-seguro. */
+        void midiIn (const uint8_t* data, int len);
+        /** MIDI OUT del ASR-10: cada byte que sale por el canal A del DUART, con el ciclo de reloj en que salio. */
+        std::function<void (uint8_t, uint64_t cycle)> onMidiOut;
         int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete
-        std::function<void (uint8_t)> onMidiOut;
         std::function<void (int level, int vector)> onInterrupt;
         uint32_t watchAddr = 0xFFFFFFFF;   // depuracion: se avisa al escribir aqui (direccion de DRAM)
         std::function<void (uint32_t addr, uint8_t v)> onWatch;   // depuracion
@@ -97,6 +102,9 @@ namespace asr10
         int16_t inCur[2] = { 0, 0 };
         std::atomic<float> inPeak { 0.0f };
         std::atomic<double> adc { 29761.9 };
+        std::mutex midiLock;
+        std::deque<uint8_t> midiQueue;
+        uint64_t nextMidiByte = 0;
         uint8_t inputByte (int scc, int bytePos);
         std::vector<uint8_t> cpuContext;
         bool romValid = false;

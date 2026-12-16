@@ -432,6 +432,7 @@ MainComponent::~MainComponent()
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
     if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
     asrAux.host = nullptr;
+    asrMidi.host = nullptr;
     xtrakerOwner.reset();
     asrRoom.reset();
     asrHost.reset();
@@ -1204,6 +1205,7 @@ void MainComponent::hideXtrakerSection()
     if (asrVisible())
     {
         asrRoom->setVisible (false);
+        asrMidi.host = nullptr;
         if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
         resized();
     }
@@ -1231,6 +1233,7 @@ void MainComponent::showAsr()
     asrRoom->setVisible (true);
     asrRoom->toFront (false);
     asrAux.host = asrHost.get();
+    asrMidi.host = asrHost.get();
     asrAux.tmp.setSize (2, 16384);
     if (engine.getAuxSource() != &asrAux) { auxBeforeAsr = engine.getAuxSource(); engine.setAuxSource (&asrAux); }
     resized();

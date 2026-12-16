@@ -17,11 +17,16 @@ namespace asr10
         void chooseFolder();
 
     private:
+        static constexpr int barH = 66;
         Asr10Host& host;
         Asr10Panel panel;
         juce::TextButton folderBtn { "Carpeta EPROM / OS..." }, powerBtn { "Encender / reiniciar" };
         juce::ComboBox diskBox;
+        juce::TextButton openDiskBtn { "Abrir disco..." }, saveDiskBtn { "Guardar disco" }, newDiskBtn { "Disco nuevo..." };
+        juce::TextButton sampleFileBtn { "Samplear archivo..." }, playFileBtn { "Reproducir en la entrada" };
+        juce::TextButton wavBtn { "Grabar salida WAV" }, midiBtn { "Grabar MIDI OUT" };
         juce::Label status, hint;
+        void launchChooser (const juce::String& title, const juce::String& patterns, bool save, std::function<void (const juce::File&)> done);
         std::unique_ptr<juce::FileChooser> chooser;
         void refresh();
         void timerCallback() override;

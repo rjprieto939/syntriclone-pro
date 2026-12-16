@@ -1,3 +1,4 @@
+#include <thread>
 // Pruebas del emulador ASR10-Studio. Sin EPROM (CI): 68302, DUART, protocolo del panel y un programa 68000
 // propio de punta a punta. Con ASR10_ROMS=<carpeta> (local): arranque real hasta "PLEASE INSERT DISK".
 #include <JuceHeader.h>
@@ -128,6 +129,22 @@ int main (int, char**)
                 m.run (1000000);
                 loading = String (m.kpc.screenText()).contains ("LOADING SYSTEM");
             }
+            {
+                // imagen HxC (.hfe): las pistas MFM decodificadas son el mismo disco que la .img, y al guardar en
+                // .hfe y volver a leer no cambia ni un byte
+                const File hfeF = osImg.withFileExtension ("hfe");
+                if (hfeF.existsAsFile())
+                {
+                    DiskImage a, b, c; std::string e1, e2, e3;
+                    const bool la = a.load (osImg.getFullPathName().toStdString(), e1), lb = b.load (hfeF.getFullPathName().toStdString(), e2);
+                    const File tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("xs10_test.hfe");
+                    const bool sv = lb && b.saveHfe (tmp.getFullPathName().toStdString());
+                    const bool lc = sv && c.load (tmp.getFullPathName().toStdString(), e3);
+                    check (la && lb && lc && a.bytes() == b.bytes() && b.bytes() == c.bytes(),
+                           "Discos .hfe: leido igual que la .img y guardado sin perder nada");
+                    tmp.deleteFile();
+                }
+            }
             check (loading, "Disquetera: el sistema 3.53 se lee del disco (\"" + String (m.kpc.screenText()).trim() + "\")");
 
             // el sistema termina de cargar, afina el teclado, descarga el microcodigo al ESP y lo verifica
@@ -236,7 +253,99 @@ int main (int, char**)
                 const double fs = lag2 > 0 ? m.audioRate() / (double) lag2 : 0;
                 check (recording && askRoot && fs > 425 && fs < 455,
                        "Sampleo por la entrada: grabado y tocado en la raiz a " + String (fs, 1) + " Hz (La = 440)");
+
+                // MIDI IN real (canal A del DUART a 31250 baudios) y MIDI OUT
+                std::vector<uint8_t> outBytes;
+                m.onMidiOut = [&outBytes] (uint8_t b, uint64_t) { if (b < 0xF8) outBytes.push_back (b); };
+                { std::vector<float> l (8192), r (8192); while (m.readAudio (l.data(), r.data(), 8192) > 0) {} }
+                const uint8_t on[3] = { 0x90, 60, 100 }, off[3] = { 0x80, 60, 0 };
+                m.midiIn (on, 3);
+                float mpk = 0;
+                for (int t = 0; t < 8; ++t)
+                {
+                    m.run (1000000);
+                    std::vector<float> l (8192), r (8192);
+                    const int got = m.readAudio (l.data(), r.data(), 8192);
+                    for (int q = 0; q < got; ++q) mpk = jmax (mpk, std::abs (l[(size_t) q]));
+                }
+                m.midiIn (off, 3);
+                m.kpc.key (64, 90); m.run (3000000); m.kpc.key (64, 0); m.run (5000000);
+                bool sawNote = false;
+                for (size_t q = 0; q + 1 < outBytes.size(); ++q) if ((outBytes[q] & 0xF0) == 0x90 && outBytes[q + 1] == 64) sawNote = true;
+                m.onMidiOut = nullptr;
+                check (mpk > 0.01f && sawNote, "MIDI: una nota por el MIDI IN suena (pico " + String (mpk, 3) + ") y el teclado sale por el MIDI OUT");
             }
+        }
+
+        if (SystemStats::getEnvironmentVariable ("ASR10_BRIDGE", {}).isNotEmpty())
+        {
+            // Studio Bridge de punta a punta, con el anfitrion real (hilo a tiempo real): samplear un WAV, grabar la
+            // salida en WAV y el MIDI OUT en .mid
+            Asr10Host host;
+            String msg;
+            host.loadFolder (File (romDir), msg);
+            bool ready = false;
+            for (int t = 0; t < 1200 && ! ready; ++t) { Thread::sleep (100); ready = String (host.panel().screenText()).contains ("TUTORIAL"); }
+            Thread::sleep (3000);
+            const File dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("xs10_bridge");
+            dir.createDirectory();
+            const File src = dir.getChildFile ("la440.wav"), outWav = dir.getChildFile ("salida.wav"), outMid = dir.getChildFile ("salida.mid");
+            {
+                // 2 s de La 440 a 48 kHz (frecuencia distinta a la del A/D: el puente remuestrea)
+                AudioBuffer<float> b (2, 96000);
+                for (int i = 0; i < 96000; ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 440.0 * i / 48000.0)), b.setSample (1, i, b.getSample (0, i));
+                src.deleteFile();
+                WavAudioFormat wf;
+                std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (src.createOutputStream().release(), 48000.0, 2, 16, {}, 0));
+                w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+            const bool loaded = host.loadFileForInput (src, msg);
+            auto press = [&] (int code) { host.panel().button (code, true); Thread::sleep (150); host.panel().button (code, false); Thread::sleep (1500); };
+            // la salida hay que consumirla (como haria la tarjeta de sonido) para que el WAV se grabe
+            std::atomic<bool> pulling { true };
+            std::thread puller ([&] { std::vector<float> l (512), r (512); while (pulling) { host.renderAudio (l.data(), r.data(), 512, 48000.0); Thread::sleep (10); } });
+            press (0x20); press (0x02); press (0x23);
+            const String recScreen (host.panel().screenText());
+            const bool rec = recScreen.contains ("RECORDING") || recScreen.contains ("WAITING");   // espera la senal (umbral) como la real
+            host.playFileToInput (true);
+            for (int t = 0; t < 60 && host.fileInputPlaying(); ++t) Thread::sleep (100);
+            std::cout << "   tras el archivo: " << host.panel().screenText() << std::endl;
+            press (0x23);
+            std::cout << "   tras ENTER: " << host.panel().screenText() << std::endl;
+            host.panel().key (60, 100); Thread::sleep (200); host.panel().key (60, 0); Thread::sleep (1500);   // tecla raiz
+            std::cout << "   tras la raiz: " << host.panel().screenText() << std::endl;
+            host.startWavRecording (outWav, msg);
+            host.startMidiRecording();
+            host.panel().key (60, 100); Thread::sleep (1000); host.panel().key (60, 0); Thread::sleep (500);
+            host.stopWavRecording();
+            const bool midOk = host.stopMidiRecording (outMid, msg);
+            pulling = false; puller.join();
+            // altura en el WAV grabado
+            double f0 = 0;
+            {
+                AudioFormatManager fm; fm.registerBasicFormats();
+                std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (outWav));
+                if (r != nullptr)
+                {
+                    AudioBuffer<float> b (2, (int) r->lengthInSamples);
+                    r->read (&b, 0, (int) r->lengthInSamples, 0, true, true);
+                    std::cout << "   pico del WAV " << b.getMagnitude (0, b.getNumSamples()) << std::endl;
+                    int lo = -1, hi = -1;
+                    for (int i = 0; i < b.getNumSamples(); ++i) if (std::abs (b.getSample (0, i)) > 0.05f) { if (lo < 0) lo = i; hi = i; }
+                    int first = -1, last = -1, n = 0;
+                    for (int i = jmax (1, lo + 200); i < hi - 200; ++i)
+                        if (b.getSample (0, i - 1) < 0 && b.getSample (0, i) >= 0) { if (first < 0) first = i; last = i; ++n; }
+                    if (n > 20) f0 = (n - 1) / ((last - first) / r->sampleRate);
+                }
+            }
+            int notes = 0;
+            {
+                MidiFile mf; FileInputStream in (outMid);
+                if (in.openedOk() && mf.readFrom (in)) for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ++notes;
+            }
+            check (ready && loaded && rec && f0 > 430 && f0 < 450 && midOk && notes >= 1,
+                   String ("Studio Bridge [listo ") + (ready ? "si" : "no") + ", archivo " + (loaded ? "si" : "no") + ", grabando " + (rec ? "si" : recScreen.trim()) + ", " + String (outWav.getSize()) + " bytes]: WAV de 48 kHz sampleado, salida grabada en WAV a " + String (f0, 1) + " Hz y " + String (notes) + " nota(s) en el .mid");
+            dir.deleteRecursively();
         }
 
         if (auto snap = SystemStats::getEnvironmentVariable ("ASR10_SNAP", {}); snap.isNotEmpty())

@@ -4,11 +4,23 @@ namespace asr10
 {
 using namespace juce;
 
-Asr10Host::Asr10Host() : Thread ("ASR10 CPU") {}
+Asr10Host::Asr10Host() : Thread ("ASR10 CPU")
+{
+    m.onMidiOut = [this] (uint8_t b, uint64_t cyc) {
+        {
+            const ScopedLock sl (midiRecLock);
+            if (midiRecording) midiRec.push_back ({ b, cyc });
+        }
+        const SpinLock::ScopedLockType sl (midiOutLock);
+        if (midiOutPending.size() < 8192) midiOutPending.push_back (b);
+    };
+}
 
 Asr10Host::~Asr10Host()
 {
     stopThread (3000);
+    stopWavRecording();
+    wavThread.stopThread (2000);
 }
 
 File Asr10Host::settingsFile()
@@ -70,19 +82,225 @@ bool Asr10Host::insertDisk (const File& image, String& message)
     std::vector<uint8_t> d ((const uint8_t*) mb.getData(), (const uint8_t*) mb.getData() + mb.getSize());
     std::string err;
     const ScopedLock sl (machineLock);
-    if (! m.fdc.disk.loadBytes (std::move (d), err, image.getFileName().toStdString()))
-    {
-        message = String (err) + (image.hasFileExtension ("hfe") ? "\nLas imagenes .hfe llegan mas adelante: usa la .img del mismo disco." : String());
-        return false;
-    }
+    const bool hfe = d.size() >= 512 && std::equal (d.begin(), d.begin() + 8, "HXCPICFE");
+    const bool ok = hfe ? m.fdc.disk.loadHfe (d, err, image.getFileName().toStdString())
+                        : m.fdc.disk.loadBytes (std::move (d), err, image.getFileName().toStdString());
+    if (! ok) { message = String (err); return false; }
+    m.fdc.disk.fromHfe = hfe;
+    insertedFile = image;
     message = "Disco: " + image.getFileName();
     return true;
 }
 
 void Asr10Host::ejectDisk()
 {
+    String msg;
+    if (m.fdc.disk.dirty) saveDisk (msg);   // lo que la maquina grabo en el disquete no se pierde
     const ScopedLock sl (machineLock);
     m.fdc.disk.eject();
+    insertedFile = File();
+}
+
+bool Asr10Host::saveDisk (String& message)
+{
+    const ScopedLock sl (machineLock);
+    if (! m.fdc.disk.inserted() || insertedFile == File()) { message = "No hay disco en la disquetera."; return false; }
+    // los discos de sistema de la carpeta del usuario no se tocan: lo grabado va a una copia "(XS10)"
+    File target = insertedFile;
+    if (romSet.osImages.contains (insertedFile))
+        target = insertedFile.getSiblingFile (insertedFile.getFileNameWithoutExtension() + " (XS10)" + insertedFile.getFileExtension());
+    const bool ok = m.fdc.disk.fromHfe ? m.fdc.disk.saveHfe (target.getFullPathName().toStdString())
+                                       : m.fdc.disk.save (target.getFullPathName().toStdString());
+    if (! ok) { message = "No se pudo guardar " + target.getFullPathName(); return false; }
+    m.fdc.disk.dirty = false;
+    message = "Disco guardado: " + target.getFileName();
+    return true;
+}
+
+bool Asr10Host::createBlankDisk (const File& f, String& message)
+{
+    // disquete HD en blanco (1,6 MB): se formatea desde la maquina (COMMAND + SYSTEM: FORMAT FLOPPY DISK)
+    MemoryBlock blank ((size_t) 80 * 2 * 20 * 512, true);
+    if (! f.replaceWithData (blank.getData(), blank.getSize())) { message = "No se pudo crear " + f.getFullPathName(); return false; }
+    return insertDisk (f, message) && (message = "Disco nuevo: " + f.getFileName() + " (formatealo con FORMAT FLOPPY DISK)", true);
+}
+
+// ---------------------------------------------------------------- Studio Bridge: archivo -> entrada de sampleo
+bool Asr10Host::loadFileForInput (const File& f, String& message)
+{
+    AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr) { message = "No pude leer " + f.getFileName() + " (WAV, AIFF, FLAC, OGG o MP3)."; return false; }
+    if (r->lengthInSamples > (int64) r->sampleRate * 600) { message = "El archivo dura mas de 10 minutos."; return false; }
+    AudioBuffer<float> b (2, (int) r->lengthInSamples);
+    r->read (&b, 0, (int) r->lengthInSamples, 0, true, true);
+    if (r->numChannels == 1) b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
+    const SpinLock::ScopedLockType sl (fileLock);
+    fileBuf = std::move (b);
+    fileRate = r->sampleRate;
+    filePos = 0.0;
+    filePlaying = false;
+    fileName = f.getFileName();
+    message = "Listo para samplear: " + fileName + " (" + String (fileBuf.getNumSamples() / fileRate, 1) + " s). Arma el sampleo en el XS-10 y pulsa Reproducir.";
+    return true;
+}
+
+void Asr10Host::playFileToInput (bool play)
+{
+    const SpinLock::ScopedLockType sl (fileLock);
+    if (play && fileBuf.getNumSamples() > 0) { filePos = 0.0; filePlaying = true; }
+    else filePlaying = false;
+}
+
+double Asr10Host::fileInputProgress() const
+{
+    return fileBuf.getNumSamples() > 0 ? filePos / fileBuf.getNumSamples() : 0.0;
+}
+
+void Asr10Host::pumpFileToInput (double ms)
+{
+    // se llama desde el hilo de la maquina: entrega el archivo al A/D a su ritmo real
+    const SpinLock::ScopedTryLockType sl (fileLock);
+    if (! sl.isLocked() || ! filePlaying) return;
+    const double adc = m.adcRate();
+    fileAcc += adc * ms / 1000.0;
+    const int n = (int) fileAcc;
+    fileAcc -= n;
+    if (n <= 0) return;
+    const double step = fileRate / adc;
+    std::vector<float> l ((size_t) n), r ((size_t) n);
+    const int len = fileBuf.getNumSamples();
+    for (int i = 0; i < n; ++i)
+    {
+        const int i0 = (int) filePos;
+        if (i0 + 1 >= len) { filePlaying = false; l.resize ((size_t) i); r.resize ((size_t) i); break; }
+        const float t = (float) (filePos - i0);
+        l[(size_t) i] = fileBuf.getSample (0, i0) + (fileBuf.getSample (0, i0 + 1) - fileBuf.getSample (0, i0)) * t;
+        r[(size_t) i] = fileBuf.getSample (1, i0) + (fileBuf.getSample (1, i0 + 1) - fileBuf.getSample (1, i0)) * t;
+        filePos += step;
+    }
+    const SpinLock::ScopedLockType il (inputLock);
+    m.pushInput (l.data(), r.data(), (int) l.size());
+}
+
+// ---------------------------------------------------------------- Studio Bridge: grabar la salida en WAV
+bool Asr10Host::startWavRecording (const File& f, String& message)
+{
+    stopWavRecording();
+    f.deleteFile();
+    auto stream = f.createOutputStream();
+    if (stream == nullptr) { message = "No se pudo crear " + f.getFullPathName(); return false; }
+    WavAudioFormat wav;
+    const double rate = lastHostRate.load() > 0 ? lastHostRate.load() : 44100.0;
+    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (stream.release(), rate, 2, 24, {}, 0));
+    if (w == nullptr) { message = "No se pudo crear el WAV."; return false; }
+    if (! wavThread.isThreadRunning()) wavThread.startThread();
+    auto tw = std::make_unique<AudioFormatWriter::ThreadedWriter> (w.release(), wavThread, 1 << 16);
+    {
+        const SpinLock::ScopedLockType sl (wavLock);
+        wavWriter = std::move (tw);
+    }
+    wavFile = f;
+    message = "Grabando la salida en " + f.getFileName() + " (" + String (rate, 0) + " Hz, 24 bits)";
+    return true;
+}
+
+void Asr10Host::stopWavRecording()
+{
+    std::unique_ptr<AudioFormatWriter::ThreadedWriter> old;
+    {
+        const SpinLock::ScopedLockType sl (wavLock);
+        old = std::move (wavWriter);
+    }
+    old.reset();   // vacia y cierra el archivo
+}
+
+// ---------------------------------------------------------------- Studio Bridge: MIDI
+void Asr10Host::midiFromHost (const MidiMessage& msg)
+{
+    if (msg.isSysEx())
+    {
+        std::vector<uint8_t> d { 0xF0 };
+        d.insert (d.end(), msg.getSysExData(), msg.getSysExData() + msg.getSysExDataSize());
+        d.push_back (0xF7);
+        m.midiIn (d.data(), (int) d.size());
+    }
+    else if (msg.getRawDataSize() > 0 && ! msg.isMetaEvent())
+        m.midiIn (msg.getRawData(), msg.getRawDataSize());
+}
+
+void Asr10Host::startMidiRecording()
+{
+    const ScopedLock sl (midiRecLock);
+    midiRec.clear();
+    midiRecStart = m.totalCycles();
+    midiRecording = true;
+}
+
+bool Asr10Host::stopMidiRecording (const File& f, String& message)
+{
+    std::vector<std::pair<uint8_t, uint64_t>> bytes;
+    {
+        const ScopedLock sl (midiRecLock);
+        midiRecording = false;
+        bytes.swap (midiRec);
+    }
+    // bytes del cable -> mensajes (con estado corrido) -> archivo MIDI de un tiempo a 120 bpm, 960 ppq
+    MidiMessageSequence seq;
+    uint8_t status = 0; std::vector<uint8_t> msgBytes; int need = 0;
+    auto lengthFor = [] (uint8_t st) { const int hi = st & 0xF0; return (hi == 0xC0 || hi == 0xD0) ? 1 : 2; };
+    for (auto& [b, cyc] : bytes)
+    {
+        if (b >= 0xF8) continue;   // reloj / active sensing en tiempo real
+        const double sec = (double) (cyc - midiRecStart) / Mc68302::clockHz;
+        if (b & 0x80)
+        {
+            if (b >= 0xF0) { status = 0; continue; }   // SysEx y comunes del sistema: no se guardan
+            status = b; msgBytes.clear(); need = lengthFor (b); continue;
+        }
+        if (status == 0) continue;
+        msgBytes.push_back (b);
+        if ((int) msgBytes.size() == need)
+        {
+            MidiMessage mm = need == 1 ? MidiMessage (status, msgBytes[0]) : MidiMessage (status, msgBytes[0], msgBytes[1]);
+            mm.setTimeStamp (sec * 1920.0);   // 120 bpm, 960 ppq -> 1920 ticks por segundo
+            seq.addEvent (mm);
+            msgBytes.clear();
+        }
+    }
+    seq.updateMatchedPairs();
+    MidiFile mf;
+    mf.setTicksPerQuarterNote (960);
+    mf.addTrack (seq);
+    f.deleteFile();
+    FileOutputStream out (f);
+    if (! out.openedOk() || ! mf.writeTo (out)) { message = "No se pudo escribir " + f.getFullPathName(); return false; }
+    message = "MIDI guardado: " + f.getFileName() + " (" + String (seq.getNumEvents()) + " eventos)";
+    return true;
+}
+
+void Asr10Host::popMidiOut (MidiBuffer& out, int sampleOffset)
+{
+    std::vector<uint8_t> b;
+    {
+        const SpinLock::ScopedTryLockType sl (midiOutLock);
+        if (! sl.isLocked()) return;
+        b.swap (midiOutPending);
+    }
+    for (auto byte : b)
+    {
+        if (byte >= 0xF8) { out.addEvent (MidiMessage (byte), sampleOffset); continue; }
+        if (byte & 0x80) { if (byte >= 0xF0) { outStatus = 0; continue; } outStatus = byte; outData.clear(); continue; }
+        if (outStatus == 0) continue;
+        outData.push_back (byte);
+        const int need = ((outStatus & 0xF0) == 0xC0 || (outStatus & 0xF0) == 0xD0) ? 1 : 2;
+        if ((int) outData.size() == need)
+        {
+            out.addEvent (need == 1 ? MidiMessage (outStatus, outData[0]) : MidiMessage (outStatus, outData[0], outData[1]), sampleOffset);
+            outData.clear();
+        }
+    }
 }
 
 String Asr10Host::diskName() const
@@ -123,7 +341,7 @@ bool Asr10Host::loadFolder (const File& folder, String& message)
             if (f.hasFileExtension ("img") && (f.getFileName().contains ("3.5") || bootDisk == File())) bootDisk = f;
     bootInsertAt = 2600.0;   // ms de maquina: el disco entra cuando ya pide "INSERT DISK"
     message = "EPROM " + set.hi.getFileName() + " + " + set.lo.getFileName()
-            + (set.osImages.isEmpty() ? String() : "  ·  " + String (set.osImages.size()) + " discos del sistema");
+            + (set.osImages.isEmpty() ? String() : String (CharPointer_UTF8 ("  \xc2\xb7  ")) + String (set.osImages.size()) + " discos del sistema");
     running = true;
     startThread (Priority::high);
     return true;
@@ -147,7 +365,7 @@ String Asr10Host::status() const
 {
     if (! romSet.complete()) return "Sin EPROM: elige la carpeta con tus EPROM y discos del sistema";
     return String (CharPointer_UTF8 ("ROM ")) + (romSet.romVersion.isNotEmpty() ? romSet.romVersion : String ("?"))
-         + "  ·  CPU 68302 a " + String (speed() * 100.0, 0) + " %";
+         + String (CharPointer_UTF8 ("  \xc2\xb7  CPU 68302 a ")) + String (speed() * 100.0, 0) + " %";
 }
 
 void Asr10Host::run()
@@ -163,6 +381,7 @@ void Asr10Host::run()
             const ScopedLock sl (machineLock);
             m.run (cyclesPerSlice);
         }
+        pumpFileToInput (sliceMs);
         emulated += sliceMs;
         if (bootInsertAt >= 0.0 && (double) m.totalCycles() / (Mc68302::clockHz / 1000.0) >= bootInsertAt)
         {
@@ -209,6 +428,13 @@ void Asr10Host::renderAudio (float* left, float* right, int numFrames, double ho
         right[i] = prevR + (curR - prevR) * t;
         resPos += step;
     }
+    lastHostRate = hostRate;
+    const SpinLock::ScopedTryLockType sl (wavLock);
+    if (sl.isLocked() && wavWriter != nullptr)
+    {
+        const float* ch[2] = { left, right };
+        wavWriter->write (ch, numFrames);
+    }
 }
 
 void Asr10Host::feedInput (const float* left, const float* right, int numFrames, double hostRate)
@@ -228,6 +454,7 @@ void Asr10Host::feedInput (const float* left, const float* right, int numFrames,
     }
     inPos -= numFrames;
     inPrevL = left[numFrames - 1]; inPrevR = right[numFrames - 1];
+    const SpinLock::ScopedLockType il (inputLock);
     m.pushInput (inTmpL.data(), inTmpR.data(), (int) inTmpL.size());
 }
 }

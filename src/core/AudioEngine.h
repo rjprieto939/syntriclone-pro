@@ -8,6 +8,9 @@ namespace syntri
     {
         virtual ~AuxSource() = default;
         virtual void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) = 0;
+        /** Entradas del dispositivo en este bloque (para quien samplea, p. ej. la sala XS-10). */
+        virtual void takeInput (const float* const* inputs, int numInputs, int numSamples, double deviceRate)
+        { juce::ignoreUnused (inputs, numInputs, numSamples, deviceRate); }
     };
 
     /** Motor de audio: dispositivo (WASAPI/DirectSound/ASIO), transporte, grabacion a disco y medidores. */

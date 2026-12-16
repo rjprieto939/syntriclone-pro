@@ -12,6 +12,12 @@ namespace asr10
     public:
         bool load (const std::string& path, std::string& error);
         bool loadBytes (std::vector<uint8_t> data, std::string& error, const std::string& name = {});
+        /** Imagen HxC (.hfe v1, MFM): se decodifican las pistas a sectores. Se reconoce por la cabecera "HXCPICFE". */
+        bool loadHfe (const std::vector<uint8_t>& file, std::string& error, const std::string& name = {});
+        bool fromHfe = false;   // vino de un .hfe
+        /** Guarda en .hfe: se usa el archivo original como plantilla (cabecera y lista de pistas) y se vuelven a
+            codificar en MFM todas las pistas con los sectores actuales. */
+        bool saveHfe (const std::string& path) const;
         bool save (const std::string& path) const;
         bool inserted() const { return ! data.empty(); }
         void eject() { data.clear(); }
@@ -27,6 +33,7 @@ namespace asr10
 
     private:
         std::vector<uint8_t> data;
+        std::vector<uint8_t> hfeTemplate;   // archivo .hfe original
         int spt = 20;
     };
 }

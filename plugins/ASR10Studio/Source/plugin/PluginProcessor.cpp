@@ -23,14 +23,11 @@ bool Asr10Processor::isBusesLayoutSupported (const BusesLayout& l) const
 
 void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
-    // el MIDI llega al teclado de la maquina; el audio sale del OTTO/ESP emulados
-    for (const auto m : midi)
-    {
-        const auto msg = m.getMessage();
-        if (msg.isNoteOn()) host.panel().key (msg.getNoteNumber(), msg.getVelocity());
-        else if (msg.isNoteOff()) host.panel().key (msg.getNoteNumber(), 0);
-        else if (msg.isAftertouch()) host.panel().pressure (msg.getNoteNumber(), msg.getAfterTouchValue());
-    }
+    // el MIDI del DAW entra por el MIDI IN real (DUART, a 31250 baudios): notas, controles, pitch bend,
+    // cambios de programa y SysEx, en el canal que tenga configurado el XS-10; su MIDI OUT vuelve al DAW
+    for (const auto m : midi) host.midiFromHost (m.getMessage());
+    midi.clear();
+    host.popMidiOut (midi, 0);
     // la entrada del plugin (si el DAW la conecta) es la entrada de sampleo del XS-10
     if (getTotalNumInputChannels() >= 1)
     {
@@ -73,8 +70,8 @@ namespace
         {
             addAndMakeVisible (studio);
             setResizable (true, true);
-            setResizeLimits (900, 360, 2400, 1000);
-            setSize (1400, 530);
+            setResizeLimits (1100, 400, 2400, 1100);
+            setSize (1400, 560);
         }
         void resized() override { studio.setBounds (getLocalBounds()); }
     private:

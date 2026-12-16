@@ -28,6 +28,7 @@ void MainComponent::initPlugins()
             dm.setMidiInputDeviceEnabled (d.identifier, true);
     dm.addMidiInputDeviceCallback ({}, &pluginHost->midi);
     dm.addMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
+    dm.addMidiInputDeviceCallback ({}, &asrMidi);   // con la sala XS-10 abierta el teclado MIDI entra por su MIDI IN
     sequencer.setControllerMap (seq::ControllerMap::fromString (props->getUserSettings()->getValue ("controllerMap", seq::ControllerMap::mpkMini().toString())));
     devicePrepared();
     updateMidiTarget();
@@ -43,6 +44,7 @@ void MainComponent::shutdownPlugins()
     engine.outputInsert = nullptr;
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHost->midi);
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
+    engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &asrMidi);
     pluginHost->midiTarget = nullptr;
     session.clearInsertProcessors();
     ToolWindow::closeAll();

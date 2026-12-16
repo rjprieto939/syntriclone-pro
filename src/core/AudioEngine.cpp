@@ -372,6 +372,7 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
         if (sl.isLocked() && aux != nullptr)
         {
             AudioBuffer<float> view (outBuffer.getArrayOfWritePointers(), jmin (2, outBuffer.getNumChannels()), numSamples);
+            aux->takeInput (inputs, numInputs, numSamples, deviceSampleRate.load());
             aux->addTo (view, numSamples, deviceSampleRate.load());
         }
     }

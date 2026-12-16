@@ -7,7 +7,45 @@ using namespace juce;
 Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
 {
     addAndMakeVisible (panel);
-    for (auto* b : { &folderBtn, &powerBtn }) addAndMakeVisible (b);
+    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn }) addAndMakeVisible (b);
+    openDiskBtn.setTooltip ("Mete en la disquetera cualquier imagen .img o .hfe (discos de sonidos, de trabajo...).");
+    saveDiskBtn.setTooltip ("Escribe en el archivo lo que el XS-10 grabo en el disquete (SAVE). Los discos del sistema se guardan como copia \"(XS10)\".");
+    newDiskBtn.setTooltip ("Crea un disquete HD en blanco y lo mete; formatealo en la maquina con COMMAND + SYSTEM: FORMAT FLOPPY DISK.");
+    sampleFileBtn.setTooltip ("Carga un WAV/AIFF/FLAC/OGG/MP3 para mandarlo a la entrada de sampleo, como si lo tocaras por un cable.");
+    playFileBtn.setTooltip ("Arma el sampleo en el XS-10 (SAMPLE, instrumento, ENTER) y pulsa aqui: el archivo entra por el conversor A/D.");
+    wavBtn.setTooltip ("Graba en WAV lo que suena por la salida del XS-10 (con efectos).");
+    midiBtn.setTooltip ("Graba en un archivo .mid todo lo que sale por el MIDI OUT del XS-10 (secuenciador, teclado...).");
+    openDiskBtn.onClick = [this] {
+        launchChooser ("Abrir disco", "*.img;*.hfe", false, [this] (const File& f) {
+            String msg; if (! host.insertDisk (f, msg)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Disquetera", msg, {}, this);
+            status.setText (msg, dontSendNotification);
+        });
+    };
+    saveDiskBtn.onClick = [this] { String msg; host.saveDisk (msg); status.setText (msg, dontSendNotification); };
+    newDiskBtn.onClick = [this] {
+        launchChooser ("Disco nuevo", "*.img", true, [this] (const File& f) {
+            String msg; host.createBlankDisk (f.withFileExtension ("img"), msg); status.setText (msg, dontSendNotification);
+        });
+    };
+    sampleFileBtn.onClick = [this] {
+        launchChooser ("Samplear archivo", "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3", false, [this] (const File& f) {
+            String msg; if (! host.loadFileForInput (f, msg)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Samplear archivo", msg, {}, this);
+            status.setText (msg, dontSendNotification);
+        });
+    };
+    playFileBtn.onClick = [this] { host.playFileToInput (! host.fileInputPlaying()); };
+    wavBtn.onClick = [this] {
+        if (host.isRecordingWav()) { host.stopWavRecording(); status.setText ("WAV guardado: " + host.wavRecordingFile().getFullPathName(), dontSendNotification); return; }
+        launchChooser ("Grabar salida WAV", "*.wav", true, [this] (const File& f) {
+            String msg; host.startWavRecording (f.withFileExtension ("wav"), msg); status.setText (msg, dontSendNotification);
+        });
+    };
+    midiBtn.onClick = [this] {
+        if (! host.isRecordingMidi()) { host.startMidiRecording(); status.setText ("Grabando el MIDI OUT del XS-10...", dontSendNotification); return; }
+        launchChooser ("Guardar MIDI", "*.mid", true, [this] (const File& f) {
+            String msg; host.stopMidiRecording (f.withFileExtension ("mid"), msg); status.setText (msg, dontSendNotification);
+        });
+    };
     addAndMakeVisible (diskBox);
     addAndMakeVisible (status);
     addAndMakeVisible (hint);
@@ -29,7 +67,7 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
     status.setColour (Label::textColourId, Colour (0xff7cf5e1));
     hint.setFont (FontOptions (12.0f));
     hint.setColour (Label::textColourId, Colour (0xff9a958b));
-    hint.setText ("Tus EPROM + el sistema del disco corren en el 68000: pantalla, indicadores, botones, teclado, disquetera, OTTO y ESP. Sampleo e importacion WAV en camino.", dontSendNotification);
+    hint.setText ("Tus EPROM + el sistema del disco corren en el 68000: pantalla, botones, teclado, disquetera (.img/.hfe), OTTO, ESP, MIDI y sampleo.", dontSendNotification);
     refresh();
     startTimerHz (2);
 }
@@ -64,6 +102,18 @@ void Asr10Studio::chooseFolder()
     });
 }
 
+void Asr10Studio::launchChooser (const String& title, const String& patterns, bool save, std::function<void (const File&)> done)
+{
+    const auto start = host.insertedDiskFile() != File() ? host.insertedDiskFile().getParentDirectory()
+                     : Asr10Host::savedFolder().isDirectory() ? Asr10Host::savedFolder() : File::getSpecialLocation (File::userDocumentsDirectory);
+    chooser = std::make_unique<FileChooser> (title, start, patterns);
+    const int flags = save ? (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting) : FileBrowserComponent::openMode;
+    chooser->launchAsync (flags | FileBrowserComponent::canSelectFiles, [done] (const FileChooser& fc) {
+        const auto f = fc.getResult();
+        if (f != File()) done (f);
+    });
+}
+
 void Asr10Studio::refresh()
 {
     diskBox.clear (dontSendNotification);
@@ -78,32 +128,47 @@ void Asr10Studio::refresh()
 
 void Asr10Studio::timerCallback()
 {
-    if (host.roms().complete()) status.setText (host.status(), dontSendNotification);
+    playFileBtn.setButtonText (host.fileInputPlaying() ? String ("Parar (") + String (roundToInt (host.fileInputProgress() * 100)) + " %)"
+                                                       : String ("Reproducir en la entrada"));
+    playFileBtn.setEnabled (host.fileInputName().isNotEmpty());
+    wavBtn.setButtonText (host.isRecordingWav() ? "Parar WAV" : "Grabar salida WAV");
+    wavBtn.setColour (TextButton::buttonColourId, host.isRecordingWav() ? Colour (0xffa02020) : getLookAndFeel().findColour (TextButton::buttonColourId));
+    midiBtn.setButtonText (host.isRecordingMidi() ? "Parar MIDI y guardar..." : "Grabar MIDI OUT");
+    midiBtn.setColour (TextButton::buttonColourId, host.isRecordingMidi() ? Colour (0xffa02020) : getLookAndFeel().findColour (TextButton::buttonColourId));
+    hint.setText (host.status() + (host.diskName().isNotEmpty() ? String (CharPointer_UTF8 ("  \xc2\xb7  disco: ")) + host.diskName() : String()), dontSendNotification);
 }
 
 void Asr10Studio::paint (Graphics& g)
 {
     g.fillAll (Colour (0xff101113));
-    auto bar = getLocalBounds().removeFromTop (40).toFloat();
+    auto bar = getLocalBounds().removeFromTop (barH).toFloat();
     g.setGradientFill (ColourGradient (Colour (0xff24262a), 0, 0, Colour (0xff17181b), 0, bar.getBottom(), false));
     g.fillRect (bar);
     g.setColour (Colours::black);
-    g.drawHorizontalLine (39, 0, (float) getWidth());
+    g.drawHorizontalLine (barH - 1, 0, (float) getWidth());
     g.setColour (Colour (0xffcfa968));
     g.setFont (FontOptions (14.0f, Font::bold));
-    g.drawText ("STUDIO BRIDGE", 12, 0, 130, 40, Justification::centredLeft);
+    g.drawText ("STUDIO BRIDGE", 12, 0, 130, barH, Justification::centredLeft);
 }
 
 void Asr10Studio::resized()
 {
     auto r = getLocalBounds();
-    auto bar = r.removeFromTop (40).reduced (6, 7);
+    auto bar = r.removeFromTop (barH).reduced (6, 5);
     bar.removeFromLeft (136);
-    folderBtn.setBounds (bar.removeFromLeft (170)); bar.removeFromLeft (6);
-    powerBtn.setBounds (bar.removeFromLeft (150)); bar.removeFromLeft (6);
-    diskBox.setBounds (bar.removeFromLeft (330)); bar.removeFromLeft (10);
-    status.setBounds (bar.removeFromLeft (jmin (420, bar.getWidth() / 2)));
-    hint.setBounds (bar);
+    auto row1 = bar.removeFromTop (bar.getHeight() / 2).reduced (0, 2), row2 = bar.reduced (0, 2);
+    folderBtn.setBounds (row1.removeFromLeft (170)); row1.removeFromLeft (6);
+    powerBtn.setBounds (row1.removeFromLeft (150)); row1.removeFromLeft (6);
+    diskBox.setBounds (row1.removeFromLeft (300)); row1.removeFromLeft (6);
+    openDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (4);
+    saveDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (4);
+    newDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (10);
+    hint.setBounds (row1);
+    sampleFileBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
+    playFileBtn.setBounds (row2.removeFromLeft (172)); row2.removeFromLeft (12);
+    wavBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
+    midiBtn.setBounds (row2.removeFromLeft (170)); row2.removeFromLeft (10);
+    status.setBounds (row2);
     panel.setBounds (r);
 }
 }

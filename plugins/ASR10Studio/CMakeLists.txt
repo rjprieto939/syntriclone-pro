@@ -59,12 +59,12 @@ juce_add_plugin(ASR10Studio
     FORMATS VST3 Standalone
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
+    NEEDS_MIDI_OUTPUT TRUE
     VST3_CATEGORIES Instrument Sampler
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(ASR10Studio)
 target_sources(ASR10Studio PRIVATE ${ASR_GUI_SOURCES} Source/plugin/PluginProcessor.cpp)
-target_compile_definitions(ASR10Studio PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_compile_definitions(ASR10Studio PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
 target_link_libraries(ASR10Studio PRIVATE asr10emu juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
 # herramienta de arranque sin interfaz y pruebas (las de arranque real solo si hay EPROM en ASR10_ROMS)
@@ -73,5 +73,5 @@ target_link_libraries(asr10_boot PRIVATE asr10emu)
 juce_add_console_app(Asr10Tests PRODUCT_NAME "Asr10Tests")
 juce_generate_juce_header(Asr10Tests)
 target_sources(Asr10Tests PRIVATE tests/Asr10Tests.cpp ${ASR_GUI_SOURCES})
-target_compile_definitions(Asr10Tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_compile_definitions(Asr10Tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_USE_FLAC=1 JUCE_USE_OGGVORBIS=1)
 target_link_libraries(Asr10Tests PRIVATE asr10emu juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
