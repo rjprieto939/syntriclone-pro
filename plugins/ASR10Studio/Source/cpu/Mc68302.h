@@ -56,6 +56,7 @@ namespace asr10
         Idma idma;
         /** Un dispositivo externo (DREQ) entrega/pide bytes al IDMA. Devuelve false al acabar la cuenta (TC). */
         bool idmaTransfer (uint8_t* data, int len, bool toMemory);
+        bool idmaArmed() const { return (idma.cmr & 1) != 0 && idma.bcr != 0; }
 
         // ---- puertos paralelos
         uint16_t pacnt = 0, paddr = 0, padat = 0, pbcnt = 0, pbddr = 0, pbdat = 0;

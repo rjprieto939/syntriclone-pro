@@ -1,3 +1,5 @@
+#include <cmath>
+#include <algorithm>
 #include <vector>
 // Arranque del ASR-10 sin interfaz (ingenieria inversa del mapa): asr10_boot <hi.bin> <lo.bin> [millones de ciclos]
 #include "core/Asr10Machine.h"
@@ -28,6 +30,7 @@ int main (int argc, char** argv)
     m.imp.onSerialOut = [] (int ch, uint8_t b) { std::printf ("[SCC%d] %02x '%c'\n", ch + 1, b, b >= 32 && b < 127 ? b : '.'); };
     m.reset();
     gM = &m;
+    if (getenv ("ESPOFF")) m.espEnabled = false;
     bool diskPending = argc > 4;
     static int traceLeft = 0;
     static uint32_t traceAt = getenv ("TRACEAT") ? (uint32_t) strtoul (getenv ("TRACEAT"), nullptr, 16) : 0;
@@ -50,7 +53,8 @@ int main (int argc, char** argv)
     if (getenv ("OTTOLOG"))
         m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
             static uint8_t page = 0; static uint32_t latch = 0; static int n = 0;
-            if (! w || (a & 0xFFFF00) != 0xFC2000 || m.totalCycles() < 176000000) return;
+            static unsigned long long from = getenv ("OTTOFROM") ? strtoull (getenv ("OTTOFROM"), nullptr, 10) * 1000000ull : 176000000ull;
+            if (! w || (a & 0xFFFF00) != 0xFC2000 || m.totalCycles() < from) return;
             const int off = (int) ((a - 0xFC2001) >> 1);
             latch = (latch << 8) | v;
             if ((off & 3) != 3) return;
@@ -82,7 +86,7 @@ int main (int argc, char** argv)
             static int n = 0;
             static int wv = getenv ("WATCHVAL") ? (int) strtoul (getenv ("WATCHVAL"), nullptr, 16) : -1;
             if (wv >= 0 && v != wv) return;
-            if (n++ < 30) std::printf ("WATCH %06x <- %02x  pc %06x ciclo %llu\n", a, v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
+            if (n++ < 3000) std::printf ("WATCH %06x <- %02x  pc %06x ciclo %llu\n", a, v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
             if (wv >= 0 && n == 1) { uint32_t last = 0; for (int k = 4000; k >= 1; --k) { uint32_t p = m.pcRing[(m.pcRingPos - (uint32_t) k) & 4095] & 0xFFFFFF; if (p < last || p > last + 8) std::printf ("  ~%06x\n", p); last = p; } }
         };
     }
@@ -95,6 +99,17 @@ int main (int argc, char** argv)
     if (getenv ("IMPLOG")) m.imp.log = [] (const std::string& s) { std::printf ("IMP %s\n", s.c_str()); };
     m.kpc.onUnknownByte = [] (uint8_t b) { std::printf ("[KPC?] %02x\n", b); };
     static std::string kpcLog;
+    if (getenv ("DMALOG"))
+    {
+        static auto orig = m.fdc.dmaTransfer;
+        m.fdc.dmaTransfer = [&m] (uint8_t* d, int len, bool toMem) {
+            std::printf ("DMA %s cmr %04x dapr %06x sapr %06x bcr %04x  C%d R%d  a %lluM\n", toMem ? "->mem" : "<-mem", m.imp.idma.cmr, m.imp.idma.dapr, m.imp.idma.sapr, m.imp.idma.bcr, 0, 0, (unsigned long long) (m.totalCycles() / 1000000));
+            std::printf ("    datos %02x %02x %02x %02x ... %02x\n", d[0], d[1], d[2], d[3], d[511]);
+            const bool rr = orig (d, len, toMem);
+            std::printf ("    tras: dapr %06x bcr %04x  mem %02x %02x\n", m.imp.idma.dapr, m.imp.idma.bcr, m.dram[0x944], m.dram[0x945]);
+            return rr;
+        };
+    }
     if (getenv ("LEDLOG")) m.kpc.onLight = [&m] (int i, int st) { std::printf ("   luz %2d (b%d #%2d) = %d  a %lluM\n", i, i / 16, i % 16, st, (unsigned long long) (m.totalCycles() / 1000000)); };
     if (getenv ("KPCLOG"))
         m.duart.onTransmit = [&m] (int ch, uint8_t b) {
@@ -116,6 +131,13 @@ int main (int argc, char** argv)
         m.onInstruction = [&m, bp] (uint32_t pc) {
             if ((pc & 0xFFFFFF) != bp || hits++ != skip) return;
             std::printf ("BREAK %06x: ultimas instrucciones:\n", bp);
+            if (const char* bm = getenv ("BREAKMEM"))
+            {
+                std::string str (bm); size_t p = 0;
+                while (p < str.size()) { size_t c = str.find (',', p); if (c == std::string::npos) c = str.size(); uint32_t a = (uint32_t) strtoul (str.substr (p, c - p).c_str(), nullptr, 16);
+                    std::printf ("  mem %06x = %02x%02x%02x%02x\n", a, m.dram[a], m.dram[a + 1], m.dram[a + 2], m.dram[a + 3]); p = c + 1; }
+                for (int r = 0; r < 8; ++r) std::printf ("  d%d=%08x a%d=%08x\n", r, m68k_get_reg (nullptr, (m68k_register_t) (M68K_REG_D0 + r)), r, m68k_get_reg (nullptr, (m68k_register_t) (M68K_REG_A0 + r)));
+            }
             for (int k = 40; k >= 1; --k) std::printf ("  %06x\n", m.pcRing[(m.pcRingPos - (uint32_t) k) & 4095] & 0xFFFFFF);
         };
     }
@@ -126,6 +148,24 @@ int main (int argc, char** argv)
     {
         m.run (2000);
         pcs[m.pc()]++;
+        if (getenv ("VOICES"))
+        {
+            static long long nv = 0;
+            if ((long long) m.totalCycles() > nv)
+            {
+                nv = (long long) m.totalCycles() + 20000000;
+                m.otto.forEachVoice ([&] (int v, unsigned c, unsigned long long st, unsigned long long en, unsigned long long ac, unsigned lv, unsigned rv, unsigned long long fr, unsigned k1, unsigned k2) {
+                    if ((c & 3) == 0) std::printf ("  voz %2d ctl %04x st %llx en %llx ac %llx lv %x rv %x fr %llx k1 %x k2 %x  a %lluM\n", v, c, st, en, ac, lv, rv, fr, k1, k2, (unsigned long long) (m.totalCycles() / 1000000));
+                });
+            }
+        }
+        if (getenv ("AUDIOSTAT"))
+        {
+            static float buf[2][8192]; static float peak = 0; static long long nextT = 0;
+            static FILE* wf = getenv ("AUDIOWAV") ? std::fopen (getenv ("AUDIOWAV"), "wb") : nullptr;
+            int got; while ((got = m.readAudio (buf[0], buf[1], 8192)) > 0) for (int q = 0; q < got; ++q) { peak = std::max (peak, std::max (std::abs (buf[0][q]), std::abs (buf[1][q]))); if (wf && m.totalCycles() > 1150000000ull) { float fr[2] = { buf[0][q], buf[1][q] }; std::fwrite (fr, 4, 2, wf); } }
+            if ((long long) m.totalCycles() > nextT) { if (peak > 0.0005f) std::printf ("audio pico %.4f a %lluM\n", peak, (unsigned long long) (m.totalCycles() / 1000000)); peak = 0; nextT = (long long) m.totalCycles() + 10000000; }
+        }
         if (const char* ps = getenv ("PRESSSEQ"))   // "1a@1000,21@1100": boton (hex) en el millon de ciclos indicado
         {
             static std::vector<std::pair<int, double>> seq;

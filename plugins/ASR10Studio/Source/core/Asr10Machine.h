@@ -40,7 +40,9 @@ namespace asr10
         Duart2681 duart;
         Kpc kpc;
         Upd72069 fdc;
-        Es5506 otto { 16000000, 4 };
+        // reloj del OTTO = 30,4762 MHz / 2: con 32 voces da 29.762 Hz, la frecuencia de reproduccion del ASR-10
+        // (con 16 MHz todo sonaba ~80 cents alto respecto a la afinacion del instrumento cargado)
+        Es5506 otto { 15238095, 4 };
         Es5510 esp;              // procesador de efectos (canales 1-3 del OTTO entran por su serie)
         bool espEnabled = true;
         uint32_t ottoIrqCount = 0;

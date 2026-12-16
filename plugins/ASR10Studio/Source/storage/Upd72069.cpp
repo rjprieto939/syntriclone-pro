@@ -273,7 +273,18 @@ void Upd72069::tick (int cycles)
         return;
     }
     if (nonDma) { intPending = true; return; }   // la CPU lee/escribe el FIFO
-    // DMA: un sector por vez; si el DMA llega al final de su cuenta (TC) se termina
+    // DMA: un sector por vez; si el DMA llega al final de su cuenta (TC) se termina.
+    // El sistema puede armar el IDMA despues de mandar el comando: mientras tanto DRQ queda pedido y se espera
+    // (si nadie lo atiende en ~0,5 s se termina con "overrun", como el chip)
+    if (dmaReady && ! dmaReady())
+    {
+        dmaRequest = true;
+        execDelay = 2000;
+        if (++dmaWait > 4000) { st0 |= 0x40; st1 |= 0x10; dmaWait = 0; dmaRequest = false; finishRw(); }
+        return;
+    }
+    dmaWait = 0;
+    dmaRequest = false;
     bool more = true;
     if (dmaTransfer)
     {

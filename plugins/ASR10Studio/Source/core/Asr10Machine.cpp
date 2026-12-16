@@ -43,7 +43,10 @@ Asr10Machine::Asr10Machine()
     };
     // OTTO: memoria de muestras = la DRAM (banco = bits 22-23), IRQ en PB9, A/D por el multiplexor de PB0-2
     otto.readMemory = [this] (int bank, uint32_t w) {
-        const uint32_t a = (((uint32_t) bank << 22) | (w << 1)) & ramMask;
+        // la memoria de muestras es la misma DRAM del 68000: palabra del OTTO * 2 = byte. Comprobado con un
+        // instrumento cargado por el OS original: sus voces usan BS=1 y apuntan al bufer donde lo dejo el DMA,
+        // asi que BS=1 es el primer bloque de 4 MB (BS=0 el segundo, 3 y 2 los siguientes)
+        const uint32_t a = ((((uint32_t) bank ^ 1u) << 22) | (w << 1)) & ramMask;
         return (uint16_t) (dram[a] << 8 | dram[(a + 1) & ramMask]);
     };
     otto.irqCb = [this] (int on) {
@@ -55,6 +58,7 @@ Asr10Machine::Asr10Machine()
     for (int i = 0; i < 8; ++i) analog[(size_t) i] = defaults[i];
     ring.assign (1 << 16, 0.0f);
     fdc.dmaTransfer = [this] (uint8_t* d, int len, bool toMem) { return imp.idmaTransfer (d, len, toMem); };
+    fdc.dmaReady = [this] { return imp.idmaArmed(); };
     duart.onTransmit = [this] (int ch, uint8_t b) {
         if (ch == 1) kpc.fromBoard (b);
         else if (onMidiOut) onMidiOut (b);

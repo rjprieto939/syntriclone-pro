@@ -247,9 +247,10 @@ void Mc68302::regWrite16 (uint32_t off, uint16_t v)
 // ---------------------------------------------------------------- IDMA
 bool Mc68302::idmaTransfer (uint8_t* data, int len, bool toMemory)
 {
-    // CMR: bit 0 STR, bit 4 SAPI, bit 5 DAPI, bits 7-6 tamano origen, bits 9-8 tamano destino, bit 14 INTE (aprox.)
+    // CMR (manual del MC68302): bit 0 STR, 1 RST, 3-2 BT, 5-4 DSIZE, 7-6 SSIZE, 8 DAPI, 9 SAPI, 11-10 REQG,
+    // 12 INTE, 13 INTN, 14 ECO. El sistema programa 0x0D51: DREQ externo, destino que avanza, bytes.
     if ((idma.cmr & 1) == 0 || idma.bcr == 0) return false;
-    const bool sapi = (idma.cmr & 0x10) != 0, dapi = (idma.cmr & 0x20) != 0;
+    const bool sapi = (idma.cmr & 0x200) != 0, dapi = (idma.cmr & 0x100) != 0;
     for (int i = 0; i < len && idma.bcr > 0; ++i)
     {
         if (toMemory) { if (busWrite8) busWrite8 (idma.dapr & 0xFFFFFF, data[i]); if (dapi) ++idma.dapr; }

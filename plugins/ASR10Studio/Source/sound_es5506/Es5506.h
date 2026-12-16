@@ -29,6 +29,8 @@ namespace asr10
         /** Genera numSamples tramas de 2 * canales muestras de 20 bits con signo. */
         void generate_samples (int32_t* out, int numSamples);
         int sampleRate() const { return m_sample_rate; }
+        /** Depuracion: voces que no estan paradas. */
+        template <typename F> void forEachVoice (F f) const { for (int v = 0; v < 32; ++v) f (v, m_voice[v].control, (unsigned long long) m_voice[v].start, (unsigned long long) m_voice[v].end, (unsigned long long) m_voice[v].accum, m_voice[v].lvol, m_voice[v].rvol, (unsigned long long) m_voice[v].freqcount, m_voice[v].k1, m_voice[v].k2); }
         int channels() const { return m_channels; }
 
         std::function<u16 (int bank, u32 wordAddress)> readMemory;   // memoria de muestras (palabras de 16 bits)

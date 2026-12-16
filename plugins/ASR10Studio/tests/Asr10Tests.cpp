@@ -149,6 +149,38 @@ int main (int, char**)
                 const auto L = m.kpc.lights();
                 check (String (m.kpc.screenText()).contains ("CREATE NEW") && L[16 + 0x0d] == 1 && L[16 + 0x07] == 0,
                        "Panel real: COMMAND lleva a \"" + String (m.kpc.screenText()).trim() + "\" con su indicador encendido");
+
+                // cargar un instrumento del disco del OS (LOAD, flecha arriba = archivo 2 "JM DIGI SYN", ENTER,
+                // boton de instrumento 1), seleccionarlo y tocar el Do central: tiene que sonar una octava
+                // por debajo (asi esta afinado ese instrumento) a 29.762 Hz
+                auto press = [&] (int code) { m.kpc.button (code, true); m.run (3000000); m.kpc.button (code, false); for (int t = 0; t < 40; ++t) m.run (1000000); };
+                press (0x1a); press (0x0a); press (0x23); press (0x02);
+                const bool loaded = String (m.kpc.screenText()).contains ("FILE LOADED") && m.kpc.lights()[0] == 1;
+                press (0x02);
+                { std::vector<float> l (8192), r (8192); while (m.readAudio (l.data(), r.data(), 8192) > 0) {} }
+                m.kpc.key (60, 100);
+                for (int t = 0; t < 4; ++t) m.run (1000000);
+                std::vector<float> buf;
+                for (int t = 0; t < 10; ++t)
+                {
+                    m.run (1000000);
+                    std::vector<float> l (8192), r (8192);
+                    const int got = m.readAudio (l.data(), r.data(), 8192);
+                    buf.insert (buf.end(), l.begin(), l.begin() + got);
+                }
+                m.kpc.key (60, 0);
+                float peak = 0; for (float v : buf) peak = jmax (peak, std::abs (v));
+                // frecuencia fundamental por autocorrelacion
+                double best = 0; int lag = 0;
+                const int n = jmin ((int) buf.size() - 400, 4096);
+                for (int L2 = 20; L2 < 400 && n > 0; ++L2)
+                {
+                    double acc = 0; for (int i = 0; i < n; ++i) acc += buf[(size_t) i] * buf[(size_t) (i + L2)];
+                    if (acc > best) { best = acc; lag = L2; }
+                }
+                const double f0 = lag > 0 ? m.audioRate() / (double) lag : 0;
+                check (loaded && peak > 0.01f && f0 > 125 && f0 < 137,
+                       "Instrumento del disco cargado por DMA y tocado: pico " + String (peak, 3) + ", " + String (f0, 1) + " Hz (Do3 = 130,8)");
             }
         }
 

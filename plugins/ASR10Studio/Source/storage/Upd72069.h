@@ -24,6 +24,8 @@ namespace asr10
         DiskImage disk;          // unidad 0
         /** DMA: el controlador entrega (lectura) o pide (escritura) un sector entero. */
         std::function<bool (uint8_t* data, int len, bool toMemory)> dmaTransfer;
+        /** El canal DMA esta armado (si no, el controlador mantiene DRQ y espera, como el chip real). */
+        std::function<bool()> dmaReady;
         std::function<void (const char*)> log;
         bool motorOn = false;
         int activity = 0;        // para el LED de la disquetera (decrece solo)
@@ -35,6 +37,7 @@ namespace asr10
         size_t resPos = 0;
         int cmdLen = 0;
         bool nonDma = true, intPending = false, dmaRequest = false;
+        int dmaWait = 0;
         int pcn = 0, srt = 0;
         bool seekEnded = false;
         uint8_t st0Seek = 0;
