@@ -5,6 +5,7 @@
  *   Christian Brunschen) para ASR10-Studio: sin marco de dispositivos de MAME.
  ***************************************************************************************/
 #pragma once
+#include "core/StateIO.h"
 #include <cstdint>
 #include <memory>
 
@@ -131,6 +132,18 @@ public:
 	int32_t read_reg(uint8_t reg);
 	void write_reg(uint8_t reg, int32_t value);
 	void write_to_dol(int32_t value);
+
+public:
+	void serialize (asr10::StateIO& s)
+	{
+		s.tag (0x45535020);
+		s.all (icount, halt_asserted, pc, state, ser0r, ser0l, ser1r, ser1l, ser2r, ser2l, ser3r, ser3l, machl, mac_overflow, dil,
+		       memsiz, memmask, memincrement, memshift, dlength, abase, bbase, dbase, sigreg, mulshift, ccr, cmr, dol, dol_count,
+		       dol_latch, dil_latch, dadr_latch, gpr_latch, instr_latch, ram_sel, host_control, host_serial, alu, mulacc, ram, ram_p, ram_pp);
+		s.bytes (gpr.get(), 0xc0 * sizeof (int32_t));
+		s.bytes (instr.get(), 160 * sizeof (uint64_t));
+		s.bytes (dram.get(), DRAM_SIZE * sizeof (int16_t));
+	}
 
 public:  // (en MAME era protected)
 	void device_start();

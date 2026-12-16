@@ -1,4 +1,5 @@
 #pragma once
+#include "core/StateIO.h"
 #include <deque>
 #include <mutex>
 // La placa del ASR-10: MC68302 + EPROM del sistema + DRAM + perifericos externos (OTTO ES5506, ESP ES5510,
@@ -83,6 +84,9 @@ namespace asr10
         std::function<uint8_t (uint32_t, int& handled)> extRead;   // perifericos externos (por direccion)
         std::function<bool (uint32_t, uint8_t)> extWrite;
         void setRamSize (int megabytes);
+        /** Estado completo de la placa (CPU, DRAM, 68302, DUART, panel, disquetera y disco, OTTO, ESP). */
+        std::vector<uint8_t> saveState();
+        bool loadState (const std::vector<uint8_t>& data);
         uint32_t ramMask = 0x1FFFFF;
 
     private:
@@ -109,6 +113,7 @@ namespace asr10
         std::vector<uint8_t> cpuContext;
         bool romValid = false;
         void noteUnknown (uint32_t a, bool write, uint8_t v);
+        void stateAll (StateIO& s);
         bool deviceRead (uint32_t a, uint8_t& v);
         bool deviceWrite (uint32_t a, uint8_t v);
     };

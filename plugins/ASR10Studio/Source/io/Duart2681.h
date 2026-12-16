@@ -1,4 +1,5 @@
 #pragma once
+#include "core/StateIO.h"
 // DUART SCN2681 (canal A: MIDI a 31250 baudios, canal B: enlace serie con el controlador de panel y teclado)
 // Registros en bytes impares: 0xFC4801 + 2 * n.
 #include <array>
@@ -29,6 +30,12 @@ namespace asr10
         std::function<void (uint8_t)> outputPort;     // OP0..OP7 (activos en bajo en el chip)
         uint8_t opBits() const { return op; }
 
+        void serialize (StateIO& s)
+        {
+            s.tag (0x32363831);
+            s.all (acr, isr, imr, ivr, opcr, op, ipState, ipDelta, ctur, ctlr, counter, counterRunning, ctAcc);
+            for (auto& c : chan) { s.all (c.mr1, c.mr2, c.csr, c.sr, c.mrPtr2, c.txEnabled, c.rxEnabled, c.rxHold, c.txByte, c.txHold, c.txCount, c.rxCount); s.deq (c.rx); }
+        }
     private:
         struct Channel
         {

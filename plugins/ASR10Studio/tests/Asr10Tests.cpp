@@ -360,6 +360,27 @@ int main (int, char**)
                 MidiFile mf; FileInputStream in (outMid);
                 if (in.openedOk() && mf.readFrom (in)) for (int t = 0; t < mf.getNumTracks(); ++t) for (auto* e : *mf.getTrack (t)) if (e->message.isNoteOn()) ++notes;
             }
+            // proyecto: se guarda la maquina con el sonido sampleado en memoria, se apaga y se reinicia, y al abrir
+            // el proyecto vuelve a sonar sin cargar nada del disco
+            const File proj = dir.getChildFile ("prueba.xs10");
+            String pm;
+            const bool saved = host.saveProjectFile (proj, pm);
+            host.powerCycle();
+            Thread::sleep (2000);
+            const bool opened = host.loadProjectFile (proj, pm);
+            Thread::sleep (500);
+            const String afterOpen (host.panel().screenText());
+            std::atomic<float> projPeak { 0.0f };
+            {
+                std::atomic<bool> pull2 { true };
+                std::thread p2 ([&] { std::vector<float> l (512), r (512); while (pull2) { host.renderAudio (l.data(), r.data(), 512, 48000.0); for (float v : l) projPeak = jmax (projPeak.load(), std::abs (v)); Thread::sleep (10); } });
+                Thread::sleep (300);
+                host.panel().key (60, 100); Thread::sleep (600); host.panel().key (60, 0); Thread::sleep (300);
+                pull2 = false; p2.join();
+            }
+            check (saved && opened && projPeak > 0.05f && proj.getSize() > 100000,
+                   "Proyecto .xs10 (" + String ((double) proj.getSize() / 1048576.0, 1) + " MB): tras reiniciar, al abrirlo el sonido sampleado vuelve a sonar (pico "
+                   + String (projPeak.load(), 3) + ", pantalla \"" + afterOpen.trim() + "\")");
             check (ready && loaded && rec && f0 > 430 && f0 < 450 && midOk && notes >= 1,
                    String ("Studio Bridge [listo ") + (ready ? "si" : "no") + ", archivo " + (loaded ? "si" : "no") + ", grabando " + (rec ? "si" : recScreen.trim()) + ", " + String (outWav.getSize()) + " bytes]: WAV de 48 kHz sampleado, salida grabada en WAV a " + String (f0, 1) + " Hz y " + String (notes) + " nota(s) en el .mid");
             dir.deleteRecursively();

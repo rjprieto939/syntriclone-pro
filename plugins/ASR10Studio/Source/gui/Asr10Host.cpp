@@ -457,4 +457,90 @@ void Asr10Host::feedInput (const float* left, const float* right, int numFrames,
     const SpinLock::ScopedLockType il (inputLock);
     m.pushInput (inTmpL.data(), inTmpR.data(), (int) inTmpL.size());
 }
+
+// ---------------------------------------------------------------- proyectos (.xs10)
+namespace
+{
+    int64 romHash (const std::vector<uint8_t>& rom)   // FNV-1a de 64 bits
+    {
+        uint64 h = 1469598103934665603ull;
+        for (auto b : rom) { h ^= b; h *= 1099511628211ull; }
+        return (int64) h;
+    }
+}
+
+bool Asr10Host::saveProject (MemoryBlock& out, String& message)
+{
+    if (! running.load() && ! romSet.complete()) { message = "La maquina no esta encendida."; return false; }
+    std::vector<uint8_t> st;
+    {
+        const ScopedLock sl (machineLock);   // entre dos trozos de 2 ms: estado coherente
+        st = m.saveState();
+    }
+    out.reset();
+    MemoryOutputStream mo (out, false);
+    mo.write ("XS10PROJ", 8);
+    mo.writeInt (1);
+    mo.writeInt64 (romHash (m.rom));
+    mo.writeString (insertedFile.getFullPathName());
+    MemoryBlock packed;
+    {
+        MemoryOutputStream po (packed, false);
+        GZIPCompressorOutputStream gz (po, 6);
+        gz.write (st.data(), st.size());
+    }
+    mo.writeInt64 ((int64) st.size());
+    mo.writeInt64 ((int64) packed.getSize());
+    mo.write (packed.getData(), packed.getSize());
+    mo.flush();
+    message = "Proyecto guardado (" + String ((double) out.getSize() / 1048576.0, 1) + " MB)";
+    return true;
+}
+
+bool Asr10Host::loadProject (const MemoryBlock& in, String& message)
+{
+    MemoryInputStream mi (in, false);
+    char magic[8] {};
+    if (mi.read (magic, 8) != 8 || std::memcmp (magic, "XS10PROJ", 8) != 0 || mi.readInt() != 1) { message = "No es un proyecto del XS-10."; return false; }
+    const int64 hash = mi.readInt64();
+    const String diskPath = mi.readString();
+    const int64 rawSize = mi.readInt64(), packedSize = mi.readInt64();
+    if (! romSet.complete() || m.rom.empty()) { message = "Primero elige la carpeta con tus EPROM."; return false; }
+    if (hash != romHash (m.rom)) { message = "El proyecto se hizo con otras EPROM: carga la misma carpeta."; return false; }
+    if (packedSize <= 0 || packedSize > mi.getNumBytesRemaining() || rawSize <= 0 || rawSize > (int64) 256 * 1048576) { message = "Proyecto danado."; return false; }
+    MemoryInputStream pin ((const char*) in.getData() + mi.getPosition(), (size_t) packedSize, false);
+    GZIPDecompressorInputStream gz (pin);
+    std::vector<uint8_t> st ((size_t) rawSize);
+    if (gz.read (st.data(), (int) rawSize) != (int) rawSize) { message = "Proyecto danado."; return false; }
+    stopThread (3000);
+    bool ok;
+    {
+        const ScopedLock sl (machineLock);
+        ok = m.loadState (st);
+    }
+    bootInsertAt = -1.0;
+    insertedFile = File (diskPath);
+    running = true;
+    startThread (Priority::high);
+    message = ok ? String ("Proyecto abierto") : String ("No se pudo abrir el proyecto (version distinta).");
+    return ok;
+}
+
+bool Asr10Host::saveProjectFile (const File& f, String& message)
+{
+    MemoryBlock mb;
+    if (! saveProject (mb, message)) return false;
+    if (! f.replaceWithData (mb.getData(), mb.getSize())) { message = "No se pudo escribir " + f.getFullPathName(); return false; }
+    message = "Proyecto guardado: " + f.getFileName() + " (" + String ((double) mb.getSize() / 1048576.0, 1) + " MB)";
+    return true;
+}
+
+bool Asr10Host::loadProjectFile (const File& f, String& message)
+{
+    MemoryBlock mb;
+    if (! f.loadFileAsData (mb)) { message = "No se pudo leer " + f.getFullPathName(); return false; }
+    if (! loadProject (mb, message)) return false;
+    message = "Proyecto abierto: " + f.getFileName();
+    return true;
+}
 }

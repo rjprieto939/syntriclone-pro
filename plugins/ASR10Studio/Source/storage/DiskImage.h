@@ -1,4 +1,5 @@
 #pragma once
+#include "core/StateIO.h"
 // Disquete virtual: imagen de sectores (.img de 1.6 MB HD = 80 x 2 x 20 x 512, o 800 KB DD = 80 x 2 x 10 x 512).
 // Los sectores de los discos de la familia EPS se numeran desde 0.
 #include <cstdint>
@@ -31,6 +32,12 @@ namespace asr10
         std::string name;
         const std::vector<uint8_t>& bytes() const { return data; }
 
+        void serialize (StateIO& s)
+        {
+            s.tag (0x4449534B);
+            s.vec (data); s.vec (hfeTemplate); s.str (name);
+            s.all (spt, writeProtected, dirty, fromHfe);
+        }
     private:
         std::vector<uint8_t> data;
         std::vector<uint8_t> hfeTemplate;   // archivo .hfe original

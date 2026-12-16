@@ -1,4 +1,5 @@
 #pragma once
+#include "core/StateIO.h"
 // Periféricos internos del Motorola MC68302 (IMP) que usa el ASR-10: registro BAR/SCR, RAM de doble
 // puerto, controlador de interrupciones, temporizadores, puertos paralelos, selectores de chip y los
 // SCC en modo UART con su procesador de comunicaciones (descriptores de buffer en la RAM de parametros).
@@ -73,6 +74,13 @@ namespace asr10
 
         std::function<void (const std::string&)> log;
 
+        void serialize (StateIO& s)
+        {
+            s.tag (0x36383032);
+            s.all (barValid, base, bar, scr, mem, gimr, ipr, imr, isr, extIrq, timers, wrr, wcn, cr, spmode, simask, simode,
+                   cs, idma, idmaInternalWait, pacnt, paddr, padat, pbcnt, pbddr, pbdat, syncBytesPerSecond);
+            for (auto& c : scc) { s.all (c.scon, c.scm, c.dsr, c.scce, c.sccm, c.sccs, c.rxIndex, c.txIndex, c.rxPos, c.txAcc, c.syncAcc); s.deq (c.rxFifo); }
+        }
     private:
         bool barValid = false;
         uint32_t base = 0;

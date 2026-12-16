@@ -1,4 +1,5 @@
 #pragma once
+#include "core/StateIO.h"
 // Controlador de disquete NEC uPD72069 (familia uPD765): registro de estado en A0=0 (y comandos
 // auxiliares al escribir ahi), FIFO de datos en A0=1. Fases de comando, ejecucion y resultado;
 // transferencia por DMA (IDMA del 68302) o por programa.
@@ -30,6 +31,15 @@ namespace asr10
         bool motorOn = false;
         int activity = 0;        // para el LED de la disquetera (decrece solo)
 
+        void serialize (StateIO& s)
+        {
+            s.tag (0x46444320);
+            s.all (phase, resPos, cmdLen, nonDma, intPending, dmaRequest, dmaWait, pcn, srt, seekEnded, st0Seek, execDelay, op,
+                   c, h, r, n, eot, head, mt, writing, secBuf, bufPos, bufLen, st0, st1, st2, formatCount, formatSectors, formatFill,
+                   motorOn, activity);
+            s.vec (cmd); s.vec (res);
+            disk.serialize (s);
+        }
     private:
         enum class Phase { command, exec, result };
         Phase phase = Phase::command;

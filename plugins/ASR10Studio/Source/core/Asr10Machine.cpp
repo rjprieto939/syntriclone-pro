@@ -332,6 +332,54 @@ uint8_t Asr10Machine::inputByte (int scc, int bytePos)
     return b;
 }
 
+std::vector<uint8_t> Asr10Machine::saveState()
+{
+    std::lock_guard<std::recursive_mutex> g (cpuLock);
+    if (active == this) m68k_get_context (cpuContext.data());
+    std::vector<uint8_t> out;
+    StateIO s (out, true);
+    stateAll (s);
+    return out;
+}
+
+bool Asr10Machine::loadState (const std::vector<uint8_t>& data)
+{
+    std::lock_guard<std::recursive_mutex> g (cpuLock);
+    std::vector<uint8_t> copy = data;
+    if (active == this) m68k_get_context (cpuContext.data());
+    const std::vector<uint8_t> ownContext = cpuContext;   // valido en este proceso
+    StateIO s (copy, false);
+    stateAll (s);
+    if (! s.ok || cpuContext.size() != ownContext.size()) { cpuContext = ownContext; return false; }
+    // el contexto de Musashi termina con 13 punteros (tablas de ciclos y funciones de aviso): son direcciones de este
+    // proceso, no del que guardo el proyecto, asi que se conservan los propios
+    const size_t ptrBytes = 13 * sizeof (void*);
+    std::copy (ownContext.end() - (std::ptrdiff_t) ptrBytes, ownContext.end(), cpuContext.end() - (std::ptrdiff_t) ptrBytes);
+    if (active == this) m68k_set_context (cpuContext.data());
+    else { if (active != nullptr) m68k_get_context (active->cpuContext.data()); active = this; m68k_set_context (cpuContext.data()); }
+    ringR = ringW.load();
+    return true;
+}
+
+void Asr10Machine::stateAll (StateIO& s)
+{
+    s.tag (0x58533130);   // "XS10"
+    uint32_t version = 1; s.io (version);
+    if (! s.saving && version != 1) { s.ok = false; return; }
+    s.all (cycles, ottoAcc, espPos, espLen, ottoIrq, ramMask, inR, inPhase, inCur, nextMidiByte);
+    for (auto& a : analog) { uint16_t v = a.load(); s.io (v); if (! s.saving) a = v; }
+    { double d = adc.load(); s.io (d); if (! s.saving) adc = d; }
+    s.vec (dram);
+    s.vec (cpuContext);
+    imp.serialize (s);
+    duart.serialize (s);
+    kpc.serialize (s);
+    fdc.serialize (s);
+    otto.serialize (s);
+    esp.serialize (s);
+    s.tag (0x46494E21);
+}
+
 int Asr10Machine::readAudio (float* left, float* right, int maxFrames)
 {
     const uint32_t mask = (uint32_t) ring.size() - 1;

@@ -7,7 +7,20 @@ using namespace juce;
 Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
 {
     addAndMakeVisible (panel);
-    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn }) addAndMakeVisible (b);
+    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn }) addAndMakeVisible (b);
+    saveProjBtn.setTooltip ("Guarda TODO el estado de la maquina (instrumentos en memoria, secuencias, efecto, pantalla) en un archivo .xs10.");
+    openProjBtn.setTooltip ("Vuelve exactamente al punto guardado en un .xs10 (necesita las mismas EPROM).");
+    saveProjBtn.onClick = [this] {
+        launchChooser ("Guardar proyecto", "*.xs10", true, [this] (const File& f) {
+            String msg; host.saveProjectFile (f.withFileExtension ("xs10"), msg); status.setText (msg, dontSendNotification);
+        });
+    };
+    openProjBtn.onClick = [this] {
+        launchChooser ("Abrir proyecto", "*.xs10", false, [this] (const File& f) {
+            String msg; if (! host.loadProjectFile (f, msg)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Proyecto", msg, {}, this);
+            status.setText (msg, dontSendNotification);
+        });
+    };
     openDiskBtn.setTooltip ("Mete en la disquetera cualquier imagen .img o .hfe (discos de sonidos, de trabajo...).");
     saveDiskBtn.setTooltip ("Escribe en el archivo lo que el XS-10 grabo en el disquete (SAVE). Los discos del sistema se guardan como copia \"(XS10)\".");
     newDiskBtn.setTooltip ("Crea un disquete HD en blanco y lo mete; formatealo en la maquina con COMMAND + SYSTEM: FORMAT FLOPPY DISK.");
@@ -167,7 +180,9 @@ void Asr10Studio::resized()
     sampleFileBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
     playFileBtn.setBounds (row2.removeFromLeft (172)); row2.removeFromLeft (12);
     wavBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
-    midiBtn.setBounds (row2.removeFromLeft (170)); row2.removeFromLeft (10);
+    midiBtn.setBounds (row2.removeFromLeft (170)); row2.removeFromLeft (12);
+    saveProjBtn.setBounds (row2.removeFromLeft (140)); row2.removeFromLeft (4);
+    openProjBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (10);
     status.setBounds (row2);
     panel.setBounds (r);
 }

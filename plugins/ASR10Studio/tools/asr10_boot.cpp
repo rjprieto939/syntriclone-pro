@@ -155,6 +155,12 @@ int main (int argc, char** argv)
     const double mc = argc > 3 ? std::atof (argv[3]) : 20.0;
     std::map<uint32_t, int> pcs;
     const long long total = (long long) (mc * 1.0e6);
+    if (const char* ls = getenv ("LOADSTATE"))
+    {
+        FILE* f = std::fopen (ls, "rb"); std::vector<uint8_t> st;
+        if (f) { std::fseek (f, 0, SEEK_END); st.resize ((size_t) std::ftell (f)); std::fseek (f, 0, SEEK_SET); std::fread (st.data(), 1, st.size(), f); std::fclose (f); }
+        std::printf ("ESTADO cargado: %s a %.0fM [%s]\n", m.loadState (st) ? "ok" : "FALLO", m.totalCycles() / 1e6, m.kpc.screenText().c_str());
+    }
     for (long long done = 0; done < total; done += 2000)
     {
         m.run (2000);
@@ -179,6 +185,16 @@ int main (int argc, char** argv)
             {
                 std::printf ("PUERTOS PA %04x PB %04x OP %02x otto %d Hz  a %.1fM\n", m.imp.padat, m.imp.pbdat, m.duart.opBits(), m.otto.sampleRate(), m.totalCycles() / 1e6);
                 pa = m.imp.padat; pb = m.imp.pbdat; op = m.duart.opBits(); act = m.otto.sampleRate();
+            }
+        }
+        if (const char* ss = getenv ("SAVESTATE"))   // ruta@millones
+        {
+            static bool done = false; std::string str (ss); auto at = str.find ('@');
+            if (! done && m.totalCycles() >= (uint64_t) (atof (str.substr (at + 1).c_str()) * 1e6))
+            {
+                done = true; auto st = m.saveState();
+                FILE* f = std::fopen (str.substr (0, at).c_str(), "wb"); std::fwrite (st.data(), 1, st.size(), f); std::fclose (f);
+                std::printf ("ESTADO guardado (%zu bytes) a %.0fM: [%s]\n", st.size(), m.totalCycles() / 1e6, m.kpc.screenText().c_str());
             }
         }
         if (getenv ("VOICES"))

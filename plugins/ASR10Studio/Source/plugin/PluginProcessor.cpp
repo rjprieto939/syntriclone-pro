@@ -49,6 +49,9 @@ void Asr10Processor::getStateInformation (MemoryBlock& mb)
 {
     XmlElement x ("ASR10STATE");
     x.setAttribute ("romFolder", Asr10Host::savedFolder().getFullPathName());
+    // la sesion del DAW guarda la maquina entera (instrumentos en memoria, secuencias, efecto...)
+    MemoryBlock proj; String msg;
+    if (host.isRunning() && host.saveProject (proj, msg)) x.setAttribute ("machine", proj.toBase64Encoding());
     copyXmlToBinary (x, mb);
 }
 
@@ -57,7 +60,10 @@ void Asr10Processor::setStateInformation (const void* d, int n)
     if (auto x = getXmlFromBinary (d, n))
     {
         const File f (x->getStringAttribute ("romFolder"));
-        if (f.isDirectory() && ! host.isRunning()) { String msg; host.loadFolder (f, msg); }
+        String msg;
+        if (f.isDirectory() && ! host.isRunning()) host.loadFolder (f, msg);
+        MemoryBlock proj;
+        if (host.isRunning() && proj.fromBase64Encoding (x->getStringAttribute ("machine"))) host.loadProject (proj, msg);
     }
 }
 

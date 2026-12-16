@@ -1,4 +1,5 @@
 #pragma once
+#include "core/StateIO.h"
 // Controlador de teclado y panel (KPC) del ASR-10 visto desde la placa: recibe por serie los bytes de la
 // pantalla VFD de 22 caracteres y de las luces/indicadores, y devuelve pulsaciones de botones y notas del teclado.
 // Protocolo de la familia EPS: el KPC responde con un byte a cada byte recibido.
@@ -45,6 +46,13 @@ namespace asr10
         std::function<void (uint8_t)> onUnknownByte;   // depuracion del protocolo
         std::function<void (int idx, int state)> onLight;   // depuracion: luz cambiada (banco*16 + numero)
 
+        void serialize (StateIO& s)
+        {
+            std::lock_guard<std::mutex> g (lock);
+            s.tag (0x4B504320);
+            s.all (scr, light, expect, lightCmd, savedCol, curAttr, changeCount);
+            s.deq (out); s.deq (pendingEvents);
+        }
     private:
         mutable std::mutex lock;
         Screen scr;

@@ -64,6 +64,12 @@ namespace asr10
         bool stopMidiRecording (const juce::File& f, juce::String& message);
         bool isRecordingMidi() const { return midiRecording; }
         void popMidiOut (juce::MidiBuffer& out, int sampleOffset);              // MIDI OUT hacia el DAW
+        /** Proyecto: el estado completo de la maquina (memoria con los instrumentos, secuencias, efecto,
+            pantalla, disco metido...) comprimido. Necesita las mismas EPROM cargadas. */
+        bool saveProject (juce::MemoryBlock& out, juce::String& message);
+        bool loadProject (const juce::MemoryBlock& in, juce::String& message);
+        bool saveProjectFile (const juce::File& f, juce::String& message);
+        bool loadProjectFile (const juce::File& f, juce::String& message);
         juce::String status() const;
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
         double speed() const { return speedRatio.load(); }

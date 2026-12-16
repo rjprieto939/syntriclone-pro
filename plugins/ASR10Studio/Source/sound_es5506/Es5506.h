@@ -9,6 +9,7 @@
  *
  **********************************************************************************************/
 #pragma once
+#include "core/StateIO.h"
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -39,6 +40,12 @@ namespace asr10
         std::function<void()> sync;             // generar hasta "ahora" antes de tocar registros
         std::function<void (int)> onRateChanged;
 
+        void serialize (StateIO& s)
+        {
+            s.tag (0x4F54544F);
+            s.all (m_sample_rate, m_current_page, m_active_voices, m_mode, m_irqv, m_voice_index, m_voice, m_write_latch, m_read_latch,
+                   m_wst, m_wend, m_lrend);
+        }
     private:
         enum { LP3 = 1, LP4 = 2, LP_MASK = LP3 | LP4 };
         const s8 VOLUME_ACC_BIT = 20;
