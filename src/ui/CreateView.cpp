@@ -310,8 +310,8 @@ void ChannelRack::showColourMenu (int channel)
 
 Rectangle<int> ChannelRack::btnRect (int y, int which) const
 {
-    static const int xs[] = { headerW - 150, headerW - 132, headerW - 113, headerW - 74 };
-    static const int ws[] = { 16, 16, 37, 20 };
+    static const int xs[] = { headerW - 150, headerW - 132, headerW - 113, headerW - 74, headerW - 172 };
+    static const int ws[] = { 16, 16, 37, 20, 19 };
     return { xs[which], y + 3, ws[which], rowH - 8 };
 }
 
@@ -676,7 +676,7 @@ void ChannelRack::paint (Graphics& g)
         }
         g.setColour (row.isPad && engine.getDrumSampler().padMute[(size_t) ((row.note - PadSampler::baseNote) & 63)].load() ? theme::textDim : theme::text);
         g.setFont (theme::uiFont (12.0f));
-        g.drawText (row.name, hdr.withTrimmedLeft (52).withTrimmedRight (row.isPad ? 54 : 154), Justification::centredLeft, true);
+        g.drawText (row.name, hdr.withTrimmedLeft (52).withTrimmedRight (row.isPad ? 54 : 176), Justification::centredLeft, true);
         if (! row.isPad)
         {
             // botones del canal: preset anterior / siguiente, editar sonido, cambiar instrumento
@@ -690,6 +690,21 @@ void ChannelRack::paint (Graphics& g)
                 g.setColour (theme::text);
                 g.setFont (theme::uiFont (b == 2 ? 10.0f : 11.0f, true));
                 g.drawText (String (CharPointer_UTF8 (labels[b])), br, Justification::centred);
+            }
+            // boton del piano roll grande (ventana aparte): mini teclado dibujado
+            {
+                const auto pr = btnRect (y, 4);
+                g.setColour (Colour (0xff23384f));
+                g.fillRect (pr);
+                theme::drawBevel (g, pr, false);
+                auto k = pr.reduced (3, 3).toFloat();
+                g.setColour (Colour (0xffe8ecf0));
+                g.fillRect (k);
+                const float kw = k.getWidth() / 3.0f;
+                g.setColour (Colour (0xff23384f));
+                for (int i = 1; i < 3; ++i) g.drawVerticalLine ((int) (k.getX() + i * kw), k.getY(), k.getBottom());
+                g.setColour (Colour (0xff111111));
+                for (int i = 1; i < 3; ++i) g.fillRect (k.getX() + i * kw - kw * 0.28f, k.getY(), kw * 0.56f, k.getHeight() * 0.58f);
             }
         }
         if (row.channel >= 0 && row.channel < SequencerEngine::maxChannels && engine.channelGroove[(size_t) row.channel].groove >= 0
@@ -922,13 +937,14 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         {
             const int y = 24 + i0 * rowH - scroll;
             const int ch = rs0[(size_t) i0].channel;
-            for (int b = 0; b < 4; ++b)
+            for (int b = 0; b < 5; ++b)
                 if (btnRect (y, b).contains (e.getPosition()))
                 {
                     owner.selectChannel (ch);
                     if (b == 0) owner.stepPreset (ch, -1);
                     else if (b == 1) owner.stepPreset (ch, 1);
                     else if (b == 2) owner.openChannelEditor (ch);
+                    else if (b == 4) owner.openInPianoRoll (ch, true);   // piano roll grande en ventana aparte
                     else owner.showInstrumentPicker (ch);
                     repaint();
                     return;
@@ -979,6 +995,8 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         }
         else if (e.mods.isPopupMenu())
             owner.showChannelMenu (row.channel);
+        else if (e.mods.isAltDown())
+            owner.openInPianoRoll (row.channel, true);   // Alt+clic: piano roll grande en ventana aparte
         else if (e.mods.isCtrlDown() || e.mods.isCommandDown())
             owner.openInPianoRoll (row.channel);     // Ctrl+clic: el canal se abre en el piano roll
         else if (e.getNumberOfClicks() == 1)
@@ -2374,7 +2392,35 @@ CreateView::CreateView (SequencerEngine& e)
             if (c.getResult().existsAsFile()) onXtraker (c.getResult(), true);
         });
     };
-    addAndMakeVisible (xtrakerBtn);
+    addChildComponent (xtrakerBtn);
+    // espacio mas limpio: los generadores y los clonadores van agrupados en dos menus
+    addAndMakeVisible (generateBtn);
+    addAndMakeVisible (cloneMenuBtn);
+    for (auto* b : { &chordGenBtn, &melodyBtn, &patternsBtn, &stylesBtn, &fillsBtn, &clonerBtn, &importMidiBtn }) b->setVisible (false);
+    generateBtn.setColour (TextButton::buttonColourId, Colour (0xff6a4a12));
+    cloneMenuBtn.setColour (TextButton::buttonColourId, Colour (0xff0e5a6a));
+    generateBtn.setTooltip ("Generar: estilos completos, patrones, fills, acordes y melodias");
+    cloneMenuBtn.setTooltip ("Clonar: un loop por canales o una cancion con XTRAKER (stems con IA)");
+    generateBtn.onClick = [this] {
+        PopupMenu m;
+        m.addSectionHeader ("GENERAR");
+        m.addItem ("ESTILOS: beat completo por genero...", [this] { stylesBtn.triggerClick(); });
+        m.addItem ("Patrones de bateria...", [this] { patternsBtn.triggerClick(); });
+        m.addItem ("Fills...", [this] { fillsBtn.triggerClick(); });
+        m.addSeparator();
+        m.addItem ("Acordes...", [this] { chordGenBtn.triggerClick(); });
+        m.addItem ("Melodia...", [this] { melodyBtn.triggerClick(); });
+        m.addSeparator();
+        m.addItem ("Importar archivo MIDI (.mid)...", [this] { importMidiBtn.triggerClick(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (generateBtn));
+    };
+    cloneMenuBtn.onClick = [this] {
+        PopupMenu m;
+        m.addSectionHeader ("CLONAR");
+        m.addItem ("Clonar un loop por canales...", [this] { clonerBtn.triggerClick(); });
+        m.addItem ("XTRAKER: cancion a stems con IA (ir a la sala)", [this] { xtrakerBtn.triggerClick(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (cloneMenuBtn));
+    };
     xtrakerBtn.setTooltip ("XTRAKER: separa canciones en stems con IA, mesa con efectos, editor de notas, armonias y exportacion de MIDI");
     xtrakerBtn.setColour (TextButton::buttonColourId, Colour (0xff0e5a6a));
     xtrakerBtn.onClick = [this] { if (onXtraker) onXtraker (File(), false); };
@@ -2683,7 +2729,7 @@ void CreateView::detachPanel (int which)
     {
         rollPanel.setVisible (true);
         host = new DetachHost ({ &rollPanel }, [this] (Rectangle<int> r) { rollPanel.setBounds (r); });
-        title = "Piano roll";
+        title = "Piano roll - " + channelName (engine.selectedChannel.load());
     }
     else
     {
@@ -2866,6 +2912,7 @@ void CreateView::showChannelMenu (int channel)
     PopupMenu m;
     m.addSectionHeader (channelName (channel));
     m.addItem ("Abrir en el piano roll", [this, channel] { openInPianoRoll (channel); });
+    m.addItem ("Piano roll grande (ventana aparte)", [this, channel] { openInPianoRoll (channel, true); });
     m.addSubMenu ("Groove", grooveMenuForChannel (channel));
     m.addItem ("Editar sonido / parametros...", [this, channel] { openChannelEditor (channel); });
     m.addItem ("Ajustes del canal (volumen, paneo, mezcladora" + String (dynamic_cast<SampleChannel*> (inst) != nullptr ? ", muestra, envolvente, eco, arpegiador" : "") + ")...",
@@ -3851,9 +3898,9 @@ void CreateView::resized()
     playlistTab.setBounds (tabs.removeFromLeft (170).reduced (1, 0));
     windowsBtn.setBounds (tabs.removeFromLeft (90).reduced (1, 0));
     browserBtn.setBounds (tabs.removeFromLeft (80).reduced (1, 0));
-    redoBtn.setBounds (tabs.removeFromRight (90).reduced (1, 0));
-    undoBtn.setBounds (tabs.removeFromRight (96).reduced (1, 0));
-    tabs.removeFromRight (12);
+    // deshacer / rehacer estan en la barra del estudio (sirven para la sala activa)
+    undoBtn.setVisible (false);
+    redoBtn.setVisible (false);
     trUpBtn.setBounds (tabs.removeFromRight (62).reduced (1, 0));
     trDownBtn.setBounds (tabs.removeFromRight (62).reduced (1, 0));
     tabs.removeFromRight (12);
@@ -3868,7 +3915,9 @@ void CreateView::resized()
     place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
     place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
     place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    place (tools, chordGenBtn, 76); place (tools, melodyBtn, 76); place (tools, stylesBtn, 78); place (tools, patternsBtn, 78); place (tools, fillsBtn, 60); place (tools, clonerBtn, 100); place (tools, xtrakerBtn, 80); place (tools, grooveBtn, 84); place (tools, mixerBtn, 64); place (tools, importMidiBtn, jmax (60, tools.getWidth()));
+    tools.removeFromLeft (6);
+    place (tools, generateBtn, 92); place (tools, cloneMenuBtn, 86); tools.removeFromLeft (6);
+    place (tools, grooveBtn, 84); place (tools, mixerBtn, 70);
     r.removeFromBottom (6);
     auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
     auto bankRow = right.removeFromTop (26);
@@ -4358,9 +4407,17 @@ void CreateView::applyNoteVariation()
     rack.repaint();
 }
 
-void CreateView::openInPianoRoll (int channel)
+void CreateView::openInPianoRoll (int channel, bool bigWindow)
 {
     selectChannel (channel);
+    if (bigWindow)
+    {
+        // el piano roll del canal en su propia ventana a tamano completo
+        if (! isDetached (1)) detachPanel (1);
+        roll.focusNotes();
+        roll.repaint();
+        return;
+    }
     if (! bottomOpen) setBottomOpen (true);
     if (! rollPanel.isVisible()) { rollPanel.setVisible (true); if (! isDetached (2)) playlist.setVisible (false); }
     rollTab.setToggleState (true, dontSendNotification);

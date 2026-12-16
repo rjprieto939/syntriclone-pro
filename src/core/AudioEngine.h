@@ -59,6 +59,13 @@ namespace syntri
         std::atomic<TrackInsertProcessor*> outputInsert { nullptr };
         juce::SpinLock auxLock;
         AuxSource* aux = nullptr;
+        /** Sonido del sistema (bienvenida): un buffer a la frecuencia del dispositivo que suena una vez. */
+        void playSystemSound (std::shared_ptr<juce::AudioBuffer<float>> b)
+        {
+            const juce::SpinLock::ScopedLockType sl (sysLock);
+            sysOld = std::move (sysSound);   // se libera fuera del hilo de audio
+            sysSound = std::move (b); sysPos = 0;
+        }
         int getBlockSize() const noexcept { return blockSize.load(); }
 
         // ---- Ruteo de salida, monitoreo y latencia (tarjetas multicanal, p. ej. TASCAM Model 12)
@@ -100,6 +107,9 @@ namespace syntri
         void audioDeviceStopped() override;
 
     private:
+        juce::SpinLock sysLock;
+        std::shared_ptr<juce::AudioBuffer<float>> sysSound, sysOld;
+        int sysPos = 0;
         juce::AbstractFifo tapFifo { 48000 * 12 };
         juce::AudioBuffer<float> tapBuffer { 2, 48000 * 12 };
         void writeTap (const float* const* chans, int numChans, int numSamples);

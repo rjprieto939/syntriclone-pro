@@ -376,6 +376,18 @@ void AudioEngine::audioDeviceIOCallbackWithContext (const float* const* inputs, 
         }
     }
 
+    // Sonido del sistema (bienvenida)
+    {
+        const SpinLock::ScopedTryLockType sl (sysLock);
+        if (sl.isLocked() && sysSound != nullptr && sysPos < sysSound->getNumSamples())
+        {
+            const int m = jmin (numSamples, sysSound->getNumSamples() - sysPos);
+            for (int c = 0; c < jmin (2, outBuffer.getNumChannels()); ++c)
+                outBuffer.addFrom (c, 0, *sysSound, jmin (c, sysSound->getNumChannels() - 1), sysPos, m);
+            sysPos += m;
+        }
+    }
+
     // Monitoreo de entradas por software (se suma a la mezcla)
     if (! monitorOnlyWhileRecording.load() || recording.load())
     {

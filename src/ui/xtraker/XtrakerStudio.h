@@ -36,6 +36,7 @@ namespace syntri
 
         // ---- API (tambien para las pruebas)
         void startSeparation (const juce::File& song);
+        bool isPlayingAudio() const { return player.isPlaying(); }
         bool isBusy() const { return busyCall != -1 || player.isLoading(); }
         juce::String getStatus() const { return statusText; }
         bool openSession (const juce::File& dir);

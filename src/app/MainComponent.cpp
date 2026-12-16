@@ -95,11 +95,21 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     doc.addChangeListener (this);
 
     addAndMakeVisible (menuBar);
+    addAndMakeVisible (nav);
+    nav.onSection = [this] (int s) { setSection (s); };
+    nav.onBack = [this] { goBackSection(); };
+    nav.lampState = [this] {
+        if (engine.isRecording() || sequencer.isRecording()) return 2;
+        auto* xs = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get());
+        if (engine.isPlaying() || sequencer.isPlaying() || (xs != nullptr && xs->isPlayingAudio())) return 1;
+        return 0;
+    };
     for (auto* b : { &waveModeBtn, &multiModeBtn, &createModeBtn, &spectralBtn })
     {
-        addAndMakeVisible (b);
+        addChildComponent (b);   // las salas se eligen en la barra del estudio; el boton Espectral sigue visible
         b->setClickingTogglesState (false);
     }
+    spectralBtn.setVisible (true);
     waveModeBtn.setTooltip ("Vista de onda (F12 alterna)");
     multiModeBtn.setTooltip ("Vista multipista (F12 alterna)");
     spectralBtn.setTooltip ("Vista espectral de frecuencias (Alt+S)");
@@ -379,13 +389,25 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     setMultitrackMode (false);
     setSize (1280, 800);
     updateTitle();
+    nav.setSection (currentSection());
+    // firma sonora de bienvenida (solo al abrir; se puede quitar en Opciones)
+    if (props->getUserSettings()->getBoolValue ("welcomeSound", true)
+        && SystemStats::getEnvironmentVariable ("XSTUDIO_SNAPSHOTS", {}).isEmpty() && SystemStats::getEnvironmentVariable ("XSTUDIO_XTRAKER_TEST", {}).isEmpty())
+    {
+        SafePointer<MainComponent> sp (this);
+        Timer::callAfterDelay (900, [sp] {
+            if (sp == nullptr) return;
+            const double sr = sp->engine.getDeviceSampleRate() > 0 ? sp->engine.getDeviceSampleRate() : 44100.0;
+            sp->engine.playSystemSound (std::make_shared<AudioBuffer<float>> (WelcomeChime::render (sr)));
+        });
+    }
 }
 
 MainComponent::~MainComponent()
 {
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
-    if (xtrakerWindow != nullptr) delete xtrakerWindow.getComponent();
+    xtrakerOwner.reset();
     autosaveTimer.reset();
     rackConsole.reset();   // la consola deja de mezclar antes de cerrar el audio
     mtConsole.reset();
@@ -411,21 +433,15 @@ MainComponent::~MainComponent()
 void MainComponent::paint (Graphics& g)
 {
     g.fillAll (theme::background);
-    auto tb = getLocalBounds().withTrimmedTop (24).removeFromTop (34);
-    theme::drawBevel (g, tb, false);
+    juce::ignoreUnused (g);
 }
 
 void MainComponent::resized()
 {
     auto r = getLocalBounds();
     menuBar.setBounds (r.removeFromTop (24));
-    auto toolbar = r.removeFromTop (34).reduced (4, 4);
-    waveModeBtn.setBounds (toolbar.removeFromLeft (90));
-    toolbar.removeFromLeft (2);
-    multiModeBtn.setBounds (toolbar.removeFromLeft (90));
-    toolbar.removeFromLeft (2);
-    createModeBtn.setBounds (toolbar.removeFromLeft (90));
-    toolbar.removeFromLeft (12);
+    nav.setBounds (r.removeFromTop (46));
+    auto toolbar = nav.getFreeArea().translated (nav.getX(), nav.getY()).reduced (0, 6);
     spectralBtn.setBounds (toolbar.removeFromLeft (90));
     toolbar.removeFromLeft (12);
     undoBtn.setBounds (toolbar.removeFromLeft (100));
@@ -433,12 +449,20 @@ void MainComponent::resized()
     redoBtn.setBounds (toolbar.removeFromLeft (92));
 
     status.setBounds (r.removeFromBottom (22));
-    meter.setBounds (r.removeFromBottom (34).reduced (4, 2));
-    transport.setBounds (r.removeFromBottom (84));
+    // en XTRAKER y en CREAR el transporte es el suyo: la barra de transporte y el medidor de la Onda / Multipista se ocultan
+    const bool xt = (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) || createMode;
+    meter.setVisible (! xt);
+    transport.setVisible (! xt);
+    if (! xt)
+    {
+        meter.setBounds (r.removeFromBottom (34).reduced (4, 2));
+        transport.setBounds (r.removeFromBottom (84));
+    }
     auto main = r.reduced (4, 2);
     waveView.setBounds (main);
     multiView->setBounds (main);
     createView->setBounds (main);
+    if (xtrakerOwner != nullptr) xtrakerOwner->setBounds (main);
     {
         auto b = main.withHeight (28).withTrimmedLeft (main.getWidth() - 460).translated (-8, 4);
         padCancelBtn.setBounds (b.removeFromRight (90));
@@ -454,13 +478,17 @@ void MainComponent::setCreateMode (bool on)
         setMultitrackMode (multitrackMode);
         return;
     }
+    const int prev = currentSection();
     engine.stop();
     sequencer.stop();
+    hideXtrakerSection();
     createMode = true;
     multitrackMode = false;
+    noteSectionChange (prev);
     waveView.setVisible (false);
     multiView->setVisible (false);
     createView->setVisible (true);
+    resized();
     createView->refreshAll();
     updateTitle();
     waveModeBtn.setToggleState (false, dontSendNotification);
@@ -970,14 +998,17 @@ void MainComponent::addVstiChannel (int replaceChannel)
 
 void MainComponent::setMultitrackMode (bool m)
 {
+    const int prev = currentSection();
     engine.stop();
     sequencer.stop();
+    hideXtrakerSection();
     createMode = false;
     createView->setVisible (false);
     createModeBtn.setToggleState (false, dontSendNotification);
     multitrackMode = m;
     waveView.setVisible (! m);
     multiView->setVisible (m);
+    resized();
     waveModeBtn.setToggleState (! m, dontSendNotification);
     multiModeBtn.setToggleState (m, dontSendNotification);
     spectralBtn.setEnabled (! m);
@@ -986,9 +1017,59 @@ void MainComponent::setMultitrackMode (bool m)
     updateMidiTarget();
     if (m)
         engine.requestSampleRate (session.getSampleRate());
+    noteSectionChange (prev);
     commands.commandStatusChanged();
     updateStatus();
     updateTitle();
+}
+
+// ============================================================================ salas del estudio
+int MainComponent::currentSection() const
+{
+    if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) return StudioNav::xtraker;
+    if (createMode) return StudioNav::crear;
+    return multitrackMode ? StudioNav::multipista : StudioNav::onda;
+}
+
+void MainComponent::noteSectionChange (int previous)
+{
+    const int now = currentSection();
+    nav.setSection (now);
+    if (previous != now && ! navigatingBack)
+    {
+        navHistory.push_back (previous);
+        if (navHistory.size() > 32) navHistory.erase (navHistory.begin());
+    }
+    nav.setCanGoBack (! navHistory.empty());
+}
+
+void MainComponent::setSection (int s)
+{
+    switch (s)
+    {
+        case StudioNav::crear:      setCreateMode (true); break;
+        case StudioNav::multipista: setMultitrackMode (true); break;
+        case StudioNav::onda:       setMultitrackMode (false); break;
+        case StudioNav::xtraker:    showXtraker(); break;
+        default: break;
+    }
+}
+
+void MainComponent::goBackSection()
+{
+    while (! navHistory.empty() && navHistory.back() == currentSection()) navHistory.pop_back();
+    if (navHistory.empty()) { nav.setCanGoBack (false); return; }
+    const int to = navHistory.back();
+    navHistory.pop_back();
+    navigatingBack = true;
+    setSection (to);
+    navigatingBack = false;
+    nav.setCanGoBack (! navHistory.empty());
+}
+
+void MainComponent::hideXtrakerSection()
+{
+    if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) { xtrakerOwner->setVisible (false); resized(); }
 }
 
 void MainComponent::updateTitle()
@@ -1281,7 +1362,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -1323,9 +1404,11 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::transportPlayToEnd: info.setInfo ("Reproducir hasta el final", "Reproducir hasta el final", "Transporte", 0); info.addDefaultKeypress (KeyPress::spaceKey, shift); break;
 
         case cmd::viewToggleMode:     info.setInfo ("Alternar Onda / Multipista", "Alternar vista", "Vista", 0); info.addDefaultKeypress (KeyPress::F12Key, 0); break;
-        case cmd::viewWaveform:       info.setInfo ("Vista de onda", "Vista de onda", "Vista", 0); info.setTicked (wave && ! createMode); break;
-        case cmd::viewCreate:         info.setInfo ("Vista Crear (secuenciador, pads, piano roll)", "Crear", "Vista", 0); info.addDefaultKeypress (KeyPress::F7Key, 0); info.setTicked (createMode); break;
-        case cmd::viewMultitrack:     info.setInfo ("Vista multipista", "Vista multipista", "Vista", 0); info.setTicked (! wave); break;
+        case cmd::viewWaveform:       info.setInfo ("Onda (edicion)", "Vista de onda", "Vista", 0); info.addDefaultKeypress ('3', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::onda); break;
+        case cmd::viewCreate:         info.setInfo ("Crear (produccion: secuenciador, pads, piano roll)", "Crear", "Vista", 0); info.addDefaultKeypress (KeyPress::F7Key, 0); info.addDefaultKeypress ('1', ModifierKeys::commandModifier); info.setTicked (createMode); break;
+        case cmd::viewMultitrack:     info.setInfo ("Multipista (grabacion)", "Vista multipista", "Vista", 0); info.addDefaultKeypress ('2', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::multipista); break;
+        case cmd::viewXtraker:        info.setInfo ("Xtraker (stems con IA)", "Xtraker", "Vista", 0); info.addDefaultKeypress ('4', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::xtraker); break;
+        case cmd::viewBack:           info.setInfo ("Volver a la sala anterior", "Volver", "Vista", 0); info.addDefaultKeypress (KeyPress::leftKey, ModifierKeys::altModifier); info.setActive (! navHistory.empty()); break;
         case cmd::viewSpectral:       info.setInfo ("Vista espectral", "Vista espectral de frecuencias", "Vista", 0);
                                       info.addDefaultKeypress ('s', ModifierKeys::altModifier); info.setActive (wave);
                                       info.setTicked (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral); break;
@@ -1469,6 +1552,8 @@ bool MainComponent::perform (const InvocationInfo& info)
 
         case cmd::viewToggleMode:  setMultitrackMode (! multitrackMode); return true;
         case cmd::viewCreate:      setCreateMode (true); return true;
+        case cmd::viewXtraker:     showXtraker(); return true;
+        case cmd::viewBack:        goBackSection(); return true;
         case cmd::viewWaveform:    setMultitrackMode (false); return true;
         case cmd::viewMultitrack:  setMultitrackMode (true); return true;
         case cmd::viewSpectral:
@@ -1658,7 +1743,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             addEditMenuItems (1, m);
             break;
         case 2:
-            add (cmd::viewWaveform); add (cmd::viewMultitrack); add (cmd::viewCreate); add (cmd::viewToggleMode); m.addSeparator();
+            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
             add (cmd::viewSpectral); m.addSeparator();
             add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
             add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
@@ -1676,6 +1761,11 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::optProcMonitor);
             add (cmd::optTuner);
             add (cmd::optMixAssistant);
+            m.addItem ("Sonido de bienvenida al abrir XStudio", true, props->getUserSettings()->getBoolValue ("welcomeSound", true), [this] {
+                const bool on = ! props->getUserSettings()->getBoolValue ("welcomeSound", true);
+                props->getUserSettings()->setValue ("welcomeSound", on);
+                if (on) engine.playSystemSound (std::make_shared<AudioBuffer<float>> (WelcomeChime::render (jmax (8000.0, engine.getDeviceSampleRate()))));
+            });
             add (cmd::optSurfaceSim);
             add (cmd::pluginScan);
             add (cmd::transportLoop);
@@ -1724,16 +1814,12 @@ void MainComponent::doOpen()
 
 void MainComponent::showXtraker (const File& file, bool clone)
 {
-    XtrakerStudio* studio = nullptr;
-    if (auto* w = dynamic_cast<InAppWindow*> (xtrakerWindow.getComponent()))
-    {
-        studio = dynamic_cast<XtrakerStudio*> (w->getContentComponent());
-        w->setVisible (true);
-        w->toFront (true);
-    }
+    auto* studio = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get());
     if (studio == nullptr)
     {
         studio = new XtrakerStudio (sequencer, *createView, &engine, formatManager);
+        xtrakerOwner.reset (studio);
+        xtrakerWindow = studio;
         studio->onToMultitrack = [this] (const Array<File>& files, const StringArray& names, double bpm) {
             setMultitrackMode (true);
             if (bpm > 0) sequencer.setTempo (bpm);
@@ -1748,10 +1834,26 @@ void MainComponent::showXtraker (const File& file, bool clone)
             }
         };
         studio->onEditInWave = [this] (const File& f) { setMultitrackMode (false); if (createMode) setCreateMode (false); openFile (f); };
-        auto* w = new InAppWindow ("XTRAKER  -  stems con IA, mesa, notas, clon exacto", studio, true, this, true);
-        w->setResizeLimits (1100, 640);
-        w->maximise (true);
-        xtrakerWindow = w;
+        addChildComponent (studio);
+        resized();
+    }
+    // XTRAKER como sala: las demas se ocultan y sus transportes se paran
+    if (! studio->isVisible())
+    {
+        const int prev = currentSection();
+        engine.stop();
+        sequencer.stop();
+        waveView.setVisible (false);
+        multiView->setVisible (false);
+        createView->setVisible (false);
+        createMode = false;
+        studio->setVisible (true);
+        studio->toFront (false);
+        resized();
+        spectralBtn.setEnabled (false);
+        noteSectionChange (prev);
+        commands.commandStatusChanged();
+        if (onTitleChanged) onTitleChanged ("XStudio Suite - [Xtraker] stems con IA");
     }
     if (file.existsAsFile())
     {

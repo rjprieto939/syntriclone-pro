@@ -839,6 +839,19 @@ void MainComponent::runUiSnapshots (const File& dir)
         mc->setSize (900, 700);
         save (*mc, "mixer_consola");
     }
+    // las cuatro salas del estudio con la barra de navegacion (ventana completa)
+    {
+        const auto oldBounds = getBounds();
+        setSize (1600, 940);
+        const char* names[4] = { "sala_crear", "sala_multipista", "sala_onda", "sala_xtraker" };
+        for (int s : { 0, 1, 2, 3 })
+        {
+            setSection (s);
+            resized();
+            save (*this, names[s]);
+        }
+        setBounds (oldBounds);
+    }
     JUCEApplication::quit();
 }
 }
@@ -852,8 +865,7 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
     if (! createMode) setCreateMode (true);
     const int chBefore = sequencer.getNumInstruments();
     showXtraker (loop, true);
-    auto* w = dynamic_cast<InAppWindow*> (xtrakerWindow.getComponent());
-    auto* studio = w != nullptr ? dynamic_cast<XtrakerStudio*> (w->getContentComponent()) : nullptr;
+    auto* studio = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get());
     if (studio == nullptr) { outDir.getChildFile ("xtraker_test.txt").replaceWithText ("FALLO: no se abrio XTRAKER\n"); JUCEApplication::quit(); return; }
     auto started = std::make_shared<int64> (Time::currentTimeMillis());
     // medidor de bloqueos de la interfaz: un temporizador de 20 ms anota cuanto tarda en volver a ejecutarse
@@ -927,9 +939,10 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
         }
         outDir.getChildFile ("xtraker_test.txt").replaceWithText (rep);
         // capturas
-        if (auto* w2 = dynamic_cast<InAppWindow*> (xtrakerWindow.getComponent()))
+        if (auto* w2 = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get()))
         {
-            auto img = w2->createComponentSnapshot (w2->getLocalBounds());
+            // la sala completa con la barra del estudio
+            auto img = createComponentSnapshot (getLocalBounds());
             PNGImageFormat png;
             if (auto os = std::unique_ptr<OutputStream> (outDir.getChildFile ("xtraker.png").createOutputStream())) png.writeImageToStream (img, *os);
             // la consola RETRACKER: pestana completa y la mesa entera (desplazable) a tamano real
@@ -960,7 +973,7 @@ void MainComponent::runXtrakerTest (const File& loop, const File& outDir)
                             cv->showDesk ("analog");
                         }
                     }
-            w2->setVisible (false);
+            resized();
         }
         if (createView != nullptr)
         {

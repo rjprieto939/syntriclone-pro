@@ -293,7 +293,7 @@ namespace syntri
         /** Ventana ESTILOS: beat completo por genero (bateria, instrumentos, efectos y cancion). */
         void showStyles();
         /** Abre el canal en el piano roll para editar sus notas. */
-        void openInPianoRoll (int channel);
+        void openInPianoRoll (int channel, bool bigWindow = false);
         void showGrooveWindow();
         /** Mensaje breve en la pantalla LCD (p. ej. "GUARDADO"). */
         void notify (const juce::String& text);
@@ -389,7 +389,8 @@ namespace syntri
         std::array<juce::TextButton, 4> bankBtns;
         // Barra de herramientas musicales
         juce::TextButton arpBtn { "ARP" }, arpLatchBtn { "LATCH" }, scaleBtn { "ESCALA" }, fixScaleBtn { "A escala" },
-                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, stylesBtn { "ESTILOS..." }, fillsBtn { "Fills..." }, clonerBtn { "CLONAR LOOP" }, xtrakerBtn { "XTRAKER" }, importMidiBtn { "Importar .mid" };
+                         melodyBtn { "Melodia..." }, grooveBtn { "GROOVE..." }, mixerBtn { "MIXER" }, chordGenBtn { "Acordes..." }, chordFixBtn { "Corregir acordes" }, patternsBtn { "Patrones..." }, stylesBtn { "ESTILOS..." }, fillsBtn { "Fills..." }, clonerBtn { "CLONAR LOOP" }, xtrakerBtn { "XTRAKER" }, importMidiBtn { "Importar .mid" },
+                         generateBtn { "GENERAR" }, cloneMenuBtn { "CLONAR" };
         juce::ComboBox arpModeBox, arpOctBox, arpDivBox, rootBox, scaleBox;
         juce::Slider arpGate { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
         int ensureMelodicChannel();

@@ -9,6 +9,7 @@
 #include "ui/MultitrackView.h"
 #include "ui/TransportBar.h"
 #include "ui/CreateView.h"
+#include "ui/StudioNav.h"
 #include "core/Processing.h"
 #include "core/Session.h"
 #include "core/PluginHost.h"
@@ -96,6 +97,16 @@ namespace syntri
         juce::String clipboardName { "Audio copiado" };
 
         void setMultitrackMode (bool);
+        // ---- navegacion del estudio: Crear (produccion), Multipista (grabacion), Onda (edicion), Xtraker (stems)
+        StudioNav nav;
+        std::vector<int> navHistory;
+        bool navigatingBack = false;
+        int currentSection() const;
+        void setSection (int section);
+        void goBackSection();
+        void noteSectionChange (int previous);
+        void hideXtrakerSection();
+        std::unique_ptr<juce::Component> xtrakerOwner;   // XTRAKER como sala de la app (no como ventana)
         /** XTRAKER dentro de la app (una sola ventana interna). */
         void showXtraker (const juce::File& file = {}, bool clone = false);
         /** Descargar audio de un enlace (AudioConverter integrado) y abrirlo en la Onda. */
