@@ -40,6 +40,8 @@ namespace asr10
         const RomSet& roms() const { return romSet; }
 
         Asr10Machine& machine() { return m; }
+        /** Saca audio de la maquina remuestreado a la frecuencia del anfitrion (un solo lector). */
+        void renderAudio (float* left, float* right, int numFrames, double hostRate);
         Kpc& panel() { return m.kpc; }
         juce::String status() const;
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
@@ -54,6 +56,8 @@ namespace asr10
         juce::String lastError;
         juce::File bootDisk;
         double bootInsertAt = -1.0;
+        double resPos = 1.0;
+        float prevL = 0, prevR = 0, curL = 0, curR = 0;
         void run() override;
     };
 }

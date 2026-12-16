@@ -64,11 +64,13 @@ int main (int, char**)
         k.popOutput();
         const uint8_t cal = k.popOutput();
         k.button (12, true);
-        k.fromBoard (0xE7);
-        k.popOutput();
         const uint8_t b1 = k.popOutput(), b2 = k.popOutput();
-        check (String (k.screenText()).startsWith ("ASR") && replies == 4 && cal == 0xFF && b1 == (0x80 | 12) && b2 == 0,
-               "Panel: borra y escribe, responde a cada byte, calibracion OK y boton pulsado");
+        k.fromBoard (0x75); k.fromBoard (0x03);   // luz 3 encendida
+        k.fromBoard (0x7A); k.fromBoard (0x0B);   // banco 2, luz 11 encendida (orden 0 = encender)
+        const auto L = k.lights();
+        check (String (k.screenText()).startsWith ("ASR") && replies == 4 && cal == 0xFF && b1 == (0x80 | 12) && b2 == 0
+                   && L[3] == 1 && L[43] == 1,
+               "Panel: borra y escribe, responde 0xFF a cada byte, boton pulsado y luces por bancos");
     }
 
     {   // Placa completa con un programa 68000 propio: configura el 68302 y escribe en la pantalla por la DUART
@@ -127,6 +129,27 @@ int main (int, char**)
                 loading = String (m.kpc.screenText()).contains ("LOADING SYSTEM");
             }
             check (loading, "Disquetera: el sistema 3.53 se lee del disco (\"" + String (m.kpc.screenText()).trim() + "\")");
+
+            // el sistema termina de cargar, afina el teclado, descarga el microcodigo al ESP y lo verifica
+            // (si el ESP siguiera corriendo con /HALT bajo saldria "EFFECT DOWNLOAD FAILED") y abre el banco del disco
+            bool ready = false, fxFail = false;
+            for (int t = 0; t < 1100 && ! ready && ! fxFail; ++t)
+            {
+                m.run (1000000);
+                const String sc (m.kpc.screenText());
+                ready = sc.contains ("TUTORIAL BNK");
+                fxFail = sc.contains ("FAILED");
+            }
+            check (ready && ! fxFail, "Sistema 3.53 en marcha: efectos descargados y pantalla principal (\"" + String (m.kpc.screenText()).trim() + "\")");
+            if (ready)
+            {
+                // boton COMMAND (codigo 0x06 del enlace): el sistema cambia de modo y enciende su indicador
+                m.kpc.button (0x06, true); m.run (3000000); m.kpc.button (0x06, false);
+                for (int t = 0; t < 60; ++t) m.run (1000000);
+                const auto L = m.kpc.lights();
+                check (String (m.kpc.screenText()).contains ("CREATE NEW") && L[16 + 0x0d] == 1 && L[16 + 0x07] == 0,
+                       "Panel real: COMMAND lleva a \"" + String (m.kpc.screenText()).trim() + "\" con su indicador encendido");
+            }
         }
 
         if (auto snap = SystemStats::getEnvironmentVariable ("ASR10_SNAP", {}); snap.isNotEmpty())
@@ -134,7 +157,7 @@ int main (int, char**)
             Asr10Host host;
             String msg;
             host.loadFolder (File (romDir), msg);
-            Thread::sleep (9000);
+            Thread::sleep (SystemStats::getEnvironmentVariable ("ASR10_SNAPWAIT", "9000").getIntValue());
             Asr10Studio studio (host);
             studio.setSize (1500, 560);
             Thread::sleep (300);

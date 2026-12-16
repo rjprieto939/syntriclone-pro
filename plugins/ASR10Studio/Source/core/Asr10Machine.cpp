@@ -1,4 +1,6 @@
 #include "core/Asr10Machine.h"
+#include <algorithm>
+#include <cmath>
 extern "C" {
 #include "m68k.h"
 }
@@ -31,7 +33,7 @@ namespace asr10
 {
 Asr10Machine::Asr10Machine()
 {
-    setRamSize (2);
+    setRamSize (16);   // maquina ampliada a 16 MB (el maximo del original)
     imp.busRead8 = [this] (uint32_t a) { return read8 (a & 0xFFFFFF); };
     imp.busWrite8 = [this] (uint32_t a, uint8_t v) { write8 (a & 0xFFFFFF, v); };
     // PB3 = LRCLK (reloj de palabra del conversor, 44.1 kHz) que llega de la placa analogica
@@ -45,7 +47,7 @@ Asr10Machine::Asr10Machine()
         return (uint16_t) (dram[a] << 8 | dram[(a + 1) & ramMask]);
     };
     otto.irqCb = [this] (int on) {
-        if (on && ! ottoIrq) imp.raise (Mc68302::PB9);   // flanco de bajada en PB9
+        if (on && ! ottoIrq) { imp.raise (Mc68302::PB9); ++ottoIrqCount; }   // flanco de bajada en PB9
         ottoIrq = on != 0;
     };
     otto.readPort = [this] { return (uint16_t) (analog[(size_t) (imp.pbdat & 7)].load() >> 6); };
@@ -98,6 +100,7 @@ void Asr10Machine::reset()
     kpc.reset();
     fdc.reset();
     otto.reset();
+    esp.reset();
     ottoAcc = 0.0;
     std::fill (dram.begin(), dram.end(), 0);
     unknown.clear();
@@ -183,7 +186,7 @@ uint8_t Asr10Machine::read8 (uint32_t a)
     const int c = imp.chipSelectFor (a);
     if (c == 0 && ! rom.empty())
         return rom[(a - imp.csBase (0)) % rom.size()];
-    if (c < 0) return dram[a & ramMask];   // DRAM: lo que no decodifica ningun CS (se repite segun el tamano)
+    if (c < 0 || c == 1) return dram[a & ramMask];   // DRAM (y CS1: RAM estatica de la placa en 0xFF6000)
     { uint8_t dv = 0; if (deviceRead (a, dv)) return dv; }
     if (extRead)
     {
@@ -201,7 +204,7 @@ void Asr10Machine::write8 (uint32_t a, uint8_t v)
     if (imp.inRange (a)) { imp.write8 (a, v); return; }
     const int c = imp.chipSelectFor (a);
     if (c == 0) return;   // EPROM
-    if (c < 0) { dram[a & ramMask] = v; return; }
+    if (c < 0 || c == 1) { if ((a & ramMask) == watchAddr && onWatch) onWatch (a, v); dram[a & ramMask] = v; return; }
     if (deviceWrite (a, v)) return;
     if (extWrite && extWrite (a, v)) return;
     noteUnknown (a, true, v);
@@ -216,15 +219,31 @@ void Asr10Machine::runOtto (int c)
     const int ch = otto.channels() * 2;
     ottoTmp.resize ((size_t) (n * ch));
     otto.generate_samples (ottoTmp.data(), n);
-    // por ahora se suman los canales del OTTO (el ESP llega despues): 20 bits -> +-1
+    // como la "bomba" de la familia: canal 0 del OTTO = salida auxiliar directa; canales 1-3 entran al ESP
+    // (FX1, FX2, seco) y el ESP devuelve la mezcla con efectos por ser6/ser7
     const uint32_t mask = (uint32_t) ring.size() - 1;
     uint32_t w = ringW.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i)
     {
-        float l = 0, r = 0;
-        for (int k = 0; k < otto.channels(); ++k) { l += (float) ottoTmp[(size_t) (i * ch + k * 2)]; r += (float) ottoTmp[(size_t) (i * ch + k * 2 + 1)]; }
-        ring[w & mask] = l * (1.0f / 524288.0f);
-        ring[(w + 1) & mask] = r * (1.0f / 524288.0f);
+        const int32_t* f = ottoTmp.data() + (size_t) (i * ch);
+        float l, r;
+        if (espEnabled)
+        {
+            for (int k = 0; k < 6 && k + 2 < ch; ++k) esp.ser_w (k, (int16_t) std::clamp (f[k + 2] >> 4, -32768, 32767));
+            // PA4 del 68302 es la linea /HALT del ESP: el OS la baja (y escribe "halt enable") mientras descarga y
+            // verifica el microcodigo; si el ESP siguiera corriendo cambiaria sus GPR y la verificacion fallaria
+            const bool espHalt = (imp.paddr & 0x10) != 0 && (imp.padat & 0x10) == 0;
+            if (! espHalt) esp.run_once();
+            l = (float) esp.ser_r (6) + (float) (f[0] >> 4);
+            r = (float) esp.ser_r (7) + (float) (f[1] >> 4);
+        }
+        else
+        {
+            l = r = 0;
+            for (int k = 0; k < otto.channels(); ++k) { l += (float) (f[k * 2] >> 4); r += (float) (f[k * 2 + 1] >> 4); }
+        }
+        ring[w & mask] = l * (1.0f / 32768.0f);
+        ring[(w + 1) & mask] = r * (1.0f / 32768.0f);
         w += 2;
     }
     if (w - ringR.load() > mask) ringR = w - mask + 1;   // nadie lee: se descarta lo viejo
@@ -249,6 +268,21 @@ int Asr10Machine::readAudio (float* left, float* right, int maxFrames)
 
 bool Asr10Machine::deviceRead (uint32_t a, uint8_t& v)
 {
+    if (a >= 0xFC3000 && a < 0xFC3200)
+    {
+        const uint32_t off = (a - 0xFC3001) >> 1;
+        if (off == 0x16)
+        {
+            // el ESP real recorre su programa sin parar (~3.3 M instrucciones/s); aqui se ejecuta entero en cada
+            // muestra, asi que el contador de programa visible se deduce del instante dentro de la muestra
+            const uint64_t now = cycles + (uint64_t) m68k_cycles_run();
+            const double perSample = (double) Mc68302::clockHz / otto.sampleRate();
+            v = (uint8_t) ((uint32_t) (std::fmod ((double) now, perSample) / perSample * 160.0) % 160);
+        }
+        else v = (a & 1) ? esp.host_r (off) : 0xFF;
+        if (onDeviceAccess) onDeviceAccess (a, false, v);
+        return true;
+    }
     if (a >= 0xFC2000 && a < 0xFC2080)
     {
         v = (a & 1) ? otto.read ((a - 0xFC2001) >> 1) : 0xFF;
@@ -271,8 +305,15 @@ bool Asr10Machine::deviceRead (uint32_t a, uint8_t& v)
 
 bool Asr10Machine::deviceWrite (uint32_t a, uint8_t v)
 {
+    if (a >= 0xFC3000 && a < 0xFC3200)
+    {
+        if (onDeviceAccess) onDeviceAccess (a, true, v);
+        if (a & 1) esp.host_w ((a - 0xFC3001) >> 1, v);
+        return true;
+    }
     if (a >= 0xFC2000 && a < 0xFC2080)
     {
+        if (onDeviceAccess) onDeviceAccess (a, true, v);
         if (a & 1) otto.write ((a - 0xFC2001) >> 1, v);
         return true;
     }
@@ -284,6 +325,7 @@ bool Asr10Machine::deviceWrite (uint32_t a, uint8_t v)
     }
     if (a >= 0xFC4800 && a < 0xFC4820)
     {
+        if (onDeviceAccess) onDeviceAccess (a, true, v);
         if (a & 1) duart.write ((int) ((a - 0xFC4801) >> 1), v);
         return true;
     }

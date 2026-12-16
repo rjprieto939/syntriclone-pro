@@ -1,6 +1,6 @@
 #pragma once
 // Panel frontal del teclado muestreador (diseno propio inspirado en la distribucion del original):
-// chasis texturizado, pantalla fluorescente 2x40, botones de goma con LED, deslizadores de volumen y
+// chasis texturizado, pantalla fluorescente de 22 caracteres con indicadores, botones de goma con LED, deslizadores de volumen y
 // Data Entry, ruedas de pitch y modulacion, teclado de 61 notas con velocidad y presion polifonica.
 #include <JuceHeader.h>
 #include "gui/Asr10Host.h"
@@ -43,6 +43,7 @@ namespace asr10
         juce::Image chassis;      // textura del chasis (se dibuja una vez)
         juce::Rectangle<float> vfdArea, volumeArea, dataArea, pitchWheel, modWheel, keysArea, driveArea, logoArea, meterArea;
         float volume = 0.8f, data = 0.5f, pitch = 0.5f, mod = 0.0f;
+        void sendAnalog();
         int dragTarget = -1;      // 0 vol, 1 data, 2 pitch, 3 mod, 10+ tecla, 100+ boton
         int heldKey = -1, hoverButton = -1;
         std::array<int, 128> keyVel {};

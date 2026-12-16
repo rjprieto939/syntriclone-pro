@@ -430,6 +430,8 @@ MainComponent::~MainComponent()
 {
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
+    if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
+    asrAux.host = nullptr;
     xtrakerOwner.reset();
     asrRoom.reset();
     asrHost.reset();
@@ -1199,7 +1201,12 @@ void MainComponent::openDeskWindow()
 void MainComponent::hideXtrakerSection()
 {
     if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) { xtrakerOwner->setVisible (false); resized(); }
-    if (asrVisible()) { asrRoom->setVisible (false); resized(); }
+    if (asrVisible())
+    {
+        asrRoom->setVisible (false);
+        if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
+        resized();
+    }
 }
 
 bool MainComponent::asrVisible() const { return asrRoom != nullptr && asrRoom->isVisible(); }
@@ -1223,6 +1230,9 @@ void MainComponent::showAsr()
     createMode = false;
     asrRoom->setVisible (true);
     asrRoom->toFront (false);
+    asrAux.host = asrHost.get();
+    asrAux.tmp.setSize (2, 16384);
+    if (engine.getAuxSource() != &asrAux) { auxBeforeAsr = engine.getAuxSource(); engine.setAuxSource (&asrAux); }
     resized();
     spectralBtn.setEnabled (false);
     noteSectionChange (prev);

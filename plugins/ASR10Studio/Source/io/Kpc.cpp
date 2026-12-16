@@ -37,8 +37,9 @@ void Kpc::put (char c)
 void Kpc::fromBoard (uint8_t b)
 {
     std::lock_guard<std::mutex> g (lock);
-    // respuesta de cortesia por cada byte (la placa la espera antes de mandar el siguiente)
-    uint8_t reply = b == 0xE7 || b == 0x71 ? 0x00 : b;
+    // control de flujo del enlace: el KPC contesta 0xFF a cada byte ("listo para el siguiente");
+    // el sistema no manda el byte siguiente de su cola hasta recibirlo
+    int reply = 0xFF;
     switch (expect)
     {
         case 1:   // posicion del cursor: fila en bits 7-4? (0x00-0x27 fila 1, 0x28-0x4F fila 2)
@@ -49,9 +50,22 @@ void Kpc::fromBoard (uint8_t b)
             expect = 0;
             break;
         }
-        case 2: light[(size_t) (b & 0x3F)] = (uint8_t) ((b >> 6) & 3); expect = 0; ++changeCount; break;
+        case 2: expect = 0; break;
         case 3: if (b == 0xFD) reply = 0xFF; expect = 0; break;
         case 4: curAttr = b; expect = 0; break;
+        case 5:   // luz: 0x74 + banco * 3 + orden, luego el numero 0-15
+        {
+            // banco 0 (LED de instrumento/pista): orden 0 apagar, 1 encender, 2 parpadear
+            // bancos 1 y 2 (indicadores de la pantalla): orden 0 encender, 1 apagar, 2 parpadear (asi los
+            // usa el sistema: la rutina del ROM en F8A7DC recibe el estado ya en ese orden)
+            const int bank = lightCmd / 3, cmd = lightCmd % 3;
+            const int state = bank == 0 ? cmd : (cmd == 0 ? 1 : cmd == 1 ? 0 : 2);   // 0 apagada, 1 encendida, 2 parpadeo
+            const int idx = bank * 16 + (b & 0x0F);
+            if (idx < (int) light.size()) light[(size_t) idx] = (uint8_t) state;
+            expect = 0; ++changeCount;
+            if (onLight) onLight (idx, state);
+            break;
+        }
         default:
             if (b >= 0x20 && b < 0x60) put ((char) b);          // caracteres (juego de la familia EPS)
             else if (b == 0x66)                                 // borrar pantalla y cursor al inicio
@@ -61,36 +75,42 @@ void Kpc::fromBoard (uint8_t b)
                 scr.cursorRow = scr.cursorCol = 0;
                 ++changeCount;
             }
+            else if (b >= 0x74 && b <= 0x7C) { lightCmd = b - 0x74; expect = 5; }
             else if (b == 0xE7 || b == 0x71) {}                 // sondeo del KPC (solo respuesta)
             else if (b == 0xFF) expect = 2;
             else if (b == 0xFB) expect = 3;
             else if (onUnknownByte) onUnknownByte (b);
             break;
     }
-    out.push_back (reply);
-    // eventos del panel en cola: van detras de la respuesta
-    while (! pendingEvents.empty()) { out.push_back (pendingEvents.front()); pendingEvents.pop_front(); }
+    if (reply >= 0) out.push_back ((uint8_t) reply);
 }
 
 void Kpc::button (int code, bool down)
 {
     std::lock_guard<std::mutex> g (lock);
-    pendingEvents.push_back ((uint8_t) ((down ? 0x80 : 0x00) | (code & 0x7F)));
-    pendingEvents.push_back (0x00);
+    out.push_back ((uint8_t) ((down ? 0x80 : 0x00) | (code & 0x7F)));
+    out.push_back (0x00);
 }
 
 void Kpc::key (int note, int velocity)
 {
     std::lock_guard<std::mutex> g (lock);
     const int k = (note - 36) & 0x3F;   // teclado de 61 notas desde C2
-    if (velocity > 0) { pendingEvents.push_back ((uint8_t) (0x80 | k)); pendingEvents.push_back ((uint8_t) (velocity > 127 ? 127 : velocity)); }
-    else { pendingEvents.push_back ((uint8_t) k); pendingEvents.push_back (0x40); }
+    if (velocity > 0) { out.push_back ((uint8_t) (0x80 | k)); out.push_back ((uint8_t) (velocity > 127 ? 127 : velocity)); }
+    else { out.push_back ((uint8_t) k); out.push_back (0x40); }
+}
+
+void Kpc::keyRaw (int code, int velocity)
+{
+    std::lock_guard<std::mutex> g (lock);
+    if (velocity > 0) { out.push_back ((uint8_t) (0x80 | code)); out.push_back ((uint8_t) velocity); }
+    else { out.push_back ((uint8_t) code); out.push_back (0x40); }
 }
 
 void Kpc::pressure (int note, int value)
 {
     std::lock_guard<std::mutex> g (lock);
-    pendingEvents.push_back ((uint8_t) (0x40 | ((note - 36) & 0x3F)));
-    pendingEvents.push_back ((uint8_t) (value > 127 ? 127 : value));
+    out.push_back ((uint8_t) (0x40 | ((note - 36) & 0x3F)));
+    out.push_back ((uint8_t) (value > 127 ? 127 : value));
 }
 }

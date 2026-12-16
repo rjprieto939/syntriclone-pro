@@ -29,5 +29,6 @@ namespace asr10
         void setStateInformation (const void*, int) override;
 
         Asr10Host host;
+        std::vector<float> tmpR;
     };
 }

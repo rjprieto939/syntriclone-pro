@@ -23,7 +23,7 @@ bool Asr10Processor::isBusesLayoutSupported (const BusesLayout& l) const
 
 void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
-    // fase 1: el MIDI llega al teclado de la maquina; el audio (OTTO/ESP) llega en la fase 3
+    // el MIDI llega al teclado de la maquina; el audio sale del OTTO/ESP emulados
     for (const auto m : midi)
     {
         const auto msg = m.getMessage();
@@ -32,6 +32,13 @@ void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         else if (msg.isAftertouch()) host.panel().pressure (msg.getNoteNumber(), msg.getAfterTouchValue());
     }
     buffer.clear();
+    if (buffer.getNumChannels() >= 2)
+        host.renderAudio (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples(), getSampleRate());
+    else if (buffer.getNumChannels() == 1)
+    {
+        tmpR.resize ((size_t) buffer.getNumSamples());
+        host.renderAudio (buffer.getWritePointer (0), tmpR.data(), buffer.getNumSamples(), getSampleRate());
+    }
 }
 
 void Asr10Processor::getStateInformation (MemoryBlock& mb)

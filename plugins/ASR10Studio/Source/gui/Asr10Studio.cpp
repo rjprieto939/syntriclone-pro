@@ -29,7 +29,7 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
     status.setColour (Label::textColourId, Colour (0xff7cf5e1));
     hint.setFont (FontOptions (12.0f));
     hint.setColour (Label::textColourId, Colour (0xff9a958b));
-    hint.setText ("68302 + EPROM + pantalla + disquetera + OTTO. El sistema 3.53 carga desde el disco; efectos (ESP) y sampleo en camino.", dontSendNotification);
+    hint.setText ("Tus EPROM + el sistema del disco corren en el 68000: pantalla, indicadores, botones, teclado, disquetera, OTTO y ESP. Sampleo e importacion WAV en camino.", dontSendNotification);
     refresh();
     startTimerHz (2);
 }

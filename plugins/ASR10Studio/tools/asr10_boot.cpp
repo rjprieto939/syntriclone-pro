@@ -1,3 +1,4 @@
+#include <vector>
 // Arranque del ASR-10 sin interfaz (ingenieria inversa del mapa): asr10_boot <hi.bin> <lo.bin> [millones de ciclos]
 #include "core/Asr10Machine.h"
 #include <algorithm>
@@ -10,6 +11,8 @@ extern "C" {
 #include "m68k.h"
 }
 
+static asr10::Asr10Machine* gM = nullptr;
+static unsigned long long asr10_cycles() { return gM ? gM->totalCycles() : 0; }
 static std::vector<uint8_t> slurp (const char* p)
 {
     std::ifstream f (p, std::ios::binary);
@@ -24,6 +27,7 @@ int main (int argc, char** argv)
     if (! m.loadRoms (slurp (argv[1]), slurp (argv[2]), err)) { std::printf ("%s\n", err.c_str()); return 1; }
     m.imp.onSerialOut = [] (int ch, uint8_t b) { std::printf ("[SCC%d] %02x '%c'\n", ch + 1, b, b >= 32 && b < 127 ? b : '.'); };
     m.reset();
+    gM = &m;
     bool diskPending = argc > 4;
     static int traceLeft = 0;
     static uint32_t traceAt = getenv ("TRACEAT") ? (uint32_t) strtoul (getenv ("TRACEAT"), nullptr, 16) : 0;
@@ -34,24 +38,75 @@ int main (int argc, char** argv)
             if (traceLeft == 0 && pc == traceAt) { if (traceSkip-- <= 0) traceLeft = 400; }
             if (traceLeft > 0) { --traceLeft; std::printf ("T %06x\n", pc); }
         };
+    static std::map<uint32_t, int> devReads;
+    if (getenv ("DEVREADS"))
+        m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) { if (m.totalCycles() > 300000000) devReads[a * 2 + (w ? 1 : 0)]++; (void) v; };
+    if (getenv ("ESPLOG"))
+        m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
+            static int n = 0;
+            if ((a & 0xFFFE00) != 0xFC3000 || m.totalCycles() < 176000000) return;
+            if (n++ < 400000) std::printf ("ESP %s %02x %02x pc %06x c%llu\n", w ? "W" : "R", (unsigned) ((a - 0xFC3001) >> 1), v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
+        };
+    if (getenv ("OTTOLOG"))
+        m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
+            static uint8_t page = 0; static uint32_t latch = 0; static int n = 0;
+            if (! w || (a & 0xFFFF00) != 0xFC2000 || m.totalCycles() < 176000000) return;
+            const int off = (int) ((a - 0xFC2001) >> 1);
+            latch = (latch << 8) | v;
+            if ((off & 3) != 3) return;
+            const int reg = off >> 2;
+            if (reg == 15) page = (uint8_t) latch;
+            if (n++ < 300) std::printf ("OTTO pag %02x reg %2d = %08x\n", page, reg, latch);
+        };
+    if (getenv ("E0PC"))
+        m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
+            static int n = 0;
+            if (w && (a & 0xFFFFF0) == 0xFC4810 && m.totalCycles() > 170000000 && n++ < 40) std::printf ("DUART W %06x %02x pc %06x\n", a, v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF);
+            if (false)
+            {
+                std::printf ("E0 escrito por:");
+                for (int k = 40; k >= 1; --k) std::printf (" %06x", m.pcRing[(m.pcRingPos - (uint32_t) k) & 4095] & 0xFFFFFF);
+                std::printf ("\n");
+            }
+        };
     if (getenv ("FDCLOG"))
         m.onDeviceAccess = [] (uint32_t a, bool w, uint8_t v) {
             static int n = 0;
-            if ((n++ < 400 || getenv ("FDCALL")) && (w || (a & 2))) std::printf ("FDC %s %06x %02x\n", w ? "W" : "R", a, v);
+            if ((n++ < 400 || getenv ("FDCALL")) && (w || (a & 2))) std::printf ("FDC %s %06x %02x c%llu\n", w ? "W" : "R", a, v, (unsigned long long) asr10_cycles());
         };
     static std::map<int, int> seen;
+    if (const char* wa = getenv ("WATCH"))
+    {
+        m.watchAddr = (uint32_t) strtoul (wa, nullptr, 16);
+        m.onWatch = [&m] (uint32_t a, uint8_t v) {
+            static int n = 0;
+            static int wv = getenv ("WATCHVAL") ? (int) strtoul (getenv ("WATCHVAL"), nullptr, 16) : -1;
+            if (wv >= 0 && v != wv) return;
+            if (n++ < 30) std::printf ("WATCH %06x <- %02x  pc %06x ciclo %llu\n", a, v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
+            if (wv >= 0 && n == 1) { uint32_t last = 0; for (int k = 4000; k >= 1; --k) { uint32_t p = m.pcRing[(m.pcRingPos - (uint32_t) k) & 4095] & 0xFFFFFF; if (p < last || p > last + 8) std::printf ("  ~%06x\n", p); last = p; } }
+        };
+    }
     if (getenv ("INTLOG"))
         m.onInterrupt = [&m] (int l, int v) {
+            if (l == 6 && getenv ("INT6TIME")) { static int c6 = 0; if ((++c6 % 50) == 0) std::printf ("int6 #%d ciclo %llu\n", c6, (unsigned long long) m.totalCycles()); }
             if (seen[l * 256 + v]++ == 0) std::printf ("INT nivel %d vector %d (0x%02x) ciclo %llu GIMR %04x DUART imr %02x isr %02x acr %02x ivr %02x\n", l, v, v, (unsigned long long) m.totalCycles(),
                                                         m.imp.getGimr(), m.duart.getImr(), m.duart.getIsr(), m.duart.getAcr(), m.duart.vector());
         };
     if (getenv ("IMPLOG")) m.imp.log = [] (const std::string& s) { std::printf ("IMP %s\n", s.c_str()); };
     m.kpc.onUnknownByte = [] (uint8_t b) { std::printf ("[KPC?] %02x\n", b); };
     static std::string kpcLog;
+    if (getenv ("LEDLOG")) m.kpc.onLight = [&m] (int i, int st) { std::printf ("   luz %2d (b%d #%2d) = %d  a %lluM\n", i, i / 16, i % 16, st, (unsigned long long) (m.totalCycles() / 1000000)); };
     if (getenv ("KPCLOG"))
         m.duart.onTransmit = [&m] (int ch, uint8_t b) {
             char t[8]; std::snprintf (t, sizeof t, "%02x ", b); kpcLog += t;
+            if (b == 0xE0 && getenv ("KPCPC"))
+            {
+                std::printf ("E0 enviado; ultimas instrucciones:");
+                for (int k = 60; k >= 1; --k) std::printf (" %06x", m.pcRing[(m.pcRingPos - (uint32_t) k) & 4095] & 0xFFFFFF);
+                std::printf ("\n");
+            }
             if (ch == 1) m.kpc.fromBoard (b);
+            else std::printf ("MIDI %02x  a %lluM\n", b, (unsigned long long) (m.totalCycles() / 1000000));
         };
     if (const char* b = getenv ("BREAK"))
     {
@@ -66,11 +121,32 @@ int main (int argc, char** argv)
     }
     const double mc = argc > 3 ? std::atof (argv[3]) : 20.0;
     std::map<uint32_t, int> pcs;
-    const int total = (int) (mc * 1.0e6);
-    for (int done = 0; done < total; done += 2000)
+    const long long total = (long long) (mc * 1.0e6);
+    for (long long done = 0; done < total; done += 2000)
     {
         m.run (2000);
         pcs[m.pc()]++;
+        if (const char* ps = getenv ("PRESSSEQ"))   // "1a@1000,21@1100": boton (hex) en el millon de ciclos indicado
+        {
+            static std::vector<std::pair<int, double>> seq;
+            static size_t si = 0; static int phase = 0; static double t0 = 0;
+            if (seq.empty()) { std::string str (ps); size_t p = 0; while (p < str.size()) { size_t c = str.find (',', p); if (c == std::string::npos) c = str.size(); auto it = str.substr (p, c - p); auto at = it.find ('@'); seq.push_back ({ it[0] == 'k' ? 0x100 + (int) strtol (it.substr (1, at - 1).c_str(), nullptr, 16) : (int) strtol (it.substr (0, at).c_str(), nullptr, 16), atof (it.substr (at + 1).c_str()) }); p = c + 1; } }
+            const double now = m.totalCycles() / 1.0e6;
+            if (si < seq.size())
+            {
+                if (phase == 0 && now >= seq[si].second) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 100); else m.kpc.button (seq[si].first, true); std::printf ("== pulso %02x a %.0fM\n", seq[si].first, now); phase = 1; t0 = now; }
+                else if (phase == 1 && now >= t0 + 3) { if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 0); else m.kpc.button (seq[si].first, false); phase = 2; }
+                else if (phase == 2 && now >= t0 + 25) { auto t = m.kpc.screenText(); auto L = m.kpc.lights(); std::string ls; for (int q = 0; q < 48; ++q) if (L[(size_t) q]) { char b[16]; std::snprintf (b, sizeof b, " %d:%d", q, L[(size_t) q]); ls += b; } std::printf ("   pantalla: [%s]  luces:%s\n", t.substr (0, 22).c_str(), ls.c_str()); phase = 0; ++si; }
+            }
+        }
+        if (const char* pr = getenv ("PRESS"))
+        {
+            static int stage = 0;
+            const int code = (int) strtol (pr, nullptr, 16);
+            if (stage == 0 && m.totalCycles() > 400000000) { m.kpc.button (code, true); stage = 1; std::printf ("pulso boton %02x\n", code); }
+            if (stage == 1 && m.totalCycles() > 403000000) { m.kpc.button (code, false); stage = 2; }
+        }
+        if (getenv ("CLEARUNK") && m.totalCycles() > 170000000 && m.totalCycles() < 170002100) m.unknown.clear();
         if (diskPending && m.totalCycles() > 40000000)   // se mete el disco cuando ya pide "INSERT DISK"
         {
             diskPending = false;
@@ -94,8 +170,12 @@ int main (int argc, char** argv)
     }
     if (! kpcLog.empty()) std::printf ("--- bytes al KPC ---\n%s\n", kpcLog.c_str());
     std::printf ("--- VFD ---\n%s", m.kpc.screenText().c_str());
+    if (getenv ("DUMPDPR")) { FILE* f = std::fopen ("/tmp/dpr.bin", "wb"); for (uint32_t k = 0; k < 0x800; ++k) { uint8_t b = m.imp.read8 (m.imp.getBase() + k); std::fwrite (&b, 1, 1, f); } std::fclose (f); }
     if (const char* dr = getenv ("DUMPRAM")) { FILE* f = std::fopen (dr, "wb"); std::fwrite (m.dram.data(), 1, m.dram.size(), f); std::fclose (f); }
     for (auto& [k, n] : seen) std::printf ("interrupcion nivel %d vector %d: %d veces\n", k / 256, k % 256, n);
+    for (auto& [k, n] : devReads) std::printf ("dev %06x %s x%d\n", k / 2, (k & 1) ? "W" : "R", n);
+    std::printf ("OTTO irq %u  muestra %d Hz\n", m.ottoIrqCount, m.audioRate());
+    std::printf ("DUART imr %02x isr %02x acr %02x op %02x\n", m.duart.getImr(), m.duart.getIsr(), m.duart.getAcr(), m.duart.opBits());
     std::printf ("68302 IMR %04x IPR %04x GIMR %04x  SR %04x\n", m.imp.read16 (m.imp.getBase() + 0x816), m.imp.read16 (m.imp.getBase() + 0x814), m.imp.getGimr(), m68k_get_reg (nullptr, M68K_REG_SR));
     for (int sc = 0; sc < 2; ++sc)
     {

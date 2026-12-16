@@ -184,4 +184,30 @@ void Asr10Host::run()
     }
     running = false;
 }
+
+void Asr10Host::renderAudio (float* left, float* right, int numFrames, double hostRate)
+{
+    if (! running.load() || hostRate <= 0)
+    {
+        std::fill (left, left + numFrames, 0.0f);
+        std::fill (right, right + numFrames, 0.0f);
+        return;
+    }
+    // interpolacion lineal entre muestras del OTTO (su frecuencia depende de las voces activas)
+    const double step = (double) m.audioRate() / hostRate;
+    for (int i = 0; i < numFrames; ++i)
+    {
+        while (resPos >= 1.0)
+        {
+            prevL = curL; prevR = curR;
+            float l, r;
+            if (m.readAudio (&l, &r, 1) == 1) { curL = l; curR = r; }
+            resPos -= 1.0;
+        }
+        const float t = (float) resPos;
+        left[i] = prevL + (curL - prevL) * t;
+        right[i] = prevR + (curR - prevR) * t;
+        resPos += step;
+    }
+}
 }

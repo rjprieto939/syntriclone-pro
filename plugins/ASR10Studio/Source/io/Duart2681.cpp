@@ -1,4 +1,5 @@
 #include "io/Duart2681.h"
+#include <algorithm>
 
 namespace asr10
 {
@@ -145,15 +146,20 @@ void Duart2681::tick (int cycles)
         }
         updateStatus (ch);
     }
-    // contador/temporizador (reloj X1/16 = 3.6864 MHz / 16 en la placa tipica)
-    if (counterRunning || (acr & 0x40))
+    // contador/temporizador: ACR[6:4] elige el reloj (X1 = cristal de 3.6864 MHz, o X1/16); en modo
+    // temporizador corre siempre y marca ISR[3] cada vez que pasa por cero
+    const int mode = (acr >> 4) & 7;
+    const double clk = mode == 6 ? 3686400.0 : (mode == 7 || mode == 3) ? 3686400.0 / 16.0 : 0.0;
+    if (clk > 0.0 && (counterRunning || (acr & 0x40)))
     {
-        ctAcc += cycles * (3686400.0 / 16.0 / 16000000.0);
+        ctAcc += cycles * (clk / 16000000.0);
+        const uint16_t preset = (uint16_t) (ctur << 8 | ctlr);
         while (ctAcc >= 1.0)
         {
-            ctAcc -= 1.0;
-            if (counter == 0) { counter = (uint16_t) (ctur << 8 | ctlr); isr |= 0x08; }
-            else --counter;
+            const double step = std::min (ctAcc, (double) (counter == 0 ? 1 : counter));
+            ctAcc -= step;
+            if (counter <= (uint16_t) step) { counter = preset; isr |= 0x08; }
+            else counter = (uint16_t) (counter - (uint16_t) step);
         }
     }
 }

@@ -111,6 +111,21 @@ namespace syntri
         void hideXtrakerSection();
         std::unique_ptr<asr10::Asr10Host> asrHost;          // sala XS-10 (emulador con las EPROM del usuario)
         std::unique_ptr<asr10::Asr10Studio> asrRoom;
+        struct AsrAux : AuxSource   // la salida del XS-10 se suma a la del dispositivo mientras la sala esta abierta
+        {
+            asr10::Asr10Host* host = nullptr;
+            juce::AudioBuffer<float> tmp;
+            void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override
+            {
+                if (host == nullptr || out.getNumChannels() < 1) return;
+                if (tmp.getNumSamples() < numSamples) return;   // se prepara fuera del hilo de audio
+                host->renderAudio (tmp.getWritePointer (0), tmp.getWritePointer (1), numSamples, deviceRate);
+                out.addFrom (0, 0, tmp, 0, 0, numSamples);
+                out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, tmp, 1, 0, numSamples);
+            }
+        };
+        AsrAux asrAux;
+        AuxSource* auxBeforeAsr = nullptr;
         void showAsr();
         bool asrVisible() const;
         std::unique_ptr<juce::Component> xtrakerOwner;   // XTRAKER como sala de la app (no como ventana)

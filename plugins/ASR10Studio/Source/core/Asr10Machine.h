@@ -6,6 +6,7 @@
 #include "io/Kpc.h"
 #include "storage/Upd72069.h"
 #include "sound_es5506/Es5506.h"
+#include "dsp_es5510/Es5510.h"
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -40,6 +41,9 @@ namespace asr10
         Kpc kpc;
         Upd72069 fdc;
         Es5506 otto { 16000000, 4 };
+        Es5510 esp;              // procesador de efectos (canales 1-3 del OTTO entran por su serie)
+        bool espEnabled = true;
+        uint32_t ottoIrqCount = 0;
         /** Entradas analogicas (A/D del OTTO, 10 bits a la izquierda de 16): 0 pitch, 1 patch select,
             2 rueda de modulacion, 3 Data Entry, 4 pedal, 5 volumen, 6 bateria, 7 referencia. */
         std::array<std::atomic<uint16_t>, 8> analog {};
@@ -48,7 +52,9 @@ namespace asr10
         int audioRate() const { return otto.sampleRate(); }
         int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete
         std::function<void (uint8_t)> onMidiOut;
-        std::function<void (int level, int vector)> onInterrupt;   // depuracion
+        std::function<void (int level, int vector)> onInterrupt;
+        uint32_t watchAddr = 0xFFFFFFFF;   // depuracion: se avisa al escribir aqui (direccion de DRAM)
+        std::function<void (uint32_t addr, uint8_t v)> onWatch;   // depuracion
         std::function<void (uint32_t addr, bool write, uint8_t v)> onDeviceAccess;   // depuracion
         std::vector<uint8_t> rom, dram;
 

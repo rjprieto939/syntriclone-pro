@@ -39,10 +39,12 @@ void Asr10Panel::buildLayout()
     // pagina, Data Entry, flechas y Enter/Cancel, pantalla con sus indicadores y los 8 botones de
     // instrumento/pista debajo, sampleo/efectos, medidores de entrada y transporte del secuenciador.
     buttons.clear();
+    // codigos reales del enlace KPC (comprobados con el sistema operativo original: cada pulsacion
+    // lleva a la pagina o al modo que indica la etiqueta)
     int code = 0;
     auto add = [&] (const String& label, const String& label2, const String& group, Rectangle<float> r, int red, int yellow = -1) {
         PanelButton b;
-        b.label = label; b.label2 = label2; b.group = group; b.r = r; b.code = code++; b.light = red; b.light2 = yellow;
+        b.label = label; b.label2 = label2; b.group = group; b.r = r; b.code = code; b.light = red; b.light2 = yellow;
         buttons.push_back (b);
     };
     driveArea = { 58, 64, 176, 150 };
@@ -54,39 +56,50 @@ void Asr10Panel::buildLayout()
 
     const float bw = 50, bh = 20;
     // modos
-    add ("LOAD", "(SELECT PRESET)", "MODE", { 330, 86, bw, bh }, -1);
-    add ("COMMAND", "(CREATE PRESET)", "MODE", { 330, 136, bw, bh }, -1);
-    add ("EDIT", "", "MODE", { 330, 186, bw, bh }, -1);
+    code = 0x1a; add ("LOAD", "(SELECT PRESET)", "MODE", { 330, 86, bw, bh }, -1);
+    code = 0x06; add ("COMMAND", "(CREATE PRESET)", "MODE", { 330, 136, bw, bh }, -1);
+    code = 0x07; add ("EDIT", "", "MODE", { 330, 186, bw, bh }, -1);
     // paginas: 4 arriba y el teclado numerico 1-0 en dos filas
     const char* top[] = { "INSTRUMENT", "SEQ \xe2\x80\xa2 SONG", "SYSTEM \xe2\x80\xa2 MIDI", "EFFECTS" };
+    const int topCode[] = { 0x05, 0x15, 0x1b, 0x09 };
     for (int i = 0; i < 4; ++i)
+    {
+        code = topCode[i];
         add (String (CharPointer_UTF8 (top[i])), "", "PAGES", { 410.0f + i * 70.0f, 86.0f, 56, bh }, -1);
+    }
     const char* num[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" };
     const char* sub[] = { "ENV 1", "ENV 2", "ENV 3", "PITCH", "FILTER", "AMP", "LFO", "WAVE", "LAYER", "TRACK" };
+    const int numCode[] = { 0x0d, 0x12, 0x13, 0x18, 0x19, 0x1e, 0x1f, 0x24, 0x25, 0x0c };
     for (int i = 0; i < 10; ++i)
+    {
+        code = numCode[i];
         add (num[i], sub[i], "PAGES", { 410.0f + (i % 5) * 56.0f, 136.0f + (i / 5) * 50.0f, 42, bh }, -1);
+    }
     // data entry
-    add (String (CharPointer_UTF8 ("\xe2\x96\xb2")), "", "DATA", { 750, 86, 40, bh }, -1);
-    add (String (CharPointer_UTF8 ("\xe2\x96\xbc")), "", "DATA", { 750, 126, 40, bh }, -1);
-    add (String (CharPointer_UTF8 ("\xe2\x97\x80")), "", "DATA", { 750, 186, 34, bh }, -1);
-    add (String (CharPointer_UTF8 ("\xe2\x96\xb6")), "", "DATA", { 790, 186, 34, bh }, -1);
-    add ("ENTER", "YES", "DATA", { 750, 236, 40, bh }, -1);
-    add ("CANCEL", "NO", "DATA", { 796, 236, 40, bh }, -1);
-    // instrumento / pista 1-8 (LED rojo = cargado, amarillo = seleccionado) + pistas de audio A y B
+    code = 0x0a; add (String (CharPointer_UTF8 ("\xe2\x96\xb2")), "", "DATA", { 750, 86, 40, bh }, -1);
+    code = 0x0b; add (String (CharPointer_UTF8 ("\xe2\x96\xbc")), "", "DATA", { 750, 126, 40, bh }, -1);
+    code = 0x11; add (String (CharPointer_UTF8 ("\xe2\x97\x80")), "", "DATA", { 750, 186, 34, bh }, -1);
+    code = 0x10; add (String (CharPointer_UTF8 ("\xe2\x96\xb6")), "", "DATA", { 790, 186, 34, bh }, -1);
+    code = 0x23; add ("ENTER", "YES", "DATA", { 750, 236, 40, bh }, -1);
+    code = 0x21; add ("CANCEL", "NO", "DATA", { 796, 236, 40, bh }, -1);
+    // instrumento / pista 1-8 (LED rojo = cargado, amarillo = seleccionado). El modelo de teclado no tiene
+    // los botones de pista de audio A/B (solo el rack)
+    const int trackCode[] = { 0x02, 0x08, 0x0e, 0x14, 0x04, 0x22, 0x1c, 0x16 };
     for (int i = 0; i < 8; ++i)
-        add (String (i + 1), "", String (CharPointer_UTF8 ("INSTRUMENT \xe2\x80\xa2 SEQUENCE TRACK")), { 832.0f + i * 34.0f, 214.0f, 26, 18 }, 16 + i, 24 + i);
-    add ("A", "", "AUDIO TRACK", { 1112, 214, 26, 18 }, 32, 34);
-    add ("B", "", "AUDIO TRACK", { 1146, 214, 26, 18 }, 33, 35);
+    {
+        code = trackCode[i];
+        add (String (i + 1), "", String (CharPointer_UTF8 ("INSTRUMENT \xe2\x80\xa2 SEQUENCE TRACK")), { 855.0f + i * 34.0f, 214.0f, 26, 18 }, i, 8 + i);
+    }
     // sampleo y efectos
-    add ("SAMPLE", "SOURCE SELECT", "", { 1196, 196, 56, bh }, -1);
-    add ("FX SELECT", "FX BYPASS", "", { 1264, 196, 56, bh }, -1);
+    code = 0x20; add ("SAMPLE", "SOURCE SELECT", "", { 1196, 196, 56, bh }, -1);
+    code = 0x0f; add ("FX SELECT", "FX BYPASS", "", { 1264, 196, 56, bh }, -1);
     // transporte
-    add ("STOP", "CONTINUE", "SEQUENCER", { 1196, 256, 46, bh }, -1);
-    add ("RECORD", "", "SEQUENCER", { 1250, 256, 46, bh }, 40);
-    add ("PLAY", "", "SEQUENCER", { 1304, 256, 46, bh }, 41);
+    code = 0x17; add ("STOP", "CONTINUE", "SEQUENCER", { 1196, 256, 46, bh }, -1);
+    code = 0x03; add ("RECORD", "", "SEQUENCER", { 1250, 256, 46, bh }, -1);
+    code = 0x1d; add ("PLAY", "", "SEQUENCER", { 1304, 256, 46, bh }, -1);
     // patch select (junto a las ruedas)
-    add ("", "", "PATCH SELECT", { 92, 352, 40, 14 }, -1);
-    add ("", "", "PATCH SELECT", { 150, 352, 40, 14 }, -1);
+    code = 0x00; add ("", "", "PATCH SELECT", { 92, 352, 40, 14 }, -1);
+    code = 0x01; add ("", "", "PATCH SELECT", { 150, 352, 40, 14 }, -1);
     renderChassis();
 }
 
@@ -218,20 +231,35 @@ void Asr10Panel::drawVfd (Graphics& g)
     g.fillRect (vfdArea);
     auto top = vfdArea.withHeight (vfdArea.getHeight() * 0.38f).reduced (8, 4);
     auto bottom = vfdArea.withTrimmedTop (vfdArea.getHeight() * 0.38f).reduced (8, 4);
-    // indicadores: se encienden con las luces que manda el sistema (0xFF + numero)
-    const char* ann[] = { "LOAD", "COMMAND", "EDIT", "INST", "SEQ", "SONG", "BANK", "STOP", "PLAY", "REC", "CONT" };
-    g.setFont (FontOptions (9.5f, Font::bold));
-    float x = top.getX();
-    for (int i = 0; i < 11; ++i)
-    {
-        const String t (ann[i]);
-        const float w = (float) GlyphArrangement::getStringWidthInt (FontOptions (9.5f, Font::bold), t) + 9.0f;
-        const uint8_t st = lights[(size_t) (48 + i)];
-        const bool on = powered && (st == 2 || (st == 3 && blinkOn));
-        g.setColour (on ? vfdGlow : vfdGlow.withAlpha (0.07f));
-        g.drawText (t, Rectangle<float> (x, top.getY(), w, top.getHeight()), Justification::centredLeft);
-        x += w + (i == 2 || i == 6 ? 10.0f : 2.0f);
-    }
+    // indicadores: se encienden con las ordenes de luz que manda el sistema (bancos 1 y 2 del KPC).
+    // Numeros comprobados con el OS original: modo (LOAD/COMMAND/EDIT), pagina y estado del secuenciador.
+    struct Ann { const char* t; int idx; float gapAfter; };
+    static const Ann ann[] = {
+        { "LOAD", 16 + 0x07, 2 }, { "COMMAND", 16 + 0x0d, 2 }, { "EDIT", 16 + 0x05, 9 },
+        { "INST", 16 + 0x0e, 2 }, { "SEQ", 16 + 0x02, 2 }, { "SYSTEM", 16 + 0x0c, 2 }, { "FX", 32 + 0x05, 2 }, { "DISK", 16 + 0x0f, 0 },
+    };
+    static const Ann ann2[] = {
+        { "ENV", 32 + 0x0f, 2 }, { "PITCH", 16 + 0x0a, 2 }, { "FILTER", 16 + 0x06, 2 }, { "AMP", 32 + 0x0d, 2 }, { "LFO", 16 + 0x09, 2 },
+        { "WAVE", 16 + 0x08, 2 }, { "LAYER", 16 + 0x0b, 9 },
+        { "STOP", 32 + 0x0b, 2 }, { "PLAY", 32 + 0x0c, 2 }, { "REC", 32 + 0x03, 2 }, { "CONT", 32 + 0x0e, 0 },
+    };
+    const FontOptions annFont (8.6f, Font::bold);
+    auto drawRow = [&] (const Ann* list, int n, Rectangle<float> row) {
+        float x = row.getX();
+        for (int i = 0; i < n; ++i)
+        {
+            const String t (list[i].t);
+            const float w = (float) GlyphArrangement::getStringWidthInt (annFont, t) + 6.0f;
+            const uint8_t st = lights[(size_t) list[i].idx];
+            const bool on = powered && (st == 1 || (st == 2 && blinkOn));
+            g.setColour (on ? vfdGlow : vfdGlow.withAlpha (0.07f));
+            g.setFont (annFont);
+            g.drawText (t, Rectangle<float> (x, row.getY(), w, row.getHeight()), Justification::centredLeft);
+            x += w + list[i].gapAfter;
+        }
+    };
+    drawRow (ann, (int) std::size (ann), top.withHeight (top.getHeight() * 0.5f));
+    drawRow (ann2, (int) std::size (ann2), top.withTrimmedTop (top.getHeight() * 0.5f));
     const int cols = Kpc::cols;
     const float cw = bottom.getWidth() / cols, ch = bottom.getHeight();
     const float dot = jmin (cw / 6.2f, ch / 7.6f);
@@ -278,7 +306,7 @@ void Asr10Panel::drawButton (Graphics& g, const PanelButton& b, uint8_t lightSta
     g.setColour (Colours::white.withAlpha (hoverButton >= 0 && &buttons[(size_t) hoverButton] == &b ? 0.45f : 0.22f));
     g.drawHorizontalLine (roundToInt (body.getY() + 1), body.getX() + 3, body.getRight() - 3);
     auto drawLed = [&] (Rectangle<float> led, uint8_t st, Colour col) {
-        const bool on = st == 2 || (st == 3 && blinkOn);
+        const bool on = st == 1 || (st == 2 && blinkOn);
         if (on) { g.setColour (col.withAlpha (0.35f)); g.fillEllipse (led.expanded (4)); }
         g.setColour (on ? col : col.darker (2.6f));
         g.fillEllipse (led);
@@ -464,7 +492,7 @@ void Asr10Panel::paint (Graphics& g)
         const float x = meterArea.getX() + ch * 24.0f;
         const uint8_t sig = lights[(size_t) (36 + ch)], pk = lights[(size_t) (38 + ch)];
         auto led = [&] (float y, uint8_t st, Colour c) {
-            const bool on = st == 2 || (st == 3 && blinkOn);
+            const bool on = st == 1 || (st == 2 && blinkOn);
             if (on) { g.setColour (c.withAlpha (0.35f)); g.fillEllipse (x - 3, y - 3, 14, 14); }
             g.setColour (on ? c : c.darker (2.6f));
             g.fillEllipse (x, y, 8, 8);
@@ -522,10 +550,10 @@ void Asr10Panel::mouseDrag (const MouseEvent& e)
     auto valueIn = [&] (Rectangle<float> r) { return jlimit (0.0f, 1.0f, (r.getBottom() - p.y) / r.getHeight()); };
     switch (dragTarget)
     {
-        case 0: volume = valueIn (volumeArea); break;
-        case 1: data = valueIn (dataArea); break;
-        case 2: pitch = valueIn (pitchWheel); break;
-        case 3: mod = valueIn (modWheel); break;
+        case 0: volume = valueIn (volumeArea); sendAnalog(); break;
+        case 1: data = valueIn (dataArea); sendAnalog(); break;
+        case 2: pitch = valueIn (pitchWheel); sendAnalog(); break;
+        case 3: mod = valueIn (modWheel); sendAnalog(); break;
         case 10:
         {
             // arrastre vertical sobre la tecla = presion polifonica; lateral = glissando
@@ -563,9 +591,20 @@ void Asr10Panel::mouseUp (const MouseEvent&)
         if (onLocalNote) onLocalNote (heldKey, 0);
         heldKey = -1;
     }
-    if (dragTarget == 2) pitch = 0.5f;   // la rueda de pitch vuelve al centro
+    if (dragTarget == 2) { pitch = 0.5f; sendAnalog(); }   // la rueda de pitch vuelve al centro
     dragTarget = -1;
     repaint();
+}
+
+void Asr10Panel::sendAnalog()
+{
+    // deslizadores y ruedas -> entradas analogicas que el sistema lee por el A/D del OTTO (10 bits alineados a la izquierda)
+    auto& a = host.machine().analog;
+    auto conv = [] (float v) { return (uint16_t) (jlimit (0, 1023, roundToInt (v * 1023.0f)) << 6); };
+    a[0] = conv (pitch);
+    a[2] = conv (mod);
+    a[3] = conv (data);
+    a[5] = conv (volume);
 }
 
 void Asr10Panel::mouseMove (const MouseEvent& e)

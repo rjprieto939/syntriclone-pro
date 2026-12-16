@@ -359,13 +359,13 @@ void Mc68302::stepScc (int i, int cycles)
             uint16_t st = dpr16 (bd);
             if ((st & 0x8000) == 0) { s.scce |= 0x10; continue; }   // sin buffer libre: desbordamiento (BSY)
             const uint32_t ptr = (uint32_t) dpr16 (bd + 4) << 16 | dpr16 (bd + 6);
-            uint16_t len = dpr16 (bd + 2);
             const uint16_t mrblr = dpr16 (pr + 0x82);
-            if (busWrite8) busWrite8 (ptr + len, syncSource ? syncSource (i) : 0);
-            ++len;
-            setDpr16 (bd + 2, len);
+            if (busWrite8) busWrite8 (ptr + (uint32_t) s.rxPos, syncSource ? syncSource (i) : 0);
+            const uint16_t len = (uint16_t) ++s.rxPos;
             if (len >= (mrblr == 0 ? 1 : mrblr))
             {
+                setDpr16 (bd + 2, len);
+                s.rxPos = 0;
                 st &= (uint16_t) ~0x8000;
                 setDpr16 (bd, st);
                 s.scce |= 0x01;
@@ -413,15 +413,15 @@ void Mc68302::stepScc (int i, int cycles)
             if (st & 0x8000)
             {
                 const uint32_t ptr = (uint32_t) dpr16 (bd + 4) << 16 | dpr16 (bd + 6);
-                uint16_t len = dpr16 (bd + 2);
                 const uint16_t mrblr = dpr16 (pr + 0x82);
-                if (busWrite8) busWrite8 (ptr + len, s.rxFifo.front());
+                if (busWrite8) busWrite8 (ptr + (uint32_t) s.rxPos, s.rxFifo.front());
                 s.rxFifo.pop_front();
-                ++len;
-                setDpr16 (bd + 2, len);
+                const uint16_t len = (uint16_t) ++s.rxPos;
                 // se cierra el buffer al llenarse o cuando no llegan mas bytes (fin de mensaje)
                 if (len >= (mrblr == 0 ? 1 : mrblr) || s.rxFifo.empty())
                 {
+                    setDpr16 (bd + 2, len);
+                    s.rxPos = 0;
                     st &= (uint16_t) ~0x8000;
                     setDpr16 (bd, st);
                     s.scce |= 0x01;   // RX

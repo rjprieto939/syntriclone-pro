@@ -95,7 +95,7 @@ namespace asr10
         {
             uint16_t scon = 0, scm = 0, dsr = 0;
             uint8_t scce = 0, sccm = 0, sccs = 0;
-            int rxIndex = 0, txIndex = 0;
+            int rxIndex = 0, txIndex = 0, rxPos = 0;   // rxPos: bytes ya escritos en el buffer actual
             std::deque<uint8_t> rxFifo;
             double txAcc = 0.0, syncAcc = 0.0;
         };
