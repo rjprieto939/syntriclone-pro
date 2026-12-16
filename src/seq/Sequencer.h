@@ -75,6 +75,21 @@ namespace syntri::seq
 
         // ---- Timing Correct / Note Repeat / grabacion
         TimingCorrect timingCorrect;            // se lee en el hilo de audio (escrituras atomicas por campo)
+        /** Respuesta a la fuerza del golpe (pads y teclado USB): 0 sensible (lineal), 1 suave (los golpes flojos
+            suenan mas), 2 dura (hay que pegar fuerte), 3 FULL LEVEL (todo a 127, como la MPC). Afecta a lo que
+            suena y a lo que se graba. */
+        std::atomic<int> velocityMode { 0 };
+        static int shapeVelocity (int v, int mode)
+        {
+            if (v <= 0) return v;
+            switch (mode)
+            {
+                case 1: return juce::jlimit (1, 127, (int) std::round (127.0 * std::pow (v / 127.0, 0.6)));
+                case 2: return juce::jlimit (1, 127, (int) std::round (127.0 * std::pow (v / 127.0, 1.6)));
+                case 3: return 127;
+                default: return v;
+            }
+        }
         std::atomic<int> repeatDivision { (int) Division::q16 };
         std::atomic<bool> repeatFollowsTC { false };
         std::atomic<bool> noteRepeat { false };   // activo mientras se mantiene (o enclavado)

@@ -300,6 +300,43 @@ int main()
         eng.stop();
     }
 
+
+    // ---- Grabar desde el controlador USB: Timing Correct al momento (rejilla del motor) y FULL LEVEL / sensibilidad
+    {
+        auto recordOne = [&] (int velMode, int inVel, int64& tickOut, int& velOut) {
+            SequencerEngine eng;
+            eng.prepare (sr, 512);
+            eng.metronome = false;
+            const int ch = eng.addInstrument (std::make_unique<Probe>());
+            eng.selectedChannel = ch;
+            eng.setTempo (120.0);
+            eng.timingCorrect.division = Division::q16;
+            eng.timingCorrect.swing = 50;
+            eng.timingCorrect.strength = 100;
+            eng.velocityMode = velMode;
+            eng.countInBars = 0;
+            eng.start (0, true);
+            AudioBuffer<float> buf (2, 128);
+            // golpe tarde: 1/16 = 24 ticks; se toca a los ~31 ticks (fuera de la rejilla)
+            const double spt = sr * 60.0 / (120.0 * 96.0);
+            while (eng.getCurrentTick() < 31) eng.renderBlock (buf, 128, 0);
+            juce::ignoreUnused (spt);
+            eng.getMidiCollector().addMessageToQueue (MidiMessage::noteOn (1, 60, (uint8) inVel).withTimeStamp (Time::getMillisecondCounterHiRes() * 0.001));
+            for (int b = 0; b < 20; ++b) eng.renderBlock (buf, 128, 0);
+            eng.getMidiCollector().addMessageToQueue (MidiMessage::noteOff (1, 60).withTimeStamp (Time::getMillisecondCounterHiRes() * 0.001));
+            for (int b = 0; b < 20; ++b) eng.renderBlock (buf, 128, 0);
+            eng.stop();
+            eng.mergeRecorded();
+            tickOut = -1; velOut = -1;
+            for (auto& n : eng.currentSequence().tracks[(size_t) ch].notes) { tickOut = n.tick; velOut = n.velocity; }
+        };
+        int64 t1, t2; int v1, v2, v3; int64 t3;
+        recordOne (3, 40, t1, v1);   // FULL LEVEL
+        recordOne (0, 40, t2, v2);   // sensible
+        recordOne (2, 40, t3, v3);   // dura
+        check (t1 >= 0 && t1 % 24 == 0 && t2 % 24 == 0 && v1 == 127 && v2 == 40 && v3 < 40,
+               "Grabar del controlador USB: cuantizado al momento a 1/16 (tick " + String (t1) + ") y FULL LEVEL = 127 / sensible = " + String (v2) + " / dura = " + String (v3));
+    }
     // ---- Playlist / modo cancion
     {
         SequencerEngine eng;

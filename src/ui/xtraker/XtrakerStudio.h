@@ -37,6 +37,14 @@ namespace syntri
         // ---- API (tambien para las pruebas)
         void startSeparation (const juce::File& song);
         bool isPlayingAudio() const { return player.isPlaying(); }
+        void showConsoleTab (bool on);
+        /** Racks de inserts (VST / nativos) por stem: los pone la ventana principal (sesion, id del stem, nombre, crear). */
+        std::function<TrackInsertProcessor* (const juce::File& sessionDir, const juce::String& stemId, const juce::String& name, bool create)> insertFor;
+        std::function<void (const juce::File& sessionDir, const juce::String& stemId, const juce::String& name)> openInserts;
+        /** Mesa de la sala: 0 mesa simple, 1 RETRACKER analogica, 2 RT-16D digital. */
+        void setConsoleMode (int mode, bool announce = true);
+        int getConsoleMode() const { return consoleMode; }
+        void attachInserts();
         bool isBusy() const { return busyCall != -1 || player.isLoading(); }
         juce::String getStatus() const { return statusText; }
         bool openSession (const juce::File& dir);
@@ -133,7 +141,6 @@ namespace syntri
         void renderConsoleTo (const juce::File& out, int onlyChannel, std::function<void (bool)> then);
     public:
         /** pestana de la consola (tambien para las pruebas / capturas) */
-        void showConsoleTab (bool on);
         rtc::Console& getConsole() { return console; }
         rtui::ConsoleModel& getConsoleModel() { return consoleModel; }
     private:
@@ -173,6 +180,7 @@ namespace syntri
         void showStemMenu (int stem);
         juce::String statusText, loadingMsg;
         int meterTail = 0;
+        int consoleMode = 1;
         juce::Rectangle<int> titleProduce, titleNotes;
         static int UiPrefsPreset();
         void timerCallback() override;

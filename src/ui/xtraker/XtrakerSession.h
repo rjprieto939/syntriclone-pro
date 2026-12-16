@@ -74,6 +74,9 @@ namespace syntri::xtk
         /** reloadStem() en segundo plano. */
         void reloadStemAsync (int index, const juce::File&, double deviceRate, std::function<void()> onLoaded = {});
         bool isLoading() const { return loadingJobs.load() > 0; }
+        /** Inserts por stem (rack de plugins VST / nativos de XStudio), antes de la consola o la mesa simple. */
+        void setInsert (int i, TrackInsertProcessor* p) { if (juce::isPositiveAndBelow (i, maxStems)) inserts[(size_t) i] = p; }
+        void clearInserts() { for (auto& x : inserts) x = nullptr; }
         /** Consola analogica RETRACKER: si esta puesta, los stems (y la cancion original, silenciada como
             referencia) pasan por ella en lugar de la mesa simple. */
         void setConsole (rtc::Console* c) { console = c; }
@@ -141,6 +144,8 @@ namespace syntri::xtk
         std::map<juce::String, std::shared_ptr<juce::AudioBuffer<float>>> cache;
         std::mutex cacheLock;
         std::atomic<int> loadingJobs { 0 }, generation { 0 };
+        std::array<std::atomic<TrackInsertProcessor*>, maxStems> inserts {};
+        bool runInsert (int i, const float*& l, const float*& r, int n);
         std::unique_ptr<juce::ThreadPool> pool = std::make_unique<juce::ThreadPool> (juce::ThreadPoolOptions{}.withThreadName ("Xtraker carga").withNumberOfThreads (2));
     };
 

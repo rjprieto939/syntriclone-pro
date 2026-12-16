@@ -868,6 +868,41 @@ int main (int argc, char** argv)
         const double load = ms / 10000.0 * 100.0;
         check (load < 35.0, "Consola RETRACKER: 8 canales = " + String (load, 1) + " % de un nucleo en tiempo real");
     }
+
+    // ---- XTRAKER: carga de stems en segundo plano (con cache) e inserts VST / nativos por stem
+    {
+        const auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("xtk_insert_test");
+        dir.deleteRecursively(); dir.createDirectory();
+        AudioBuffer<float> tone (2, 48000);
+        for (int i = 0; i < 48000; ++i) { const float v = 0.4f * (float) std::sin (2 * MathConstants<double>::pi * 220.0 * i / 48000.0); tone.setSample (0, i, v); tone.setSample (1, i, v); }
+        xtk::writeWav32 (dir.getChildFile ("a.wav"), tone, 48000.0);
+        xtk::Session ses; ses.dir = dir;
+        xtk::Stem st; st.id = "vocals"; st.name = "Voz"; st.original = st.current = dir.getChildFile ("a.wav"); ses.stems.push_back (st);
+        xtk::StemPlayer pl;
+        std::atomic<bool> loaded { false };
+        pl.loadAsync (ses, 48000.0, [&loaded] { loaded = true; });
+        const auto t0 = Time::getMillisecondCounter();
+        while (pl.isLoading() && Time::getMillisecondCounter() - t0 < 10000) Thread::sleep (5);
+        struct Half : TrackInsertProcessor
+        {
+            void prepare (double, int) override {}
+            void process (AudioBuffer<float>& b, int n) override { for (int c = 0; c < b.getNumChannels(); ++c) b.applyGain (c, 0, n, 0.5f); }
+            bool isEmpty() const override { return false; }
+        } half;
+        AudioBuffer<float> out (2, 512);
+        auto peakOf = [&] {
+            pl.setPositionSeconds (0.2); pl.play();
+            out.clear(); pl.addTo (out, 512, 48000.0); pl.stop();
+            return out.getMagnitude (0, 0, 512);
+        };
+        const float before = peakOf();
+        pl.setInsert (0, &half);
+        const float after = peakOf();
+        pl.clearInserts();
+        check (pl.numChannels() >= 1 && before > 0.3f && std::abs (after / before - 0.5f) < 0.02f,
+               "XTRAKER: stems cargados en segundo plano y rack de inserts por stem (" + String (before, 3) + " -> " + String (after, 3) + ")");
+        dir.deleteRecursively();
+    }
     std::cout << std::endl << (failures == 0 ? "TODAS LAS PRUEBAS DEL HOST PASARON" : String (failures) + " PRUEBAS FALLARON") << std::endl;
     return failures == 0 ? 0 : 1;
 }

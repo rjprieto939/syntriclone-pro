@@ -8,6 +8,7 @@
 #include <set>
 #include "ui/ToolWindow.h"
 #include "ui/xtraker/XtrakerStudio.h"
+#include "ui/UiPrefs.h"
 #include "ui/xtraker/LinkDownloader.h"
 #include "core/XtrakerEngine.h"
 #include "ui/MidiTools.h"
@@ -110,6 +111,9 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         b->setClickingTogglesState (false);
     }
     spectralBtn.setVisible (true);
+    addAndMakeVisible (deskBtn);
+    deskBtn.setTooltip ("Mesa de mezcla de esta sala: simple, RETRACKER analogica o RT-16D digital (cada sala la suya)");
+    deskBtn.onClick = [this] { showDeskMenu(); };
     waveModeBtn.setTooltip ("Vista de onda (F12 alterna)");
     multiModeBtn.setTooltip ("Vista multipista (F12 alterna)");
     spectralBtn.setTooltip ("Vista espectral de frecuencias (Alt+S)");
@@ -182,6 +186,21 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         t.playing = [this] { return engine.isPlaying() && multitrackMode; };
         t.position = [this] { return (double) engine.getPosition() / jmax (1.0, session.getSampleRate()); };
         mtConsole = std::make_unique<rtui::RackConsoleManager> (std::move (t));
+    }
+    {
+        // la Onda tambien puede sonar por la consola (un canal estereo)
+        rtui::ConsoleTarget t;
+        t.title = "CONSOLA  -  Onda"; t.prefKey = "waveConsole"; t.what = "la Onda";
+        t.attach = [this] (rtc::Console* c) { { const SpinLock::ScopedLockType sl (waveOut.lock); waveOut.console = c; } updateWaveOutput(); };
+        t.lock = [this]() -> SpinLock& { return waveOut.lock; };
+        t.rate = [this] { return jmax (8000.0, engine.getDeviceSampleRate()); };
+        t.tempo = [this] { return sequencer.getTempo(); };
+        t.count = [] { return 1; };
+        t.name = [this] (int) { return doc.isEmpty() ? String ("Onda") : doc.getTitle(); };
+        t.colour = [] (int) { return Colour (0xff3ec8ff); };
+        t.playing = [this] { return engine.isPlaying() && ! multitrackMode && ! createMode; };
+        t.position = [this] { return (double) engine.getPosition() / jmax (1.0, doc.getSampleRate()); };
+        waveConsole = std::make_unique<rtui::RackConsoleManager> (std::move (t));
     }
     createView->onPlayStart = [this] { engine.stop(); doPlay (false); };
     createView->onPlay = [this] { if (! engine.isPlaying()) doPlay (false); };
@@ -411,6 +430,7 @@ MainComponent::~MainComponent()
     autosaveTimer.reset();
     rackConsole.reset();   // la consola deja de mezclar antes de cerrar el audio
     mtConsole.reset();
+    waveConsole.reset();
     xtk::Engine::get().stop();   // el motor de Xtraker se cierra con la app (antes de los estaticos)
     engine.stop();
     engine.setSource (nullptr);
@@ -443,6 +463,8 @@ void MainComponent::resized()
     nav.setBounds (r.removeFromTop (46));
     auto toolbar = nav.getFreeArea().translated (nav.getX(), nav.getY()).reduced (0, 6);
     spectralBtn.setBounds (toolbar.removeFromLeft (90));
+    toolbar.removeFromLeft (6);
+    deskBtn.setBounds (toolbar.removeFromLeft (190));
     toolbar.removeFromLeft (12);
     undoBtn.setBounds (toolbar.removeFromLeft (100));
     toolbar.removeFromLeft (2);
@@ -1013,7 +1035,7 @@ void MainComponent::setMultitrackMode (bool m)
     multiModeBtn.setToggleState (m, dontSendNotification);
     spectralBtn.setEnabled (! m);
     engine.setSource (m ? static_cast<PlaybackSource*> (&session) : static_cast<PlaybackSource*> (&doc));
-    engine.outputInsert = (! m && waveMonitor) ? waveRack.get() : nullptr;
+    updateWaveOutput();
     updateMidiTarget();
     if (m)
         engine.requestSampleRate (session.getSampleRate());
@@ -1035,6 +1057,7 @@ void MainComponent::noteSectionChange (int previous)
 {
     const int now = currentSection();
     nav.setSection (now);
+    refreshDeskButton();
     if (previous != now && ! navigatingBack)
     {
         navHistory.push_back (previous);
@@ -1065,6 +1088,103 @@ void MainComponent::goBackSection()
     setSection (to);
     navigatingBack = false;
     nav.setCanGoBack (! navHistory.empty());
+}
+
+// ---- mesa de mezcla de cada sala
+void MainComponent::updateWaveOutput()
+{
+    waveOut.rack = waveMonitor ? waveRack.get() : nullptr;
+    const bool waveRoom = ! multitrackMode && ! createMode && ! (xtrakerOwner != nullptr && xtrakerOwner->isVisible());
+    engine.outputInsert = waveRoom && (waveMonitor || waveOut.console.load() != nullptr) ? &waveOut : nullptr;
+}
+
+int MainComponent::deskModeFor (int section) const
+{
+    auto modeOf = [] (const rtui::RackConsoleManager* m) { return m == nullptr || ! m->isEnabled() ? 0 : (m->getDesk() == "digital" ? 2 : 1); };
+    switch (section)
+    {
+        case StudioNav::crear: return modeOf (rackConsole.get());
+        case StudioNav::multipista: return modeOf (mtConsole.get());
+        case StudioNav::onda: return modeOf (waveConsole.get());
+        case StudioNav::xtraker:
+            if (auto* xs = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get())) return xs->getConsoleMode();
+            return jlimit (0, 2, UiPrefs::get().getIntValue ("xtrakerDesk", 1));
+        default: return 0;
+    }
+}
+
+void MainComponent::setDeskMode (int section, int mode)
+{
+    auto apply = [mode] (rtui::RackConsoleManager* m) {
+        if (m == nullptr) return;
+        if (mode == 0) { m->setEnabled (false); return; }
+        m->setDesk (mode == 2 ? "digital" : "analog");
+        m->setEnabled (true);
+    };
+    switch (section)
+    {
+        case StudioNav::crear: apply (rackConsole.get()); break;
+        case StudioNav::multipista: apply (mtConsole.get()); break;
+        case StudioNav::onda: apply (waveConsole.get()); updateWaveOutput(); break;
+        case StudioNav::xtraker:
+            if (auto* xs = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get())) xs->setConsoleMode (mode);
+            else UiPrefs::set ("xtrakerDesk", mode);
+            break;
+        default: break;
+    }
+    refreshDeskButton();
+}
+
+void MainComponent::refreshDeskButton()
+{
+    static const char* names[3] = { "MESA: simple", "MESA: RETRACKER", "MESA: RT-16D digital" };
+    deskBtn.setButtonText (String (names[jlimit (0, 2, deskModeFor (currentSection()))]) + String (CharPointer_UTF8 (" \xe2\x96\xbe")));
+}
+
+void MainComponent::showDeskMenu()
+{
+    const int sec = currentSection();
+    const int cur = deskModeFor (sec);
+    PopupMenu m;
+    m.addSectionHeader ("Mesa de mezcla de " + StudioNav::sectionName (sec) + " (cada sala elige la suya)");
+    m.addItem (1, sec == StudioNav::crear ? "Simple (mezclador MPC del Channel Rack)" : sec == StudioNav::multipista ? "Simple (mezclador del Multipista)"
+                  : sec == StudioNav::onda ? "Simple (sin consola)" : "Simple (sin consola)", true, cur == 0);
+    m.addItem (2, "RETRACKER  -  consola analogica 16x4", true, cur == 1);
+    m.addItem (3, "RT-16D  -  mesa digital", true, cur == 2);
+    m.addSeparator();
+    m.addItem (10, "Abrir la mesa de esta sala...");
+    // otras salas, para cambiarlas desde aqui
+    PopupMenu others;
+    for (int s = 0; s < StudioNav::numSections; ++s)
+    {
+        if (s == sec) continue;
+        PopupMenu sub;
+        const int c = deskModeFor (s);
+        sub.addItem (100 + s * 10, "Simple", true, c == 0);
+        sub.addItem (101 + s * 10, "RETRACKER analogica", true, c == 1);
+        sub.addItem (102 + s * 10, "RT-16D digital", true, c == 2);
+        others.addSubMenu (StudioNav::sectionName (s), sub);
+    }
+    m.addSubMenu ("Mesa de las otras salas", others);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (deskBtn), [this, sec] (int r) {
+        if (r >= 1 && r <= 3) setDeskMode (sec, r - 1);
+        else if (r == 10) openDeskWindow();
+        else if (r >= 100) setDeskMode ((r - 100) / 10, (r - 100) % 10);
+    });
+}
+
+void MainComponent::openDeskWindow()
+{
+    const int sec = currentSection();
+    const int mode = deskModeFor (sec);
+    switch (sec)
+    {
+        case StudioNav::crear: if (mode == 0) createView->showMpcMixer(); else if (rackConsole) rackConsole->openWindow (this); break;
+        case StudioNav::multipista: if (mode == 0) commands.invokeDirectly (cmd::mtBusMixer, true); else if (mtConsole) mtConsole->openWindow (this); break;
+        case StudioNav::onda: if (mode == 0) openWaveRack(); else if (waveConsole) waveConsole->openWindow (this); break;
+        case StudioNav::xtraker: if (auto* xs = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get())) xs->showConsoleTab (true); break;
+        default: break;
+    }
 }
 
 void MainComponent::hideXtrakerSection()
@@ -1834,6 +1954,29 @@ void MainComponent::showXtraker (const File& file, bool clone)
             }
         };
         studio->onEditInWave = [this] (const File& f) { setMultitrackMode (false); if (createMode) setCreateMode (false); openFile (f); };
+        // efectos VST y nativos por stem (cada stem su rack; se guarda en la carpeta de la sesion)
+        studio->insertFor = [this] (const File& dir, const String& id, const String& name, bool create) -> TrackInsertProcessor* {
+            if (pluginHost == nullptr) return nullptr;
+            const String key = dir.getFullPathName() + "|" + id;
+            if (auto it = stemRacks.find (key); it != stemRacks.end()) return it->second.get();
+            const auto file = dir.getChildFile ("inserts_" + File::createLegalFileName (id) + ".txt");
+            if (! create && ! file.existsAsFile()) return nullptr;
+            auto rack = std::make_shared<PluginRack> (*pluginHost, name);
+            rack->prepare (jmax (8000.0, engine.getDeviceSampleRate()), 2048);
+            if (file.existsAsFile()) { StringArray errs; rack->fromString (file.loadFileAsString(), errs); }
+            stemRacks[key] = rack;
+            return rack.get();
+        };
+        studio->openInserts = [this] (const File& dir, const String& id, const String& name) {
+            const String key = dir.getFullPathName() + "|" + id;
+            auto it = stemRacks.find (key);
+            if (it == stemRacks.end() || pluginHost == nullptr) return;
+            auto rack = it->second;
+            auto* comp = new PluginRackComponent (*rack, *pluginHost);
+            const auto file = dir.getChildFile ("inserts_" + File::createLegalFileName (id) + ".txt");
+            comp->onRackChanged = [rack, file] { file.replaceWithText (rack->toString()); };
+            launchWindow (comp, "Inserts del stem - " + name + " (XTRAKER)");
+        };
         addChildComponent (studio);
         resized();
     }

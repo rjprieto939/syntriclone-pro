@@ -103,6 +103,13 @@ void RackConsoleManager::setEnabled (bool on)
     else target.attach (nullptr);
 }
 
+void RackConsoleManager::setDesk (const String& d)
+{
+    model.desk = d == "digital" ? "digital" : "analog";
+    if (view != nullptr) view->showDesk (model.desk);
+    save();
+}
+
 void RackConsoleManager::syncChannels (bool force)
 {
     const int n = jmin (target.count(), (int) rtc::Console::maxChannels);

@@ -315,6 +315,20 @@ void StemPlayer::install (std::array<std::shared_ptr<AudioBuffer<float>>, maxSte
     recomputeLength();
 }
 
+bool StemPlayer::runInsert (int i, const float*& l, const float*& r, int n)
+{
+    auto* ins = inserts[(size_t) i].load();
+    if (ins == nullptr || ins->isEmpty() || l == nullptr || n > scratch.getNumSamples() || 2 * i + 1 >= scratch.getNumChannels()) return false;
+    float* sl = scratch.getWritePointer (2 * i); float* sr = scratch.getWritePointer (2 * i + 1);
+    if (l != sl) FloatVectorOperations::copy (sl, l, n);
+    if (r != sr) FloatVectorOperations::copy (sr, r, n);
+    float* chans[2] = { sl, sr };
+    AudioBuffer<float> v (chans, 2, n);
+    ins->process (v, n);
+    l = sl; r = sr;
+    return true;
+}
+
 void StemPlayer::loadAsync (const Session& s, double deviceRate, std::function<void()> onLoaded)
 {
     // lista de archivos (el hilo de fondo no toca la sesion)
@@ -519,6 +533,7 @@ void StemPlayer::addThroughConsole (rtc::Console& con, AudioBuffer<float>& out, 
                 FloatVectorOperations::clear (l + avail, m - avail); FloatVectorOperations::clear (r + avail, m - avail);
                 inL[i] = l; inR[i] = r;
             }
+            if (runInsert (i, inL[i], inR[i], m)) mono[i] = false;   // efectos VST / nativos del stem
             if (inL[i] != nullptr) m0 = FloatVectorOperations::findMaximum (inL[i], m);
             meters[(size_t) i] = jmax (m0, meters[(size_t) i].load() * 0.85f);
         }
@@ -578,6 +593,7 @@ void StemPlayer::addTo (AudioBuffer<float>& out, int n, double)
             const float gl = std::cos (theta) * MathConstants<float>::sqrt2 * g, gr = std::sin (theta) * MathConstants<float>::sqrt2 * g;
             const float* l = a->getReadPointer (0, (int) p);
             const float* r = a->getReadPointer (1, (int) p);
+            runInsert (i, l, r, avail);   // efectos VST / nativos del stem
             for (int k = 0; k < avail; ++k)
             {
                 const float vl = l[k] * gl, vr = r[k] * gr;

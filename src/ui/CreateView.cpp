@@ -2282,6 +2282,11 @@ CreateView::CreateView (SequencerEngine& e)
     levelsBox.addItemList ({ "16 LEVELS: OFF", "16 LEVELS: velocidad", "16 LEVELS: afinacion (-8..+7)",
                             "16 LEVELS: cromatica (0..+15)", "16 LEVELS: cromatica (-12..+3)" }, 1);
     levelsBox.setSelectedItemIndex (0, dontSendNotification);
+    velBox.addItemList ({ "VEL: sensible", "VEL: suave", "VEL: dura", "FULL LEVEL" }, 1);
+    engine.velocityMode = jlimit (0, 3, (int) UiPrefs::get().getIntValue ("velocityMode", 0));
+    velBox.setSelectedItemIndex (engine.velocityMode.load(), dontSendNotification);
+    velBox.setTooltip ("Como responde a la fuerza del golpe (pads y controlador USB) al tocar y al grabar: sensible, suave, dura o FULL LEVEL (todo al maximo, como la MPC)");
+    velBox.onChange = [this] { engine.velocityMode = velBox.getSelectedItemIndex(); UiPrefs::set ("velocityMode", velBox.getSelectedItemIndex()); lcd.flash (velBox.getText().toUpperCase()); };
     levelsBox.onChange = [this] { engine.sixteenLevels = levelsBox.getSelectedItemIndex(); pads.repaint(); };
     countInBox.addItemList ({ "Sin cuenta", "Cuenta 1 comp.", "Cuenta 2 comp." }, 1);
     countInBox.setSelectedItemIndex (1, dontSendNotification);
@@ -2305,7 +2310,7 @@ CreateView::CreateView (SequencerEngine& e)
         engine.setCurrentSequence ((int) v.size() - 1);
         refreshAll();
     };
-    for (auto* c : { &tcBox, &repeatBox, &engineBox, &mapBox, &levelsBox, &seqBox, &barsBox, &countInBox })
+    for (auto* c : { &tcBox, &repeatBox, &engineBox, &mapBox, &levelsBox, &seqBox, &barsBox, &countInBox, &velBox })
         addAndMakeVisible (c);
 
     for (int b = 0; b < 4; ++b)
@@ -3879,7 +3884,7 @@ void CreateView::resized()
     place (row2, strength, 140); place (row2, shuffleBtn, 86); place (row2, quantizeBtn, row2.getWidth());
 
     place (row3, repeatBtn, 104); place (row3, latchBtn, 56); place (row3, followBtn, 46); place (row3, repeatBox, 80);
-    place (row3, levelsBox, 170); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
+    place (row3, levelsBox, 150); place (row3, velBox, 116); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
 
     place (row4, songBtn, 54); place (row4, seqBox, 150); place (row4, newSeqBtn, 26); place (row4, barsBox, 96); place (row4, engineBox, 200); place (row4, colourSlider, 84);
     place (row4, mapBox, row4.getWidth());

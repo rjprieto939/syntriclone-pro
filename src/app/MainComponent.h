@@ -107,6 +107,7 @@ namespace syntri
         void noteSectionChange (int previous);
         void hideXtrakerSection();
         std::unique_ptr<juce::Component> xtrakerOwner;   // XTRAKER como sala de la app (no como ventana)
+        std::map<juce::String, std::shared_ptr<PluginRack>> stemRacks;   // inserts VST / nativos de cada stem de XTRAKER
         /** XTRAKER dentro de la app (una sola ventana interna). */
         void showXtraker (const juce::File& file = {}, bool clone = false);
         /** Descargar audio de un enlace (AudioConverter integrado) y abrirlo en la Onda. */
@@ -120,6 +121,37 @@ namespace syntri
         void autosaveBeat();
         std::unique_ptr<rtui::RackConsoleManager> rackConsole;   // consola RETRACKER como mezclador del rack (opcional)
         std::unique_ptr<rtui::RackConsoleManager> mtConsole;     // ... y de las pistas del Multipista
+        std::unique_ptr<rtui::RackConsoleManager> waveConsole;   // ... y de la Onda (un canal estereo)
+        /** La Onda pasa por la consola (y por el rack de la onda si monitorea) en la salida del motor. */
+        struct WaveOutput : public TrackInsertProcessor
+        {
+            std::atomic<TrackInsertProcessor*> rack { nullptr };
+            std::atomic<rtc::Console*> console { nullptr };
+            juce::SpinLock lock;
+            juce::AudioBuffer<float> tmp;
+            void prepare (double sr, int bs) override { tmp.setSize (2, juce::jmax (bs, 4096)); if (auto* r = rack.load()) r->prepare (sr, bs); }
+            bool isEmpty() const override { auto* r = rack.load(); return (r == nullptr || r->isEmpty()) && console.load() == nullptr; }
+            void process (juce::AudioBuffer<float>& b, int n) override
+            {
+                if (auto* r = rack.load()) if (! r->isEmpty()) r->process (b, n);
+                const juce::SpinLock::ScopedTryLockType sl (lock);
+                auto* c = console.load();
+                if (! sl.isLocked() || c == nullptr || n > tmp.getNumSamples()) return;
+                const float* inL[1] = { b.getReadPointer (0) };
+                const float* inR[1] = { b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0) };
+                bool mono[1] = { b.getNumChannels() < 2 };
+                c->process (inL, inR, mono, n, tmp.getWritePointer (0), tmp.getWritePointer (1));
+                for (int ch = 0; ch < juce::jmin (2, b.getNumChannels()); ++ch) b.copyFrom (ch, 0, tmp, ch, 0, n);
+            }
+        } waveOut;
+        void updateWaveOutput();
+        /** Mesa de mezcla de cada sala (0 simple, 1 RETRACKER analogica, 2 RT-16D digital). */
+        juce::TextButton deskBtn { "MESA" };
+        int deskModeFor (int section) const;
+        void setDeskMode (int section, int mode);
+        void showDeskMenu();
+        void openDeskWindow();
+        void refreshDeskButton();
         juce::AudioBuffer<float> renderSequence (int loops);
         void addVstiChannel (int replaceChannel = -1);
         void exportChannelsToMultitrack (bool splitPads);

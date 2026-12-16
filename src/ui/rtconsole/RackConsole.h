@@ -29,6 +29,9 @@ namespace syntri::rtui
         bool isEnabled() const { return enabled; }
         void setEnabled (bool on);
         void openWindow (juce::Component* centreAround);
+        /** Modelo de mesa: "analog" (RETRACKER 16x4) o "digital" (RT-16D). Se recuerda. */
+        void setDesk (const juce::String& d);
+        juce::String getDesk() const { return model.desk; }
         rtc::Console& getConsole() { return console; }
 
     private:

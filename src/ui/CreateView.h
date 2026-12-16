@@ -420,7 +420,7 @@ namespace syntri
         seq::ControllerMap customMap;
         void selectCurrentMap();
         juce::Slider colourSlider;
-        juce::ComboBox tcBox, repeatBox, engineBox, mapBox, levelsBox, seqBox, barsBox, countInBox;
+        juce::ComboBox tcBox, repeatBox, engineBox, mapBox, levelsBox, seqBox, barsBox, countInBox, velBox;
         juce::Slider swing { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight },
                      tempo { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft },
                      strength { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };

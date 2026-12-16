@@ -816,7 +816,8 @@ XtrakerStudio::XtrakerStudio (SequencerEngine& e, CreateView& o, AudioEngine* a,
     addChildComponent (mixerView);       // mesa simple anterior (ya no se muestra: la mesa es la consola RETRACKER)
     mixerView.setViewedComponent (&mixerContent, false);
     mixerView.setScrollBarsShown (false, true);
-    player.setConsole (&console);
+    consoleMode = jlimit (0, 2, UiPrefs::get().getIntValue ("xtrakerDesk", 1));
+    player.setConsole (consoleMode == 0 ? nullptr : &console);
     addAndMakeVisible (tabTracks);
     addAndMakeVisible (tabConsole);
     for (auto* t : { &tabTracks, &tabConsole })
@@ -1175,7 +1176,9 @@ void XtrakerStudio::afterSessionLoaded (std::function<void()> then)
     player.loadAsync (session, deviceRate(), [sp, then] {
         if (sp == nullptr) return;
         sp->loadingMsg.clear();
+        sp->attachInserts();
         sp->buildConsole();
+        sp->setConsoleMode (sp->consoleMode, false);
         if (sp->session.duration <= 0) sp->session.duration = sp->player.lengthSeconds();
         sp->rebuildStrips();
         sp->notes->fitPitchRange();
@@ -1845,6 +1848,12 @@ void XtrakerStudio::showStemMenu (int i)
     const auto& s = session.stems[(size_t) i];
     PopupMenu m;
     m.addSectionHeader (s.name);
+    m.addItem ("Efectos VST / nativos del stem (rack de inserts)...", openInserts != nullptr, false, [this, i] {
+        auto& st = session.stems[(size_t) i];
+        if (insertFor) player.setInsert (i, insertFor (session.dir, st.id, st.name, true));
+        openInserts (session.dir, st.id, st.name);
+    });
+    m.addSeparator();
     m.addItem ("Detectar notas", [this, i] { detectNotes (i); });
     m.addItem ("Editar notas", [this, i] { selectStem (i); notesView = true; viewBtn.setToggleState (true, dontSendNotification); resized(); });
     m.addItem ("Notas al Piano Roll...", [this, i] { selectStem (i); notesPrBtn.triggerClick(); });
@@ -2210,6 +2219,30 @@ void XtrakerStudio::showConsoleTab (bool on)
     tabTracks.setToggleState (! on, dontSendNotification);
     tabConsole.setToggleState (on, dontSendNotification);
     resized();
+    repaint();
+}
+
+void XtrakerStudio::attachInserts()
+{
+    player.clearInserts();
+    if (! insertFor) return;
+    for (int i = 0; i < jmin ((int) session.stems.size(), xtk::StemPlayer::maxStems); ++i)
+        player.setInsert (i, insertFor (session.dir, session.stems[(size_t) i].id, session.stems[(size_t) i].name, false));
+}
+
+void XtrakerStudio::setConsoleMode (int mode, bool announce)
+{
+    consoleMode = jlimit (0, 2, mode);
+    UiPrefs::set ("xtrakerDesk", consoleMode);
+    // mesa simple: los stems se mezclan sin consola; si no, RETRACKER con su vista analogica o la RT-16D
+    player.setConsole (consoleMode == 0 ? nullptr : &console);
+    if (consoleMode > 0)
+    {
+        consoleModel.desk = consoleMode == 2 ? "digital" : "analog";
+        if (consoleView) consoleView->showDesk (consoleModel.desk);
+        consoleDirty = true; consoleDirtyAt = Time::getMillisecondCounter();
+    }
+    if (announce) statusText = consoleMode == 0 ? "Mesa: simple (sin consola)" : consoleMode == 1 ? "Mesa: RETRACKER analogica" : "Mesa: RT-16D digital";
     repaint();
 }
 

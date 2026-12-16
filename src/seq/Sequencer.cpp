@@ -669,6 +669,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
 {
     // posicion real de llegada (para grabar): el MIDI llega durante el bloque anterior
     if (recOffset == 0x7fffffff) recOffset = offset;
+    velocity = shapeVelocity (velocity, velocityMode.load());   // sensibilidad o FULL LEVEL (suena y se graba asi)
     if (calibrating.load() && velocity > 0 && songRunning)
     {
         // calibracion: distancia del golpe al tiempo (negra) mas cercano, con la compensacion actual
