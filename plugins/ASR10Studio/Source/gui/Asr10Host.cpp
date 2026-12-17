@@ -553,7 +553,10 @@ String Asr10Host::status() const
 {
     if (! romSet.complete()) return "Sin EPROM: elige la carpeta con tus EPROM y discos del sistema";
     const bool midiRecent = midiInCount.load() > 0 && Time::getMillisecondCounter() - lastMidiInMs.load() < 1500;
-    const String midi = String (CharPointer_UTF8 ("  \xc2\xb7  MIDI IN ")) + (midiRecent ? String (CharPointer_UTF8 ("\xe2\x97\x8f")) : midiInCount.load() > 0 ? String ("ok") : String ("sin datos"));
+    String devs;
+    { const SpinLock::ScopedLockType l (infoLock); devs = midiDevices; }
+    const String midi = String (CharPointer_UTF8 ("  \xc2\xb7  MIDI IN ")) + (midiRecent ? String (CharPointer_UTF8 ("\xe2\x97\x8f")) : midiInCount.load() > 0 ? String ("ok") : String ("sin datos"))
+                      + (devs.isNotEmpty() ? " [" + devs + "]" : String());
     if (! isPoweredOn()) return "Apagada: pulsa POWER en el panel" + midi;
     return midi.substring (5) + "  -  " + String (CharPointer_UTF8 ("ROM ")) + (romSet.romVersion.isNotEmpty() ? romSet.romVersion : String ("?"))
          + String (CharPointer_UTF8 ("  \xc2\xb7  CPU 68302 a ")) + String (speed() * 100.0, 0) + " %";

@@ -92,6 +92,7 @@ namespace asr10
         bool saveProjectFile (const juce::File& f, juce::String& message);
         bool loadProjectFile (const juce::File& f, juce::String& message);
         juce::String status() const;
+        void setMidiDevicesInfo (const juce::String& s) { const juce::SpinLock::ScopedLockType l (infoLock); midiDevices = s; }
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
         double speed() const { return speedRatio.load(); }
         std::atomic<int> underruns { 0 }, dropped { 0 };   // diagnostico del bufer de salida
@@ -139,6 +140,8 @@ namespace asr10
         uint64_t midiRecStart = 0;
         std::atomic<bool> midiRecording { false };
         std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
+        mutable juce::SpinLock infoLock;
+        juce::String midiDevices;
         juce::SpinLock midiOutLock;
         std::vector<uint8_t> midiOutPending;
         uint8_t outStatus = 0;

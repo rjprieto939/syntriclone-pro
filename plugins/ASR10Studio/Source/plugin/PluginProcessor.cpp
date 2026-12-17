@@ -54,8 +54,14 @@ void Asr10Processor::StandaloneMidi::timerCallback()
             openIds.add (d.identifier);
             failedIds.removeString (d.identifier);
         }
-        else failedIds.addIfNotAlreadyThere (d.identifier);   // en Windows: lo tiene abierto otro programa
+        else failedIds.addIfNotAlreadyThere (d.identifier);   // en Windows: lo tiene abierto otro programa (o Opciones)
     }
+    StringArray info;
+    for (auto& d : devs)
+        info.add (d.name + (openIds.contains (d.identifier) ? String (CharPointer_UTF8 (" \xe2\x9c\x93")) : String (" (ocupado)")));
+    openCount = (int) open.size();
+    busyCount = failedIds.size();
+    host.setMidiDevicesInfo (devs.isEmpty() ? String ("ningun controlador MIDI conectado") : info.joinIntoString (", "));
 }
 
 Asr10Processor::~Asr10Processor() = default;
@@ -71,7 +77,9 @@ void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     // el MIDI del DAW entra por el MIDI IN real (DUART, a 31250 baudios): notas, controles, pitch bend,
     // cambios de programa y SysEx, en el canal que tenga configurado el XS-10; su MIDI OUT vuelve al DAW
     // en el .exe las entradas MIDI las abre StandaloneMidi (si ademas se marcan en Opciones no se duplican)
-    if (standaloneMidi == nullptr)
+    // en Windows un puerto MIDI solo lo abre un programa: si el usuario lo marco en Opciones, lo abre JUCE
+    // y llega por aqui; los que abre StandaloneMidi no pueden llegar dos veces
+    if (standaloneMidi == nullptr || standaloneMidi->busyCount.load() > 0 || standaloneMidi->openCount.load() == 0)
         for (const auto m : midi) host.midiFromHost (m.getMessage());
     midi.clear();
     host.popMidiOut (midi, 0);

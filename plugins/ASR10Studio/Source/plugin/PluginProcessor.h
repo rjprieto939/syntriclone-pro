@@ -42,6 +42,7 @@ namespace asr10
             Asr10Host& host;
             std::vector<std::unique_ptr<juce::MidiInput>> open;
             juce::StringArray openIds, failedIds;
+            std::atomic<int> openCount { 0 }, busyCount { 0 };
         };
         std::unique_ptr<StandaloneMidi> standaloneMidi;
     };
