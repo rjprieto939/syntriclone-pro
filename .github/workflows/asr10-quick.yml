@@ -1,0 +1,39 @@
+name: ASR10-Studio (rapido)
+
+# Solo el XS-10 (exe + VST3) para probar arreglos en minutos; el instalador completo sale en Build Windows.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/ASR10Studio/**', '.github/workflows/asr10-quick.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache JUCE (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-8.0.17-security-${{ runner.os }}
+      - name: Configurar
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar el XS-10 y sus pruebas
+        shell: pwsh
+        run: cmake --build build --config Release --parallel --target ASR10Studio_Standalone ASR10Studio_VST3 Asr10Tests
+      - name: Pruebas
+        shell: pwsh
+        run: '& "build/plugins/ASR10Studio/Asr10Tests_artefacts/Release/Asr10Tests.exe"'
+      - name: Reunir
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path asr10 | Out-Null
+          Copy-Item -Recurse "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/VST3/ASR10-Studio.vst3" asr10/
+          Copy-Item "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/Standalone/ASR10-Studio.exe" asr10/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ASR10-Studio-rapido
+          path: asr10

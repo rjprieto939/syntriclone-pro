@@ -86,7 +86,12 @@ namespace asr10
         void stopWavRecording();
         bool isRecordingWav() const { return wavWriter != nullptr; }
         juce::File wavRecordingFile() const { return wavFile; }
-        void midiFromHost (const juce::MidiMessage&);                           // MIDI IN real (DUART)
+        void midiFromHost (const juce::MidiMessage&, int source = 0);           // MIDI IN real (DUART)
+        /** Origen del MIDI en el .exe: 0 = el DAW / Options de JUCE, 1 = los puertos que abre el XS-10. Si un
+            controlador llega por los dos caminos, el mismo mensaje por el otro camino en 60 ms se descarta. */
+        void setMidiSourceName (const juce::String& n) { const juce::SpinLock::ScopedLockType l (infoLock); lastSourceName = n; }
+        juce::String midiDiagnostics() const;
+        void writeMidiLog (bool force);
         void startMidiRecording();                                              // MIDI OUT a .mid
         bool stopMidiRecording (const juce::File& f, juce::String& message);
         bool isRecordingMidi() const { return midiRecording; }
@@ -116,6 +121,7 @@ namespace asr10
         std::function<juce::StringArray()> midiDeviceNames;
         std::function<bool (const juce::String&)> midiDeviceOn;
         std::function<void (const juce::String&, bool)> setMidiDeviceOn;
+        std::function<void()> reconnectMidi;   // cierra y vuelve a abrir los puertos del .exe
         void setMidiDevicesInfo (const juce::String& s) { const juce::SpinLock::ScopedLockType l (infoLock); midiDevices = s; }
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
         double speed() const { return speedRatio.load(); }
@@ -164,6 +170,14 @@ namespace asr10
         uint64_t midiRecStart = 0;
         std::atomic<bool> midiRecording { false };
         std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
+        struct RecentMidi { uint8_t b[3] {}; int len = 0, source = 0; uint32_t ms = 0; };
+        std::array<RecentMidi, 32> recentMidi {};
+        int recentPos = 0;
+        juce::SpinLock recentLock;
+        juce::String lastSourceName, lastMidiText;
+        juce::StringArray midiLogLines;
+        uint32_t midiLogLastWrite = 0;
+
         std::array<juce::File, 8> scsiFiles;
         std::array<bool, 8> scsiCd {};
         void saveScsiSettings();

@@ -24,6 +24,10 @@ namespace asr10
 
         void receive (int ch, uint8_t b) { chan[(size_t) ch].rx.push_back (b); }
         void enablePanelReceiver() { chan[1].rxEnabled = true; }
+        bool receiverOn (int ch) const { return chan[(size_t) ch].rxEnabled; }
+        size_t receiveQueued (int ch) const { return chan[(size_t) ch].rx.size(); }
+        uint64_t midiDropped = 0;     // bytes de MIDI perdidos con el receptor apagado (diagnostico)
+        uint64_t rxDelivered[2] = {}; // bytes que la CPU ha leido de cada receptor (diagnostico)
         /** Entradas IP0..IP6 (en la placa: IP0 cambio de disco, IP2 disco de alta densidad). */
         void setInputs (uint8_t ip);
         uint8_t inputs() const { return ipState; }

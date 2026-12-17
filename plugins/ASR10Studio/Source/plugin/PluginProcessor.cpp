@@ -22,6 +22,7 @@ Asr10Processor::Asr10Processor()
         host.midiDeviceNames = [sm] { return sm->names; };
         host.midiDeviceOn = [sm] (const String& n) { return sm->isOn (n); };
         host.setMidiDeviceOn = [sm] (const String& n, bool on) { sm->setOn (n, on); };
+        host.reconnectMidi = [sm] { for (auto& d : sm->open) d->stop(); sm->open.clear(); sm->openIds.clear(); sm->timerCallback(); };
        #if JUCE_WINDOWS
         // primera vez que se abre el .exe (zip o portable): acceso directo en el escritorio. Solo una vez,
         // para respetar que el usuario lo borre
@@ -84,7 +85,15 @@ void Asr10Processor::StandaloneMidi::timerCallback()
 {
     const auto devs = MidiInput::getAvailableDevices();
     names.clear();
-    for (auto& d : devs) names.add (d.name);
+    String ids;
+    for (auto& d : devs) { names.add (d.name); ids << d.identifier << "|"; }
+    if (ids != lastIds)
+    {
+        // en Windows un puerto que se desenchufa y vuelve entre dos vueltas queda abierto pero muerto
+        for (auto& d : open) d->stop();
+        open.clear(); openIds.clear();
+        lastIds = ids;
+    }
     // los que se desconectaron o se desactivaron se cierran (al volver a enchufarlos se abren otra vez)
     for (int i = (int) open.size(); --i >= 0;)
     {
@@ -108,6 +117,7 @@ void Asr10Processor::StandaloneMidi::timerCallback()
     for (auto& d : devs)
         if (isOn (d.name))
             info.add (d.name + (openIds.contains (d.identifier) ? String (CharPointer_UTF8 (" \xe2\x9c\x93")) : String (" (ocupado por otro programa)")));
+    host.writeMidiLog (false);
     host.setMidiDevicesInfo (devs.isEmpty() ? String ("ningun controlador MIDI conectado")
                                             : info.isEmpty() ? String ("ningun controlador activado (boton Controlador MIDI)") : info.joinIntoString (", "));
 }
@@ -126,12 +136,11 @@ bool Asr10Processor::isBusesLayoutSupported (const BusesLayout& l) const
 void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     // el MIDI del DAW entra por el MIDI IN real (DUART, a 31250 baudios): notas, controles, pitch bend,
-    // cambios de programa y SysEx, en el canal que tenga configurado el XS-10; su MIDI OUT vuelve al DAW
-    // en el .exe las entradas MIDI las abre StandaloneMidi (si ademas se marcan en Opciones no se duplican)
-    // en el .exe el MIDI de los controladores lo abre StandaloneMidi (JUCE comparte el puerto si tambien se
-    // marca en Opciones, asi que lo que llega por aqui seria la misma nota repetida: se ignora)
-    if (standaloneMidi == nullptr)
-        for (const auto m : midi) host.midiFromHost (m.getMessage());
+    // cambios de programa y SysEx, en el canal que tenga configurado el XS-10; su MIDI OUT vuelve al DAW.
+    // En el .exe tambien llegan aqui los controladores marcados en Options > Audio/MIDI Settings: se aceptan
+    // siempre (en Windows, si el mismo puerto lo abren Options y el XS-10, solo uno de los dos recibe), y si
+    // llegan por los dos caminos el host descarta la copia.
+    for (const auto m : midi) host.midiFromHost (m.getMessage(), 0);
     midi.clear();
     host.popMidiOut (midi, 0);
     // la entrada del plugin (si el DAW la conecta) es la entrada de sampleo del XS-10

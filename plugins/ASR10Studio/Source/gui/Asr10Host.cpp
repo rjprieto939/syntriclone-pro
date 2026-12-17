@@ -1,3 +1,4 @@
+#include <cstring>
 #include "gui/Asr10Host.h"
 #include "core/DiskBuilder.h"
 #if JUCE_WINDOWS
@@ -291,11 +292,33 @@ void Asr10Host::stopWavRecording()
 }
 
 // ---------------------------------------------------------------- Studio Bridge: MIDI
-void Asr10Host::midiFromHost (const MidiMessage& msg)
+void Asr10Host::midiFromHost (const MidiMessage& msg, int source)
 {
     if (msg.isActiveSense() || msg.isMidiClock()) return;   // el MIDI IN del ASR no necesita el reloj del controlador
+    const auto now = Time::getMillisecondCounter();
+    // el mismo controlador puede llegar por dos caminos en el .exe (Options de JUCE y los puertos del XS-10):
+    // un mensaje igual que llego por el otro camino hace menos de 60 ms es la misma pulsacion
+    if (! msg.isSysEx() && msg.getRawDataSize() <= 3)
+    {
+        const SpinLock::ScopedLockType l (recentLock);
+        for (auto& r : recentMidi)
+            if (r.len == msg.getRawDataSize() && r.source != source && now - r.ms < 60 && std::memcmp (r.b, msg.getRawData(), (size_t) r.len) == 0)
+            { r.len = 0; return; }
+        auto& r = recentMidi[(size_t) recentPos];
+        recentPos = (recentPos + 1) % (int) recentMidi.size();
+        r.len = msg.getRawDataSize(); r.source = source; r.ms = now;
+        std::memcpy (r.b, msg.getRawData(), (size_t) r.len);
+    }
     midiInCount.fetch_add (1);
-    lastMidiInMs = Time::getMillisecondCounter();
+    lastMidiInMs = now;
+    {
+        String src;
+        { const SpinLock::ScopedLockType l (infoLock); src = source == 0 ? String ("Options/DAW") : lastSourceName; }
+        String t = msg.getDescription() + "  <- " + src;
+        const SpinLock::ScopedLockType l (infoLock);
+        lastMidiText = t;
+        if (midiLogLines.size() < 400) midiLogLines.add (Time::getCurrentTime().toString (false, true, true, true) + "  " + t);
+    }
     if (! running.load()) return;   // apagada: no se encola nada que llegue de golpe al arrancar
     if (msg.isSysEx())
     {
@@ -306,6 +329,31 @@ void Asr10Host::midiFromHost (const MidiMessage& msg)
     }
     else if (msg.getRawDataSize() > 0 && ! msg.isMetaEvent())
         m.midiIn (msg.getRawData(), msg.getRawDataSize());
+}
+
+String Asr10Host::midiDiagnostics() const
+{
+    String last;
+    { const SpinLock::ScopedLockType l (infoLock); last = lastMidiText; }
+    return "mensajes " + String ((int) midiInCount.load()) + ", ultimo: " + (last.isEmpty() ? String ("ninguno") : last)
+         + " | DUART MIDI: receptor " + (m.duart.receiverOn (0) ? "activo" : "APAGADO") + ", en cola " + String ((int) m.duart.receiveQueued (0))
+         + ", leidos por el OS " + String ((int64) m.duart.rxDelivered[0]) + ", perdidos " + String ((int64) m.duart.midiDropped)
+         + " | CPU " + String (speed() * 100.0, 0) + " %";
+}
+
+void Asr10Host::writeMidiLog (bool force)
+{
+    // diagnostico del MIDI en la carpeta de las EPROM: XS10-MIDI.txt (los primeros 400 mensajes y el estado)
+    const auto now = Time::getMillisecondCounter();
+    if (! force && now - midiLogLastWrite < 3000) return;
+    midiLogLastWrite = now;
+    const auto folder = savedFolder();
+    if (! folder.isDirectory()) return;
+    String devs; StringArray lines;
+    { const SpinLock::ScopedLockType l (infoLock); devs = midiDevices; lines = midiLogLines; }
+    String txt = "XS-10 diagnostico MIDI - " + Time::getCurrentTime().toString (true, true) + "\r\n"
+               + "Puertos: " + devs + "\r\n" + midiDiagnostics() + "\r\n\r\n" + lines.joinIntoString ("\r\n") + "\r\n";
+    folder.getChildFile ("XS10-MIDI.txt").replaceWithText (txt);
 }
 
 void Asr10Host::startMidiRecording()

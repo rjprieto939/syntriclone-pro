@@ -35,13 +35,14 @@ namespace asr10
             aqui se abren solas todas las que haya (MPK mini, etc.) y las que se conecten despues. */
         struct StandaloneMidi : juce::MidiInputCallback, juce::Timer
         {
-            explicit StandaloneMidi (Asr10Host& h) : host (h) { loadChoices(); timerCallback(); startTimer (2000); }
-            ~StandaloneMidi() override { stopTimer(); host.midiDeviceNames = nullptr; host.midiDeviceOn = nullptr; host.setMidiDeviceOn = nullptr; for (auto& d : open) d->stop(); }
-            void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override { host.midiFromHost (m); }
+            explicit StandaloneMidi (Asr10Host& h) : host (h) { loadChoices(); timerCallback(); startTimer (1000); }
+            ~StandaloneMidi() override { stopTimer(); host.midiDeviceNames = nullptr; host.midiDeviceOn = nullptr; host.setMidiDeviceOn = nullptr; host.reconnectMidi = nullptr; for (auto& d : open) d->stop(); }
+            void handleIncomingMidiMessage (juce::MidiInput* in, const juce::MidiMessage& m) override { if (in != nullptr) host.setMidiSourceName (in->getName()); host.midiFromHost (m, 1); }
             void timerCallback() override;
             Asr10Host& host;
             std::vector<std::unique_ptr<juce::MidiInput>> open;
             juce::StringArray openIds, failedIds, names, userOn, userOff;
+            juce::String lastIds;   // si la lista de puertos cambia (se desenchufa y enchufa rapido) se reabren todos
             static bool defaultOn (const juce::String& name);
             bool isOn (const juce::String& name) const;
             void setOn (const juce::String& name, bool on);

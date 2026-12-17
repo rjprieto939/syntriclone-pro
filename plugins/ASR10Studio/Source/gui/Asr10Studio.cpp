@@ -90,8 +90,12 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
         const auto names = host.midiDeviceNames();
         if (names.isEmpty()) menu.addItem (-1, "Ningun dispositivo MIDI conectado", false);
         for (int i = 0; i < names.size(); ++i) menu.addItem (i + 1, names[i], true, host.midiDeviceOn (names[i]));
+        menu.addSeparator();
+        menu.addItem (1000, "Reconectar controladores", (bool) host.reconnectMidi);
+        menu.addItem (-2, "Ultimo MIDI: " + host.midiDiagnostics(), false);
         menu.showMenuAsync (PopupMenu::Options().withTargetComponent (&midiDevBtn), [this, names] (int r) {
-            if (r > 0 && host.setMidiDeviceOn) host.setMidiDeviceOn (names[r - 1], ! host.midiDeviceOn (names[r - 1]));
+            if (r == 1000) { if (host.reconnectMidi) host.reconnectMidi(); return; }
+            if (r > 0 && r <= names.size() && host.setMidiDeviceOn) host.setMidiDeviceOn (names[r - 1], ! host.midiDeviceOn (names[r - 1]));
         });
     };
     powerBtn.setTooltip ("Reinicia la maquina (como apagar y encender). El interruptor POWER del panel la enciende con el menu de sistemas.");
