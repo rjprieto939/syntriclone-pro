@@ -115,6 +115,22 @@ int main (int, char**)
         check (String (m.kpc.screenText()).startsWith ("HOLA XS-10"), "Placa: el 68000 configura el 68302 y escribe en la pantalla por la DUART (" + String (m.kpc.screenText()).substring (0, 12) + ")");
     }
 
+    // SCSI del Studio Bridge: crear un disco, conectarlo en un ID y quitarlo (el ID 3 es la propia maquina)
+    {
+        Asr10Host host;
+        const auto img = File::getSpecialLocation (File::tempDirectory).getChildFile ("xs10_scsi_host_test.img");
+        String msg, msg3;
+        const bool made = Asr10Host::createScsiImage (img, 2, msg);
+        const bool on0 = host.attachScsi (0, img, false, msg);
+        const bool fitted = host.machine().scsiFitted() && host.machine().scsi.target[0] != nullptr && host.machine().scsi.target[0]->bytes == 2u * 1048576u;
+        const bool refused3 = ! host.attachScsi (3, img, false, msg3);
+        const bool cd = host.attachScsi (2, img, true, msg) && host.scsiIsCd (2);
+        host.detachScsi (0); host.detachScsi (2);
+        const bool gone = ! host.machine().scsiFitted();
+        img.deleteFile();
+        check (made && on0 && fitted && refused3 && cd && gone, "SCSI del Studio Bridge: disco nuevo de 2 MB en el ID 0, CD-ROM en el 2, el ID 3 rechazado y quitar (" + msg3 + ")");
+    }
+
     const auto romDir = SystemStats::getEnvironmentVariable ("ASR10_ROMS", {});
     if (romDir.isNotEmpty())
     {
