@@ -292,6 +292,11 @@ namespace asr10
                     check (got == arg, "luces de Audio Tracks " + got + " (esperado " + arg + ")");
                 }
                 else if (op == "Nx") { const auto on = noteOns (mark); check ((int) on.size() <= std::atoi (arg.c_str()), "MIDI OUT: " + std::to_string (on.size()) + " notas (como mucho " + arg + ")"); }
+                else if (op == "pt")   // pt=I,1|0: Patch Select izquierdo (0) o derecho (1) pulsado o suelto
+                {
+                    const int i = std::atoi (arg.c_str()); const bool dn = arg.find (",1") != std::string::npos;
+                    m.patchSelect (i, dn); d.runMs (300); d.note ("patch select " + arg);
+                }
                 else if (op == "Z")   // Z=N1,N2,...: las primeras notas desde la marca son esas, en orden
                 {
                     const auto on = noteOns (mark);

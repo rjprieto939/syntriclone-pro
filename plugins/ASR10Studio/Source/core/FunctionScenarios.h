@@ -76,6 +76,15 @@ namespace asr10
               "1a;c=LA 440;23;w=PICK;02;w=LOADED;05;05;q=60,2500;F=440;du=1900;"
               "06;0f;s=SAVE INSTRUMENT;23;23;w=DISK TYPE ERROR" },
 
+            { "disktrack", "Audio Tracks en disco SCSI (CONFIGURE AUDIO TRACKS = SCSI): 20 s grabados y reproducidos", true, false,
+              "06;1b;s=FORMAT SCSI;23;e=COPY OS;21;w=COMPLETED;"
+              "06;1b;s=CONFIGURE AUDIO;23;0a;c=REC=SCSI;23;23;23;0a;c=SCSI 0;23;0a;c=30000;23;r=3000;w=CONFIGURE AUDIO TRACKS;"
+              "05;05;15;r=500;i=440;a=0;a=0;r=300;x=03,1d;r=20000;17;w=008 BARS - KEEP TRACK;23;r=3000;i=0;"
+              "1d;r=300;o=1500,440;G=0.1;r=8000;o=1500,440;G=0.1;r=5000;o=1500,440;G=0.1;17" },   // (mas que los 1166 bloques de bufer)
+
+            { "patch", "Patch Select: los dos botones (pines PB10/PB11) cambian la capa que suena", false, false,
+              "1a;0a;23;02;w=LOADED;05;0f;fr=PATCH=;c=OO PATCH;pt=0,1;c=*O PATCH;pt=1,1;c=** PATCH;pt=0,0;c=O* PATCH;pt=1,0;c=OO PATCH" },
+
             { "scsios", "SCSI: FORMAT SCSI DRIVE con COPY OS TO SCSI DRIVE y las carpetas por defecto", true, false,
               "06;1b;s=FORMAT SCSI;23;e=COPY OS;23;w=INSERT MASTER;23;w=DEFAULT DIRS;23;w=FORMAT SCSI DRIVE;"
               "1a;s=SOUNDS;s=BANKS" },
