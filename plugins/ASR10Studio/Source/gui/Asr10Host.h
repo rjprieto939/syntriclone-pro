@@ -94,6 +94,7 @@ namespace asr10
         juce::String status() const;
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
         double speed() const { return speedRatio.load(); }
+        std::atomic<int> underruns { 0 }, dropped { 0 };   // diagnostico del bufer de salida
 
     private:
         Asr10Machine m;
@@ -107,7 +108,10 @@ namespace asr10
         double resPos = 1.0, inPos = 0.0;
         float inPrevL = 0, inPrevR = 0;
         std::vector<float> inTmpL, inTmpR;
-        float prevL = 0, prevR = 0, curL = 0, curR = 0;
+        float histL[4] {}, histR[4] {};
+        bool priming = true;
+        std::atomic<double> lastRenderMs { -1.0e9 };
+        std::atomic<int> audioTarget { 1200 };
         void run() override;
         void timerCallback() override;
         void showBootMenu();

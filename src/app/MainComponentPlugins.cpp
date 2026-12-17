@@ -26,9 +26,10 @@ void MainComponent::initPlugins()
     if (firstAudioRun)
         for (auto& d : MidiInput::getAvailableDevices())
             dm.setMidiInputDeviceEnabled (d.identifier, true);
-    dm.addMidiInputDeviceCallback ({}, &pluginHost->midi);
-    dm.addMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
-    dm.addMidiInputDeviceCallback ({}, &asrMidi);   // con la sala XS-10 abierta el teclado MIDI entra por su MIDI IN
+    // un solo receptor reparte el MIDI: rack de plugins y secuenciador, o solo el XS-10 con su sala abierta
+    asrMidi.rack = &pluginHost->midi;
+    asrMidi.seq = &sequencer.getMidiCollector();
+    dm.addMidiInputDeviceCallback ({}, &asrMidi);
     sequencer.setControllerMap (seq::ControllerMap::fromString (props->getUserSettings()->getValue ("controllerMap", seq::ControllerMap::mpkMini().toString())));
     devicePrepared();
     updateMidiTarget();
@@ -42,9 +43,9 @@ void MainComponent::shutdownPlugins()
     if (mixerWindow != nullptr)
         delete mixerWindow.getComponent();
     engine.outputInsert = nullptr;
-    engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHost->midi);
-    engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &sequencer.getMidiCollector());
     engine.getDeviceManager().removeMidiInputDeviceCallback ({}, &asrMidi);
+    asrMidi.rack = nullptr;
+    asrMidi.seq = nullptr;
     pluginHost->midiTarget = nullptr;
     session.clearInsertProcessors();
     ToolWindow::closeAll();

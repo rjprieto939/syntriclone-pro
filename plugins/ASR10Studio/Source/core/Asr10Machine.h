@@ -65,6 +65,8 @@ namespace asr10
         int audioRate() const { return otto.sampleRate(); }
         /** MIDI IN real del ASR-10 (canal A del DUART), al ritmo del cable (31250 baudios). Hilo-seguro. */
         void midiIn (const uint8_t* data, int len);
+        /** Muestras de audio (por canal) esperando en el bufer de salida. */
+        int audioAvailable() const { return (int) ((ringW.load (std::memory_order_acquire) - ringR.load (std::memory_order_acquire)) / 2u); }
         /** MIDI OUT del ASR-10: cada byte que sale por el canal A del DUART, con el ciclo de reloj en que salio. */
         std::function<void (uint8_t, uint64_t cycle)> onMidiOut;
         int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete

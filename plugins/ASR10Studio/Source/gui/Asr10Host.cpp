@@ -1,4 +1,9 @@
 #include "gui/Asr10Host.h"
+#if JUCE_WINDOWS
+ #pragma comment (lib, "winmm.lib")
+ extern "C" __declspec (dllimport) unsigned int __stdcall timeBeginPeriod (unsigned int);
+ extern "C" __declspec (dllimport) unsigned int __stdcall timeEndPeriod (unsigned int);
+#endif
 
 namespace asr10
 {
@@ -556,30 +561,58 @@ String Asr10Host::status() const
 
 void Asr10Host::run()
 {
-    // la placa corre a 16 MHz: se ejecutan trozos de 2 ms y se espera al reloj real
-    constexpr int sliceMs = 2;
+   #if JUCE_WINDOWS
+    timeBeginPeriod (1);   // Sleep(1) de 1 ms y no de 15,6: si no, la placa produce el audio a rafagas
+   #endif
+    // La placa corre a 16 MHz. Con audio en marcha el ritmo lo marca la tarjeta de sonido: se emula lo justo
+    // para tener ~40 ms de audio esperando (sin huecos ni desbordes, asi no hay chasquidos ni desafinacion
+    // por desfase entre los dos relojes). Sin audio (sin tarjeta, pruebas) se sigue al reloj del sistema.
+    constexpr int sliceMs = 1;
     constexpr int cyclesPerSlice = (int) (Mc68302::clockHz / 1000 * sliceMs);
     auto next = Time::getMillisecondCounterHiRes();
     double windowStart = next, emulated = 0.0;
     while (! threadShouldExit())
     {
+        const double now0 = Time::getMillisecondCounterHiRes();
+        static const bool forceWall = SystemStats::getEnvironmentVariable ("XS10_WALLCLOCK", {}).isNotEmpty();
+        const bool audioDriven = ! forceWall && now0 - lastRenderMs.load() < 250.0;
+        if (audioDriven)
         {
-            const ScopedLock sl (machineLock);
-            m.run (cyclesPerSlice);
+            const int target = audioTarget.load();
+            int burst = 0;
+            while (m.audioAvailable() < target && burst++ < 60 && ! threadShouldExit())
+            {
+                {
+                    const ScopedLock sl (machineLock);
+                    m.run (cyclesPerSlice);
+                }
+                pumpFileToInput (sliceMs);
+                emulated += sliceMs;
+            }
+            next = Time::getMillisecondCounterHiRes();
+            Thread::sleep (1);
         }
-        pumpFileToInput (sliceMs);
-        emulated += sliceMs;
+        else
+        {
+            {
+                const ScopedLock sl (machineLock);
+                m.run (cyclesPerSlice * 2);
+            }
+            pumpFileToInput (sliceMs * 2);
+            emulated += sliceMs * 2;
+            next += sliceMs * 2;
+            const double now = Time::getMillisecondCounterHiRes();
+            const double wait = next - now;
+            if (wait >= 1.0) Thread::sleep ((int) wait);
+            else if (wait < -100.0) next = now;   // si se atrasa mucho no intenta recuperar
+        }
         if (bootInsertAt >= 0.0 && (double) m.totalCycles() / (Mc68302::clockHz / 1000.0) >= bootInsertAt)
         {
             bootInsertAt = -1.0;
             String msg;
             if (bootDisk.existsAsFile() && ! m.fdc.disk.inserted()) insertDisk (bootDisk, msg);
         }
-        next += sliceMs;
         const double now = Time::getMillisecondCounterHiRes();
-        const double wait = next - now;
-        if (wait >= 1.0) Thread::sleep ((int) wait);
-        else if (wait < -100.0) next = now;   // si se atrasa mucho no intenta recuperar
         if (now - windowStart >= 500.0)
         {
             speedRatio = jmin (1.0, emulated / (now - windowStart));   // 1.0 = tiempo real
@@ -587,6 +620,9 @@ void Asr10Host::run()
             emulated = 0.0;
         }
     }
+   #if JUCE_WINDOWS
+    timeEndPeriod (1);
+   #endif
     running = false;
 }
 
@@ -598,21 +634,46 @@ void Asr10Host::renderAudio (float* left, float* right, int numFrames, double ho
         std::fill (right, right + numFrames, 0.0f);
         return;
     }
-    // interpolacion lineal entre muestras del OTTO (su frecuencia depende de las voces activas)
-    const double step = (double) m.audioRate() / hostRate;
+    // el hilo de la placa mantiene ~40 ms de audio por delante (o 3 bloques del anfitrion, si es mas)
+    const double rate = (double) m.audioRate();
+    lastRenderMs = Time::getMillisecondCounterHiRes();
+    audioTarget = jmax ((int) (rate * 0.040), (int) (3.0 * numFrames * rate / hostRate) + 64);
+    if (priming)
+    {
+        if (m.audioAvailable() < audioTarget.load())   // esperando a llenar: silencio que se desvanece
+        {
+            for (int i = 0; i < numFrames; ++i) { histL[3] *= 0.995f; histR[3] *= 0.995f; left[i] = histL[3]; right[i] = histR[3]; }
+            for (int k = 0; k < 3; ++k) { histL[k] = histL[3]; histR[k] = histR[3]; }
+            lastHostRate = hostRate;
+            return;
+        }
+        priming = false;
+    }
+    // interpolacion cubica (Catmull-Rom) entre muestras del OTTO (su frecuencia depende de las voces activas)
+    const double step = rate / hostRate;
     for (int i = 0; i < numFrames; ++i)
     {
         while (resPos >= 1.0)
         {
-            prevL = curL; prevR = curR;
             float l, r;
-            if (m.readAudio (&l, &r, 1) == 1) { curL = l; curR = r; }
+            if (m.readAudio (&l, &r, 1) != 1) { l = histL[3]; r = histR[3]; priming = true; ++underruns; }   // hueco: se rellena otra vez
+            for (int k = 0; k < 3; ++k) { histL[k] = histL[k + 1]; histR[k] = histR[k + 1]; }
+            histL[3] = l; histR[3] = r;
             resPos -= 1.0;
         }
         const float t = (float) resPos;
-        left[i] = prevL + (curL - prevL) * t;
-        right[i] = prevR + (curR - prevR) * t;
+        auto cr = [t] (const float* y) {
+            return y[1] + 0.5f * t * (y[2] - y[0] + t * (2.0f * y[0] - 5.0f * y[1] + 4.0f * y[2] - y[3] + t * (3.0f * (y[1] - y[2]) + y[3] - y[0])));
+        };
+        left[i] = cr (histL);
+        right[i] = cr (histR);
         resPos += step;
+    }
+    // si se acumula demasiado (la tarjeta va algo mas lenta que la placa) se descarta lo sobrante
+    if (m.audioAvailable() > audioTarget.load() * 4)
+    {
+        float l, r;
+        while (m.audioAvailable() > audioTarget.load() * 2 && m.readAudio (&l, &r, 1) == 1) ++dropped;
     }
     lastHostRate = hostRate;
     const SpinLock::ScopedTryLockType sl (wavLock);

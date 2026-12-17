@@ -236,7 +236,7 @@ int main (int argc, char** argv)
             static float buf[2][8192]; static float peak = 0; static long long nextT = 0;
             static FILE* wf = getenv ("AUDIOWAV") ? std::fopen (getenv ("AUDIOWAV"), "wb") : nullptr;
             int got; while ((got = m.readAudio (buf[0], buf[1], 8192)) > 0) for (int q = 0; q < got; ++q) { peak = std::max (peak, std::max (std::abs (buf[0][q]), std::abs (buf[1][q]))); if (wf && m.totalCycles() > 1150000000ull) { float fr[2] = { buf[0][q], buf[1][q] }; std::fwrite (fr, 4, 2, wf); } }
-            if ((long long) m.totalCycles() > nextT) { if (peak > 0.0005f) std::printf ("audio pico %.4f a %lluM\n", peak, (unsigned long long) (m.totalCycles() / 1000000)); peak = 0; nextT = (long long) m.totalCycles() + 10000000; }
+            if ((long long) m.totalCycles() > nextT) { if (peak > 0.0005f) std::printf ("audio pico %.4f a %lluM rate %.1f\n", peak, (unsigned long long) (m.totalCycles() / 1000000), (double) m.audioRate()); peak = 0; nextT = (long long) m.totalCycles() + 10000000; }
         }
         if (const char* es = getenv ("EVSEQ"))   // eventos exactos: k18+@1268.5 (tecla), b03+@1200 (boton), n3c+@... (MIDI); '-' suelta; s@t = mostrar pantalla
         {

@@ -371,6 +371,70 @@ int main (int, char**)
             }
         }
 
+        // Tiempo real con tarjeta de sonido simulada (bloques de 256 a 48 kHz a su ritmo exacto): el banco
+        // TUTORIAL del disco 3.53 se carga y JM CLAV (C4 -> Do3, 130,81 Hz) tiene que sonar afinado y limpio
+        if (SystemStats::getEnvironmentVariable ("ASR10_RT", {}).isNotEmpty())
+        {
+            Asr10Host host;
+            String msg;
+            host.loadFolder (File (romDir), msg);
+            std::atomic<bool> pulling { true };
+            std::vector<float> outL; std::mutex outLock; std::atomic<bool> capture { false };
+            std::thread card ([&] {
+                std::vector<float> l (256), r (256);
+                double next = Time::getMillisecondCounterHiRes();
+                while (pulling)
+                {
+                    host.renderAudio (l.data(), r.data(), 256, 48000.0);
+                    if (capture) { std::lock_guard<std::mutex> g (outLock); outL.insert (outL.end(), l.begin(), l.end()); }
+                    next += 256.0 * 1000.0 / 48000.0;
+                    const double w = next - Time::getMillisecondCounterHiRes();
+                    if (w > 0) Thread::sleep ((int) w); 
+                    while (Time::getMillisecondCounterHiRes() < next) {}
+                }
+            });
+            bool ready = false;
+            for (int t = 0; t < 1200 && ! ready; ++t) { Thread::sleep (100); ready = String (host.panel().screenText()).contains ("TUTORIAL"); }
+            auto press = [&] (int code) { host.button (code, true); Thread::sleep (150); host.button (code, false); Thread::sleep (800); };
+            press (0x23);
+            for (int t = 0; t < 400; ++t) { Thread::sleep (100); if (String (host.panel().screenText()).contains ("COMPLETED")) break; }
+            press (0x04);   // pista 5 = JM CLAV
+            const String inst = String (host.panel().screenText()).trim();
+            host.underruns = 0; host.dropped = 0;
+            capture = true;
+            host.key (60, 100); Thread::sleep (1500); host.key (60, 0); Thread::sleep (200);
+            capture = false;
+            pulling = false; card.join();
+            // f0 por autocorrelacion en 0,3-1,3 s
+            double f0 = 0, hf = 0;
+            {
+                std::lock_guard<std::mutex> g (outLock);
+                int lo = -1; for (size_t i = 0; i < outL.size(); ++i) if (std::abs (outL[i]) > 0.01f) { lo = (int) i; break; }
+                if (lo >= 0 && (size_t) lo + 48000 + 2000 < outL.size())
+                {
+                    const int a = lo + 14400, n = 24000;
+                    double best = -1e9; int bl = 0;
+                    for (int lag = 180; lag < 800; ++lag)   // 60-266 Hz
+                    {
+                        double c = 0; for (int i = 0; i < n; ++i) c += outL[(size_t) (a + i)] * outL[(size_t) (a + i + lag)];
+                        if (c > best) { best = c; bl = lag; }
+                    }
+                    // refinamiento parabolico
+                    auto ac = [&] (int lag) { double c = 0; for (int i = 0; i < n; ++i) c += outL[(size_t) (a + i)] * outL[(size_t) (a + i + lag)]; return c; };
+                    const double y0 = ac (bl - 1), y1 = best, y2 = ac (bl + 1);
+                    const double d = 0.5 * (y0 - y2) / (y0 - 2 * y1 + y2);
+                    f0 = 48000.0 / (bl + d);
+                    double e = 0, eh = 0;   // energia de la diferencia de 2o orden (ruido/chasquidos) frente a la total
+                    for (int i = 1; i < n; ++i) { const double v = outL[(size_t) (a + i)]; const double dd = outL[(size_t) (a + i + 1)] - 2 * v + outL[(size_t) (a + i - 1)]; e += v * v; eh += dd * dd; }
+                    hf = e > 0 ? eh / e : 1;
+                }
+            }
+            const double cents = f0 > 0 ? 1200.0 * std::log2 (f0 / 130.81) : 9999;
+            check (std::abs (cents) < 8 && host.underruns.load() == 0 && host.dropped.load() == 0,
+                   "Tiempo real: " + inst + " a " + String (f0, 2) + " Hz (" + String (cents, 1) + " cents de Do3), huecos " + String (host.underruns.load())
+                   + ", descartadas " + String (host.dropped.load()) + ", ruido " + String (hf, 5) + ", CPU " + String (host.speed() * 100.0, 0) + " %");
+        }
+
         if (SystemStats::getEnvironmentVariable ("ASR10_BRIDGE", {}).isNotEmpty())
         {
             // Studio Bridge de punta a punta, con el anfitrion real (hilo a tiempo real): samplear un WAV, grabar la
@@ -408,12 +472,14 @@ int main (int, char**)
             std::cout << "   tras ENTER: " << host.panel().screenText() << std::endl;
             host.panel().key (60, 100); Thread::sleep (200); host.panel().key (60, 0); Thread::sleep (1500);   // tecla raiz
             std::cout << "   tras la raiz: " << host.panel().screenText() << std::endl;
+            host.underruns = 0; host.dropped = 0;
             host.startWavRecording (outWav, msg);
             host.startMidiRecording();
             host.panel().key (60, 100); Thread::sleep (1000); host.panel().key (60, 0); Thread::sleep (500);
             host.stopWavRecording();
             const bool midOk = host.stopMidiRecording (outMid, msg);
             pulling = false; puller.join();
+            std::cout << "   bufer de salida: huecos " << host.underruns.load() << ", descartadas " << host.dropped.load() << std::endl;
             // altura en el WAV grabado
             double f0 = 0;
             {

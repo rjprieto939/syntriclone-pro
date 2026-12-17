@@ -134,10 +134,15 @@ namespace syntri
         AsrAux asrAux;
         struct AsrMidi : juce::MidiInputCallback
         {
+            // reparte el MIDI de los controladores: con la sala XS-10 abierta va SOLO al XS-10 (si no, el
+            // MPK mini tocaria a la vez los pads/instrumento de Crear o el VSTi del rack, sonidos superpuestos)
             std::atomic<asr10::Asr10Host*> host { nullptr };
-            void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override
+            std::atomic<juce::MidiMessageCollector*> rack { nullptr }, seq { nullptr };
+            void handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& m) override
             {
-                if (auto* h = host.load()) h->midiFromHost (m);
+                if (auto* h = host.load()) { h->midiFromHost (m); return; }
+                if (auto* r = rack.load()) r->handleIncomingMidiMessage (src, m);
+                if (auto* q = seq.load()) q->handleIncomingMidiMessage (src, m);
             }
         };
         AsrMidi asrMidi;
