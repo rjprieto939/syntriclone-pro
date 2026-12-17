@@ -134,6 +134,10 @@ void Asr10Machine::reset()
     std::fill (dram.begin(), dram.end(), 0);
     unknown.clear();
     cycles = 0;
+    // el reloj de la placa vuelve a cero: el turno del proximo byte de MIDI tambien. Si no, tras POWER o
+    // Reiniciar (o al abrir un proyecto) el MIDI IN quedaba parado hasta que la placa alcanzara la hora vieja.
+    nextMidiByte = 0;
+    { std::lock_guard<std::mutex> ml (midiLock); midiQueue.clear(); }
     active = this;
     m68k_init();
     m68k_set_cpu_type (M68K_CPU_TYPE_68000);
@@ -169,6 +173,7 @@ void Asr10Machine::run (int n)
         imp.tick (c);
         duart.tick (c);
         while (kpc.hasOutput()) duart.receive (1, kpc.popOutput());
+        if (nextMidiByte > cycles + Mc68302::clockHz / 100) nextMidiByte = cycles;   // (nunca mas de un byte por delante)
         if (cycles >= nextMidiByte)   // un byte de MIDI cada 320 us (10 bits a 31250 baudios)
         {
             std::lock_guard<std::mutex> ml (midiLock);

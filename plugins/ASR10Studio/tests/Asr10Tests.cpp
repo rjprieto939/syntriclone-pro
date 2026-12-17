@@ -486,6 +486,7 @@ int main (int, char**)
                 {
                     PanelScript ps { fd, [&] (bool ok, const std::string& t) { ++total; if (! ok) { if (bad++ == 0) firstBad = t; } } };
                     ps.verbose = false;
+                    ps.osImage = osBytes;
                     ps.run (sc.script);
                 }
                 fm.scsi.target[0].reset(); fm.scsi.target[2].reset();

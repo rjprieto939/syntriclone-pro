@@ -82,6 +82,9 @@ namespace asr10
               "05;05;15;r=500;i=440;a=0;a=0;r=300;x=03,1d;r=20000;17;w=008 BARS - KEEP TRACK;23;r=3000;i=0;"
               "1d;r=300;o=1500,440;G=0.1;r=8000;o=1500,440;G=0.1;r=5000;o=1500,440;G=0.1;17" },   // (mas que los 1166 bloques de bufer)
 
+            { "midi", "MIDI IN: notas del controlador antes y despues de reiniciar la maquina (POWER / Reiniciar)", false, false,
+              "1a;0a;23;02;w=LOADED;05;05;mq=60,800;pk=0.01;r=60000;mq=62,300;RB;1a;0a;23;02;w=LOADED;05;05;mq=60,800;pk=0.01;mq=64,800;pk=0.01" },
+
             { "patch", "Patch Select: los dos botones (pines PB10/PB11) cambian la capa que suena", false, false,
               "1a;0a;23;02;w=LOADED;05;0f;fr=PATCH=;c=OO PATCH;pt=0,1;c=*O PATCH;pt=1,1;c=** PATCH;pt=0,0;c=O* PATCH;pt=1,0;c=OO PATCH" },
 

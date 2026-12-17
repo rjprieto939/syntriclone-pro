@@ -39,6 +39,7 @@ namespace asr10
         size_t mark = 0;
         double lastRms = 0, lastHz = 0, lastTone = 0, lastPk = 0, lastDur = 0, segFirst = 0, segLast = 0;
         DiskBuilder::Sound sine;
+        std::vector<uint8_t> osImage;   // para RB (reiniciar como con POWER)
 
         PanelScript (PanelDriver& drv, std::function<void (bool, const std::string&)> chk, bool midiLoop = false) : d (drv), check (std::move (chk))
         {
@@ -90,7 +91,7 @@ namespace asr10
                 const std::string t = seq.substr (p, c - p); p = c + 1;
                 if (t.empty()) continue;
                 const auto eq = t.find ('=');
-                const std::string op = eq == std::string::npos ? (t == "L" || t == "M" || t == "V" || t == "S" || t == "B" || t == "I" ? t : std::string()) : t.substr (0, eq), arg = eq == std::string::npos ? t : t.substr (eq + 1);
+                const std::string op = eq == std::string::npos ? (t == "L" || t == "M" || t == "V" || t == "S" || t == "B" || t == "I" || t == "RB" ? t : std::string()) : t.substr (0, eq), arg = eq == std::string::npos ? t : t.substr (eq + 1);
                 if (op.empty()) d.press ((int) std::strtol (t.c_str(), nullptr, 16), t.c_str());
                 else if (op == "s") { const bool ok = d.scrollTo (arg, 30); d.note ("scroll " + arg + (ok ? "" : " NO ENCONTRADO")); check (ok, "buscar " + arg + " [" + d.screen() + "]"); }
                 else if (op == "e")   // e=TEXTO: contesta ENTER a cada pregunta hasta ver TEXTO
@@ -233,12 +234,22 @@ namespace asr10
                     for (size_t i = 0; i < on.size() && i < 24; ++i) { char b[48]; std::snprintf (b, sizeof b, " %d/%d@%.0fms", on[i].first / 128 + 1, on[i].first % 128, (double) (on[i].second - (on.empty() ? 0 : on[0].second)) / 16000.0); ls += b; }
                     check ((int) on.size() >= std::atoi (arg.c_str()), "MIDI OUT: " + std::to_string (on.size()) + " notas (canal/nota@ms):" + ls);
                 }
-                else if (op == "q")   // q=NOTA,MS: toca la nota MS ms y mide la envolvente (10 tramos del sonido)
+                else if (op == "RB")   // reiniciar la maquina y arrancar otra vez el sistema (como POWER)
+                {
+                    std::string err; m.reset(); const bool ok = ! osImage.empty() && d.boot (osImage, err);
+                    check (ok, "reinicio y arranque del sistema");
+                }
+                else if (op == "q" || op == "mq")   // q=NOTA,MS (teclado) / mq=NOTA,MS (por el MIDI IN): mide la envolvente
                 {
                     const int note = std::atoi (arg.c_str()); const auto cm = arg.find (',');
                     const double hold = cm == std::string::npos ? 1000 : std::atof (arg.c_str() + cm + 1);
                     std::vector<float> cap; d.capture = &cap;
-                    m.kpc.key (note, 100); d.runMs (hold); m.kpc.key (note, 0); d.runMs (400);
+                    if (op == "q") { m.kpc.key (note, 100); d.runMs (hold); m.kpc.key (note, 0); d.runMs (400); }
+                    else
+                    {
+                        const uint8_t on[3] = { 0x90, (uint8_t) note, 100 }, off[3] = { 0x80, (uint8_t) note, 0 };
+                        m.midiIn (on, 3); d.runMs (hold); m.midiIn (off, 3); d.runMs (400);
+                    }
                     d.capture = nullptr;
                     float pk = 0; for (float v : cap) pk = std::max (pk, std::fabs (v));
                     // duracion: desde el primer hasta el ultimo bloque de 5 ms con pico > 25 % del maximo
