@@ -286,6 +286,13 @@ void Asr10Panel::drawVfd (Graphics& g)
                 else g.setColour (vfdGlow.withAlpha (0.04f));
                 g.fillRect (d);
             }
+        const uint8_t at = scr.attr[0][(size_t) c];
+        // subrayado: campo que se edita (2), cursor de edicion (4, parpadea) y opcion marcada (8, KEEP = OLD NEW)
+        if (powered && ((at & 2) || (at & 8) || ((at & 4) && blinkOn)))
+        {
+            g.setColour (vfdGlow);
+            g.fillRect (x0, y0 + dot * 7.4f, dot * 4.8f, dot * 0.7f);
+        }
         if (scr.cursorOn && c == scr.cursorCol && blinkOn && powered)
         {
             g.setColour (vfdGlow);

@@ -59,7 +59,7 @@ Asr10Machine::Asr10Machine()
     otto.readPort = [this] { return (uint16_t) (analog[(size_t) (imp.pbdat & 7)].load() >> 6); };
     const uint16_t defaults[8] = { 0x7fc0, 0x0000, 0xffc0, 0xccc0, 0xffc0, 0xffc0, 0x7fc0, 0x5540 };
     for (int i = 0; i < 8; ++i) analog[(size_t) i] = defaults[i];
-    ring.assign (1 << 16, 0.0f);
+    ring.assign (1 << 18, 0.0f);
     fdc.dmaTransfer = [this] (uint8_t* d, int len, bool toMem) { return imp.idmaTransfer (d, len, toMem); };
     fdc.dmaReady = [this] { return imp.idmaArmed(); };
     imp.syncSource = [this] (int scc, int pos) { return inputByte (scc, pos); };
@@ -252,7 +252,8 @@ void Asr10Machine::runOtto (int c)
     ottoTmp.resize ((size_t) (n * ch));
     otto.generate_samples (ottoTmp.data(), n);
     // Cableado del ASR-10 (deducido del microcodigo que el OS carga en el ESP: lee ser0, ser2 y ser3 y escribe
-    // su mezcla en ser1): canales 0-2 del OTTO entran al ESP; el canal 3 sale directo (sin efectos)
+    // su mezcla en ser1): canales 0-2 del OTTO entran al ESP; los canales 3-5 salen directos (sin efectos):
+    // son los buses AUX 1-3 del expansor de salidas, sumados a la salida principal si no se separan
     const uint32_t mask = (uint32_t) ring.size() - 1;
     uint32_t w = ringW.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i)
@@ -272,8 +273,8 @@ void Asr10Machine::runOtto (int c)
                 esp.finishFrame();
                 if (espPos > 0) espLen = std::clamp (espPos + left, 8, 160);
             }
-            l = (float) esp.ser_r (2) + (float) (f[6] >> 4);
-            r = (float) esp.ser_r (3) + (float) (f[7] >> 4);
+            l = (float) esp.ser_r (2);
+            r = (float) esp.ser_r (3);
             in (0, 0); in (1, 2); in (2, 3);
             if (! espHalt) { esp.startFrame(); espPos = 1; }
             else espPos = 0;
@@ -281,13 +282,22 @@ void Asr10Machine::runOtto (int c)
         else
         {
             l = r = 0;
-            for (int k = 0; k < otto.channels(); ++k) { l += (float) (f[k * 2] >> 4); r += (float) (f[k * 2 + 1] >> 4); }
+            for (int k = 0; k < 3; ++k) { l += (float) (f[k * 2] >> 4); r += (float) (f[k * 2 + 1] >> 4); }
         }
-        ring[w & mask] = l * (1.0f / 32768.0f);
-        ring[(w + 1) & mask] = r * (1.0f / 32768.0f);
-        w += 2;
+        float aux[6] = {};
+        for (int a = 0; a < 3 && a + 3 < otto.channels(); ++a)
+        {
+            const float al = (float) (f[(a + 3) * 2] >> 4), ar = (float) (f[(a + 3) * 2 + 1] >> 4);
+            if (auxSeparate[a].load (std::memory_order_relaxed)) { aux[a * 2] = al; aux[a * 2 + 1] = ar; }
+            else { l += al; r += ar; }
+        }
+        constexpr float k = 1.0f / 32768.0f;
+        ring[w & mask] = l * k;
+        ring[(w + 1) & mask] = r * k;
+        for (int a = 0; a < 6; ++a) ring[(w + 2 + (uint32_t) a) & mask] = aux[a] * k;
+        w += frameStride;
     }
-    if (w - ringR.load() > mask) ringR = w - mask + 1;   // nadie lee: se descarta lo viejo
+    if (w - ringR.load() > mask) ringR = w - mask - 1 + frameStride;   // nadie lee: se descarta lo viejo
     ringW.store (w, std::memory_order_release);
 }
 
@@ -295,7 +305,7 @@ void Asr10Machine::midiIn (const uint8_t* data, int len)
 {
     std::lock_guard<std::mutex> ml (midiLock);
     for (int i = 0; i < len; ++i) midiQueue.push_back (data[i]);
-    while (midiQueue.size() > 4096) midiQueue.pop_front();
+    while (midiQueue.size() > 1024) midiQueue.pop_front();   // ~0,3 s a 31250 baudios: nunca un atasco de segundos
 }
 
 void Asr10Machine::pushInput (const float* left, const float* right, int numFrames)
@@ -382,18 +392,22 @@ void Asr10Machine::stateAll (StateIO& s)
 
 int Asr10Machine::readAudio (float* left, float* right, int maxFrames)
 {
-    const uint32_t mask = (uint32_t) ring.size() - 1;
-    uint32_t r = ringR.load (std::memory_order_relaxed) & ~1u;
-    const uint32_t w = ringW.load (std::memory_order_acquire);
+    float fr[frameStride];
     int n = 0;
-    while (n < maxFrames && w - r >= 2)
-    {
-        left[n] = ring[r & mask];
-        right[n] = ring[(r + 1) & mask];
-        r += 2; ++n;
-    }
-    ringR.store (r, std::memory_order_release);
+    while (n < maxFrames && readFrame (fr)) { left[n] = fr[0]; right[n] = fr[1]; ++n; }
     return n;
+}
+
+bool Asr10Machine::readFrame (float* out8)
+{
+    const uint32_t mask = (uint32_t) ring.size() - 1;
+    uint32_t r = ringR.load (std::memory_order_relaxed);
+    r -= r % (uint32_t) frameStride;
+    const uint32_t w = ringW.load (std::memory_order_acquire);
+    if (w - r < (uint32_t) frameStride) return false;
+    for (int i = 0; i < frameStride; ++i) out8[i] = ring[(r + (uint32_t) i) & mask];
+    ringR.store (r + (uint32_t) frameStride, std::memory_order_release);
+    return true;
 }
 
 bool Asr10Machine::deviceRead (uint32_t a, uint8_t& v)

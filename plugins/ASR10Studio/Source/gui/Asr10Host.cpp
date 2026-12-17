@@ -631,22 +631,33 @@ void Asr10Host::run()
 
 void Asr10Host::renderAudio (float* left, float* right, int numFrames, double hostRate)
 {
-    if (! running.load() || hostRate <= 0)
-    {
-        std::fill (left, left + numFrames, 0.0f);
-        std::fill (right, right + numFrames, 0.0f);
-        return;
-    }
+    float* outs[2] = { left, right };
+    renderAudioMulti (outs, 2, numFrames, hostRate);
+}
+
+void Asr10Host::renderAudioMulti (float* const* outs, int numOuts, int numFrames, double hostRate)
+{
+    numOuts = jlimit (0, Asr10Machine::frameStride, numOuts);
+    // las AUX que el anfitrion no recibe van sumadas a la principal
+    for (int a = 0; a < 3; ++a) m.auxSeparate[a] = numOuts >= 4 + a * 2 && outs[2 + a * 2] != nullptr;
+    auto clearAll = [&] { for (int c = 0; c < numOuts; ++c) if (outs[c] != nullptr) std::fill (outs[c], outs[c] + numFrames, 0.0f); };
+    if (! running.load() || hostRate <= 0) { clearAll(); return; }
     // el hilo de la placa mantiene ~40 ms de audio por delante (o 3 bloques del anfitrion, si es mas)
     const double rate = (double) m.audioRate();
     lastRenderMs = Time::getMillisecondCounterHiRes();
     audioTarget = jmax ((int) (rate * 0.040), (int) (3.0 * numFrames * rate / hostRate) + 64);
+    constexpr int NC = Asr10Machine::frameStride;
     if (priming)
     {
         if (m.audioAvailable() < audioTarget.load())   // esperando a llenar: silencio que se desvanece
         {
-            for (int i = 0; i < numFrames; ++i) { histL[3] *= 0.995f; histR[3] *= 0.995f; left[i] = histL[3]; right[i] = histR[3]; }
-            for (int k = 0; k < 3; ++k) { histL[k] = histL[3]; histR[k] = histR[3]; }
+            for (int i = 0; i < numFrames; ++i)
+                for (int c = 0; c < NC; ++c)
+                {
+                    hist[c][3] *= 0.995f;
+                    if (c < numOuts && outs[c] != nullptr) outs[c][i] = hist[c][3];
+                }
+            for (int c = 0; c < NC; ++c) for (int k = 0; k < 3; ++k) hist[c][k] = hist[c][3];
             lastHostRate = hostRate;
             return;
         }
@@ -658,31 +669,29 @@ void Asr10Host::renderAudio (float* left, float* right, int numFrames, double ho
     {
         while (resPos >= 1.0)
         {
-            float l, r;
-            if (m.readAudio (&l, &r, 1) != 1) { l = histL[3]; r = histR[3]; priming = true; ++underruns; }   // hueco: se rellena otra vez
-            for (int k = 0; k < 3; ++k) { histL[k] = histL[k + 1]; histR[k] = histR[k + 1]; }
-            histL[3] = l; histR[3] = r;
+            float fr[NC];
+            if (! m.readFrame (fr)) { for (int c = 0; c < NC; ++c) fr[c] = hist[c][3]; priming = true; ++underruns; }   // hueco: se rellena otra vez
+            for (int c = 0; c < NC; ++c) { hist[c][0] = hist[c][1]; hist[c][1] = hist[c][2]; hist[c][2] = hist[c][3]; hist[c][3] = fr[c]; }
             resPos -= 1.0;
         }
         const float t = (float) resPos;
         auto cr = [t] (const float* y) {
             return y[1] + 0.5f * t * (y[2] - y[0] + t * (2.0f * y[0] - 5.0f * y[1] + 4.0f * y[2] - y[3] + t * (3.0f * (y[1] - y[2]) + y[3] - y[0])));
         };
-        left[i] = cr (histL);
-        right[i] = cr (histR);
+        for (int c = 0; c < numOuts; ++c) if (outs[c] != nullptr) outs[c][i] = cr (hist[c]);
         resPos += step;
     }
     // si se acumula demasiado (la tarjeta va algo mas lenta que la placa) se descarta lo sobrante
     if (m.audioAvailable() > audioTarget.load() * 4)
     {
-        float l, r;
-        while (m.audioAvailable() > audioTarget.load() * 2 && m.readAudio (&l, &r, 1) == 1) ++dropped;
+        float fr[NC];
+        while (m.audioAvailable() > audioTarget.load() * 2 && m.readFrame (fr)) ++dropped;
     }
     lastHostRate = hostRate;
     const SpinLock::ScopedTryLockType sl (wavLock);
-    if (sl.isLocked() && wavWriter != nullptr)
+    if (sl.isLocked() && wavWriter != nullptr && numOuts >= 2)
     {
-        const float* ch[2] = { left, right };
+        const float* ch[2] = { outs[0], outs[1] };
         wavWriter->write (ch, numFrames);
     }
 }

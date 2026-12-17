@@ -45,7 +45,7 @@ namespace asr10
         Upd72069 fdc;
         // reloj del OTTO = 30,4762 MHz / 2: con 32 voces da 29.762 Hz, la frecuencia de reproduccion del ASR-10
         // (con 16 MHz todo sonaba ~80 cents alto respecto a la afinacion del instrumento cargado)
-        Es5506 otto { 15238095, 4 };
+        Es5506 otto { 15238095, 6 };   // 6 canales de salida: 0-2 al ESP, 3-5 directos (AUX 1-3)
         Es5510 esp;              // procesador de efectos (canales 1-3 del OTTO entran por su serie)
         bool espEnabled = true;
         uint32_t ottoIrqCount = 0;
@@ -54,6 +54,12 @@ namespace asr10
         std::array<std::atomic<uint16_t>, 8> analog {};
         /** Audio generado (estereo, a la frecuencia del OTTO). Lo lee el hilo de audio. */
         int readAudio (float* left, float* right, int maxFrames);
+        /** Una trama de las 4 salidas estereo: [0,1] principal, [2..7] AUX 1-3 (solo las separadas; las
+            demas van sumadas a la principal, como sin el expansor de salidas). Devuelve false si no hay. */
+        bool readFrame (float* out8);
+        static constexpr int frameStride = 8;
+        /** Salidas AUX 1-3 (canales 3-5 del OTTO, sin efectos) por separado en vez de sumadas a la principal. */
+        std::atomic<bool> auxSeparate[3] { { false }, { false }, { false } };
         /** Frecuencia del conversor A/D. Es la misma trama del OTTO (su puerto serie da el LRCLK del codec): con
             los efectos de "31 VOICES AT 30 KHZ" 32 voces = 29,76 kHz; con los de "23 VOICES AT 44 KHZ" 24 voces.
             Comprobado con el sistema original: en los dos modos pone la frecuencia de la voz grabada a 1,0 en la
@@ -66,7 +72,7 @@ namespace asr10
         /** MIDI IN real del ASR-10 (canal A del DUART), al ritmo del cable (31250 baudios). Hilo-seguro. */
         void midiIn (const uint8_t* data, int len);
         /** Muestras de audio (por canal) esperando en el bufer de salida. */
-        int audioAvailable() const { return (int) ((ringW.load (std::memory_order_acquire) - ringR.load (std::memory_order_acquire)) / 2u); }
+        int audioAvailable() const { return (int) ((ringW.load (std::memory_order_acquire) - ringR.load (std::memory_order_acquire)) / (uint32_t) frameStride); }
         /** MIDI OUT del ASR-10: cada byte que sale por el canal A del DUART, con el ciclo de reloj en que salio. */
         std::function<void (uint8_t, uint64_t cycle)> onMidiOut;
         int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete
@@ -98,7 +104,7 @@ namespace asr10
         int espLen = 160; // largo del programa (instrucciones por trama), medido en la trama anterior
         bool ottoIrq = false;
         std::vector<int32_t> ottoTmp;
-        std::vector<float> ring;   // estereo intercalado
+        std::vector<float> ring;   // tramas de 8: principal L/R y AUX 1-3 L/R
         std::atomic<uint32_t> ringW { 0 }, ringR { 0 };
         void runOtto (int cycles);
         std::vector<int16_t> inRing = std::vector<int16_t> (1 << 17);   // estereo intercalado

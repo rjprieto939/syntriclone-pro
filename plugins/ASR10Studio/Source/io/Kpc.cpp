@@ -42,8 +42,11 @@ void Kpc::put (char c)
 {
     if (scr.cursorRow < 0 || scr.cursorRow >= rows) scr.cursorRow = 0;
     if (scr.cursorCol >= cols) return;   // fuera de la pantalla: el VFD lo descarta
+    ++fieldWrites;
     scr.text[(size_t) scr.cursorRow][(size_t) scr.cursorCol] = c;
-    scr.attr[(size_t) scr.cursorRow][(size_t) scr.cursorCol] = curAttr;
+    // el atributo de 0x60 vale hasta el final del campo (0x72); lo que se escribe despues conserva el
+    // subrayado de la celda (p. ej. el contador de compases mientras suena una cancion)
+    if (attrActive) scr.attr[(size_t) scr.cursorRow][(size_t) scr.cursorCol] = curAttr;
     ++scr.cursorCol;
     ++changeCount;
 }
@@ -67,11 +70,13 @@ void Kpc::fromBoard (uint8_t b)
         case 2: expect = 0; break;
         case 3: if (b == 0xFD) reply = 0xFF; expect = 0; break;
         case 4: curAttr = b; expect = 0; break;
-        case 6:   // 0x60 n: estilo de lo que sigue. 3 = el campo que se esta editando (subrayado), 0/1 = normal
-            curAttr = (uint8_t) (b == 3 ? 2 : 0);
+        case 6:   // 0x60 n: estilo de lo que sigue hasta el fin del campo (bit 1 = subrayado)
+            curAttr = (uint8_t) ((b & 2) ? 2 : 0);
+            attrActive = true;
             expect = 0;
             break;
-        case 7: expect = 0; break;   // argumento de 0x73 (cursor), sin efecto visible
+        case 7: meterL = b; expect = 8; break;   // 0x73 a b: medidor (dos argumentos)
+        case 8: meterR = b; expect = 0; break;
         case 5:   // luz: 0x74 + banco * 3 + orden, luego el numero 0-15
         {
             // banco 0 (LED de instrumento/pista): orden 0 apagar, 1 encender, 2 parpadear
@@ -92,18 +97,40 @@ void Kpc::fromBoard (uint8_t b)
                 for (auto& r : scr.text) r.fill (' ');
                 for (auto& r : scr.attr) r.fill (0);
                 scr.cursorRow = scr.cursorCol = 0;
+                savedCol = fieldEnd = 0; fieldOpen = fieldRewrite = false;
                 ++changeCount;
             }
             else if (b >= 0x74 && b <= 0x7C) { lightCmd = b - 0x74; expect = 5; }
-            // edicion de campos (deducido del flujo del OS: al cambiar un valor manda 0x63 y el valor nuevo)
             else if (b == 0x60) expect = 6;                     // estilo del texto siguiente
-            else if (b == 0x62) savedCol = scr.cursorCol;       // marcar el inicio del campo editable
-            else if (b == 0x63) scr.cursorCol = savedCol;       // volver al campo para reescribir el valor
-            else if (b < 0x16) scr.cursorCol = b;               // 0x00-0x15: llevar el cursor a esa columna
-            else if (b == 0x67 || b == 0x72 || b == 0x73) {}    // cursor parpadeante encendido/apagado
-            else if (b == 0xE7 || b == 0x71) {}                 // sondeo del KPC (solo respuesta)
-            else if (b == 0xFF) expect = 2;
-            else if (b == 0xFB) expect = 3;
+            else if (b == 0x73) expect = 7;                     // medidor: dos argumentos
+            else if (b == 0x62) { savedCol = scr.cursorCol; fieldOpen = true; fieldRewrite = false; fieldWrites = 0; }   // inicio de campo
+            else if (b == 0x63) { fieldOldEnd = fieldEnd; scr.cursorCol = savedCol; fieldOpen = true; fieldRewrite = true; fieldWrites = 0; }   // reescribir el campo
+            else if (b == 0x72)                                 // fin del campo
+            {
+                attrActive = false;
+                if (fieldOpen)
+                {
+                    if (fieldRewrite && fieldWrites > 0)
+                        for (int i = scr.cursorCol; i < fieldOldEnd && i < cols; ++i) { scr.text[0][(size_t) i] = ' '; scr.attr[0][(size_t) i] = 0; }
+                    if (! fieldRewrite || fieldWrites > 0) fieldEnd = scr.cursorCol;
+                    fieldOpen = fieldRewrite = false;
+                    ++changeCount;
+                }
+            }
+            else if (b < 0x20) { scr.cursorCol = b; fieldOpen = fieldRewrite = false; }   // posicion del cursor (fuera de la pantalla se descarta lo escrito)
+            else if (b == 0x65) { if (scr.cursorCol > 0) --scr.cursorCol; }                // cursor a la izquierda
+            else if (b == 0x67)                                 // cursor de edicion aqui (solo hay uno)
+            {
+                for (auto& a : scr.attr[0]) a = (uint8_t) (a & ~4);
+                if (scr.cursorCol < cols) scr.attr[0][(size_t) scr.cursorCol] |= 4;
+                ++changeCount;
+            }
+            else if (b == 0x69) { if (scr.cursorCol < cols) scr.attr[0][(size_t) scr.cursorCol] &= (uint8_t) ~(4 | 8); ++changeCount; }
+            else if (b == 0x6A) { if (scr.cursorCol < cols) { scr.attr[0][(size_t) scr.cursorCol] &= (uint8_t) ~(4 | 8); ++scr.cursorCol; } ++changeCount; }
+            else if (b == 0x68) { if (scr.cursorCol < cols) { scr.attr[0][(size_t) scr.cursorCol] |= 8; ++scr.cursorCol; } ++changeCount; }   // marcar (KEEP = OLD NEW)
+            else if (b == 0xFC) { out.push_back (0xFC); reply = 0x00; }   // consulta del modelo: 0 = teclado (1 seria el rack)
+            else if (b == 0xE7) reply = 0x00;
+            else if (b == 0x71) {}
             else if (onUnknownByte) onUnknownByte (b);
             break;
     }

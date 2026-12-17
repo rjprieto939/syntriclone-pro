@@ -89,7 +89,11 @@ void Duart2681::write (int reg, uint8_t v)
             switch ((v >> 4) & 7)
             {
                 case 1: c.mrPtr2 = false; break;                         // reset MR pointer
-                case 2: c.rxEnabled = false; c.rx.clear(); c.rxHold = -1; break;   // reset receptor
+                // reset del receptor: se vacia la FIFO. En el canal B (enlace con el micro del panel) los bytes
+                // que el panel aun no ha mandado esperan a que el receptor vuelva a estar activo (el micro del
+                // panel espera): el OS reinicia ese receptor al empezar a grabar (RECORD + PLAY) y, si se
+                // perdia la liberacion de RECORD, creia que seguia pulsado e ignoraba los botones siguientes.
+                case 2: c.rxEnabled = false; c.rxHold = -1; if (ch == 0) c.rx.clear(); break;
                 case 3: c.txEnabled = false; c.txByte = c.txHold = -1; break;   // reset transmisor
                 case 4: c.sr &= 0x0F; break;                             // reset errores
                 default: break;
@@ -135,7 +139,8 @@ void Duart2681::tick (int cycles)
                 if (onTransmit) onTransmit (ch, b);
             }
         }
-        if (c.rxHold < 0 && ! c.rx.empty())
+        if (ch == 0 && ! c.rxEnabled && ! c.rx.empty()) c.rx.clear();   // MIDI con el receptor apagado: se pierde
+        if (c.rxHold < 0 && ! c.rx.empty() && c.rxEnabled)
         {
             c.rxCount += cycles;
             if (c.rxCount >= cc)

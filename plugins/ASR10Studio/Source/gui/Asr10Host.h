@@ -63,6 +63,9 @@ namespace asr10
         Asr10Machine& machine() { return m; }
         /** Saca audio de la maquina remuestreado a la frecuencia del anfitrion (un solo lector). */
         void renderAudio (float* left, float* right, int numFrames, double hostRate);
+        /** Igual con las salidas del expansor: outs[0..1] principal, outs[2..7] AUX 1-3 (nullptr o sin pedir =
+            sumadas a la principal). */
+        void renderAudioMulti (float* const* outs, int numOuts, int numFrames, double hostRate);
         /** Audio para samplear (del DAW o de la entrada del PC), remuestreado a la frecuencia del A/D (Asr10Machine::adcRate). */
         void feedInput (const float* left, const float* right, int numFrames, double hostRate);
         Kpc& panel() { return m.kpc; }
@@ -92,6 +95,10 @@ namespace asr10
         bool saveProjectFile (const juce::File& f, juce::String& message);
         bool loadProjectFile (const juce::File& f, juce::String& message);
         juce::String status() const;
+        // seleccion de controladores (solo el .exe la rellena)
+        std::function<juce::StringArray()> midiDeviceNames;
+        std::function<bool (const juce::String&)> midiDeviceOn;
+        std::function<void (const juce::String&, bool)> setMidiDeviceOn;
         void setMidiDevicesInfo (const juce::String& s) { const juce::SpinLock::ScopedLockType l (infoLock); midiDevices = s; }
         /** Velocidad conseguida respecto al hardware (1.0 = tiempo real). */
         double speed() const { return speedRatio.load(); }
@@ -109,7 +116,7 @@ namespace asr10
         double resPos = 1.0, inPos = 0.0;
         float inPrevL = 0, inPrevR = 0;
         std::vector<float> inTmpL, inTmpR;
-        float histL[4] {}, histR[4] {};
+        float hist[8][4] {};
         bool priming = true;
         std::atomic<double> lastRenderMs { -1.0e9 };
         std::atomic<int> audioTarget { 1200 };

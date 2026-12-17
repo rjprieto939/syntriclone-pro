@@ -7,7 +7,7 @@ using namespace juce;
 Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
 {
     addAndMakeVisible (panel);
-    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn }) addAndMakeVisible (b);
+    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn, &midiDevBtn }) addAndMakeVisible (b);
     saveProjBtn.setTooltip ("Guarda TODO el estado de la maquina (instrumentos en memoria, secuencias, efecto, pantalla) en un archivo .xs10.");
     openProjBtn.setTooltip ("Vuelve exactamente al punto guardado en un .xs10 (necesita las mismas EPROM).");
     saveProjBtn.onClick = [this] {
@@ -64,6 +64,17 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
     addAndMakeVisible (hint);
     folderBtn.setTooltip ("Elige la carpeta con tus EPROM (alta y baja) y los discos del sistema. Se guarda en AppData; nunca se copia ni se sube a ningun sitio.");
     folderBtn.onClick = [this] { chooseFolder(); };
+    midiDevBtn.setTooltip ("Elige que controladores MIDI tocan el XS-10. Los puertos virtuales o de red (Akai Network, loopMIDI...) vienen desactivados.");
+    midiDevBtn.onClick = [this] {
+        if (! host.midiDeviceNames) return;
+        PopupMenu menu;
+        const auto names = host.midiDeviceNames();
+        if (names.isEmpty()) menu.addItem (-1, "Ningun dispositivo MIDI conectado", false);
+        for (int i = 0; i < names.size(); ++i) menu.addItem (i + 1, names[i], true, host.midiDeviceOn (names[i]));
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (&midiDevBtn), [this, names] (int r) {
+            if (r > 0 && host.setMidiDeviceOn) host.setMidiDeviceOn (names[r - 1], ! host.midiDeviceOn (names[r - 1]));
+        });
+    };
     powerBtn.setTooltip ("Reinicia la maquina (como apagar y encender). El interruptor POWER del panel la enciende con el menu de sistemas.");
     powerBtn.onClick = [this] { host.powerCycle(); refresh(); };
     diskBox.setTextWhenNothingSelected ("Disquetera: elige un disco");
@@ -151,6 +162,7 @@ void Asr10Studio::timerCallback()
     wavBtn.setColour (TextButton::buttonColourId, host.isRecordingWav() ? Colour (0xffa02020) : getLookAndFeel().findColour (TextButton::buttonColourId));
     midiBtn.setButtonText (host.isRecordingMidi() ? "Parar MIDI y guardar..." : "Grabar MIDI OUT");
     midiBtn.setColour (TextButton::buttonColourId, host.isRecordingMidi() ? Colour (0xffa02020) : getLookAndFeel().findColour (TextButton::buttonColourId));
+    hint.setTooltip (host.status());
     hint.setText (host.status() + (host.diskName().isNotEmpty() ? String (CharPointer_UTF8 ("  \xc2\xb7  disco: ")) + host.diskName() : String()), dontSendNotification);
 }
 
@@ -185,7 +197,10 @@ void Asr10Studio::resized()
     wavBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
     midiBtn.setBounds (row2.removeFromLeft (170)); row2.removeFromLeft (12);
     saveProjBtn.setBounds (row2.removeFromLeft (140)); row2.removeFromLeft (4);
-    openProjBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (10);
+    openProjBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4);
+    midiDevBtn.setVisible ((bool) host.midiDeviceNames);
+    if (midiDevBtn.isVisible()) { midiDevBtn.setBounds (row2.removeFromLeft (140)); }
+    row2.removeFromLeft (10);
     status.setBounds (row2);
     panel.setBounds (r);
 }

@@ -52,7 +52,7 @@ namespace asr10
         {
             std::lock_guard<std::mutex> g (lock);
             s.tag (0x4B504320);
-            s.all (scr, light, expect, lightCmd, savedCol, curAttr, changeCount);
+            s.all (scr, light, expect, lightCmd, savedCol, curAttr, changeCount, fieldEnd, fieldOldEnd, fieldWrites, fieldOpen, fieldRewrite, attrActive, meterL, meterR);
             s.deq (out); s.deq (pendingEvents);
         }
     private:
@@ -65,6 +65,11 @@ namespace asr10
         int lightCmd = 0;
         int savedCol = 0;        // orden 0x74-0x7C pendiente (banco * 3 + estado)
         uint8_t curAttr = 0;
+        // campos editables: 0x62 abre un campo, 0x63 lo reescribe desde su inicio y 0x72 lo cierra; al
+        // reescribir con un valor mas corto se borra lo que sobraba del anterior
+        int fieldEnd = 0, fieldOldEnd = 0, fieldWrites = 0;
+        bool fieldOpen = false, fieldRewrite = false, attrActive = false;
+        int meterL = 0, meterR = 0;   // 0x73 a b: medidor de entrada
         uint32_t changeCount = 0;
         void put (char c);
     };

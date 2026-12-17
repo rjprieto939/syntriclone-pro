@@ -35,14 +35,17 @@ namespace asr10
             aqui se abren solas todas las que haya (MPK mini, etc.) y las que se conecten despues. */
         struct StandaloneMidi : juce::MidiInputCallback, juce::Timer
         {
-            explicit StandaloneMidi (Asr10Host& h) : host (h) { timerCallback(); startTimer (2000); }
-            ~StandaloneMidi() override { stopTimer(); for (auto& d : open) d->stop(); }
+            explicit StandaloneMidi (Asr10Host& h) : host (h) { loadChoices(); timerCallback(); startTimer (2000); }
+            ~StandaloneMidi() override { stopTimer(); host.midiDeviceNames = nullptr; host.midiDeviceOn = nullptr; host.setMidiDeviceOn = nullptr; for (auto& d : open) d->stop(); }
             void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override { host.midiFromHost (m); }
             void timerCallback() override;
             Asr10Host& host;
             std::vector<std::unique_ptr<juce::MidiInput>> open;
-            juce::StringArray openIds, failedIds;
-            std::atomic<int> openCount { 0 }, busyCount { 0 };
+            juce::StringArray openIds, failedIds, names, userOn, userOff;
+            static bool defaultOn (const juce::String& name);
+            bool isOn (const juce::String& name) const;
+            void setOn (const juce::String& name, bool on);
+            void loadChoices();
         };
         std::unique_ptr<StandaloneMidi> standaloneMidi;
     };
