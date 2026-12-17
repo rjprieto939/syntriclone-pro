@@ -57,8 +57,10 @@ Asr10Machine::Asr10Machine()
         ottoIrq = on != 0;
     };
     otto.readPort = [this] { return (uint16_t) (analog[(size_t) (imp.pbdat & 7)].load() >> 6); };
-    const uint16_t defaults[8] = { 0x7fc0, 0x0000, 0xffc0, 0xccc0, 0xffc0, 0xffc0, 0x7fc0, 0x5540 };
-    for (int i = 0; i < 8; ++i) analog[(size_t) i] = defaults[i];
+    // reposo de las entradas analogicas (10 bits): pitch en el centro, rueda de modulacion abajo, volumen
+    // casi arriba (escala 0-1000 frente a la referencia 800), pedal sin pisar, Data Entry en medio, referencia 800
+    const uint16_t defaults[8] = { 512, 0, 0, 980, 1023, 512, 0, 800 };
+    for (int i = 0; i < 8; ++i) analog[(size_t) i] = (uint16_t) (defaults[i] << 6);
     ring.assign (1 << 18, 0.0f);
     fdc.dmaTransfer = [this] (uint8_t* d, int len, bool toMem) { return imp.idmaTransfer (d, len, toMem); };
     fdc.dmaReady = [this] { return imp.idmaArmed(); };

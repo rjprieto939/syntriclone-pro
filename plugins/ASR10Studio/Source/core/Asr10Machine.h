@@ -50,7 +50,7 @@ namespace asr10
         bool espEnabled = true;
         uint32_t ottoIrqCount = 0;
         /** Entradas analogicas (A/D del OTTO, 10 bits a la izquierda de 16): 0 pitch, 1 patch select,
-            2 rueda de modulacion, 3 Data Entry, 4 pedal, 5 volumen, 6 bateria, 7 referencia. */
+            2 rueda de modulacion, 3 volumen, 4 pedal, 5 Data Entry, 6 bateria, 7 referencia (800). */
         std::array<std::atomic<uint16_t>, 8> analog {};
         /** Audio generado (estereo, a la frecuencia del OTTO). Lo lee el hilo de audio. */
         int readAudio (float* left, float* right, int maxFrames);

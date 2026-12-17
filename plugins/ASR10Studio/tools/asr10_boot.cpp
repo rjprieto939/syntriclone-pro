@@ -1,3 +1,4 @@
+#include <tuple>
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -270,6 +271,12 @@ int main (int argc, char** argv)
                 else if (phase == 1 && now >= t0 + (getenv ("HOLD") ? atof (getenv ("HOLD")) : 3.0)) { if (seq[si].first >= 0x200) { uint8_t mm[3] = { 0x80, (uint8_t) (seq[si].first & 0x7F), 0 }; m.midiIn (mm, 3); } else if (seq[si].first >= 0x100) m.kpc.keyRaw (seq[si].first & 0x7F, 0); else m.kpc.button (seq[si].first, false); phase = 2; }
                 else if (phase == 2 && now >= t0 + 25) { auto t = m.kpc.screenText(); auto L = m.kpc.lights(); std::string ls; for (int q = 0; q < 48; ++q) if (L[(size_t) q]) { char b[16]; std::snprintf (b, sizeof b, " %d:%d", q, L[(size_t) q]); ls += b; } std::printf ("   pantalla: [%s]  luces:%s\n", t.substr (0, 22).c_str(), ls.c_str()); phase = 0; ++si; }
             }
+        }
+        if (const char* an = getenv ("ANALOG"))   // ANALOG=idx:val10@M,... (valor de 10 bits)
+        {
+            static std::vector<std::tuple<int,int,double>> ev; static size_t ai = 0;
+            if (ev.empty()) { std::string str (an); size_t p = 0; while (p < str.size()) { size_t c = str.find (',', p); if (c == std::string::npos) c = str.size(); auto it = str.substr (p, c - p); int i2, v; double t; if (std::sscanf (it.c_str(), "%d:%d@%lf", &i2, &v, &t) == 3) ev.emplace_back (i2, v, t); p = c + 1; } }
+            while (ai < ev.size() && m.totalCycles() >= (uint64_t) (std::get<2> (ev[ai]) * 1e6)) { m.analog[(size_t) std::get<0> (ev[ai])] = (uint16_t) (std::get<1> (ev[ai]) << 6); ++ai; }
         }
         if (const char* pr = getenv ("PRESS"))
         {

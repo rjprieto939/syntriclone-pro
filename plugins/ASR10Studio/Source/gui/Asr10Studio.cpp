@@ -211,16 +211,16 @@ void Asr10Studio::resized()
     saveDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (4);
     newDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (10);
     hint.setBounds (row1);
-    sampleFileBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
-    playFileBtn.setBounds (row2.removeFromLeft (172)); row2.removeFromLeft (12);
-    wavBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (4);
-    midiBtn.setBounds (row2.removeFromLeft (170)); row2.removeFromLeft (12);
-    saveProjBtn.setBounds (row2.removeFromLeft (140)); row2.removeFromLeft (4);
-    openProjBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4);
+    sampleFileBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4);
+    playFileBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (8);
+    wavBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4);
+    midiBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (8);
+    saveProjBtn.setBounds (row2.removeFromLeft (128)); row2.removeFromLeft (4);
+    openProjBtn.setBounds (row2.removeFromLeft (118)); row2.removeFromLeft (8);
     midiDevBtn.setVisible ((bool) host.midiDeviceNames);
-    if (midiDevBtn.isVisible()) { midiDevBtn.setBounds (row2.removeFromLeft (140)); row2.removeFromLeft (4); }
-    makeDiskBtn.setBounds (row2.removeFromLeft (150));
-    row2.removeFromLeft (10);
+    if (midiDevBtn.isVisible()) { midiDevBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4); }
+    makeDiskBtn.setBounds (row2.removeFromLeft (140));
+    row2.removeFromLeft (8);
     status.setBounds (row2);
     panel.setBounds (r);
 }

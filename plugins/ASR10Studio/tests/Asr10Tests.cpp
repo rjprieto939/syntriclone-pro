@@ -11,6 +11,26 @@ using namespace juce;
 using namespace asr10;
 
 static int failures = 0;
+// Altura por autocorrelacion normalizada: el PRIMER maximo que llega al 90 % del mayor (una senal periodica
+// correlaciona igual a 2, 3... periodos; quedarse con el mayor daba octavas de mas), con ajuste parabolico.
+static double pitchHz (const std::vector<float>& b, int start, int n, double rate, double fmin, double fmax)
+{
+    const int minLag = (int) (rate / fmax), maxLag = (int) (rate / fmin) + 1;
+    if (start < 0 || (size_t) (start + n + maxLag + 2) > b.size() || minLag < 2) return 0.0;
+    auto ac = [&] (int L) { double c = 0, e0 = 0, e1 = 0; for (int i = 0; i < n; ++i) { const double x = b[(size_t) (start + i)], y = b[(size_t) (start + i + L)]; c += x * y; e0 += x * x; e1 += y * y; } return c / std::sqrt (e0 * e1 + 1e-30); };
+    std::vector<double> r ((size_t) (maxLag + 2), 0.0);
+    double mx = -1;
+    for (int L = minLag - 1; L <= maxLag + 1; ++L) { r[(size_t) L] = ac (L); if (L >= minLag && L <= maxLag) mx = std::max (mx, r[(size_t) L]); }
+    for (int L = minLag; L <= maxLag; ++L)
+        if (r[(size_t) L] >= 0.9 * mx && r[(size_t) L] >= r[(size_t) L - 1] && r[(size_t) L] >= r[(size_t) L + 1])
+        {
+            const double y0 = r[(size_t) L - 1], y1 = r[(size_t) L], y2 = r[(size_t) L + 1];
+            const double den = y0 - 2 * y1 + y2;
+            const double d = std::abs (den) > 1e-12 ? 0.5 * (y0 - y2) / den : 0.0;
+            return rate / (L + d);
+        }
+    return 0.0;
+}
 static void check (bool ok, const String& what)
 {
     std::cout << (ok ? "[ OK ] " : "[FALLO] ") << what << std::endl;
@@ -207,9 +227,35 @@ int main (int, char**)
                     double acc = 0; for (int i = 0; i < n; ++i) acc += buf[(size_t) i] * buf[(size_t) (i + L2)];
                     if (acc > best) { best = acc; lag = L2; }
                 }
-                const double f0 = lag > 0 ? m.audioRate() / (double) lag : 0;
+                (void) lag;
+                const double f0 = pitchHz (buf, 0, 4096, m.audioRate(), 60, 1200);
                 check (loaded && peak > 0.01f && f0 > 125 && f0 < 137,
                        "Instrumento del disco cargado por DMA y tocado: pico " + String (peak, 3) + ", " + String (f0, 1) + " Hz (Do3 = 130,8)");
+
+                // rueda de pitch (entrada analogica 0 del A/D del OTTO): arriba del todo sube el tono (rango
+                // del instrumento) y en el centro vuelve a Do3
+                {
+                    auto measure = [&] {
+                        { std::vector<float> l (8192), r (8192); while (m.readAudio (l.data(), r.data(), 8192) > 0) {} }
+                        m.kpc.key (60, 100);
+                        for (int t = 0; t < 6; ++t) m.run (1000000);
+                        std::vector<float> b2;
+                        for (int t = 0; t < 10; ++t) { m.run (1000000); std::vector<float> l (8192), r (8192); const int got = m.readAudio (l.data(), r.data(), 8192); b2.insert (b2.end(), l.begin(), l.begin() + got); }
+                        m.kpc.key (60, 0);
+                        for (int t = 0; t < 30; ++t) m.run (1000000);
+                        double bb = 0; int lg = 0; const int nn = jmin ((int) b2.size() - 400, 4096);
+                        for (int L2 = 20; L2 < 400 && nn > 0; ++L2) { double acc = 0; for (int i = 0; i < nn; ++i) acc += b2[(size_t) i] * b2[(size_t) (i + L2)]; if (acc > bb) { bb = acc; lg = L2; } }
+                        (void) lg; return pitchHz (b2, 0, 4096, m.audioRate(), 60, 1200);
+                    };
+                    m.analog[0] = (uint16_t) (1023 << 6);
+                    for (int t = 0; t < 20; ++t) m.run (1000000);
+                    const double up = measure();
+                    m.analog[0] = (uint16_t) (512 << 6);
+                    for (int t = 0; t < 20; ++t) m.run (1000000);
+                    const double mid = measure();
+                    check (up > mid * 1.04 && mid > 125 && mid < 137,
+                           "Rueda de pitch: arriba " + String (up, 1) + " Hz, centro " + String (mid, 1) + " Hz");
+                }
 
                 // sampleo: un La 440 entra por los SCC (como el conversor A/D), SAMPLE -> instrumento 1 -> ENTER
                 // graba (el OS copia cada bufer con el IDMA a la memoria de muestras) -> ENTER para -> tecla raiz
@@ -251,7 +297,8 @@ int main (int, char**)
                     double acc = 0; for (int i = 0; i < n2; ++i) acc += sb[(size_t) i] * sb[(size_t) (i + L2)];
                     if (acc > best2) { best2 = acc; lag2 = L2; }
                 }
-                const double fs = lag2 > 0 ? m.audioRate() / (double) lag2 : 0;
+                (void) lag2;
+                const double fs = pitchHz (sb, 0, 4096, m.audioRate(), 100, 2000);
                 check (recording && askRoot && fs > 425 && fs < 455,
                        "Sampleo por la entrada: grabado y tocado en la raiz a " + String (fs, 1) + " Hz (La = 440)");
 
@@ -424,7 +471,8 @@ int main (int, char**)
                     auto ac = [&] (int lag) { double c = 0; for (int i = 0; i < n; ++i) c += outL[(size_t) (a + i)] * outL[(size_t) (a + i + lag)]; return c; };
                     const double y0 = ac (bl - 1), y1 = best, y2 = ac (bl + 1);
                     const double d = 0.5 * (y0 - y2) / (y0 - 2 * y1 + y2);
-                    f0 = 48000.0 / (bl + d);
+                    (void) d;
+                    f0 = pitchHz (outL, a, n, 48000.0, 40, 1000);
                     double e = 0, eh = 0;   // energia de la diferencia de 2o orden (ruido/chasquidos) frente a la total
                     for (int i = 1; i < n; ++i) { const double v = outL[(size_t) (a + i)]; const double dd = outL[(size_t) (a + i + 1)] - 2 * v + outL[(size_t) (a + i - 1)]; e += v * v; eh += dd * dd; }
                     hf = e > 0 ? eh / e : 1;
@@ -493,10 +541,8 @@ int main (int, char**)
                     std::cout << "   pico del WAV " << b.getMagnitude (0, b.getNumSamples()) << std::endl;
                     int lo = -1, hi = -1;
                     for (int i = 0; i < b.getNumSamples(); ++i) if (std::abs (b.getSample (0, i)) > 0.05f) { if (lo < 0) lo = i; hi = i; }
-                    int first = -1, last = -1, n = 0;
-                    for (int i = jmax (1, lo + 200); i < hi - 200; ++i)
-                        if (b.getSample (0, i - 1) < 0 && b.getSample (0, i) >= 0) { if (first < 0) first = i; last = i; ++n; }
-                    if (n > 20) f0 = (n - 1) / ((last - first) / r->sampleRate);
+                    std::vector<float> wv (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
+                    if (hi - lo > 6000) f0 = pitchHz (wv, lo + 1000, jmin (8000, hi - lo - 3000), r->sampleRate, 100, 2000);
                 }
             }
             int notes = 0;
@@ -561,7 +607,7 @@ int main (int, char**)
                 v.kpc.key (60, 0);
                 double best = 0; int lag = 0; const int n = jmin ((int) buf.size() - 400, 8000);
                 for (int L = 20; L < 400 && n > 0; ++L) { double a = 0; for (int i = 0; i < n; ++i) a += buf[(size_t) i] * buf[(size_t) (i + L)]; if (a > best) { best = a; lag = L; } }
-                f0 = lag ? v.audioRate() / (double) lag : 0.0;
+                (void) lag; f0 = pitchHz (buf, 0, 8000, v.audioRate(), 100, 2000);
             }
             check (built && listed.contains ("PRUEBA LA") && loadedScr.contains ("LOADED") && f0 > 430 && f0 < 450,
                    "Disquete con WAV: " + String (rep) + "; en otra maquina \"" + listed + "\", \"" + loadedScr + "\" y suena a " + String (f0, 1) + " Hz");

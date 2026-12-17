@@ -42,7 +42,7 @@ namespace asr10
         std::vector<PanelButton> buttons;
         juce::Image chassis;      // textura del chasis (se dibuja una vez)
         juce::Rectangle<float> vfdArea, volumeArea, dataArea, pitchWheel, modWheel, keysArea, driveArea, logoArea, meterArea;
-        float volume = 0.8f, data = 0.5f, pitch = 0.5f, mod = 0.0f;
+        float volume = 0.98f, data = 0.7f, pitch = 0.5f, mod = 0.0f;
         void sendAnalog();
         int dragTarget = -1;      // 0 vol, 1 data, 2 pitch, 3 mod, 10+ tecla, 100+ boton
         int heldKey = -1, hoverButton = -1;

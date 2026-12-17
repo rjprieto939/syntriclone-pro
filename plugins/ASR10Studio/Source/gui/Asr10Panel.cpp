@@ -647,11 +647,14 @@ void Asr10Panel::sendAnalog()
 {
     // deslizadores y ruedas -> entradas analogicas que el sistema lee por el A/D del OTTO (10 bits alineados a la izquierda)
     auto& a = host.machine().analog;
-    auto conv = [] (float v) { return (uint16_t) (jlimit (0, 1023, roundToInt (v * 1023.0f)) << 6); };
-    a[0] = conv (pitch);
-    a[2] = conv (mod);
-    a[3] = conv (data);
-    a[5] = conv (volume);
+    // canales (como los lee el OS): 0 pitch, 2 modulacion, 3 volumen, 5 Data Entry; 7 es la referencia (800):
+    // el volumen va de 0 a 1000 y el Data Entry llega al tope de su escala hacia 0,85 x referencia; nunca lee
+    // 0 exacto (el OS tomaria un 0 como el deslizador moviendose y bloquearia las flechas)
+    auto raw = [] (float v, float lo, float hi) { return (uint16_t) (jlimit (0, 1023, roundToInt (lo + jlimit (0.0f, 1.0f, v) * (hi - lo))) << 6); };
+    a[0] = raw (pitch, 0, 1023);
+    a[2] = raw (mod, 0, 1023);
+    a[3] = raw (volume, 0, 1000);
+    a[5] = raw (data, 8, 720);
 }
 
 void Asr10Panel::mouseMove (const MouseEvent& e)
