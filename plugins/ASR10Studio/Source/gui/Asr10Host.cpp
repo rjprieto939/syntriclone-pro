@@ -51,6 +51,73 @@ void Asr10Host::saveFolder (const File& f)
     x.writeTo (settingsFile());
 }
 
+bool Asr10Host::attachScsi (int id, const File& image, bool cdRom, String& message)
+{
+    if (! isPositiveAndBelow (id, 8) || id == 3) { message = "El ID 3 es el propio ASR-10: usa 0-2 o 4-6."; return false; }
+    std::string err;
+    auto t = ScsiTarget::open (image.getFullPathName().toStdString(), cdRom ? ScsiTarget::CdRom : ScsiTarget::Disk, err);
+    if (t == nullptr) { message = String (err); return false; }
+    const auto mb = (double) t->bytes / 1048576.0;
+    {
+        const ScopedLock sl (machineLock);
+        m.scsi.target[(size_t) id] = std::move (t);
+    }
+    scsiFiles[(size_t) id] = image; scsiCd[(size_t) id] = cdRom;
+    saveScsiSettings();
+    message = "SCSI " + String (id) + ": " + image.getFileName() + " (" + String (mb, 0) + " MB" + (cdRom ? ", CD-ROM)" : ")");
+    return true;
+}
+
+void Asr10Host::detachScsi (int id)
+{
+    if (! isPositiveAndBelow (id, 8)) return;
+    { const ScopedLock sl (machineLock); m.scsi.target[(size_t) id].reset(); }
+    scsiFiles[(size_t) id] = File(); scsiCd[(size_t) id] = false;
+    saveScsiSettings();
+}
+
+bool Asr10Host::createScsiImage (const File& f, int megabytes, String& message)
+{
+    FileOutputStream os (f);
+    if (! os.openedOk()) { message = "No se puede crear " + f.getFullPathName(); return false; }
+    os.setPosition (0); os.truncate();
+    HeapBlock<char> zeros (1 << 20, true);
+    for (int i = 0; i < megabytes; ++i) if (! os.write (zeros, 1 << 20)) { message = "No hay espacio para " + String (megabytes) + " MB"; return false; }
+    message = f.getFileName() + " (" + String (megabytes) + " MB): formatealo con COMMAND + SYSTEM > FORMAT SCSI DRIVE";
+    return true;
+}
+
+void Asr10Host::saveScsiSettings()
+{
+    XmlElement x ("ASR10STUDIO");
+    if (auto old = parseXML (settingsFile())) x = *old;
+    for (int i = 0; i < 8; ++i)
+    {
+        x.setAttribute ("scsi" + String (i), scsiFiles[(size_t) i].getFullPathName());
+        x.setAttribute ("scsiCd" + String (i), scsiCd[(size_t) i]);
+    }
+    settingsFile().getParentDirectory().createDirectory();
+    x.writeTo (settingsFile());
+}
+
+void Asr10Host::restoreScsiFromSettings()
+{
+    if (auto x = parseXML (settingsFile()))
+        for (int i = 0; i < 8; ++i)
+        {
+            const File f (x->getStringAttribute ("scsi" + String (i)));
+            if (f.existsAsFile() && ! scsiFiles[(size_t) i].existsAsFile())
+            {
+                std::string err;
+                auto t = ScsiTarget::open (f.getFullPathName().toStdString(), x->getBoolAttribute ("scsiCd" + String (i)) ? ScsiTarget::CdRom : ScsiTarget::Disk, err);
+                if (t == nullptr) continue;
+                const ScopedLock sl (machineLock);
+                m.scsi.target[(size_t) i] = std::move (t);
+                scsiFiles[(size_t) i] = f; scsiCd[(size_t) i] = x->getBoolAttribute ("scsiCd" + String (i));
+            }
+        }
+}
+
 RomSet Asr10Host::scanFolder (const File& folder)
 {
     RomSet r;
@@ -351,6 +418,7 @@ bool Asr10Host::prepareFolder (const File& folder, String& message)
     }
     romSet = set;
     saveFolder (folder);
+    restoreScsiFromSettings();
     // sistema de arranque: el ultimo elegido en el menu; si no, el 3.53
     if (! bootDisk.existsAsFile() || ! set.osImages.contains (bootDisk))
     {

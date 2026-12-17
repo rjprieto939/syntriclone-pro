@@ -101,8 +101,11 @@ void Asr10Panel::buildLayout()
     // interruptor POWER (en el original esta detras; aqui en el panel, junto al piloto)
     code = powerCode; add ("POWER", "ON / OFF", "", { 70, 250, 56, 22 }, -1);
     // patch select (junto a las ruedas)
-    code = 0x00; add ("", "", "PATCH SELECT", { 92, 352, 40, 14 }, -1);
-    code = 0x01; add ("", "", "PATCH SELECT", { 150, 352, 40, 14 }, -1);
+    // Patch Select (pines PB10/PB11 del 68302) y Audio Track A/B (PB5/PB6): no pasan por el micro del panel
+    code = patchCode;     add ("", "", "PATCH SELECT", { 92, 352, 40, 14 }, -1);
+    code = patchCode + 1; add ("", "", "PATCH SELECT", { 150, 352, 40, 14 }, -1);
+    code = audioCode;     add ("A", "", "AUDIO TRACK", { 1368, 256, 26, bh }, -1);
+    code = audioCode + 1; add ("B", "", "AUDIO TRACK", { 1400, 256, 26, bh }, -1);
     renderChassis();
 }
 
@@ -269,8 +272,18 @@ void Asr10Panel::drawVfd (Graphics& g)
     const float dot = jmin (cw / 6.2f, ch / 7.6f);
     for (int c = 0; c < cols; ++c)
     {
-        const char chr = scr.text[0][(size_t) c];
+        char chr = scr.text[0][(size_t) c];
         const bool blink = (scr.attr[0][(size_t) c] & 1) != 0;
+        // el juego de caracteres del visor del ASR tiene las cifras con punto decimal en codigos propios:
+        // ! = 0.  # = 1.  % = 2.  ( = 3.  ) = 4.  : = 5.  ; = 6.  [ = 7.  \ = 8.  ] = 9.
+        bool dp = true;
+        switch (chr)
+        {
+            case '!': chr = '0'; break;  case '#': chr = '1'; break;  case '%': chr = '2'; break;
+            case '(': chr = '3'; break;  case ')': chr = '4'; break;  case ':': chr = '5'; break;
+            case ';': chr = '6'; break;  case '[': chr = '7'; break;  case '\\': chr = '8'; break;
+            case ']': chr = '9'; break;  default: dp = false; break;
+        }
         const int idx = jlimit (0, 63, (int) (uint8_t) chr - 32);
         const float x0 = bottom.getX() + c * cw + (cw - dot * 5) * 0.5f, y0 = bottom.getY() + (ch - dot * 7) * 0.5f;
         for (int col = 0; col < 5; ++col)
@@ -287,6 +300,12 @@ void Asr10Panel::drawVfd (Graphics& g)
                 else g.setColour (vfdGlow.withAlpha (0.04f));
                 g.fillRect (d);
             }
+        if (dp && powered && (! blink || blinkOn))   // punto decimal abajo a la derecha
+        {
+            const Rectangle<float> d (x0 + 5.2f * dot, y0 + 6 * dot, dot * 0.8f, dot * 0.8f);
+            g.setColour (vfdGlow.withAlpha (0.22f)); g.fillRect (d.expanded (dot * 0.35f));
+            g.setColour (vfdGlow); g.fillRect (d);
+        }
         const uint8_t at = scr.attr[0][(size_t) c];
         // subrayado: campo que se edita (2), cursor de edicion (4, parpadea) y opcion marcada (8, KEEP = OLD NEW)
         if (powered && ((at & 2) || (at & 8) || ((at & 4) && blinkOn)))
@@ -323,7 +342,15 @@ void Asr10Panel::drawButton (Graphics& g, const PanelButton& b, uint8_t lightSta
         g.fillEllipse (led);
     };
     const auto lights = host.panel().lights();
-    if (b.light >= 0 && b.light2 >= 0)
+    if (b.code == audioCode || b.code == audioCode + 1)
+    {
+        // Audio Track A/B: SOURCE MONITOR (rojo, PA11/PA12) y SELECTED (amarillo, PA5/PA6) del 68302
+        const int t = b.code - audioCode;
+        auto& mm = host.machine();
+        drawLed ({ r.getCentreX() - 9, r.getY() - 12, 6, 6 }, mm.audioTrackLed (2 + t) ? 1 : 0, Colour (0xffff3a24));
+        drawLed ({ r.getCentreX() + 3, r.getY() - 12, 6, 6 }, mm.audioTrackLed (t) ? 1 : 0, Colour (0xffffd23a));
+    }
+    else if (b.light >= 0 && b.light2 >= 0)
     {
         // botones de pista: LED rojo y amarillo encima del boton
         drawLed ({ r.getCentreX() - 9, r.getY() - 12, 6, 6 }, lights[(size_t) (b.light & 63)], Colour (0xffff3a24));
@@ -556,6 +583,14 @@ void Asr10Panel::mouseDown (const MouseEvent& e)
             }
             if (recLatch >= 0) recLatchUntil = 0;       // se suelta al levantar este boton (RECORD + PLAY)
             buttons[i].down = true;
+            if (buttons[i].code >= patchCode && buttons[i].code <= audioCode + 1)
+            {
+                if (buttons[i].code < audioCode) host.patchSelect (buttons[i].code - patchCode, true);
+                else host.audioTrackButton (buttons[i].code - audioCode, true);
+                dragTarget = 100 + (int) i;
+                repaint();
+                return;
+            }
             dragTarget = 100 + (int) i;
             host.button (buttons[i].code, true);
             repaint();
@@ -616,7 +651,13 @@ void Asr10Panel::mouseUp (const MouseEvent&)
     if (dragTarget >= 100)
     {
         auto& b = buttons[(size_t) (dragTarget - 100)];
-        if (b.code == 0x03 && recLatch < 0)
+        if (b.code >= patchCode && b.code <= audioCode + 1)
+        {
+            b.down = false;
+            if (b.code < audioCode) host.patchSelect (b.code - patchCode, false);
+            else host.audioTrackButton (b.code - audioCode, false);
+        }
+        else if (b.code == 0x03 && recLatch < 0)
         {
             // En el ASR-10 se graba MANTENIENDO RECORD y pulsando PLAY. Con un raton no se pueden mantener
             // dos botones, asi que RECORD queda pulsado hasta 3 s (o hasta el siguiente boton, que se toca
@@ -695,6 +736,9 @@ void Asr10Panel::timerCallback()
     const auto c = host.panel().changes();
     const bool busy = host.driveActive();
     const bool pw = host.isPoweredOn();
-    if (c != lastChanges || busy != lastBusy || pw != lastPower) { lastChanges = c; lastBusy = busy; lastPower = pw; repaint(); }
+    // luces de las Audio Tracks (puerto A del 68302, no pasan por el panel)
+    int at = 0;
+    for (int k = 0; k < 4; ++k) if (host.machine().audioTrackLed (k)) at |= 1 << k;
+    if (c != lastChanges || busy != lastBusy || pw != lastPower || at != lastAudioLeds) { lastChanges = c; lastBusy = busy; lastPower = pw; lastAudioLeds = at; repaint(); }
 }
 }

@@ -46,6 +46,7 @@ namespace asr10
         std::array<uint8_t, 64> lights() const { std::lock_guard<std::mutex> g (lock); return light; }
         uint32_t changes() const { return changeCount; }
         std::function<void (uint8_t)> onUnknownByte;   // depuracion del protocolo
+        std::function<void (uint8_t)> onBoardByte;     // depuracion: cada byte que manda la placa
         std::function<void (int idx, int state)> onLight;   // depuracion: luz cambiada (banco*16 + numero)
 
         void serialize (StateIO& s)

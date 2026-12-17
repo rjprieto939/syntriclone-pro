@@ -26,6 +26,7 @@ namespace asr10
         void enablePanelReceiver() { chan[1].rxEnabled = true; }
         /** Entradas IP0..IP6 (en la placa: IP0 cambio de disco, IP2 disco de alta densidad). */
         void setInputs (uint8_t ip);
+        uint8_t inputs() const { return ipState; }
         std::function<void (int ch, uint8_t)> onTransmit;
         std::function<uint8_t()> inputPort;          // IP0..IP5
         std::function<void (uint8_t)> outputPort;     // OP0..OP7 (activos en bajo en el chip)

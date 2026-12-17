@@ -54,6 +54,7 @@ void Kpc::put (char c)
 void Kpc::fromBoard (uint8_t b)
 {
     std::lock_guard<std::mutex> g (lock);
+    if (onBoardByte) onBoardByte (b);
     // control de flujo del enlace: el KPC contesta 0xFF a cada byte ("listo para el siguiente");
     // el sistema no manda el byte siguiente de su cola hasta recibirlo
     int reply = 0xFF;

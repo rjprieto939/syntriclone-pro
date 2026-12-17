@@ -31,6 +31,7 @@ add_library(asr10emu STATIC
     Source/io/Kpc.cpp
     Source/storage/DiskImage.cpp
     Source/storage/Upd72069.cpp
+    Source/storage/ScsiBus.cpp
     Source/sound_es5506/Es5506.cpp
     Source/dsp_es5510/Es5510.cpp
     Source/core/Asr10Machine.cpp

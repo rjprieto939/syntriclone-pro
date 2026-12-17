@@ -34,7 +34,7 @@ namespace asr10
         template <typename F> void forEachVoice (F f) const { for (int v = 0; v < 32; ++v) f (v, m_voice[v].control, (unsigned long long) m_voice[v].start, (unsigned long long) m_voice[v].end, (unsigned long long) m_voice[v].accum, m_voice[v].lvol, m_voice[v].rvol, (unsigned long long) m_voice[v].freqcount, m_voice[v].k1, m_voice[v].k2); }
         int channels() const { return m_channels; }
 
-        std::function<u16 (int bank, u32 wordAddress)> readMemory;   // memoria de muestras (palabras de 16 bits)
+        std::function<u16 (int voice, int bank, u32 wordAddress)> readMemory;   // memoria de muestras (palabras de 16 bits)
         std::function<void (int)> irqCb;
         std::function<u16()> readPort;          // conversor A/D de ruedas y deslizadores (10 bits)
         std::function<void()> sync;             // generar hasta "ahora" antes de tocar registros
@@ -89,7 +89,7 @@ namespace asr10
         void generate_pcm (es550x_voice* voice, s32* dest);
         void generate_irq (es550x_voice* voice, int v);
         void update_index (es550x_voice* voice) { m_voice_index = voice->index; }
-        u16 read_sample (es550x_voice* voice, offs_t addr) { update_index (voice); return readMemory ? readMemory ((int) get_bank (voice->control), addr & 0x1FFFFF) : 0; }
+        u16 read_sample (es550x_voice* voice, offs_t addr) { update_index (voice); return readMemory ? readMemory ((int) voice->index, (int) get_bank (voice->control), addr & 0x1FFFFF) : 0; }
 
         void reg_write_low (es550x_voice* voice, offs_t offset, u32 data);
         void reg_write_high (es550x_voice* voice, offs_t offset, u32 data);

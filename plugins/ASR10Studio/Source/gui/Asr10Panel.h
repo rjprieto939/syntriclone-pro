@@ -47,7 +47,9 @@ namespace asr10
         int dragTarget = -1;      // 0 vol, 1 data, 2 pitch, 3 mod, 10+ tecla, 100+ boton
         int heldKey = -1, hoverButton = -1;
         static constexpr int powerCode = 0x100;   // no es un boton del enlace KPC
+        static constexpr int patchCode = 0x110, audioCode = 0x120;   // pines del 68302
         bool lastPower = false;
+        int lastAudioLeds = 0;
         int recLatch = -1;                 // RECORD retenido para poder pulsar PLAY con el raton
         juce::uint32 recLatchUntil = 0;
         void releaseRecLatch();

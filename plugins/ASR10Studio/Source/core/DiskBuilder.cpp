@@ -1,5 +1,6 @@
 #include "core/DiskBuilder.h"
 #include "core/Asr10Machine.h"
+#include "core/PanelDriver.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -8,89 +9,6 @@ namespace asr10
 {
 namespace
 {
-    constexpr double cyclesPerMs = 16000.0;
-
-    struct Driver
-    {
-        Asr10Machine& m;
-        const std::function<void (const std::string&)>& log;
-        const DiskBuilder::Sound* feed = nullptr;   // sonido que entra por la entrada de sampleo
-        double feedPos = 0.0, feedAcc = 0.0;
-        bool feedDone = false;
-
-        std::string screen() const
-        {
-            auto s = m.kpc.screenText();
-            if (auto nl = s.find ('\n'); nl != std::string::npos) s.resize (nl);
-            while (! s.empty() && s.back() == ' ') s.pop_back();
-            return s;
-        }
-        void note (const std::string& what) { if (log) log (what + "  [" + screen() + "]"); }
-
-        void runMs (double ms)
-        {
-            const int slices = std::max (1, (int) (ms / 1.0));
-            for (int i = 0; i < slices; ++i)
-            {
-                m.run ((int) cyclesPerMs);
-                pump (1.0);
-                float l[256], r[256];
-                while (m.readAudio (l, r, 256) > 0) {}   // nadie escucha: se vacia la salida
-            }
-        }
-        void pump (double ms)
-        {
-            if (feed == nullptr) return;
-            const double adc = m.adcRate();
-            feedAcc += adc * ms / 1000.0;
-            const int n = (int) feedAcc;
-            feedAcc -= n;
-            if (n <= 0) return;
-            std::vector<float> l ((size_t) n);
-            const double step = feed->rate / adc;
-            const auto len = (double) feed->mono.size();
-            for (int i = 0; i < n; ++i)
-            {
-                float v = 0.0f;
-                if (feedPos + 1.0 < len)
-                {
-                    const auto i0 = (size_t) feedPos;
-                    const float t = (float) (feedPos - (double) i0);
-                    v = feed->mono[i0] + (feed->mono[i0 + 1] - feed->mono[i0]) * t;
-                    feedPos += step;
-                }
-                else feedDone = true;
-                l[(size_t) i] = v;
-            }
-            m.pushInput (l.data(), l.data(), n);
-        }
-        void press (int code, const char* label = nullptr)
-        {
-            m.kpc.button (code, true); runMs (150); m.kpc.button (code, false); runMs (700);
-            if (label != nullptr) note (label);
-        }
-        bool waitFor (const std::vector<std::string>& any, double timeoutMs, std::string* which = nullptr)
-        {
-            for (double t = 0; t < timeoutMs; t += 50)
-            {
-                const auto s = screen();
-                for (auto& a : any) if (s.find (a) != std::string::npos) { if (which) *which = a; return true; }
-                runMs (50);
-            }
-            return false;
-        }
-        /** En una lista de comandos: baja con la flecha arriba hasta que la pantalla muestre `item`. */
-        bool scrollTo (const std::string& item, int maxSteps = 16)
-        {
-            for (int i = 0; i <= maxSteps; ++i)
-            {
-                if (screen().find (item) != std::string::npos) return true;
-                press (0x0a);
-            }
-            return false;
-        }
-    };
-
     /** Nombre del instrumento (12 caracteres del juego del ASR) sacado del nombre del archivo. */
     std::string nameFor (const std::string& file, int index)
     {
@@ -112,7 +30,7 @@ namespace
 
     /** Escribe el nombre en "NAME=xxxxxxxxxxxx": en cada posicion la flecha arriba/abajo cambia la letra
         (se comprueba en la pantalla, sin suponer el orden del juego de caracteres) y la derecha avanza. */
-    void typeName (Driver& d, const std::string& name)
+    void typeName (PanelDriver& d, const std::string& name)
     {
         for (size_t k = 0; k < name.size(); ++k)
         {
@@ -143,7 +61,7 @@ bool DiskBuilder::build (const std::vector<uint8_t>& romHi, const std::vector<ui
     std::string err;
     if (! m.loadRoms (romHi, romLo, err)) { report = err; return false; }
     m.reset();
-    Driver d { m, log };
+    PanelDriver d { m, log };
     auto step = [&] (const std::string& t, double f) { return ! progress || progress (t, f); };
     const int total = (int) std::min (sounds.size(), (size_t) maxSounds);
 

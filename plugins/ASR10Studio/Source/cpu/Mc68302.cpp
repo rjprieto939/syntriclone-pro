@@ -306,6 +306,7 @@ int Mc68302::acknowledge (int level)
             {
                 ipr &= (uint16_t) ~(1u << b);
                 isr |= (uint16_t) (1u << b);
+                ++ackCount[b];
                 return vbase | b;
             }
     }
@@ -386,19 +387,58 @@ void Mc68302::stepScc (int i, int cycles)
             s.syncAcc -= 1.0;
             const uint32_t bd = pr + (uint32_t) s.rxIndex * 8;
             uint16_t st = dpr16 (bd);
-            if ((st & 0x8000) == 0) { s.scce |= 0x10; continue; }   // sin buffer libre: desbordamiento (BSY)
-            const uint32_t ptr = (uint32_t) dpr16 (bd + 4) << 16 | dpr16 (bd + 6);
-            const uint16_t mrblr = dpr16 (pr + 0x82);
-            if (busWrite8) busWrite8 (ptr + (uint32_t) s.rxPos, syncSource ? syncSource (i, s.rxPos) : 0);
-            const uint16_t len = (uint16_t) ++s.rxPos;
-            if (len >= (mrblr == 0 ? 1 : mrblr))
+            if ((st & 0x8000) == 0)   // sin buffer libre: el byte se pierde (evento BSY)
             {
-                setDpr16 (bd + 2, len);
+                if ((s.scce & 0x04) == 0) { s.scce |= 0x04; if (s.sccm & 0x04) raise (i == 0 ? SCC1 : i == 1 ? SCC2 : SCC3); }
+                continue;
+            }
+            // El receptor lleva su posicion en la RAM de parametros: puntero interno de datos (+$88, largo) y
+            // cuenta interna de bytes que faltan (+$8C). El OS lee el puntero para saber donde empieza una
+            // grabacion de Audio Track y acorta la cuenta para alinear los buferes izquierdo (SCC1) y derecho
+            // (SCC2), asi que se mantienen vivos aqui y el bufer se cierra cuando la cuenta llega a cero. El SDMA
+            // escribe palabras (la muestra entera de 16 bits), asi que el puntero que se ve siempre es par.
+            if (s.rxPos == 0)
+            {
+                const uint16_t mrblr = dpr16 (pr + 0x82);
+                setDpr16 (pr + 0x88, dpr16 (bd + 4));
+                setDpr16 (pr + 0x8A, dpr16 (bd + 6));
+                setDpr16 (pr + 0x8C, mrblr == 0 ? 1 : mrblr);
+            }
+            uint32_t ptr = ((uint32_t) dpr16 (pr + 0x88) << 16 | dpr16 (pr + 0x8A)) & 0xFFFFFF;
+            uint16_t left = dpr16 (pr + 0x8C);
+            const uint32_t start = ((uint32_t) dpr16 (bd + 4) << 16 | dpr16 (bd + 6)) & 0xFFFFFF;
+            if (ptr < start || ptr > start + 0xFFFF)   // (estado guardado antes de llevar el puntero en +$88)
+            {
+                const uint16_t mrblr = std::max<uint16_t> (1, dpr16 (pr + 0x82));
+                ptr = start + (uint32_t) (s.rxPos & ~1);
+                left = (uint16_t) std::max (1, (int) mrblr - (s.rxPos & ~1));
+            }
+            const bool low = (s.rxPos & 1) != 0;   // segundo byte de la palabra
+            if (busWrite8) busWrite8 (ptr + (low ? 1u : 0u), syncSource ? syncSource (i, low ? 1 : 0) : 0);
+            bool close = false;
+            uint32_t len = 0;
+            if (! low)
+            {
+                s.rxPos = (int) (ptr - start) + 1;
+                if (left <= 1) { close = true; len = ptr - start + 1; }
+            }
+            else
+            {
+                ptr += 2;
+                left = left >= 2 ? (uint16_t) (left - 2) : 0;
+                setDpr16 (pr + 0x88, (uint16_t) (ptr >> 16));
+                setDpr16 (pr + 0x8A, (uint16_t) ptr);
+                setDpr16 (pr + 0x8C, left);
+                s.rxPos = std::max (2, (int) (ptr - start));
+                if (left == 0) { close = true; len = ptr - start; }
+            }
+            if (close)
+            {
+                setDpr16 (bd + 2, (uint16_t) len);
                 s.rxPos = 0;
                 st &= (uint16_t) ~0x8000;
                 setDpr16 (bd, st);
-                s.scce |= 0x01;
-                if ((st & 0x1000) && (s.sccm & 0x01)) raise (i == 0 ? SCC1 : i == 1 ? SCC2 : SCC3);
+                if (st & 0x1000) { s.scce |= 0x01; if (s.sccm & 0x01) raise (i == 0 ? SCC1 : i == 1 ? SCC2 : SCC3); }
                 s.rxIndex = (st & 0x2000) ? 0 : (s.rxIndex + 1) & 7;
             }
         }

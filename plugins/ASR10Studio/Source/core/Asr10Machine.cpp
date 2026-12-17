@@ -42,14 +42,27 @@ Asr10Machine::Asr10Machine()
     // PB3 = LRCLK (reloj de palabra del conversor, 44.1 kHz) que llega de la placa analogica
     imp.readPortB = [this] {
         const uint64_t half = (cycles + (uint64_t) m68k_cycles_run()) * (uint64_t) (adcRate() * 2.0) / Mc68302::clockHz;
-        return (uint16_t) (0xFFF7 | ((half & 1) ? 0x0008 : 0));
+        uint16_t v = (uint16_t) (0xFFF7 | ((half & 1) ? 0x0008 : 0));
+        if (ottoIrq) v &= (uint16_t) ~(1u << 9);        // IRQB del OTTO en PB9 (el OS tambien lee el nivel)
+        if (audioButton[0]) v &= (uint16_t) ~(1u << 5); // Audio Track A
+        if (audioButton[1]) v &= (uint16_t) ~(1u << 6); // Audio Track B
+        if (patchButton[0]) v &= (uint16_t) ~(1u << 10);
+        if (patchButton[1]) v &= (uint16_t) ~(1u << 11);
+        return v;
     };
     // OTTO: memoria de muestras = la DRAM (banco = bits 22-23), IRQ en PB9, A/D por el multiplexor de PB0-2
-    otto.readMemory = [this] (int bank, uint32_t w) {
-        // la memoria de muestras es la misma DRAM del 68000: palabra del OTTO * 2 = byte. Comprobado con un
-        // instrumento cargado por el OS original: sus voces usan BS=1 y apuntan al bufer donde lo dejo el DMA,
-        // asi que BS=1 es el primer bloque de 4 MB (BS=0 el segundo, 3 y 2 los siguientes)
-        const uint32_t a = ((((uint32_t) bank ^ 1u) << 22) | (w << 1)) & ramMask;
+    otto.readMemory = [this] (int voice, int, uint32_t w) {
+        // Las direcciones de muestra del OTTO pasan por un mapa de paginas por voz que el OS escribe en CS1
+        // (solo escritura, $FF7F00 + 8 * ranura): cuatro palabras, una por cada cuarto del espacio del OTTO
+        // (bits 20-19 de la direccion de palabra), con el bloque de 1 MB de la DRAM que le toca. La ranura va
+        // una voz por detras del numero de voz. Los bits BS del control no intervienen. Comprobado con el
+        // Source Monitor del OS 3.53: la voz 1 lee en la pagina 0 de la ranura 0 (bloque 0xF) justo el bufer
+        // donde el DMA del SCC1 deja la entrada ($F76600).
+        const int slot = (voice + 31) & 31;
+        const uint32_t base = cs1Base();
+        const uint32_t o = base + 0x1F00 + (uint32_t) slot * 8 + ((w >> 19) & 3) * 2;
+        const uint32_t chunk = dram[(o + 1) & ramMask] & 0xFu;
+        const uint32_t a = ((chunk << 20) | ((w << 1) & 0xFFFFFu)) & ramMask;
         return (uint16_t) (dram[a] << 8 | dram[(a + 1) & ramMask]);
     };
     otto.irqCb = [this] (int on) {
@@ -114,6 +127,7 @@ void Asr10Machine::reset()
     duart.reset();
     kpc.reset();
     fdc.reset();
+    scsi.reset();
     otto.reset();
     esp.reset();
     ottoAcc = 0.0;
@@ -172,11 +186,22 @@ void Asr10Machine::run (int n)
         if (fdc.disk.changeSerial != lastDiskSerial) { lastDiskSerial = fdc.disk.changeSerial; diskChangeLevel = ! diskChangeLevel; }
         duart.setInputs ((uint8_t) ((index ? 0x01 : 0x00) | (diskChangeLevel ? 0x02 : 0x00) | (fdc.disk.highDensity() && fdc.disk.inserted() ? 0x04 : 0x00)));
         imp.setExternalIrq (6, duart.irq());   // DUART en IRQ6 (vector propio, IVR)
-        if (fdcIrqLevel > 0) imp.setExternalIrq (fdcIrqLevel, fdc.irq());
+        // la INTRQ del WD33C93 comparte la linea de la disquetera (la rutina del OS mira cual de los dos fue)
+        const bool scsiOn = scsiFitted();
+        if (scsiOn) scsi.pumpDma ([this] (uint8_t* d, int len, bool toMem) { return imp.idmaTransfer (d, len, toMem); }, [this] { return imp.idmaArmed(); });
+        if (fdcIrqLevel > 0) imp.setExternalIrq (fdcIrqLevel, fdc.irq() || (scsiOn && scsi.irq()));
         done += c;
         cycles += (uint64_t) c;
     }
     m68k_get_context (cpuContext.data());
+}
+
+void Asr10Machine::patchSelect (int i, bool down)
+{
+    if (i < 0 || i > 1 || patchButton[(size_t) i] == down) return;
+    std::lock_guard<std::recursive_mutex> g (cpuLock);
+    patchButton[(size_t) i] = down;
+    if (down) imp.raise (i == 0 ? Mc68302::PB10 : Mc68302::PB11);   // flanco de bajada
 }
 
 int Asr10Machine::intAck (int level)
@@ -332,13 +357,14 @@ void Asr10Machine::pushInput (const float* left, const float* right, int numFram
 uint8_t Asr10Machine::inputByte (int scc, int bytePos)
 {
     // SCC1 = canal izquierdo, SCC2 = derecho; cada muestra llega en 16 bits, el byte alto primero. En la placa
-    // real LRCLK alinea cada palabra; aqui la alineacion la da la posicion dentro del bufer (par = byte alto)
+    // real LRCLK alinea cada palabra y el SDMA escribe palabras: bytePos par = byte alto
     if (scc > 1) return 0;
     inPhase[scc] = bytePos & 1;
     if (inPhase[scc] == 0)
     {
         const uint32_t frames = (uint32_t) inRing.size() / 2, w = inW.load (std::memory_order_acquire);
         if (w - inR[scc] > frames) inR[scc] = w - frames / 2;
+        ++inputReads;
         if (inR[scc] != w) { inCur[scc] = inRing[(size_t) (((inR[scc]) & (frames - 1)) * 2 + (uint32_t) scc)]; ++inR[scc]; }
         else inCur[scc] = 0;   // sin entrada: silencio
     }
@@ -374,6 +400,9 @@ bool Asr10Machine::loadState (const std::vector<uint8_t>& data)
     else { if (active != nullptr) m68k_get_context (active->cpuContext.data()); active = this; m68k_set_context (cpuContext.data()); }
     ringR = ringW.load();
     duart.enablePanelReceiver();   // estados de versiones anteriores podian guardarlo apagado
+    // la linea DISK CHANGE sigue como estaba (no es un cambio de disco)
+    lastDiskSerial = fdc.disk.changeSerial;
+    diskChangeLevel = (duart.inputs() & 0x02) != 0;
     return true;
 }
 
@@ -394,6 +423,9 @@ void Asr10Machine::stateAll (StateIO& s)
     otto.serialize (s);
     esp.serialize (s);
     s.tag (0x46494E21);
+    // seccion opcional al final (los proyectos de antes no la tienen): estado del controlador SCSI
+    if (s.saving || s.pos < s.buf.size()) scsi.serialize (s);
+    else scsi.setOwnIdDefault();
 }
 
 int Asr10Machine::readAudio (float* left, float* right, int maxFrames)
@@ -418,6 +450,13 @@ bool Asr10Machine::readFrame (float* out8)
 
 bool Asr10Machine::deviceRead (uint32_t a, uint8_t& v)
 {
+    if (a >= 0xFC5000 && a < 0xFC5800)   // SCSI: $FC5001 direccion/estado auxiliar, $FC5003 dato; $FC5401 latch de ID
+    {
+        v = 0xFF;
+        if ((a & 1) && ! (a & 0x400) && scsiFitted()) v = scsi.read ((int) ((a >> 1) & 1));
+        if (onDeviceAccess) onDeviceAccess (a, false, v);
+        return true;
+    }
     if (a >= 0xFC3000 && a < 0xFC3200)
     {
         const uint32_t off = (a - 0xFC3001) >> 1;
@@ -447,6 +486,12 @@ bool Asr10Machine::deviceRead (uint32_t a, uint8_t& v)
 
 bool Asr10Machine::deviceWrite (uint32_t a, uint8_t v)
 {
+    if (a >= 0xFC5000 && a < 0xFC5800)
+    {
+        if (onDeviceAccess) onDeviceAccess (a, true, v);
+        if ((a & 1) && ! (a & 0x400) && scsiFitted()) scsi.write ((int) ((a >> 1) & 1), v);
+        return true;
+    }
     if (a >= 0xFC3000 && a < 0xFC3200)
     {
         if (onDeviceAccess) onDeviceAccess (a, true, v);

@@ -7,7 +7,7 @@ using namespace juce;
 Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
 {
     addAndMakeVisible (panel);
-    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn, &midiDevBtn, &makeDiskBtn }) addAndMakeVisible (b);
+    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &scsiBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn, &midiDevBtn, &makeDiskBtn }) addAndMakeVisible (b);
     saveProjBtn.setTooltip ("Guarda TODO el estado de la maquina (instrumentos en memoria, secuencias, efecto, pantalla) en un archivo .xs10.");
     openProjBtn.setTooltip ("Vuelve exactamente al punto guardado en un .xs10 (necesita las mismas EPROM).");
     saveProjBtn.onClick = [this] {
@@ -35,6 +35,8 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
         });
     };
     saveDiskBtn.onClick = [this] { String msg; host.saveDisk (msg); status.setText (msg, dontSendNotification); };
+    scsiBtn.setTooltip ("Discos SCSI (opcion SP-3): discos duros .img o CD-ROM .iso en los ID 0-2 y 4-6. El sistema los busca al encender; formatea un disco nuevo con COMMAND + SYSTEM > FORMAT SCSI DRIVE y elige el dispositivo con CHANGE STORAGE DEVICE.");
+    scsiBtn.onClick = [this] { showScsiMenu(); };
     newDiskBtn.onClick = [this] {
         launchChooser ("Disco nuevo", "*.img", true, [this] (const File& f) {
             String msg; host.createBlankDisk (f.withFileExtension ("img"), msg); status.setText (msg, dontSendNotification);
@@ -209,7 +211,8 @@ void Asr10Studio::resized()
     diskBox.setBounds (row1.removeFromLeft (300)); row1.removeFromLeft (6);
     openDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (4);
     saveDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (4);
-    newDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (10);
+    newDiskBtn.setBounds (row1.removeFromLeft (110)); row1.removeFromLeft (4);
+    scsiBtn.setBounds (row1.removeFromLeft (70)); row1.removeFromLeft (10);
     hint.setBounds (row1);
     sampleFileBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4);
     playFileBtn.setBounds (row2.removeFromLeft (150)); row2.removeFromLeft (8);
@@ -223,5 +226,52 @@ void Asr10Studio::resized()
     row2.removeFromLeft (8);
     status.setBounds (row2);
     panel.setBounds (r);
+}
+
+void Asr10Studio::showScsiMenu()
+{
+    PopupMenu menu;
+    for (int id : { 0, 1, 2, 4, 5, 6 })
+    {
+        PopupMenu sub;
+        const auto f = host.scsiImage (id);
+        sub.addItem (id * 100 + 1, "Conectar disco duro (.img)...");
+        sub.addItem (id * 100 + 2, "Conectar CD-ROM (.iso)...");
+        PopupMenu sizes;
+        for (int mb : { 100, 250, 500, 1000, 2000 }) sizes.addItem (id * 100 + 10 + mb / 100, String (mb) + " MB");
+        sub.addSubMenu ("Crear disco duro nuevo", sizes);
+        sub.addItem (id * 100 + 3, "Quitar", f != File());
+        menu.addSubMenu ("ID " + String (id) + ":  " + (f == File() ? String ("(vacio)") : f.getFileName() + (host.scsiIsCd (id) ? " (CD)" : "")), sub);
+    }
+    menu.addSeparator();
+    menu.addItem (-1, "El ASR-10 es el ID 3. Los cambios se ven al reiniciar (Reiniciar o POWER).", false);
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (&scsiBtn), [this] (int r) {
+        if (r <= 0) return;
+        const int id = r / 100, what = r % 100;
+        if (what == 3) { host.detachScsi (id); status.setText ("SCSI " + String (id) + " quitado", dontSendNotification); return; }
+        if (what == 1 || what == 2)
+        {
+            const bool cd = what == 2;
+            chooser = std::make_unique<FileChooser> (cd ? "CD-ROM para el SCSI (.iso)" : "Disco duro para el SCSI (.img)", Asr10Host::savedFolder(), cd ? "*.iso;*.cdr;*.bin" : "*.img;*.hda;*.hds;*.iso");
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, id, cd] (const FileChooser& fc) {
+                if (fc.getResult() == File()) return;
+                String msg; host.attachScsi (id, fc.getResult(), cd, msg);
+                status.setText (msg, dontSendNotification);
+            });
+            return;
+        }
+        if (what >= 10)
+        {
+            const int mb = (what - 10) * 100;
+            chooser = std::make_unique<FileChooser> ("Nuevo disco duro SCSI", Asr10Host::savedFolder().getChildFile ("HD" + String (id) + ".img"), "*.img");
+            chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this, id, mb] (const FileChooser& fc) {
+                const auto f = fc.getResult();
+                if (f == File()) return;
+                String msg;
+                if (Asr10Host::createScsiImage (f, mb, msg)) { String m2; host.attachScsi (id, f, false, m2); }
+                status.setText (msg, dontSendNotification);
+            });
+        }
+    });
 }
 }

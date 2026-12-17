@@ -8,6 +8,7 @@
 #include "io/Duart2681.h"
 #include "io/Kpc.h"
 #include "storage/Upd72069.h"
+#include "storage/ScsiBus.h"
 #include "sound_es5506/Es5506.h"
 #include "dsp_es5510/Es5510.h"
 #include <atomic>
@@ -76,6 +77,24 @@ namespace asr10
         /** MIDI OUT del ASR-10: cada byte que sale por el canal A del DUART, con el ciclo de reloj en que salio. */
         std::function<void (uint8_t, uint64_t cycle)> onMidiOut;
         int fdcIrqLevel = 1;   // linea de interrupcion del controlador de disquete
+        /** SCSI (opcion SP-3): WD33C93 en $FC5000. Sin ningun disco conectado la placa no esta (lee 0xFF). */
+        Wd33c93 scsi;
+        /** Botones que no van por el micro del panel sino a pines del 68302 (activos a nivel bajo):
+            Audio Track A/B -> PB5/PB6; Patch Select izquierdo/derecho -> PB10/PB11 (el flanco de bajada
+            interrumpe y el OS lee el pin). Sus luces: PA5/PA6 = A/B SELECTED (amarillo), PA11/PA12 = SOURCE
+            MONITOR (rojo). */
+        void audioTrackButton (int i, bool down) { if (i >= 0 && i < 2) audioButton[(size_t) i] = down; }
+        void patchSelect (int i, bool down);
+        bool audioTrackLed (int n) const   // 0/1 = SELECTED A/B, 2/3 = SOURCE MONITOR A/B
+        {
+            static const int bit[4] = { 5, 6, 11, 12 };
+            return ((imp.paddr >> bit[n]) & 1) && ! ((imp.padat >> bit[n]) & 1);
+        }
+        uint64_t inputReads = 0;
+        /** CS1 (RAM de solo escritura de la placa: mapa de paginas del OTTO), donde el OS la haya puesto. */
+        static constexpr uint32_t cs1Base() { return 0xFF6000u; }   // el OS la decodifica en $FF6000-$FF7FFF   // muestras pedidas por los SCC (depuracion)
+        std::atomic<bool> audioButton[2] { { false }, { false } }, patchButton[2] { { false }, { false } };
+        bool scsiFitted() const { for (auto& t : scsi.target) if (t) return true; return false; }
         std::function<void (int level, int vector)> onInterrupt;
         uint32_t watchAddr = 0xFFFFFFFF;   // depuracion: se avisa al escribir aqui (direccion de DRAM)
         std::function<void (uint32_t addr, uint8_t v)> onWatch;   // depuracion

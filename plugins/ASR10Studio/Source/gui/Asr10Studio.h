@@ -22,7 +22,8 @@ namespace asr10
         Asr10Panel panel;
         juce::TextButton folderBtn { "Carpeta EPROM / OS..." }, powerBtn { "Reiniciar" };
         juce::ComboBox diskBox;
-        juce::TextButton openDiskBtn { "Abrir disco..." }, saveDiskBtn { "Guardar disco" }, newDiskBtn { "Disco nuevo..." };
+        juce::TextButton openDiskBtn { "Abrir disco..." }, saveDiskBtn { "Guardar disco" }, newDiskBtn { "Disco nuevo..." }, scsiBtn { "SCSI..." };
+        void showScsiMenu();
         juce::TextButton sampleFileBtn { "Samplear archivo..." }, playFileBtn { "Reproducir en la entrada" };
         juce::TextButton wavBtn { "Grabar salida WAV" }, midiBtn { "Grabar MIDI OUT" };
         juce::TextButton saveProjBtn { "Guardar proyecto..." }, openProjBtn { "Abrir proyecto..." }, midiDevBtn { "Controlador MIDI..." }, makeDiskBtn { "Disco con WAV/MP3..." };

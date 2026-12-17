@@ -5,6 +5,8 @@
 #include "gui/Asr10Host.h"
 #include "gui/Asr10Studio.h"
 #include "core/DiskBuilder.h"
+#include "core/PanelScript.h"
+#include "core/FunctionScenarios.h"
 #include <iostream>
 
 using namespace juce;
@@ -419,6 +421,64 @@ int main (int, char**)
             }
         }
 
+        // FUNCIONES DEL ASR-10 con el sistema real, recorridas desde el panel en maquinas nuevas: Audio Tracks,
+        // modo cancion, edicion de muestras, SCSI y CD-ROM (core/FunctionScenarios.h). Cada comprobacion del
+        // recorrido (pantallas, luces, notas MIDI, altura, nivel, duracion y forma del sonido) tiene que pasar.
+        if (osImg.existsAsFile())
+        {
+            MemoryBlock db;
+            osImg.loadFileAsData (db);
+            const std::vector<uint8_t> osBytes ((const uint8_t*) db.getData(), (const uint8_t*) db.getData() + db.getSize());
+            const std::vector<uint8_t> hiBytes ((const uint8_t*) hb.getData(), (const uint8_t*) hb.getData() + hb.getSize());
+            const std::vector<uint8_t> loBytes ((const uint8_t*) lb.getData(), (const uint8_t*) lb.getData() + lb.getSize());
+            const auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("xs10_function_tests");
+            tmp.createDirectory();
+            const auto hdFile = tmp.getChildFile ("hd0.img"), cdFile = tmp.getChildFile ("cd.iso");
+            const auto only = SystemStats::getEnvironmentVariable ("ASR10_ONLY", {});
+            for (auto& sc : functionScenarios())
+            {
+                if (only.isNotEmpty() && ! StringArray::fromTokens (only, ",", {}).contains (sc.name)) continue;
+                Asr10Machine fm;
+                std::string ferr;
+                fm.loadRoms (hiBytes, loBytes, ferr);
+                fm.traceUnknown = false;
+                fm.reset();
+                if (sc.bootFromHd)
+                    fm.scsi.target[0] = ScsiTarget::open (hdFile.getFullPathName().toStdString(), ScsiTarget::Disk, ferr);
+                if (sc.needsHd)
+                {
+                    hdFile.deleteFile();
+                    { FileOutputStream o (hdFile); o.setPosition (50 * 1024 * 1024 - 1); o.writeByte (0); }
+                    fm.scsi.target[0] = ScsiTarget::open (hdFile.getFullPathName().toStdString(), ScsiTarget::Disk, ferr);
+                }
+                if (sc.needsCd)
+                {
+                    cdFile.deleteFile();
+                    hdFile.copyFileTo (cdFile);
+                    fm.scsi.target[2] = ScsiTarget::open (cdFile.getFullPathName().toStdString(), ScsiTarget::CdRom, ferr);
+                }
+                PanelDriver fd { fm, nullptr };
+                int bad = 0, total = 0;
+                String firstBad;
+                bool booted = false;
+                if (sc.bootFromHd)
+                {
+                    for (int k = 0; k < 150 && ! booted; ++k) { fd.runMs (1000); booted = fd.screen().find ("FILE") != std::string::npos; }
+                }
+                else booted = fd.boot (osBytes, ferr);
+                if (booted)
+                {
+                    PanelScript ps { fd, [&] (bool ok, const std::string& t) { ++total; if (! ok) { if (bad++ == 0) firstBad = t; } } };
+                    ps.verbose = false;
+                    ps.run (sc.script);
+                }
+                fm.scsi.target[0].reset(); fm.scsi.target[2].reset();
+                check (booted && bad == 0, "Funcion: " + String (sc.title) + " (" + String (total - bad) + "/" + String (total) + " comprobaciones)"
+                                                        + (booted ? (bad ? " - falla: " + firstBad : String()) : " - no arranca"));
+            }
+            tmp.deleteRecursively();
+        }
+
         // Tiempo real con tarjeta de sonido simulada (bloques de 256 a 48 kHz a su ritmo exacto): el banco
         // TUTORIAL del disco 3.53 se carga y JM CLAV (C4 -> Do3, 130,81 Hz) tiene que sonar afinado y limpio
         if (SystemStats::getEnvironmentVariable ("ASR10_RT", {}).isNotEmpty())
@@ -654,7 +714,8 @@ int main (int, char**)
             Asr10Studio studio (host);
             studio.setSize (1500, 560);
             Thread::sleep (300);
-            auto img = studio.createComponentSnapshot (studio.getLocalBounds());
+            const float snapScale = SystemStats::getEnvironmentVariable ("ASR10_SNAPSCALE", "1").getFloatValue();
+            auto img = studio.createComponentSnapshot (studio.getLocalBounds(), true, snapScale > 0 ? snapScale : 1.0f);
             File (snap).deleteFile();
             FileOutputStream os { File (snap) };
             PNGImageFormat().writeImageToStream (img, os);

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 // Anfitrion del emulador: carpeta de EPROM/OS del usuario (guardada en AppData), hilo que ejecuta la
 // placa a tiempo real y puente con la interfaz. Lo usan la sala ASR de XStudio y el VST3/Standalone.
 #include <JuceHeader.h>
@@ -46,6 +47,8 @@ namespace asr10
             de arranque las flechas y ENTER/CANCEL eligen el sistema. */
         void button (int code, bool down);
         void key (int note, int velocity) { if (running.load()) m.kpc.key (note, velocity); }
+        void patchSelect (int i, bool down) { if (running.load()) m.patchSelect (i, down); }
+        void audioTrackButton (int i, bool down) { if (running.load()) m.audioTrackButton (i, down); }
         /** Sistemas disponibles para arrancar (uno por version; .img preferido a .hfe). */
         juce::Array<juce::File> bootChoices() const;
         void bootSelected();   // arranca con el sistema mostrado en el menu (ENTER)
@@ -95,6 +98,14 @@ namespace asr10
         bool saveProjectFile (const juce::File& f, juce::String& message);
         bool loadProjectFile (const juce::File& f, juce::String& message);
         juce::String status() const;
+        // ---- SCSI (SP-3): imagenes de disco duro (.img) o CD-ROM (.iso) en los ID 0-6 (el ASR usa el 3).
+        // Se guardan en la configuracion y se conectan al encender; el sistema busca los discos al arrancar.
+        bool attachScsi (int id, const juce::File& image, bool cdRom, juce::String& message);
+        void detachScsi (int id);
+        juce::File scsiImage (int id) const { return isPositiveAndBelow (id, 8) ? scsiFiles[(size_t) id] : juce::File(); }
+        bool scsiIsCd (int id) const { return isPositiveAndBelow (id, 8) && scsiCd[(size_t) id]; }
+        static bool createScsiImage (const juce::File& f, int megabytes, juce::String& message);
+        void restoreScsiFromSettings();
         // ---- disquetes con WAV/MP3: una maquina aparte (mismas EPROM y sistema) samplea cada archivo y lo
         // guarda con SAVE INSTRUMENT en un disquete formateado por el propio OS; si no cabe en uno, se hacen
         // varios. Al terminar el primero entra en la disquetera.
@@ -153,6 +164,9 @@ namespace asr10
         uint64_t midiRecStart = 0;
         std::atomic<bool> midiRecording { false };
         std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
+        std::array<juce::File, 8> scsiFiles;
+        std::array<bool, 8> scsiCd {};
+        void saveScsiSettings();
         mutable juce::SpinLock infoLock;
         juce::String diskBuildText;
         std::unique_ptr<juce::Thread> diskBuildThread;

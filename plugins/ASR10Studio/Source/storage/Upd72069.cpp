@@ -85,6 +85,7 @@ void Upd72069::writeAux (uint8_t v)
 {
     // comandos auxiliares del 72069: arranque de reloj, standby, motores, modo interno, reset
     if (v == 0x36) { reset(); return; }
+    if (v == 0x35) return;   // (sin resultado: el sistema la manda al pasar al SCSI y no lee respuesta)
     if ((v & 0x0F) == 0x0E) motorOn = (v & 0x10) != 0;
     if (log) log ("aux");
     setResult ({ 0x80 });

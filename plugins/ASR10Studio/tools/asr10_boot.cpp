@@ -52,6 +52,26 @@ int main (int argc, char** argv)
             if ((a & 0xFFFE00) != 0xFC3000 || m.totalCycles() < from) return;
             if (n++ < 400000) std::printf ("ESP %s %02x %02x pc %06x c%llu\n", w ? "W" : "R", (unsigned) ((a - 0xFC3001) >> 1), v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
         };
+    if (const char* sc = getenv ("SCSI"))   // SCSI=imagen:id[,imagen:id]
+    {
+        std::string spec = sc; size_t st = 0;
+        while (st < spec.size())
+        {
+            size_t e = spec.find (',', st); if (e == std::string::npos) e = spec.size();
+            std::string one = spec.substr (st, e - st); st = e + 1;
+            const auto c = one.rfind (':'); std::string err;
+            const int id = atoi (one.c_str() + c + 1);
+            m.scsi.target[(size_t) id] = asr10::ScsiTarget::open (one.substr (0, c), asr10::ScsiTarget::Disk, err);
+            std::printf ("SCSI ID %d: %s %s\n", id, one.substr (0, c).c_str(), err.c_str());
+        }
+    }
+    if (getenv ("SCSICMD"))
+        m.scsi.log = [&m] (const std::string& t) { std::printf ("SCSICMD %s  @%.3fM\n", t.c_str(), m.totalCycles() / 1e6); };
+    if (getenv ("SCSILOG"))
+        m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
+            if (a < 0xFC5000 || a >= 0xFC5800) return;
+            static long n = 0; if (n++ < 3000000) std::printf ("SCSI %s %06x %02x pc %06x c %llu\n", w ? "W" : "R", a, v, m68k_get_reg (nullptr, M68K_REG_PPC) & 0xFFFFFF, (unsigned long long) m.totalCycles());
+        };
     if (getenv ("DUARTLOG"))
         m.onDeviceAccess = [&m] (uint32_t a, bool w, uint8_t v) {
             static unsigned long long from = getenv ("DUARTFROM") ? strtoull (getenv ("DUARTFROM"), nullptr, 10) * 1000000ull : 0;

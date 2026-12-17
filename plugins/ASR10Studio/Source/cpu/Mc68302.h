@@ -42,6 +42,8 @@ namespace asr10
         enum Source { Error = 0, PB8 = 1, SMC2 = 2, SMC1 = 3, Timer3 = 4, SCP = 5, Timer2 = 6, PB9 = 7,
                       SCC3 = 8, Timer1 = 9, SCC2 = 10, IDMA = 11, SDMA = 12, SCC1 = 13, PB10 = 14, PB11 = 15 };
         void raise (int source);
+        uint32_t ackCount[16] = {};   // interrupciones internas atendidas por fuente (depuracion)
+        uint16_t imrValue() const { return imr; }
         /** Lineas externas IRQ1/IRQ6/IRQ7 (modo normal) o IPL directas. */
         void setExternalIrq (int level, bool on);
 
@@ -116,6 +118,9 @@ namespace asr10
         void regWrite16 (uint32_t off, uint16_t v);
         void stepTimer (int i, int cycles);
         void stepScc (int i, int cycles);
+        public: uint32_t rxBd (int i, int k, uint16_t* st = nullptr) const { const uint32_t bd = 0x400 + (uint32_t) i * 0x100 + (uint32_t) k * 8; if (st) *st = dpr16 (bd); return (uint32_t) dpr16 (bd + 4) << 16 | dpr16 (bd + 6); }
+        uint16_t mrblr (int i) const { return dpr16 (0x400 + (uint32_t) i * 0x100 + 0x82); }
+        private:
         uint16_t dpr16 (uint32_t off) const { return (uint16_t) (mem[off & 0xFFF] << 8 | mem[(off + 1) & 0xFFF]); }
         void setDpr16 (uint32_t off, uint16_t v) { mem[off & 0xFFF] = (uint8_t) (v >> 8); mem[(off + 1) & 0xFFF] = (uint8_t) v; }
     public:

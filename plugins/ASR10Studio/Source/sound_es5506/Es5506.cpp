@@ -6,7 +6,8 @@
 #include <cmath>
 #include <cstdio>
 
-#define ES_LOG(...) do {} while (0)
+bool g_esLog = false;
+#define ES_LOG(...) do { if (g_esLog) std::fprintf (stderr, __VA_ARGS__); } while (0)
 
 namespace asr10
 {
@@ -506,9 +507,9 @@ void Es5506::generate_samples(int32_t* out, int numSamples)
 		{
 			es550x_voice *voice = &m_voice[v];
 
-			// special case: if end == start, stop the voice
-			if (voice->start == voice->end)
-				voice->control |= CONTROL_STOP0;
+			// (MAME paraba toda voz con start == end; el chip real no. El OS del ASR-10 reproduce la entrada
+			// -Source Monitor y Audio Tracks- con una voz BLE "trans-wave" de start == end: al pasar el final
+			// interrumpe, pone LEI y sigue sin fin leyendo el bufer donde escribe el DMA de los SCC)
 
 			const int voice_channel = get_ca(voice->control);
 			const int channel = voice_channel % m_channels;
@@ -675,17 +676,17 @@ void Es5506::reg_write_high(es550x_voice *voice, offs_t offset, u32 data)
 
 		case 0x50/8:    // W_ST
 			m_wst = data & 0x7f;
-			ES_LOG(LOG_SERIAL, "%s: word clock start = %02x\n", "", m_wst);
+			ES_LOG("%sword clock start = %02x\n", "", m_wst);
 			break;
 
 		case 0x58/8:    // W_END
 			m_wend = data & 0x7f;
-			ES_LOG(LOG_SERIAL, "%s: word clock end = %02x\n", "", m_wend);
+			ES_LOG("%sword clock end = %02x\n", "", m_wend);
 			break;
 
 		case 0x60/8:    // LR_END
 			m_lrend = data & 0x7f;
-			ES_LOG(LOG_SERIAL, "%s: left/right clock end = %02x\n", "", m_lrend);
+			ES_LOG("%sleft/right clock end = %02x\n", "", m_lrend);
 			break;
 
 		case 0x68/8:    // PAR - read only
