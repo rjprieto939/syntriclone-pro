@@ -165,7 +165,10 @@ void Asr10Machine::run (int n)
         const bool spinning = fdc.motorOn && fdc.disk.inserted();
         const uint64_t rev = Mc68302::clockHz / 5;
         const bool index = spinning && (cycles % rev) < (uint64_t) (Mc68302::clockHz / 333);
-        duart.setInputs ((uint8_t) ((index ? 0x01 : 0x00) | (fdc.disk.highDensity() && fdc.disk.inserted() ? 0x04 : 0x00)));
+        // IP1 = linea DISK CHANGE de la disquetera: cambia de nivel al sacar o meter un disco; el OS mira el
+        // bit de cambio del IPCR despues de cada SENSE DRIVE STATUS para releer el directorio del disco nuevo
+        if (fdc.disk.changeSerial != lastDiskSerial) { lastDiskSerial = fdc.disk.changeSerial; diskChangeLevel = ! diskChangeLevel; }
+        duart.setInputs ((uint8_t) ((index ? 0x01 : 0x00) | (diskChangeLevel ? 0x02 : 0x00) | (fdc.disk.highDensity() && fdc.disk.inserted() ? 0x04 : 0x00)));
         imp.setExternalIrq (6, duart.irq());   // DUART en IRQ6 (vector propio, IVR)
         if (fdcIrqLevel > 0) imp.setExternalIrq (fdcIrqLevel, fdc.irq());
         done += c;
@@ -368,6 +371,7 @@ bool Asr10Machine::loadState (const std::vector<uint8_t>& data)
     if (active == this) m68k_set_context (cpuContext.data());
     else { if (active != nullptr) m68k_get_context (active->cpuContext.data()); active = this; m68k_set_context (cpuContext.data()); }
     ringR = ringW.load();
+    duart.enablePanelReceiver();   // estados de versiones anteriores podian guardarlo apagado
     return true;
 }
 

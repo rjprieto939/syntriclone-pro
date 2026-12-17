@@ -23,6 +23,7 @@ namespace asr10
         uint8_t getAcr() const { return acr; }
 
         void receive (int ch, uint8_t b) { chan[(size_t) ch].rx.push_back (b); }
+        void enablePanelReceiver() { chan[1].rxEnabled = true; }
         /** Entradas IP0..IP6 (en la placa: IP0 cambio de disco, IP2 disco de alta densidad). */
         void setInputs (uint8_t ip);
         std::function<void (int ch, uint8_t)> onTransmit;

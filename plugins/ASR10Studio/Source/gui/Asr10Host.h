@@ -95,6 +95,12 @@ namespace asr10
         bool saveProjectFile (const juce::File& f, juce::String& message);
         bool loadProjectFile (const juce::File& f, juce::String& message);
         juce::String status() const;
+        // ---- disquetes con WAV/MP3: una maquina aparte (mismas EPROM y sistema) samplea cada archivo y lo
+        // guarda con SAVE INSTRUMENT en un disquete formateado por el propio OS; si no cabe en uno, se hacen
+        // varios. Al terminar el primero entra en la disquetera.
+        bool startDiskBuild (const juce::Array<juce::File>& audio, const juce::File& outImage, juce::String& message);
+        bool diskBuildRunning() const { return diskBuildThread != nullptr && diskBuildThread->isThreadRunning(); }
+        juce::String diskBuildStatus() const { const juce::SpinLock::ScopedLockType l (infoLock); return diskBuildText; }
         // seleccion de controladores (solo el .exe la rellena)
         std::function<juce::StringArray()> midiDeviceNames;
         std::function<bool (const juce::String&)> midiDeviceOn;
@@ -148,6 +154,9 @@ namespace asr10
         std::atomic<bool> midiRecording { false };
         std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
         mutable juce::SpinLock infoLock;
+        juce::String diskBuildText;
+        std::unique_ptr<juce::Thread> diskBuildThread;
+        juce::File diskBuildResult;
         juce::String midiDevices;
         juce::SpinLock midiOutLock;
         std::vector<uint8_t> midiOutPending;

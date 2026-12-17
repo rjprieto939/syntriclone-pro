@@ -7,7 +7,7 @@ using namespace juce;
 Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
 {
     addAndMakeVisible (panel);
-    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn, &midiDevBtn }) addAndMakeVisible (b);
+    for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn, &midiDevBtn, &makeDiskBtn }) addAndMakeVisible (b);
     saveProjBtn.setTooltip ("Guarda TODO el estado de la maquina (instrumentos en memoria, secuencias, efecto, pantalla) en un archivo .xs10.");
     openProjBtn.setTooltip ("Vuelve exactamente al punto guardado en un .xs10 (necesita las mismas EPROM).");
     saveProjBtn.onClick = [this] {
@@ -64,6 +64,23 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
     addAndMakeVisible (hint);
     folderBtn.setTooltip ("Elige la carpeta con tus EPROM (alta y baja) y los discos del sistema. Se guarda en AppData; nunca se copia ni se sube a ningun sitio.");
     folderBtn.onClick = [this] { chooseFolder(); };
+    makeDiskBtn.setTooltip ("Crea un disquete del ASR-10 con tus WAV/MP3: el propio sistema del ASR samplea cada archivo y lo guarda como instrumento (con su nombre). Si no caben en uno, hace varios. Luego entra en la disquetera.");
+    makeDiskBtn.onClick = [this] {
+        chooser = std::make_unique<FileChooser> ("Sonidos para el disquete (hasta 8 por disco)", File::getSpecialLocation (File::userMusicDirectory), "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems, [this] (const FileChooser& fc) {
+            auto files = fc.getResults();
+            if (files.isEmpty()) return;
+            const File start = files[0].getSiblingFile (files[0].getFileNameWithoutExtension() + " XS10.img");
+            chooser = std::make_unique<FileChooser> ("Guardar el disquete (.img)", start, "*.img");
+            chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting, [this, files] (const FileChooser& fc2) {
+                const auto out = fc2.getResult();
+                if (out == File()) return;
+                String msg;
+                host.startDiskBuild (files, out, msg);
+                status.setText (msg, dontSendNotification);
+            });
+        });
+    };
     midiDevBtn.setTooltip ("Elige que controladores MIDI tocan el XS-10. Los puertos virtuales o de red (Akai Network, loopMIDI...) vienen desactivados.");
     midiDevBtn.onClick = [this] {
         if (! host.midiDeviceNames) return;
@@ -162,6 +179,8 @@ void Asr10Studio::timerCallback()
     wavBtn.setColour (TextButton::buttonColourId, host.isRecordingWav() ? Colour (0xffa02020) : getLookAndFeel().findColour (TextButton::buttonColourId));
     midiBtn.setButtonText (host.isRecordingMidi() ? "Parar MIDI y guardar..." : "Grabar MIDI OUT");
     midiBtn.setColour (TextButton::buttonColourId, host.isRecordingMidi() ? Colour (0xffa02020) : getLookAndFeel().findColour (TextButton::buttonColourId));
+    if (const auto db = host.diskBuildStatus(); db.isNotEmpty() && db != lastDiskBuild) { lastDiskBuild = db; status.setText (db, dontSendNotification); status.setTooltip (db); }
+    makeDiskBtn.setEnabled (! host.diskBuildRunning() && host.roms().complete());
     hint.setTooltip (host.status());
     hint.setText (host.status() + (host.diskName().isNotEmpty() ? String (CharPointer_UTF8 ("  \xc2\xb7  disco: ")) + host.diskName() : String()), dontSendNotification);
 }
@@ -199,7 +218,8 @@ void Asr10Studio::resized()
     saveProjBtn.setBounds (row2.removeFromLeft (140)); row2.removeFromLeft (4);
     openProjBtn.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (4);
     midiDevBtn.setVisible ((bool) host.midiDeviceNames);
-    if (midiDevBtn.isVisible()) { midiDevBtn.setBounds (row2.removeFromLeft (140)); }
+    if (midiDevBtn.isVisible()) { midiDevBtn.setBounds (row2.removeFromLeft (140)); row2.removeFromLeft (4); }
+    makeDiskBtn.setBounds (row2.removeFromLeft (150));
     row2.removeFromLeft (10);
     status.setBounds (row2);
     panel.setBounds (r);

@@ -25,8 +25,9 @@ namespace asr10
         juce::TextButton openDiskBtn { "Abrir disco..." }, saveDiskBtn { "Guardar disco" }, newDiskBtn { "Disco nuevo..." };
         juce::TextButton sampleFileBtn { "Samplear archivo..." }, playFileBtn { "Reproducir en la entrada" };
         juce::TextButton wavBtn { "Grabar salida WAV" }, midiBtn { "Grabar MIDI OUT" };
-        juce::TextButton saveProjBtn { "Guardar proyecto..." }, openProjBtn { "Abrir proyecto..." }, midiDevBtn { "Controlador MIDI..." };
+        juce::TextButton saveProjBtn { "Guardar proyecto..." }, openProjBtn { "Abrir proyecto..." }, midiDevBtn { "Controlador MIDI..." }, makeDiskBtn { "Disco con WAV/MP3..." };
         juce::Label status, hint;
+        juce::String lastDiskBuild;
         void launchChooser (const juce::String& title, const juce::String& patterns, bool save, std::function<void (const juce::File&)> done);
         std::unique_ptr<juce::FileChooser> chooser;
         void refresh();

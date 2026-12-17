@@ -21,7 +21,9 @@ namespace asr10
         bool saveHfe (const std::string& path) const;
         bool save (const std::string& path) const;
         bool inserted() const { return ! data.empty(); }
-        void eject() { data.clear(); }
+        void eject() { data.clear(); ++changeSerial; }
+        /** Cuenta cada disco metido o sacado: la placa lo convierte en la linea DISK CHANGE (IP1 del DUART). */
+        uint32_t changeSerial = 0;
         int cylinders() const { return 80; }
         int heads() const { return 2; }
         int sectorsPerTrack() const { return spt; }

@@ -1,4 +1,5 @@
 #include "gui/Asr10Host.h"
+#include "core/DiskBuilder.h"
 #if JUCE_WINDOWS
  #pragma comment (lib, "winmm.lib")
  extern "C" __declspec (dllimport) unsigned int __stdcall timeBeginPeriod (unsigned int);
@@ -23,6 +24,7 @@ Asr10Host::Asr10Host() : Thread ("ASR10 CPU")
 
 Asr10Host::~Asr10Host()
 {
+    if (diskBuildThread != nullptr) diskBuildThread->stopThread (20000);
     stopThread (3000);
     stopWavRecording();
     wavThread.stopThread (2000);
@@ -547,6 +549,92 @@ File Asr10Host::findRomFolder()
     for (auto& r : roots)
         if (auto found = walk (r, 0); found != File()) return found;
     return {};
+}
+
+bool Asr10Host::startDiskBuild (const Array<File>& audio, const File& outImage, String& message)
+{
+    if (! romSet.complete()) { message = "Primero elige la carpeta con tus EPROM."; return false; }
+    if (diskBuildRunning()) { message = "Ya se esta creando un disco."; return false; }
+    File osFile = bootDisk.existsAsFile() ? bootDisk : File();
+    if (osFile == File()) for (auto& f : bootChoices()) if (osLabel (f) == "3.53") osFile = f;
+    if (osFile == File()) { message = "No encuentro el disco del sistema."; return false; }
+    // los sonidos, en mono y recortados a 30 s
+    AudioFormatManager fm; fm.registerBasicFormats();
+    std::vector<DiskBuilder::Sound> sounds;
+    StringArray bad;
+    for (auto& f : audio)
+    {
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr || r->lengthInSamples <= 0) { bad.add (f.getFileName()); continue; }
+        const int n = (int) std::min<long long> ((long long) r->lengthInSamples, (long long) (r->sampleRate * DiskBuilder::maxSecondsPerSound));
+        AudioBuffer<float> b ((int) jmax (1u, r->numChannels), n);
+        r->read (&b, 0, n, 0, true, true);
+        DiskBuilder::Sound snd;
+        snd.name = f.getFileName().toStdString();
+        snd.rate = r->sampleRate;
+        snd.mono.resize ((size_t) n);
+        for (int i = 0; i < n; ++i)
+        {
+            float v = 0; for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i);
+            snd.mono[(size_t) i] = v / (float) b.getNumChannels();
+        }
+        sounds.push_back (std::move (snd));
+    }
+    if (sounds.empty()) { message = "No pude leer ninguno de los archivos (WAV, AIFF, FLAC, OGG o MP3)."; return false; }
+    // reparto en disquetes: un HD (1,6 MB) guarda unos 24 s de sonido a la frecuencia del ASR, y 8 instrumentos
+    std::vector<std::vector<DiskBuilder::Sound>> disks (1);
+    double secs = 0;
+    for (auto& snd : sounds)
+    {
+        const double len = (double) snd.mono.size() / snd.rate;
+        if (! disks.back().empty() && (secs + len > 24.0 || (int) disks.back().size() >= DiskBuilder::maxSounds)) { disks.emplace_back(); secs = 0; }
+        disks.back().push_back (snd);
+        secs += len;
+    }
+    MemoryBlock hb, lb, ob;
+    romSet.hi.loadFileAsData (hb); romSet.lo.loadFileAsData (lb); osFile.loadFileAsData (ob);
+    auto toVec = [] (const MemoryBlock& m) { return std::vector<uint8_t> ((const uint8_t*) m.getData(), (const uint8_t*) m.getData() + m.getSize()); };
+    struct Job : Thread
+    {
+        Job (Asr10Host& h) : Thread ("XS10 disk builder"), host (h) {}
+        Asr10Host& host;
+        std::vector<uint8_t> hi, lo, os;
+        std::vector<std::vector<DiskBuilder::Sound>> disks;
+        File out;
+        StringArray bad;
+        void say (const String& t) { const SpinLock::ScopedLockType l (host.infoLock); host.diskBuildText = t; }
+        void run() override
+        {
+            StringArray made, errors;
+            for (size_t d = 0; d < disks.size() && ! threadShouldExit(); ++d)
+            {
+                const File target = disks.size() == 1 ? out : out.getSiblingFile (out.getFileNameWithoutExtension() + "-" + String ((int) d + 1) + out.getFileExtension());
+                std::vector<uint8_t> img; std::string rep;
+                const String prefix = disks.size() > 1 ? "Disco " + String ((int) d + 1) + "/" + String ((int) disks.size()) + ": " : String();
+                const bool ok = DiskBuilder::build (hi, lo, os, disks[d], img, rep,
+                    [this, prefix] (const std::string& t, double f) { say (prefix + String (t) + " " + String (roundToInt (f * 100)) + " %"); return ! threadShouldExit(); });
+                if (ok && target.replaceWithData (img.data(), img.size())) made.add (target.getFileName() + " (" + String (rep) + ")");
+                else errors.add (prefix + String (rep));
+            }
+            String msg = made.isEmpty() ? String ("No se pudo crear el disco: ") + errors.joinIntoString ("; ")
+                                        : "Disco creado: " + made.joinIntoString (", ") + (errors.isEmpty() ? String() : "  -  errores: " + errors.joinIntoString ("; "));
+            if (! bad.isEmpty()) msg << "  -  no se pudieron leer: " << bad.joinIntoString (", ");
+            if (! made.isEmpty())
+            {
+                const File first = disks.size() == 1 ? out : out.getSiblingFile (out.getFileNameWithoutExtension() + "-1" + out.getFileExtension());
+                String m2;
+                if (host.isRunning() && host.insertDisk (first, m2)) msg << "  -  ya esta en la disquetera (LOAD para verlo)";
+            }
+            say (msg);
+        }
+    };
+    auto job = std::make_unique<Job> (*this);
+    job->hi = toVec (hb); job->lo = toVec (lb); job->os = toVec (ob);
+    job->disks = std::move (disks); job->out = outImage.withFileExtension ("img"); job->bad = bad;
+    diskBuildThread = std::move (job);
+    diskBuildThread->startThread (Thread::Priority::low);
+    message = "Creando el disco con " + String ((int) sounds.size()) + " sonido(s)...";
+    return true;
 }
 
 String Asr10Host::status() const

@@ -78,8 +78,9 @@ void Asr10Panel::buildLayout()
     // data entry
     code = 0x0a; add (String (CharPointer_UTF8 ("\xe2\x96\xb2")), "", "DATA", { 750, 86, 40, bh }, -1);
     code = 0x0b; add (String (CharPointer_UTF8 ("\xe2\x96\xbc")), "", "DATA", { 750, 126, 40, bh }, -1);
-    code = 0x11; add (String (CharPointer_UTF8 ("\xe2\x97\x80")), "", "DATA", { 750, 186, 34, bh }, -1);
-    code = 0x10; add (String (CharPointer_UTF8 ("\xe2\x96\xb6")), "", "DATA", { 790, 186, 34, bh }, -1);
+    // flechas izquierda = 0x10 y derecha = 0x11 (comprobado con el cursor del nombre al guardar)
+    code = 0x10; add (String (CharPointer_UTF8 ("\xe2\x97\x80")), "", "DATA", { 750, 186, 34, bh }, -1);
+    code = 0x11; add (String (CharPointer_UTF8 ("\xe2\x96\xb6")), "", "DATA", { 790, 186, 34, bh }, -1);
     code = 0x23; add ("ENTER", "YES", "DATA", { 750, 236, 40, bh }, -1);
     code = 0x21; add ("CANCEL", "NO", "DATA", { 796, 236, 40, bh }, -1);
     // instrumento / pista 1-8 (LED rojo = cargado, amarillo = seleccionado). El modelo de teclado no tiene

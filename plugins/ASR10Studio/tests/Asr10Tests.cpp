@@ -4,6 +4,7 @@
 #include <JuceHeader.h>
 #include "gui/Asr10Host.h"
 #include "gui/Asr10Studio.h"
+#include "core/DiskBuilder.h"
 #include <iostream>
 
 using namespace juce;
@@ -527,6 +528,43 @@ int main (int, char**)
             check (ready && loaded && rec && f0 > 430 && f0 < 450 && midOk && notes >= 1,
                    String ("Studio Bridge [listo ") + (ready ? "si" : "no") + ", archivo " + (loaded ? "si" : "no") + ", grabando " + (rec ? "si" : recScreen.trim()) + ", " + String (outWav.getSize()) + " bytes]: WAV de 48 kHz sampleado, salida grabada en WAV a " + String (f0, 1) + " Hz y " + String (notes) + " nota(s) en el .mid");
             dir.deleteRecursively();
+        }
+
+        // Disquete con WAV: el sistema del ASR (en una maquina aparte) samplea un La 440 y lo guarda como
+        // instrumento "PRUEBA LA" en un disquete que el mismo OS formatea; en otra maquina se carga y suena
+        {
+            MemoryBlock hb, lb, ob;
+            const auto set = Asr10Host::scanFolder (File (romDir));
+            File osF; for (auto& f : set.osImages) if (f.getFileName().contains ("3.53") && f.hasFileExtension ("img")) osF = f;
+            set.hi.loadFileAsData (hb); set.lo.loadFileAsData (lb); osF.loadFileAsData (ob);
+            auto vec = [] (const MemoryBlock& b) { return std::vector<uint8_t> ((const uint8_t*) b.getData(), (const uint8_t*) b.getData() + b.getSize()); };
+            DiskBuilder::Sound snd; snd.name = "prueba_la.wav"; snd.rate = 44100;
+            for (int i = 0; i < 44100; ++i) snd.mono.push_back (0.6f * std::sin (6.2831853f * 440.0f * (float) i / 44100.0f) * std::exp (-1.5f * (float) i / 44100.0f));
+            std::vector<uint8_t> img; std::string rep;
+            const bool built = DiskBuilder::build (vec (hb), vec (lb), vec (ob), { snd }, img, rep);
+            String listed, loadedScr; double f0 = 0;
+            if (built)
+            {
+                Asr10Machine v; std::string e;
+                v.loadRoms (vec (hb), vec (lb), e); v.reset();
+                auto run = [&] (int ms) { for (int i = 0; i < ms; ++i) { v.run (16000); float l[256], r[256]; while (v.readAudio (l, r, 256) > 0) {} } };
+                auto scr = [&] { return String (v.kpc.screenText()).upToFirstOccurrenceOf ("\n", false, false).trim(); };
+                auto pr = [&] (int c) { v.kpc.button (c, true); run (150); v.kpc.button (c, false); run (900); };
+                run (2600); v.fdc.disk.loadBytes (vec (ob), e, "OS");
+                for (int t = 0; t < 120 && ! scr().contains ("FILE"); ++t) run (1000);
+                v.fdc.disk.eject(); run (500); v.fdc.disk.loadBytes (img, e, "XS10"); run (1500);   // cambio de disco (linea DISK CHANGE)
+                pr (0x1a); pr (0x1a); listed = scr();
+                pr (0x23); pr (0x02); run (3000); loadedScr = scr(); pr (0x02);
+                v.kpc.key (60, 100); run (200);
+                std::vector<float> buf;
+                for (int t = 0; t < 400; ++t) { v.run (16000); float l[512], r[512]; const int g = v.readAudio (l, r, 512); buf.insert (buf.end(), l, l + g); }
+                v.kpc.key (60, 0);
+                double best = 0; int lag = 0; const int n = jmin ((int) buf.size() - 400, 8000);
+                for (int L = 20; L < 400 && n > 0; ++L) { double a = 0; for (int i = 0; i < n; ++i) a += buf[(size_t) i] * buf[(size_t) (i + L)]; if (a > best) { best = a; lag = L; } }
+                f0 = lag ? v.audioRate() / (double) lag : 0.0;
+            }
+            check (built && listed.contains ("PRUEBA LA") && loadedScr.contains ("LOADED") && f0 > 430 && f0 < 450,
+                   "Disquete con WAV: " + String (rep) + "; en otra maquina \"" + listed + "\", \"" + loadedScr + "\" y suena a " + String (f0, 1) + " Hz");
         }
 
         // interruptor POWER y menu de arranque: la carpeta se carga con la maquina apagada, POWER muestra el

@@ -52,7 +52,7 @@ namespace asr10
         {
             std::lock_guard<std::mutex> g (lock);
             s.tag (0x4B504320);
-            s.all (scr, light, expect, lightCmd, savedCol, curAttr, changeCount, fieldEnd, fieldOldEnd, fieldWrites, fieldOpen, fieldRewrite, attrActive, meterL, meterR);
+            s.all (scr, light, expect, lightCmd, savedCol, curAttr, changeCount);   // (el estado de los campos es pasajero: no cambia el formato de los proyectos)
             s.deq (out); s.deq (pendingEvents);
         }
     private:

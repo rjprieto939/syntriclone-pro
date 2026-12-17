@@ -33,7 +33,8 @@ add_library(asr10emu STATIC
     Source/storage/Upd72069.cpp
     Source/sound_es5506/Es5506.cpp
     Source/dsp_es5510/Es5510.cpp
-    Source/core/Asr10Machine.cpp)
+    Source/core/Asr10Machine.cpp
+    Source/core/DiskBuilder.cpp)
 target_include_directories(asr10emu PUBLIC Source "${MUSASHI_DIR}" "${M68K_GEN_DIR}")
 set_target_properties(asr10emu PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)

@@ -7,6 +7,7 @@ namespace asr10
 {
 bool DiskImage::loadBytes (std::vector<uint8_t> d, std::string& error, const std::string& n)
 {
+    ++changeSerial;
     if (d.size() == 80u * 2 * 20 * 512) spt = 20;
     else if (d.size() == 80u * 2 * 10 * 512) spt = 10;
     else
@@ -41,6 +42,7 @@ bool DiskImage::save (const std::string& path) const
 
 bool DiskImage::loadHfe (const std::vector<uint8_t>& file, std::string& error, const std::string& n)
 {
+    ++changeSerial;
     // cabecera HFE v1: pistas en [9], caras en [10], codificacion en [11] (0 = MFM ISO/IBM), lista de pistas en el
     // bloque indicado por [18..19]; cada pista son bloques de 512 bytes con 256 de la cara 0 y 256 de la cara 1;
     // los bits de cada byte van del menos significativo al mas

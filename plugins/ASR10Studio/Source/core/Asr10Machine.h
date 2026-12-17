@@ -104,6 +104,8 @@ namespace asr10
         int espLen = 160; // largo del programa (instrucciones por trama), medido en la trama anterior
         bool ottoIrq = false;
         std::vector<int32_t> ottoTmp;
+        uint32_t lastDiskSerial = 0;
+        bool diskChangeLevel = false;
         std::vector<float> ring;   // tramas de 8: principal L/R y AUX 1-3 L/R
         std::atomic<uint32_t> ringW { 0 }, ringR { 0 };
         void runOtto (int cycles);
