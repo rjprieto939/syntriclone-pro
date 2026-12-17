@@ -154,7 +154,9 @@ namespace syntri
         void setCreateMode (bool);
         bool createMode = false;
         std::unique_ptr<CreateView> createView;
-        std::unique_ptr<juce::Timer> autosaveTimer;   // copia automatica del proyecto de Crear en Proyectos\Autoguardado
+        std::unique_ptr<juce::Timer> autosaveTimer;
+        std::unique_ptr<juce::Timer> asrMidiTimer;   // sala XS-10: activa las entradas MIDI (y las que se enchufen despues)
+        void enableAllMidiInputs();   // copia automatica del proyecto de Crear en Proyectos\Autoguardado
         int beatEdits = 0, beatEditsSaved = 0;
         void autosaveBeat();
         std::unique_ptr<rtui::RackConsoleManager> rackConsole;   // consola RETRACKER como mezclador del rack (opcional)

@@ -219,6 +219,10 @@ void Asr10Host::stopWavRecording()
 // ---------------------------------------------------------------- Studio Bridge: MIDI
 void Asr10Host::midiFromHost (const MidiMessage& msg)
 {
+    if (msg.isActiveSense() || msg.isMidiClock()) return;   // el MIDI IN del ASR no necesita el reloj del controlador
+    midiInCount.fetch_add (1);
+    lastMidiInMs = Time::getMillisecondCounter();
+    if (! running.load()) return;   // apagada: no se encola nada que llegue de golpe al arrancar
     if (msg.isSysEx())
     {
         std::vector<uint8_t> d { 0xF0 };
@@ -543,7 +547,10 @@ File Asr10Host::findRomFolder()
 String Asr10Host::status() const
 {
     if (! romSet.complete()) return "Sin EPROM: elige la carpeta con tus EPROM y discos del sistema";
-    return String (CharPointer_UTF8 ("ROM ")) + (romSet.romVersion.isNotEmpty() ? romSet.romVersion : String ("?"))
+    const bool midiRecent = midiInCount.load() > 0 && Time::getMillisecondCounter() - lastMidiInMs.load() < 1500;
+    const String midi = String (CharPointer_UTF8 ("  \xc2\xb7  MIDI IN ")) + (midiRecent ? String (CharPointer_UTF8 ("\xe2\x97\x8f")) : midiInCount.load() > 0 ? String ("ok") : String ("sin datos"));
+    if (! isPoweredOn()) return "Apagada: pulsa POWER en el panel" + midi;
+    return midi.substring (5) + "  -  " + String (CharPointer_UTF8 ("ROM ")) + (romSet.romVersion.isNotEmpty() ? romSet.romVersion : String ("?"))
          + String (CharPointer_UTF8 ("  \xc2\xb7  CPU 68302 a ")) + String (speed() * 100.0, 0) + " %";
 }
 

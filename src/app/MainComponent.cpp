@@ -437,6 +437,7 @@ MainComponent::~MainComponent()
     asrRoom.reset();
     asrHost.reset();
     autosaveTimer.reset();
+    asrMidiTimer.reset();
     rackConsole.reset();   // la consola deja de mezclar antes de cerrar el audio
     mtConsole.reset();
     waveConsole.reset();
@@ -1211,6 +1212,16 @@ void MainComponent::hideXtrakerSection()
     }
 }
 
+void MainComponent::enableAllMidiInputs()
+{
+    // con la sala XS-10 abierta se toca con el controlador (MPK mini...): si una entrada MIDI esta
+    // desactivada en Configuracion, o se enchufo despues de la primera ejecucion, se activa aqui
+    auto& dm = engine.getDeviceManager();
+    for (auto& d : MidiInput::getAvailableDevices())
+        if (! dm.isMidiInputDeviceEnabled (d.identifier))
+            dm.setMidiInputDeviceEnabled (d.identifier, true);
+}
+
 bool MainComponent::asrVisible() const { return asrRoom != nullptr && asrRoom->isVisible(); }
 
 void MainComponent::showAsr()
@@ -1241,6 +1252,15 @@ void MainComponent::showAsr()
     noteSectionChange (prev);
     commands.commandStatusChanged();
     if (onTitleChanged) onTitleChanged ("XStudio Suite - [XS-10] sampler con tus EPROM");
+    enableAllMidiInputs();
+    if (asrMidiTimer == nullptr)
+    {
+        struct MidiPoll : Timer { std::function<void()> fn; void timerCallback() override { fn(); } };
+        auto t = std::make_unique<MidiPoll>();
+        t->fn = [this] { if (asrVisible()) enableAllMidiInputs(); };
+        t->startTimer (2000);
+        asrMidiTimer = std::move (t);
+    }
     asrRoom->autoStart();
     if (! asrHost->roms().complete() && SystemStats::getEnvironmentVariable ("XSTUDIO_SNAPSHOTS", {}).isEmpty())
         asrRoom->chooseFolder();

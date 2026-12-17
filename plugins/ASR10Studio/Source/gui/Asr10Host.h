@@ -134,6 +134,7 @@ namespace asr10
         std::vector<std::pair<uint8_t, uint64_t>> midiRec;
         uint64_t midiRecStart = 0;
         std::atomic<bool> midiRecording { false };
+        std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
         juce::SpinLock midiOutLock;
         std::vector<uint8_t> midiOutPending;
         uint8_t outStatus = 0;

@@ -12,6 +12,50 @@ Asr10Processor::Asr10Processor()
     // EPROM y sistemas cargados con la maquina apagada: se enciende con POWER (o al abrir una sesion guardada)
     const auto f = Asr10Host::findRomFolder();
     if (f.isDirectory()) { String msg; host.prepareFolder (f, msg); }
+    if (wrapperType == wrapperType_Standalone)
+    {
+        standaloneMidi = std::make_unique<StandaloneMidi> (host);
+       #if JUCE_WINDOWS
+        // primera vez que se abre el .exe (zip o portable): acceso directo en el escritorio. Solo una vez,
+        // para respetar que el usuario lo borre
+        auto x = parseXML (Asr10Host::settingsFile());
+        XmlElement xml ("ASR10STUDIO");
+        if (x != nullptr) xml = *x;
+        if (! xml.getBoolAttribute ("desktopIcon"))
+        {
+            const auto desk = File::getSpecialLocation (File::userDesktopDirectory);
+            if (desk.findChildFiles (File::findFiles, false, "XS-10*.lnk").isEmpty())
+                File::getSpecialLocation (File::currentExecutableFile).createShortcut ("XS-10 (ASR10-Studio)", desk.getChildFile ("XS-10 (ASR10-Studio).lnk"));
+            xml.setAttribute ("desktopIcon", true);
+            Asr10Host::settingsFile().getParentDirectory().createDirectory();
+            xml.writeTo (Asr10Host::settingsFile());
+        }
+       #endif
+    }
+}
+
+void Asr10Processor::StandaloneMidi::timerCallback()
+{
+    const auto devs = MidiInput::getAvailableDevices();
+    // los que se desconectaron se cierran (al volver a enchufarlos se abren otra vez)
+    for (int i = (int) open.size(); --i >= 0;)
+    {
+        bool still = false;
+        for (auto& d : devs) still = still || d.identifier == openIds[i];
+        if (! still) { open[(size_t) i]->stop(); open.erase (open.begin() + i); openIds.remove (i); }
+    }
+    for (auto& d : devs)
+    {
+        if (openIds.contains (d.identifier)) continue;
+        if (auto in = MidiInput::openDevice (d.identifier, this))
+        {
+            in->start();
+            open.push_back (std::move (in));
+            openIds.add (d.identifier);
+            failedIds.removeString (d.identifier);
+        }
+        else failedIds.addIfNotAlreadyThere (d.identifier);   // en Windows: lo tiene abierto otro programa
+    }
 }
 
 Asr10Processor::~Asr10Processor() = default;
@@ -26,7 +70,9 @@ void Asr10Processor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     // el MIDI del DAW entra por el MIDI IN real (DUART, a 31250 baudios): notas, controles, pitch bend,
     // cambios de programa y SysEx, en el canal que tenga configurado el XS-10; su MIDI OUT vuelve al DAW
-    for (const auto m : midi) host.midiFromHost (m.getMessage());
+    // en el .exe las entradas MIDI las abre StandaloneMidi (si ademas se marcan en Opciones no se duplican)
+    if (standaloneMidi == nullptr)
+        for (const auto m : midi) host.midiFromHost (m.getMessage());
     midi.clear();
     host.popMidiOut (midi, 0);
     // la entrada del plugin (si el DAW la conecta) es la entrada de sampleo del XS-10

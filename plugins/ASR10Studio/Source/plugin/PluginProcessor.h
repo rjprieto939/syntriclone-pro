@@ -30,5 +30,19 @@ namespace asr10
 
         Asr10Host host;
         std::vector<float> tmpR;
+
+        /** En el .exe (Standalone) JUCE trae las entradas MIDI desactivadas hasta marcarlas en Opciones:
+            aqui se abren solas todas las que haya (MPK mini, etc.) y las que se conecten despues. */
+        struct StandaloneMidi : juce::MidiInputCallback, juce::Timer
+        {
+            explicit StandaloneMidi (Asr10Host& h) : host (h) { timerCallback(); startTimer (2000); }
+            ~StandaloneMidi() override { stopTimer(); for (auto& d : open) d->stop(); }
+            void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) override { host.midiFromHost (m); }
+            void timerCallback() override;
+            Asr10Host& host;
+            std::vector<std::unique_ptr<juce::MidiInput>> open;
+            juce::StringArray openIds, failedIds;
+        };
+        std::unique_ptr<StandaloneMidi> standaloneMidi;
     };
 }

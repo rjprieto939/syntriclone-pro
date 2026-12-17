@@ -45,6 +45,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "xs10icon"; Description: "Icono en el escritorio para XS-10 (ASR10-Studio standalone)"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#AppName}"; GroupDescription: "Asociaciones de archivos:"
 Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory, VocalStudio Pro y ASR10-Studio en ella"; GroupDescription: "Plugins:"; Flags: unchecked
 
@@ -82,6 +83,8 @@ Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{group}\Proyectos de XStudio"; Filename: "{userdocs}\XStudio\Proyectos"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{group}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
+Name: "{autodesktop}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Tasks: xs10icon; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 
 [Registry]
 Root: HKA; Subkey: "Software\Classes\.sclp"; ValueType: string; ValueName: ""; ValueData: "SyntriClonePro.Session"; Flags: uninsdeletevalue; Tasks: assocsclp
