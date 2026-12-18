@@ -459,13 +459,15 @@ void Asr10Panel::drawKeyboard (Graphics& g)
             bool black;
             auto r = keyRect (n, black);
             if (black != (pass == 1)) continue;
-            const bool down = keyVel[(size_t) n] > 0 || extKeys[(size_t) n];
+            const bool midi = host.midiKeyHeld (n);   // pulsada en el controlador MIDI: se marca en ambar
+            const bool down = keyVel[(size_t) n] > 0 || extKeys[(size_t) n] || midi;
             if (! black)
             {
                 g.setGradientFill (ColourGradient (Colour (down ? 0xffd8d4cb : 0xfff4f1ea), r.getX(), r.getY(), Colour (down ? 0xffc2bdb2 : 0xffe1ddd3), r.getX(), r.getBottom(), false));
                 g.fillRect (r.reduced (0.8f, 0).withTrimmedTop (down ? 2.0f : 0.0f));
                 g.setColour (Colour (0xff8a857c));
                 g.drawRect (r.reduced (0.4f, 0), 0.8f);
+                if (midi) { g.setColour (Colour (0xffffa040).withAlpha (0.55f)); g.fillRect (r.reduced (1.5f, 0).withTrimmedTop (r.getHeight() * 0.55f)); }
             }
             else
             {
@@ -475,6 +477,7 @@ void Asr10Panel::drawKeyboard (Graphics& g)
                 g.fillRoundedRectangle (r, 2.0f);
                 g.setColour (Colours::white.withAlpha (0.12f));
                 g.drawLine (r.getX() + 3, r.getY() + 2, r.getX() + 3, r.getBottom() - 6, 1.0f);
+                if (midi) { g.setColour (Colour (0xffffa040).withAlpha (0.75f)); g.fillRoundedRectangle (r.reduced (1.5f).withTrimmedTop (r.getHeight() * 0.5f), 1.5f); }
             }
         }
     // fieltro rojo sobre las teclas
@@ -739,6 +742,8 @@ void Asr10Panel::timerCallback()
     // luces de las Audio Tracks (puerto A del 68302, no pasan por el panel)
     int at = 0;
     for (int k = 0; k < 4; ++k) if (host.machine().audioTrackLed (k)) at |= 1 << k;
+    const auto mk = host.midiKeysVersion();
+    if (mk != lastMidiKeysVersion) { lastMidiKeysVersion = mk; repaint (keysArea.toNearestInt().expanded (4)); }
     if (c != lastChanges || busy != lastBusy || pw != lastPower || at != lastAudioLeds) { lastChanges = c; lastBusy = busy; lastPower = pw; lastAudioLeds = at; repaint(); }
 }
 }

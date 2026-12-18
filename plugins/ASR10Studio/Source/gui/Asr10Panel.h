@@ -55,6 +55,7 @@ namespace asr10
         void releaseRecLatch();
         std::array<int, 128> keyVel {};
         std::array<bool, 128> extKeys {};
+        uint32_t lastMidiKeysVersion = 0;   // teclas del controlador MIDI marcadas en pantalla
         uint32_t lastChanges = 0;
         bool lastBusy = false;
         float transform = 1.0f;

@@ -91,6 +91,9 @@ namespace asr10
             controlador llega por los dos caminos, el mismo mensaje por el otro camino en 60 ms se descarta. */
         void setMidiSourceName (const juce::String& n) { const juce::SpinLock::ScopedLockType l (infoLock); lastSourceName = n; }
         juce::String midiDiagnostics() const;
+        /** Teclas que el controlador MIDI tiene pulsadas ahora (para marcarlas en el teclado de pantalla). */
+        bool midiKeyHeld (int note) const { return juce::isPositiveAndBelow (note, 128) && midiHeld[(size_t) note].load() > 0; }
+        uint32_t midiKeysVersion() const { return midiKeysVer.load(); }
         void writeMidiLog (bool force);
         void startMidiRecording();                                              // MIDI OUT a .mid
         bool stopMidiRecording (const juce::File& f, juce::String& message);
@@ -172,6 +175,8 @@ namespace asr10
         uint64_t midiRecStart = 0;
         std::atomic<bool> midiRecording { false };
         std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
+        std::array<std::atomic<uint8_t>, 128> midiHeld {};
+        std::atomic<uint32_t> midiKeysVer { 0 };
         struct RecentMidi { uint8_t b[3] {}; int len = 0, source = 0; uint32_t ms = 0; };
         std::array<RecentMidi, 32> recentMidi {};
         int recentPos = 0;

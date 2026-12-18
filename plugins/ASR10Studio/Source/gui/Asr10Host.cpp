@@ -311,6 +311,10 @@ void Asr10Host::midiFromHost (const MidiMessage& msg, int source)
     }
     midiInCount.fetch_add (1);
     lastMidiInMs = now;
+    // teclas pulsadas en el controlador (cualquier canal) para verlas en el teclado de pantalla
+    if (msg.isNoteOn()) { midiHeld[(size_t) msg.getNoteNumber()].fetch_add (1); ++midiKeysVer; }
+    else if (msg.isNoteOff()) { auto& h = midiHeld[(size_t) msg.getNoteNumber()]; if (h.load() > 0) h.fetch_sub (1); ++midiKeysVer; }
+    else if (msg.isAllNotesOff() || msg.isAllSoundOff()) { for (auto& h : midiHeld) h = 0; ++midiKeysVer; }
     {
         String src;
         { const SpinLock::ScopedLockType l (infoLock); src = source == 0 ? String ("Options/DAW") : lastSourceName; }

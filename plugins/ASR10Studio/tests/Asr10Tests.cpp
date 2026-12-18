@@ -731,6 +731,8 @@ int main (int, char**)
             Asr10Studio studio (host);
             studio.setSize (1500, 560);
             Thread::sleep (300);
+            if (SystemStats::getEnvironmentVariable ("ASR10_SNAPMIDI", {}).isNotEmpty())   // teclas del controlador marcadas
+                for (int n : { 48, 60, 64, 67, 70 }) host.midiFromHost (MidiMessage::noteOn (1, n, (uint8) 100), 1);
             const float snapScale = SystemStats::getEnvironmentVariable ("ASR10_SNAPSCALE", "1").getFloatValue();
             auto img = studio.createComponentSnapshot (studio.getLocalBounds(), true, snapScale > 0 ? snapScale : 1.0f);
             File (snap).deleteFile();
