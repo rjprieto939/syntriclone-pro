@@ -803,6 +803,14 @@ void Asr10Host::run()
             next = Time::getMillisecondCounterHiRes();
             Thread::sleep (1);
         }
+        else if (pauseWithoutAudio.load() && lastRenderMs.load() > 0.0)
+        {
+            // sala oculta en XStudio: nadie escucha, la placa espera sin gastar CPU (sigue al volver)
+            Thread::sleep (20);
+            next = Time::getMillisecondCounterHiRes();
+            windowStart = next; emulated = 0.0;
+            continue;
+        }
         else
         {
             {

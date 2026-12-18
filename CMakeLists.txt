@@ -37,6 +37,11 @@ juce_add_gui_app(SyntriClonePro
     MICROPHONE_PERMISSION_ENABLED TRUE)
 
 juce_generate_juce_header(SyntriClonePro)
+if(MSVC)
+    # simbolos (.pdb) para que el informe de un cierre inesperado diga en que funcion fue
+    target_compile_options(SyntriClonePro PRIVATE "$<$<CONFIG:Release>:/Zi>")
+    target_link_options(SyntriClonePro PRIVATE "$<$<CONFIG:Release>:/DEBUG>" "$<$<CONFIG:Release>:/OPT:REF>" "$<$<CONFIG:Release>:/OPT:ICF>")
+endif()
 
 file(GLOB_RECURSE SYNTRI_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"

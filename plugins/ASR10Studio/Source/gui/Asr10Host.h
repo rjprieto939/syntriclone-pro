@@ -146,6 +146,10 @@ namespace asr10
         bool priming = true;
         std::atomic<double> lastRenderMs { -1.0e9 };
         std::atomic<int> audioTarget { 1200 };
+    public:
+        /** En la sala de XStudio: si nadie pide audio (sala oculta), la placa se para y no gasta CPU. */
+        std::atomic<bool> pauseWithoutAudio { false };
+    private:
         double marginMs = 8.0, lastMarginChange = 0.0;   // margen de audio por delante (latencia), adaptable
         int lastUnderrunSeen = 0;
         void run() override;

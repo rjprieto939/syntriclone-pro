@@ -1218,8 +1218,17 @@ void MainComponent::enableAllMidiInputs()
     // desactivada en Configuracion, o se enchufo despues de la primera ejecucion, se activa aqui
     auto& dm = engine.getDeviceManager();
     for (auto& d : MidiInput::getAvailableDevices())
+    {
+        // solo controladores reales: los puertos de red o virtuales (Akai Network - DAW Control, loopMIDI...)
+        // traen datos de otros programas que atascan el MIDI IN del XS-10
+        const auto n = d.name.toLowerCase();
+        bool virt = false;
+        for (auto* v : { "network", "daw control", "loopmidi", "virtual", "microsoft gs", "midiin2", "rtpmidi", "session", "loopbe", "iac" })
+            virt = virt || n.contains (v);
+        if (virt) continue;
         if (! dm.isMidiInputDeviceEnabled (d.identifier))
             dm.setMidiInputDeviceEnabled (d.identifier, true);
+    }
 }
 
 bool MainComponent::asrVisible() const { return asrRoom != nullptr && asrRoom->isVisible(); }
@@ -1229,6 +1238,7 @@ void MainComponent::showAsr()
     if (asrRoom == nullptr)
     {
         asrHost = std::make_unique<asr10::Asr10Host>();
+        asrHost->pauseWithoutAudio = true;   // fuera de la sala no gasta un nucleo de la CPU
         asrRoom = std::make_unique<asr10::Asr10Studio> (*asrHost);
         addChildComponent (*asrRoom);
     }

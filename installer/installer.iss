@@ -60,6 +60,7 @@ Name: "{commoncf64}\VST3"; Tasks: vst3folder; Check: IsAdminInstallMode
 
 [Files]
 Source: "..\dist\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\XStudio Suite.pdb"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\xtraker-engine\*"; DestDir: "{app}\xtraker-engine"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 ; ChromaSuite: el VST3 en la carpeta de la app y, si la instalacion es para todos, tambien en la carpeta VST3 comun
 Source: "..\dist\Plugins\ChromaSuite.vst3\*"; DestDir: "{app}\Plugins\ChromaSuite.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist

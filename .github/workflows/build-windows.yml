@@ -111,6 +111,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "build/SyntriClonePro_artefacts/Release/XStudio Suite.exe" dist/
+          if (Test-Path "build/SyntriClonePro_artefacts/Release/XStudio Suite.pdb") { Copy-Item "build/SyntriClonePro_artefacts/Release/XStudio Suite.pdb" dist/ }
           Copy-Item -Recurse "xtraker/engine/dist/xtraker-engine" "dist/xtraker-engine"
           New-Item -ItemType Directory -Force -Path dist/Plugins | Out-Null
           Copy-Item -Recurse "build/plugins/ChromaSuite/ChromaSuite_artefacts/Release/VST3/ChromaSuite.vst3" "dist/Plugins/ChromaSuite.vst3"

@@ -32,6 +32,16 @@ public:
     MainComponent* content = nullptr;
 };
 
+// Si la app se cae, deja un informe con la pila (con el .pdb junto al exe salen los nombres de funcion) en
+// Documentos\XStudio-crash.txt y junto al exe, para poder arreglarlo con datos y no a ciegas.
+static void xstudioCrashHandler (void*)
+{
+    const auto text = "XStudio Suite " + juce::String (JUCE_APPLICATION_VERSION_STRING) + " se cerro por un error - "
+                    + juce::Time::getCurrentTime().toString (true, true) + "\r\n\r\n" + juce::SystemStats::getStackBacktrace();
+    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("XStudio-crash.txt").replaceWithText (text);
+    juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("XStudio-crash.txt").replaceWithText (text);
+}
+
 class SyntriCloneApplication : public juce::JUCEApplication
 {
 public:
@@ -59,6 +69,7 @@ public:
                 return;
             }
         }
+        juce::SystemStats::setApplicationCrashHandler (xstudioCrashHandler);
         installSpanishTranslations();
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
         commandManager = std::make_unique<juce::ApplicationCommandManager>();
