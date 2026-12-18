@@ -1210,6 +1210,15 @@ void PianoRoll::paint (Graphics& g)
             g.setFont (theme::uiFont (9.0f));
             g.drawText ("C" + String (n / 12 - 1), 2, y, keysW - 6, keyH, Justification::centredRight);
         }
+        // en la bateria cada fila es un pad (nota 36 = A01): su nombre al principio de la fila
+        if (engine.selectedChannel.load() == 0 && n >= PadSampler::baseNote && n < PadSampler::baseNote + PadSampler::numPads && keyH >= 9)
+        {
+            const int pad = n - PadSampler::baseNote;
+            const auto pd = engine.getDrumSampler().getPad (pad);
+            g.setColour (pd.hasSound() ? Colour (0xff9fe8b8) : Colour (0xff4a5a4f));
+            g.setFont (theme::uiFont ((float) jmin (11, keyH - 1)));
+            g.drawText (padLabel (pad) + (pd.name.isNotEmpty() ? "  " + pd.name : String()), grid.getX() + 4, y, 220, keyH, Justification::centredLeft, true);
+        }
     }
     // rejilla de tiempo (incluye el desplazamiento del swing en las posiciones pares)
     for (int64 t = (scrollTicks / snap) * snap; t < len; t += snap)
@@ -1394,6 +1403,19 @@ void PianoRoll::mouseDown (const MouseEvent& e)
     {
         drag = Drag::velocity;
         mouseDrag (e);
+        return;
+    }
+    if (e.x < keysW && e.y >= gridArea().getY() && e.y < gridArea().getBottom() && ! e.mods.isPopupMenu())
+    {
+        // teclado del piano roll: se escucha la nota en el canal que se edita (en la bateria, su pad)
+        const int note = yToNote (e.y);
+        if (note >= 0 && note < 128)
+        {
+            auditionNote = note;
+            auditionChannel = engine.selectedChannel.load();
+            if (auditionChannel == 0) { if (note >= PadSampler::baseNote && note < PadSampler::baseNote + PadSampler::numPads) engine.padInput (note - PadSampler::baseNote, 100); }
+            else engine.keyInput (note, 100);
+        }
         return;
     }
     if (! gridArea().contains (e.getPosition())) return;
@@ -1623,6 +1645,13 @@ void PianoRoll::mouseDrag (const MouseEvent& e)
 
 void PianoRoll::mouseUp (const MouseEvent&)
 {
+    if (auditionNote >= 0)
+    {
+        if (auditionChannel == 0) { if (auditionNote >= PadSampler::baseNote && auditionNote < PadSampler::baseNote + PadSampler::numPads) engine.padInput (auditionNote - PadSampler::baseNote, 0); }
+        else engine.keyInput (auditionNote, 0);
+        auditionNote = -1;
+        return;
+    }
     if (drag == Drag::move || drag == Drag::resize || drag == Drag::brush)
         if (auto* t = track()) t->sort();
     boxRect = {};
@@ -1853,6 +1882,9 @@ PianoRollPanel::PianoRollPanel (PianoRoll& r, CreateView& o) : roll (r), owner (
     gridBox.addItemList ({ "Rejilla: Timing Correct", "Rejilla: libre", "Rejilla: 1/4", "Rejilla: 1/8", "Rejilla: 1/16", "Rejilla: 1/32", "Rejilla: 1/8T", "Rejilla: 1/16T" }, 1);
     gridBox.setSelectedItemIndex (0, dontSendNotification);
     gridBox.onChange = [this] { roll.gridMode = gridBox.getSelectedItemIndex(); roll.repaint(); };
+    chanBox.setTooltip ("Canal del rack que se edita en el piano roll (el 0 es la bateria: cada fila es un pad)");
+    chanBox.onChange = [this] { const int id = chanBox.getSelectedId(); if (id > 0) { owner.selectChannel (id - 1); chanListSel = id - 1; roll.focusNotes(); } };
+    addAndMakeVisible (chanBox);
     zhOut.onClick = [this] { roll.zoomH (0.8); };
     zhIn.onClick = [this] { roll.zoomH (1.25); };
     zvOut.onClick = [this] { roll.zoomV (-1); };
@@ -1895,6 +1927,20 @@ void PianoRollPanel::syncTools()
 
 void PianoRollPanel::paint (Graphics& g) { g.fillAll (theme::panel); }
 
+void PianoRollPanel::syncChannels()
+{
+    auto& eng = owner.engine;
+    const int count = eng.getNumInstruments(), cur = eng.selectedChannel.load();
+    if (count != chanListCount)
+    {
+        chanBox.clear (dontSendNotification);
+        for (int c = 0; c < count; ++c) chanBox.addItem (String (c) + "  " + owner.channelName (c), c + 1);
+        chanListCount = count;
+        chanListSel = -1;
+    }
+    if (cur != chanListSel && ! chanBox.isPopupActive()) { chanBox.setSelectedId (cur + 1, dontSendNotification); chanListSel = cur; }
+}
+
 void PianoRollPanel::resized()
 {
     auto r = getLocalBounds();
@@ -1904,6 +1950,8 @@ void PianoRollPanel::resized()
     for (auto* b : toolBtns) put (*b, tw);
     bar.removeFromLeft (6);
     put (gridBox, 168);
+    bar.removeFromLeft (6);
+    put (chanBox, 190);
     bar.removeFromLeft (6);
     put (zoomLbl, 34); put (zhOut, 24); put (zhIn, 24); put (zvOut, 24); put (zvIn, 24); put (fitBtn, 60);
     bar.removeFromLeft (6);
@@ -3724,6 +3772,7 @@ void CreateView::importMidi()
 
 void CreateView::timerCallback()
 {
+    if (rollPanel.isShowing()) rollPanel.syncChannels();
     lcd.repaint();
     rack.tickMeters();
     {

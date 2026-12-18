@@ -191,6 +191,7 @@ namespace syntri
         seq::SeqAutomation* autoLane (bool create);
         juce::String laneTitle() const;
         int dragNoteId = -1;
+        int auditionNote = -1, auditionChannel = -1;   // tecla del piano pulsada con el raton (se escucha)
         juce::int64 dragTick0 = 0;
         int dragNote0 = 0, dragLen0 = 0, dragX0 = 0, dragY0 = 0;
         juce::Rectangle<int> gridArea() const;
@@ -213,12 +214,15 @@ namespace syntri
         void resized() override;
         void paint (juce::Graphics&) override;
         void syncTools();
+        /** Lista de canales del rack (bateria incluida) para elegir cual se edita. */
+        void syncChannels();
 
     private:
         PianoRoll& roll;
         CreateView& owner;
         juce::OwnedArray<juce::TextButton> toolBtns;
-        juce::ComboBox gridBox;
+        juce::ComboBox gridBox, chanBox;
+        int chanListCount = -1, chanListSel = -1;
         juce::TextButton zhOut { "-" }, zhIn { "+" }, zvOut { "v" }, zvIn { "^" }, fitBtn { "Ajustar" }, quantBtn { "Cuantizar" }, legatoBtn { "Legato" },
                          dupBtn { "Duplicar" }, delBtn { "Borrar" }, muteBtn { "Silenciar" }, selAllBtn { "Todo" }, winBtn { "Ventana" };
         juce::Label zoomLbl { {}, "Zoom" };
@@ -401,6 +405,7 @@ namespace syntri
         void showSynthEditor (int channel);
         /** Panel del instrumento del canal (sinte nativo, caja de ritmos...) para la ventana del canal; nullptr si no tiene. */
         juce::Component* createInstrumentPanel (int channel);
+        friend class PianoRollPanel;
         friend class ChannelSettings;
         friend class PadSettings;
         juce::Component::SafePointer<juce::Component> browserWindow;
