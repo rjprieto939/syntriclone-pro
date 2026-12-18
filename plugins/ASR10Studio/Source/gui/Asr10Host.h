@@ -143,6 +143,8 @@ namespace asr10
         bool priming = true;
         std::atomic<double> lastRenderMs { -1.0e9 };
         std::atomic<int> audioTarget { 1200 };
+        double marginMs = 8.0, lastMarginChange = 0.0;   // margen de audio por delante (latencia), adaptable
+        int lastUnderrunSeen = 0;
         void run() override;
         void timerCallback() override;
         void showBootMenu();

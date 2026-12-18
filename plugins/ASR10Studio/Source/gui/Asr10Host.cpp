@@ -846,10 +846,18 @@ void Asr10Host::renderAudioMulti (float* const* outs, int numOuts, int numFrames
     for (int a = 0; a < 3; ++a) m.auxSeparate[a] = numOuts >= 4 + a * 2 && outs[2 + a * 2] != nullptr;
     auto clearAll = [&] { for (int c = 0; c < numOuts; ++c) if (outs[c] != nullptr) std::fill (outs[c], outs[c] + numFrames, 0.0f); };
     if (! running.load() || hostRate <= 0) { clearAll(); return; }
-    // el hilo de la placa mantiene ~40 ms de audio por delante (o 3 bloques del anfitrion, si es mas)
+    // el hilo de la placa mantiene por delante un bloque del anfitrion mas un margen: ese margen es la
+    // latencia que se suma al tocar (MIDI o teclado), asi que empieza pequeno (8 ms) y solo crece si hay
+    // huecos (+4 ms cada vez, hasta 40 ms); tras 10 s sin huecos baja 1 ms
     const double rate = (double) m.audioRate();
-    lastRenderMs = Time::getMillisecondCounterHiRes();
-    audioTarget = jmax ((int) (rate * 0.040), (int) (3.0 * numFrames * rate / hostRate) + 64);
+    const double nowMs = Time::getMillisecondCounterHiRes();
+    lastRenderMs = nowMs;
+    {
+        const auto u = underruns.load();
+        if (u != lastUnderrunSeen) { lastUnderrunSeen = u; marginMs = jmin (40.0, marginMs + 4.0); lastMarginChange = nowMs; }
+        else if (nowMs - lastMarginChange > 10000.0 && marginMs > 8.0) { marginMs -= 1.0; lastMarginChange = nowMs; }
+    }
+    audioTarget = (int) (numFrames * rate / hostRate + rate * marginMs / 1000.0) + 16;
     constexpr int NC = Asr10Machine::frameStride;
     if (priming)
     {
