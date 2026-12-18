@@ -54,6 +54,7 @@ set(ASR_GUI_SOURCES
 
 juce_add_plugin(ASR10Studio
     PRODUCT_NAME "ASR10-Studio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/xs10_icon.png"
     COMPANY_NAME "XStudio Suite Project"
     BUNDLE_ID "org.xstudio.asr10studio"
     PLUGIN_MANUFACTURER_CODE Xstd
