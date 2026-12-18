@@ -852,8 +852,8 @@ XtrakerStudio::XtrakerStudio (SequencerEngine& e, CreateView& o, AudioEngine* a,
     styleBig (stemsRackBtn, good);
     styleBig (applyBtn, accent2);
     styleBig (exportBtn, good);
-    presetBox.addItem ("Rapido (6 stems, ~1 min)", 1);
-    presetBox.addItem ("Equilibrado (voz, bateria y bajo mas limpios)", 2);
+    presetBox.addItem ("Rapido (6 stems, ~3 min sin GPU)", 1);
+    presetBox.addItem ("Equilibrado (mas limpio, ~15 min sin GPU)", 2);
     presetBox.addItem ("Estudio: maxima calidad (bateria por piezas, coros)", 3);
     presetBox.setSelectedId (UiPrefsPreset(), dontSendNotification);
     presetBox.onChange = [this] { UiPrefs::set ("xtrakerPreset", presetBox.getSelectedId()); };
@@ -1002,7 +1002,7 @@ XtrakerStudio::XtrakerStudio (SequencerEngine& e, CreateView& o, AudioEngine* a,
     startTimerHz (24);
 }
 
-int XtrakerStudio::UiPrefsPreset() { return jlimit (1, 3, UiPrefs::get().getIntValue ("xtrakerPreset", 2)); }
+int XtrakerStudio::UiPrefsPreset() { return jlimit (1, 3, UiPrefs::get().getIntValue ("xtrakerPreset", 1)); }
 
 XtrakerStudio::~XtrakerStudio()
 {
@@ -1049,6 +1049,8 @@ void XtrakerStudio::askEngineInfo()
         int ready = 0;
         if (auto* ps = r["models"]["presets"].getArray()) for (auto& p : *ps) if ((bool) p["ready"]) ++ready;
         if (ready == 0) sp->engineState << "  |  los modelos se descargan solos la primera vez";
+        if (dev != "cuda" && dev != "mps" && sp->presetBox.getSelectedId() != 1)
+            sp->engineState << "  |  sin GPU: el modo Rapido separa una cancion en ~3 min; Equilibrado ~15 min y Estudio mas";
         sp->repaint();
     });
 }
