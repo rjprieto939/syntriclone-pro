@@ -242,6 +242,8 @@ namespace syntri
         std::function<void (int pad, const juce::File&)> onPadFileDropped;
         std::function<void()> onNewProject, onOpenProject, onSaveProject, onSaveProjectAs;
         void showPadMenu (int pad);
+        /** Captura del piano roll editando un canal (para las capturas de prueba de la interfaz). */
+        juce::Image pianoRollSnapshot (int channel, int w, int h);
         juce::AudioFormatManager* formats = nullptr;   // lo asigna la ventana principal
         AudioEngine* audioEngine = nullptr;        // para SAMPLEAR (toma de la salida / entradas)
         void openChopEditor (int fromPad = -1);

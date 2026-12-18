@@ -670,6 +670,12 @@ void MainComponent::runUiSnapshots (const File& dir)
         if (createView->getWidth() < 1200) createView->setSize (1600, 940);
         save (*createView, "crear");
         createView->setBounds (old);
+        for (int ch : { 0, 1 })   // piano roll de la bateria (pads nombrados) y de un canal de sinte
+        {
+            auto img = createView->pianoRollSnapshot (ch, 1500, 520);
+            FileOutputStream os (dir.getChildFile ("pianoroll_canal" + String (ch) + ".png"));
+            PNGImageFormat().writeImageToStream (img, os);
+        }
         // ventanas internas: ajustes de un canal y una alerta, dentro de la ventana principal
         const auto mine = getBounds();
         if (getWidth() < 1200) setSize (1600, 960);

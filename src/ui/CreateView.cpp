@@ -1149,7 +1149,18 @@ void PianoRoll::showLaneMenu()
 void PianoRoll::focusNotes()
 {
     auto* t = track();
-    if (t == nullptr || t->notes.empty()) return;
+    if (t == nullptr) return;
+    if (t->notes.empty())
+    {
+        // bateria sin notas: se ven los pads desde A01 (nota 36) hacia arriba
+        if (engine.selectedChannel.load() == 0)
+        {
+            const int rows = jmax (4, gridArea().getHeight() / keyH);
+            topNote = jlimit (rows - 1, 127, PadSampler::baseNote + rows - 2);
+            repaint();
+        }
+        return;
+    }
     int lo = 127, hi = 0;
     for (auto& n : t->notes) { lo = jmin (lo, n.note); hi = jmax (hi, n.note); }
     const int rows = jmax (4, gridArea().getHeight() / keyH);
@@ -1217,7 +1228,8 @@ void PianoRoll::paint (Graphics& g)
             const auto pd = engine.getDrumSampler().getPad (pad);
             g.setColour (pd.hasSound() ? Colour (0xff9fe8b8) : Colour (0xff4a5a4f));
             g.setFont (theme::uiFont ((float) jmin (11, keyH - 1)));
-            g.drawText (padLabel (pad) + (pd.name.isNotEmpty() ? "  " + pd.name : String()), grid.getX() + 4, y, 220, keyH, Justification::centredLeft, true);
+            const bool named = pd.name.isNotEmpty() && pd.name != padLabel (pad);
+            g.drawText (padLabel (pad) + (named ? "  " + pd.name : String()), grid.getX() + 4, y, 220, keyH, Justification::centredLeft, true);
         }
     }
     // rejilla de tiempo (incluye el desplazamiento del swing en las posiciones pares)
@@ -1934,7 +1946,7 @@ void PianoRollPanel::syncChannels()
     if (count != chanListCount)
     {
         chanBox.clear (dontSendNotification);
-        for (int c = 0; c < count; ++c) chanBox.addItem (String (c) + "  " + owner.channelName (c), c + 1);
+        for (int c = 0; c < count; ++c) chanBox.addItem ((c == 0 ? String ("0  ") : String()) + owner.channelName (c), c + 1);
         chanListCount = count;
         chanListSel = -1;
     }
@@ -2949,6 +2961,18 @@ void CreateView::edited()
     roll.repaint();
     playlist.repaint();
     lcd.repaint();
+}
+
+juce::Image CreateView::pianoRollSnapshot (int channel, int w, int h)
+{
+    const auto old = rollPanel.getBounds();
+    selectChannel (channel);
+    rollPanel.setBounds (0, 0, w, h);
+    rollPanel.syncChannels();
+    roll.focusNotes();
+    auto img = rollPanel.createComponentSnapshot (rollPanel.getLocalBounds(), false, 1.0f);
+    rollPanel.setBounds (old);
+    return img;
 }
 
 void CreateView::selectChannel (int c)
