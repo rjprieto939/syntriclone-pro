@@ -108,6 +108,20 @@ namespace asr10
                     d.note ("enter hasta " + arg + (ok ? "" : " NO LLEGA"));
                     check (ok, "ENTER hasta " + arg + " [" + d.screen() + "]");
                 }
+                else if (op == "et")  // et=TEXTO: como e=, pero imprime cada pantalla distinta (para documentar)
+                {
+                    std::string last;
+                    bool ok = d.screen().find (arg) != std::string::npos;
+                    for (int k = 0; k < 60 && ! ok; ++k)
+                    {
+                        const auto sc = d.screen();
+                        if (sc != last) { std::printf ("      | %s\n", sc.c_str()); last = sc; }
+                        const bool asks = sc.find ('=') != std::string::npos || sc.find ('?') != std::string::npos || sc.find ("ENTER") != std::string::npos;
+                        if (asks) d.press (0x23);
+                        ok = d.waitFor ({ arg }, asks ? 800 : 1500);
+                    }
+                    std::printf ("      | %s\n", d.screen().c_str());
+                }
                 else if (op == "w") { const bool ok = d.waitFor ({ arg }, 120000); d.note ("espera " + arg + (ok ? "" : " TIEMPO AGOTADO")); check (ok, "espera " + arg + " [" + d.screen() + "]"); }
                 else if (op == "r") d.runMs (std::atof (arg.c_str()));
                 else if (op == "k") { const int n = std::atoi (arg.c_str()); const auto cm = arg.find (','); d.key (n, cm == std::string::npos ? 300 : std::atof (arg.c_str() + cm + 1)); d.runMs (200); d.note ("tecla " + arg); }
