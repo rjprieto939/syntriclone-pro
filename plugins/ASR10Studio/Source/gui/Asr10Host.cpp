@@ -13,6 +13,7 @@ using namespace juce;
 
 Asr10Host::Asr10Host() : Thread ("ASR10 CPU")
 {
+    loadKnobMap();
     m.onMidiOut = [this] (uint8_t b, uint64_t cyc) {
         {
             const ScopedLock sl (midiRecLock);
@@ -322,6 +323,14 @@ void Asr10Host::midiFromHost (const MidiMessage& msg, int source)
         const SpinLock::ScopedLockType l (infoLock);
         lastMidiText = t;
         if (midiLogLines.size() < 400) midiLogLines.add (Time::getCurrentTime().toString (false, true, true, true) + "  " + t);
+    }
+    // perillas asignadas al DATA ENTRY / VOLUME: mueven el deslizador del panel y no van al MIDI IN
+    if (msg.isController())
+    {
+        const int cc = msg.getControllerNumber();
+        if (const int t = knobLearn.exchange (-1); t >= 0) { setKnobCc (t, cc); return; }
+        for (int t = 0; t < numKnobTargets; ++t)
+            if (knobCcs[(size_t) t].load() == cc) { knobValue[(size_t) t] = (float) msg.getControllerValue() / 127.0f; return; }
     }
     if (! running.load()) return;   // apagada: no se encola nada que llegue de golpe al arrancar
     if (msg.isSysEx())
@@ -1028,4 +1037,30 @@ bool Asr10Host::loadProjectFile (const File& f, String& message)
     message = "Proyecto abierto: " + f.getFileName();
     return true;
 }
+
+//==============================================================================
+// Asignacion de perillas (se guarda en XS10-perillas.txt, en la carpeta del XS-10)
+void Asr10Host::setKnobCc (int target, int cc)
+{
+    if (! juce::isPositiveAndBelow (target, (int) numKnobTargets)) return;
+    for (int t = 0; t < numKnobTargets; ++t)          // una perilla solo puede mover un destino
+        if (t != target && cc >= 0 && knobCcs[(size_t) t].load() == cc) knobCcs[(size_t) t] = -1;
+    knobCcs[(size_t) target] = cc;
+    const auto f = savedFolder().getChildFile ("XS10-perillas.txt");
+    f.getParentDirectory().createDirectory();
+    f.replaceWithText ("dataentry=" + String (knobCcs[0].load()) + "\nvolume=" + String (knobCcs[1].load()) + "\n");
 }
+
+void Asr10Host::loadKnobMap()
+{
+    const auto f = savedFolder().getChildFile ("XS10-perillas.txt");
+    if (! f.existsAsFile()) return;
+    for (auto& line : StringArray::fromLines (f.loadFileAsString()))
+    {
+        const auto k = line.upToFirstOccurrenceOf ("=", false, false).trim();
+        const int v = line.fromFirstOccurrenceOf ("=", false, false).trim().getIntValue();
+        if (k == "dataentry") knobCcs[0] = juce::jlimit (-1, 127, v);
+        if (k == "volume")    knobCcs[1] = juce::jlimit (-1, 127, v);
+    }
+}
+} // namespace asr10

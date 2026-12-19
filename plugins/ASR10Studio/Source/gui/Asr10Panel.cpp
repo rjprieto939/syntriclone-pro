@@ -742,6 +742,13 @@ void Asr10Panel::timerCallback()
     // luces de las Audio Tracks (puerto A del 68302, no pasan por el panel)
     int at = 0;
     for (int k = 0; k < 4; ++k) if (host.machine().audioTrackLed (k)) at |= 1 << k;
+    // perillas del controlador asignadas al DATA ENTRY y al VOLUME
+    {
+        bool moved = false;
+        if (const float v = host.takeKnobValue (Asr10Host::knobDataEntry); v >= 0.0f) { data = v; moved = true; }
+        if (const float v = host.takeKnobValue (Asr10Host::knobVolume); v >= 0.0f)    { volume = v; moved = true; }
+        if (moved) { sendAnalog(); repaint(); }
+    }
     const auto mk = host.midiKeysVersion();
     if (mk != lastMidiKeysVersion) { lastMidiKeysVersion = mk; repaint (keysArea.toNearestInt().expanded (4)); }
     if (c != lastChanges || busy != lastBusy || pw != lastPower || at != lastAudioLeds) { lastChanges = c; lastBusy = busy; lastPower = pw; lastAudioLeds = at; repaint(); }

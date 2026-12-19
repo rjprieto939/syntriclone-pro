@@ -115,6 +115,26 @@ int main (int, char**)
         check (String (m.kpc.screenText()).startsWith ("HOLA XS-10"), "Placa: el 68000 configura el 68302 y escribe en la pantalla por la DUART (" + String (m.kpc.screenText()).substring (0, 12) + ")");
     }
 
+    // Perillas del controlador: K1/K2 del MPK mini (CC 70/71) mueven DATA ENTRY y VOLUME; aprender otra perilla
+    {
+        Asr10Host host;
+        const int oldData = host.knobCc (Asr10Host::knobDataEntry), oldVol = host.knobCc (Asr10Host::knobVolume);
+        host.setKnobCc (Asr10Host::knobDataEntry, 70);
+        host.setKnobCc (Asr10Host::knobVolume, 71);
+        host.midiFromHost (MidiMessage::controllerEvent (1, 70, 127), 1);
+        host.midiFromHost (MidiMessage::controllerEvent (1, 71, 0), 1);
+        const float d1 = host.takeKnobValue (Asr10Host::knobDataEntry), v1 = host.takeKnobValue (Asr10Host::knobVolume);
+        const float none = host.takeKnobValue (Asr10Host::knobDataEntry);
+        host.learnKnob (Asr10Host::knobVolume);
+        host.midiFromHost (MidiMessage::controllerEvent (1, 74, 10), 1);     // la perilla que se mueve queda asignada
+        host.midiFromHost (MidiMessage::controllerEvent (1, 74, 64), 1);
+        const float v2 = host.takeKnobValue (Asr10Host::knobVolume);
+        const bool learned = host.knobCc (Asr10Host::knobVolume) == 74 && host.learningKnob() < 0;
+        host.setKnobCc (Asr10Host::knobDataEntry, oldData); host.setKnobCc (Asr10Host::knobVolume, oldVol);
+        check (d1 > 0.99f && v1 == 0.0f && none < 0.0f && learned && std::abs (v2 - 64.0f / 127.0f) < 0.01f,
+               "Perillas MIDI: CC 70 -> DATA ENTRY, CC 71 -> VOLUME y aprender otra perilla (CC 74)");
+    }
+
     // SCSI del Studio Bridge: crear un disco, conectarlo en un ID y quitarlo (el ID 3 es la propia maquina)
     {
         Asr10Host host;
@@ -451,6 +471,23 @@ int main (int, char**)
             tmp.createDirectory();
             const auto hdFile = tmp.getChildFile ("hd0.img"), cdFile = tmp.getChildFile ("cd.iso");
             const auto only = SystemStats::getEnvironmentVariable ("ASR10_ONLY", {});
+            if (auto probe = SystemStats::getEnvironmentVariable ("ASR10_PROBE", {}); probe.isNotEmpty())
+            {
+                Asr10Machine pm; std::string perr;
+                pm.loadRoms (hiBytes, loBytes, perr); pm.traceUnknown = false; pm.reset();
+                PanelDriver pd { pm, nullptr };
+                if (pd.boot (osBytes, perr))
+                {
+                    PanelScript ps { pd, [] (bool ok, const std::string& t) { std::printf ("%s %s\n", ok ? "ok" : "FALLO", t.c_str()); } };
+                    ps.verbose = true; ps.osImage = osBytes;
+                    for (auto& step : StringArray::fromTokens (probe, "|", {}))
+                    {
+                        if (step == "XS10_SAMPLE_SINE") ps.run (XS10_SAMPLE_SINE); else ps.run (step.toStdString());
+                        std::printf ("[%s] => %s\n", step.toRawUTF8(), pd.screen().c_str());
+                    }
+                }
+                return 0;
+            }
             for (auto& sc : functionScenarios())
             {
                 if (only.isNotEmpty() && ! StringArray::fromTokens (only, ",", {}).contains (sc.name)) continue;

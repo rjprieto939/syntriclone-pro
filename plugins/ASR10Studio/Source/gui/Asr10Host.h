@@ -94,6 +94,17 @@ namespace asr10
         /** Teclas que el controlador MIDI tiene pulsadas ahora (para marcarlas en el teclado de pantalla). */
         bool midiKeyHeld (int note) const { return juce::isPositiveAndBelow (note, 128) && midiHeld[(size_t) note].load() > 0; }
         uint32_t midiKeysVersion() const { return midiKeysVer.load(); }
+
+        /** Perillas del controlador (CC) asignadas al deslizador DATA ENTRY y al VOLUME del panel.
+            Por defecto CC 70 y CC 71: las perillas K1 y K2 del Akai MPK mini. -1 = sin asignar. */
+        enum KnobTarget { knobDataEntry = 0, knobVolume = 1, numKnobTargets };
+        int knobCc (int target) const { return knobCcs[(size_t) target].load(); }
+        void setKnobCc (int target, int cc);
+        void learnKnob (int target) { knobLearn = target; }           // la proxima perilla que se mueva
+        int learningKnob() const { return knobLearn.load(); }
+        /** Valor nuevo (0..1) de la perilla de ese destino desde la ultima llamada, o -1. */
+        float takeKnobValue (int target) { return knobValue[(size_t) target].exchange (-1.0f); }
+        void loadKnobMap();
         void writeMidiLog (bool force);
         void startMidiRecording();                                              // MIDI OUT a .mid
         bool stopMidiRecording (const juce::File& f, juce::String& message);
@@ -181,6 +192,9 @@ namespace asr10
         std::atomic<uint32_t> midiInCount { 0 }, lastMidiInMs { 0 };
         std::array<std::atomic<uint8_t>, 128> midiHeld {};
         std::atomic<uint32_t> midiKeysVer { 0 };
+        std::array<std::atomic<int>, numKnobTargets> knobCcs { { 70, 71 } };
+        std::array<std::atomic<float>, numKnobTargets> knobValue { { -1.0f, -1.0f } };
+        std::atomic<int> knobLearn { -1 };
         struct RecentMidi { uint8_t b[3] {}; int len = 0, source = 0; uint32_t ms = 0; };
         std::array<RecentMidi, 32> recentMidi {};
         int recentPos = 0;

@@ -92,9 +92,29 @@ Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
         for (int i = 0; i < names.size(); ++i) menu.addItem (i + 1, names[i], true, host.midiDeviceOn (names[i]));
         menu.addSeparator();
         menu.addItem (1000, "Reconectar controladores", (bool) host.reconnectMidi);
+        menu.addSeparator();
+        auto knobText = [this] (int t, const char* what) {
+            const int cc = host.knobCc (t);
+            return String ("Perilla del controlador -> ") + what + ": " + (cc >= 0 ? "CC " + String (cc) : String ("sin asignar"))
+                 + (host.learningKnob() == t ? "  (mueve la perilla...)" : "  (aprender)");
+        };
+        menu.addItem (1001, knobText (Asr10Host::knobDataEntry, "DATA ENTRY"));
+        menu.addItem (1002, knobText (Asr10Host::knobVolume, "VOLUME"));
+        menu.addItem (1003, "Perillas por defecto del MPK mini (K1 = DATA ENTRY, K2 = VOLUME)");
+        menu.addItem (1004, "Quitar las asignaciones de perillas");
         menu.addItem (-2, "Ultimo MIDI: " + host.midiDiagnostics(), false);
         menu.showMenuAsync (PopupMenu::Options().withTargetComponent (&midiDevBtn), [this, names] (int r) {
             if (r == 1000) { if (host.reconnectMidi) host.reconnectMidi(); return; }
+            if (r == 1001 || r == 1002)
+            {
+                host.learnKnob (r == 1001 ? Asr10Host::knobDataEntry : Asr10Host::knobVolume);
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Asignar perilla",
+                    String ("Mueve ahora la perilla del controlador que quieres usar para ") + (r == 1001 ? "el DATA ENTRY." : "el VOLUME.")
+                    + "\nQueda asignada en cuanto se mueve (se guarda para la proxima vez).");
+                return;
+            }
+            if (r == 1003) { host.setKnobCc (Asr10Host::knobDataEntry, 70); host.setKnobCc (Asr10Host::knobVolume, 71); return; }
+            if (r == 1004) { host.setKnobCc (Asr10Host::knobDataEntry, -1); host.setKnobCc (Asr10Host::knobVolume, -1); return; }
             if (r > 0 && r <= names.size() && host.setMidiDeviceOn) host.setMidiDeviceOn (names[r - 1], ! host.midiDeviceOn (names[r - 1]));
         });
     };
