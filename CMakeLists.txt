@@ -73,6 +73,8 @@ target_sources(SyntriClonePro PRIVATE ${PM_CORE_SOURCES})
 add_subdirectory(plugins/ASR10Studio)
 # SP1200-Studio (emulador de la E-mu SP-1200 con la EPROM y el disco del usuario): VST3/Standalone propios
 add_subdirectory(plugins/SP1200Studio)
+# XS-12 Turbo (SP-12 Turbo con las EPROM y ROM de sonidos del usuario)
+add_subdirectory(plugins/SP12Studio)
 target_sources(SyntriClonePro PRIVATE ${ASR_GUI_SOURCES})
 target_include_directories(SyntriClonePro PRIVATE "${ASR_SOURCE_DIR}")
 

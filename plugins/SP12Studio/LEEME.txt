@@ -1,0 +1,28 @@
+XS-12 Turbo  -  XStudio Suite
+=============================
+
+Emulador de la caja de ritmos SP-12 Turbo: corre el sistema 2.6 original en un Z80 emulado, con los
+sonidos de fabrica, el secuenciador, MIDI y las 8 salidas de canal.
+
+Archivos:
+  "XS-12 Turbo.exe"   version independiente
+  "XS-12 Turbo.vst3"  plugin: copialo a C:\Program Files\Common Files\VST3
+
+Primera vez:
+  Pulsa "Carpeta de la SP-12..." y elige la carpeta donde tienes las EPROM (SP12A26, SP12B26) y las ROM
+  de sonidos (SP12MS1-4, SP12LS12, SP12LS34). Pueden estar dentro de un .zip. No se incluyen con el
+  programa. Al arrancar con la memoria vacia, la maquina hace sola Set-up 23 > 12 (Clear All Memory) > YES.
+
+Tus propios sonidos:
+  Arrastra un WAV o MP3 (tambien AIFF, FLAC, OGG) encima de un pad. Sustituye al sonido de ese pad en el
+  banco elegido con SELECT, y el secuenciador, el MIDI y los faders lo usan igual que un sonido de la
+  maquina. Clic derecho en el pad: cargar un archivo o volver al sonido de fabrica. Se recuerda al
+  volver a abrir (guarda la ruta del archivo; no lo muevas).
+
+Teclado del PC:
+  A S D F G H J K = pads 1-8   Espacio = RUN/STOP   R = RECORD/EDIT   T = TAP   0-9 = teclado numerico
+  Enter = ENTER   flechas = izquierda/derecha
+  Para grabar: manten RECORD/EDIT y pulsa RUN/STOP (con el raton, RECORD/EDIT queda enganchado hasta la
+  siguiente tecla).
+
+La memoria (secuencias y ajustes) se guarda en %APPDATA%\XS-12 Turbo\memoria.bin y en el proyecto del DAW.

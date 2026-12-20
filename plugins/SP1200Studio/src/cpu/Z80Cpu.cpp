@@ -23,7 +23,8 @@ uint64_t Z80Cpu::run (uint64_t cycles)
 {
     for (uint64_t i = 0; i < cycles; ++i)
     {
-        if (irq) pins |= Z80_INT; else pins &= ~Z80_INT;
+        bus.tick();
+        if (irq || bus.irqLine()) pins |= Z80_INT; else pins &= ~Z80_INT;
         if (nmi) pins |= Z80_NMI; else pins &= ~Z80_NMI;
         pins = z80_tick (&impl->cpu, pins);
         if (pins & Z80_MREQ)
@@ -39,6 +40,7 @@ uint64_t Z80Cpu::run (uint64_t cycles)
             else if (pins & Z80_RD) { Z80_SET_DATA (pins, bus.ioRead (port)); }
             else if (pins & Z80_WR) { bus.ioWrite (port, Z80_GET_DATA (pins)); }
         }
+        if (pins & Z80_RETI) bus.onReti();
         ++cycleCount;
     }
     return cycles;

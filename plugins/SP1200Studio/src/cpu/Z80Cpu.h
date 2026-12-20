@@ -17,6 +17,11 @@ public:
     virtual void ioWrite (uint16_t port, uint8_t v) = 0;
     // Modo 2 del Z80 (lo usan el CTC y el SIO): byte de vector que pone el periferico en el bus.
     virtual uint8_t interruptVector() { return 0xff; }
+    // Linea /INT (los perifericos Z80 en cadena) y aviso de RETI para que liberen su interrupcion.
+    virtual bool irqLine() { return false; }
+    virtual void onReti() {}
+    // Se llama una vez por ciclo de reloj (temporizadores de los perifericos).
+    virtual void tick() {}
 };
 
 class Z80Cpu

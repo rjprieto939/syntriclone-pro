@@ -1,0 +1,369 @@
+#include "plugin/PluginProcessor.h"
+#include "plugin/PluginEditor.h"
+
+juce::AudioProcessor::BusesProperties Sp12Processor::makeBuses()
+{
+    auto b = BusesProperties()
+                 .withInput ("Sample In", juce::AudioChannelSet::stereo(), true)
+                 .withOutput ("Mix Out", juce::AudioChannelSet::stereo(), true);
+    for (int ch = 1; ch <= 8; ++ch)
+        b = b.withOutput ("Channel " + juce::String (ch), juce::AudioChannelSet::mono(), false);
+    return b;
+}
+
+Sp12Processor::Sp12Processor() : AudioProcessor (makeBuses())
+{
+    juce::PropertiesFile::Options o;
+    o.applicationName = "XS-12 Turbo";
+    o.filenameSuffix = ".settings";
+    o.folderName = "XS-12 Turbo";
+    o.osxLibrarySubFolder = "Application Support";
+    settings = std::make_unique<juce::PropertiesFile> (o);
+    if (const auto env = juce::SystemStats::getEnvironmentVariable ("SP12_ROMS", {}); env.isNotEmpty())
+        settings->setValue ("romFolder", env);
+
+    if (! romFolder().isDirectory())
+    {
+        // primera vez: busca la carpeta con las EPROM en los sitios habituales
+        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+        juce::Array<juce::File> roots { juce::File::getSpecialLocation (juce::File::userDesktopDirectory),
+                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
+                                        home.getChildFile ("Downloads"), home.getChildFile ("OneDrive").getChildFile ("Desktop") };
+        for (auto& r : roots)
+        {
+            for (const auto& e : juce::RangedDirectoryIterator (r, false, "*", juce::File::findDirectories))
+            {
+                const auto n = e.getFile().getFileName().toLowerCase();
+                if ((n.contains ("sp12") || n.contains ("sp-12") || n.contains ("emusp") || n.contains ("e-mu") || n.contains ("emu"))
+                    && Sp12RomSet::scan (e.getFile()).systemOk())
+                {
+                    settings->setValue ("romFolder", e.getFile().getFullPathName());
+                    break;
+                }
+            }
+            if (romFolder().isDirectory()) break;
+        }
+    }
+    loadMachine();
+}
+
+Sp12Processor::~Sp12Processor()
+{
+    saveMemoryToDisk();
+}
+
+juce::File Sp12Processor::romFolder() const { return juce::File (settings->getValue ("romFolder")); }
+
+void Sp12Processor::setRomFolder (const juce::File& f)
+{
+    saveMemoryToDisk();
+    settings->setValue ("romFolder", f.getFullPathName());
+    settings->saveIfNeeded();
+    loadMachine();
+}
+
+juce::File Sp12Processor::memoryFile() const
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XS-12 Turbo").getChildFile ("memoria.bin");
+}
+
+void Sp12Processor::saveMemoryToDisk()
+{
+    if (! machineReady.load()) return;
+    std::vector<uint8_t> mem;
+    {
+        const juce::ScopedLock sl (machineLock);
+        mem = machine.saveMemory();
+    }
+    memoryFile().getParentDirectory().createDirectory();
+    memoryFile().replaceWithData (mem.data(), mem.size());
+}
+
+void Sp12Processor::loadMachine()
+{
+    const juce::ScopedLock sl (machineLock);
+    machineReady = false;
+    const auto roms = Sp12RomSet::scan (romFolder());
+    if (! roms.systemOk())
+    {
+        statusText = romFolder().isDirectory() ? roms.report() : juce::String ("Elige la carpeta con las EPROM de la SP-12 Turbo");
+        return;
+    }
+    machine.loadRoms (roms.a, roms.b);
+    if (roms.soundsOk())
+    {
+        std::vector<uint8_t> ms[4] = { roms.ms[0], roms.ms[1], roms.ms[2], roms.ms[3] };
+        std::vector<uint8_t> ls[2] = { roms.ls[0], roms.ls[1] };
+        machine.loadSoundRoms (ms, ls);
+    }
+    machine.reset();
+    machine.sliders.fill (200);
+    machineTime = 0.0;
+    macro.clear();
+    juce::MemoryBlock mb;
+    bool restored = false;
+    if (memoryFile().loadFileAsData (mb))
+    {
+        std::vector<uint8_t> v (static_cast<const uint8_t*> (mb.getData()), static_cast<const uint8_t*> (mb.getData()) + mb.getSize());
+        restored = machine.loadMemory (v);
+    }
+    if (! restored)
+    {
+        // memoria sin inicializar (como una maquina con la pila nueva): Set-up 23 > 12 Clear All Mem > YES
+        double t = 2.8;
+        for (auto k : { sp12keys::setup, sp12keys::digits[2], sp12keys::digits[3], sp12keys::digits[1], sp12keys::digits[2], sp12keys::digits[9] })
+        {
+            macro.push_back ({ t, k, true });
+            macro.push_back ({ t + 0.08, k, false });
+            t += 0.25;
+        }
+    }
+    loadImported();
+    statusText = roms.soundsOk() ? "SP-12 Turbo 2.6 con sus sonidos de fabrica" : "Sistema cargado; faltan ROM de sonidos: " + roms.missing.joinIntoString (", ");
+    machineReady = true;
+}
+
+juce::String Sp12Processor::status() const { return statusText; }
+
+//==============================================================================
+// Sonidos importados
+std::shared_ptr<const std::vector<float>> Sp12Processor::decodeSample (const juce::File& f, juce::String& error)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+    if (r == nullptr || r->sampleRate <= 0) { error = "No pude leer " + f.getFileName() + " (usa WAV, MP3, AIFF, FLAC u OGG)."; return {}; }
+    const int nIn = (int) std::min<juce::int64> (r->lengthInSamples, (juce::int64) (r->sampleRate * 20.0));   // hasta 20 s
+    if (nIn <= 0) { error = f.getFileName() + " esta vacio."; return {}; }
+    juce::AudioBuffer<float> buf ((int) std::max (1u, r->numChannels), nIn);
+    r->read (&buf, 0, nIn, 0, true, true);
+    std::vector<float> mono ((size_t) nIn + 64, 0.0f);
+    for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+        for (int i = 0; i < nIn; ++i) mono[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
+    const double ratio = r->sampleRate / sp12::Sp12Machine::kSampleRate;
+    auto out = std::make_shared<std::vector<float>> ((size_t) std::max (1, (int) std::floor (nIn / ratio)), 0.0f);
+    juce::WindowedSincInterpolator interp;
+    interp.process (ratio, mono.data(), out->data(), (int) out->size());
+    float peak = 0.0f;
+    for (auto v : *out) peak = std::max (peak, std::abs (v));
+    // normalizado y cuantizado a 12 bits, como lo guardaria la maquina
+    const float g = peak > 1.0e-6f ? 0.97f / peak : 1.0f;
+    for (auto& v : *out) v = std::round (v * g * 2047.0f) / 2048.0f;
+    return out;
+}
+
+int Sp12Processor::currentBank() const
+{
+    const auto p = panel();
+    for (int b = 0; b < 4; ++b)
+        if (! ((p.led90 >> (2 + b)) & 1)) return b;
+    return 0;
+}
+
+juce::String Sp12Processor::dropSample (int pad, const juce::File& file)
+{
+    if (! machineReady.load()) return "Primero elige la carpeta con las EPROM de la SP-12 Turbo";
+    juce::String err;
+    auto data = decodeSample (file, err);
+    if (data == nullptr) return err;
+    const int bank = currentBank();
+    {
+        const juce::ScopedLock sl (machineLock);
+        machine.pendingCapture = std::move (data);
+        machine.lastCapturedKey = 0xffffffff;
+        pendingDrop = { bank, pad, file.getFullPathName() };
+        // toca el pad una vez en la maquina: el sonido que dispare es el que queda sustituido
+        macro.push_back ({ machineTime + 0.01, sp12keys::pads[pad & 7], true });
+        macro.push_back ({ machineTime + 0.09, sp12keys::pads[pad & 7], false });
+    }
+    return file.getFileName() + " -> pad " + juce::String (pad + 1);
+}
+
+void Sp12Processor::pollCapture()
+{
+    if (pendingDrop.pad < 0) return;
+    uint32_t key;
+    {
+        const juce::ScopedLock sl (machineLock);
+        key = machine.lastCapturedKey;
+        if (key == 0xffffffff) return;
+        machine.lastCapturedKey = 0xffffffff;
+    }
+    imported.erase (std::remove_if (imported.begin(), imported.end(), [&] (const Imported& i)
+                    { return i.key == key || (i.bank == pendingDrop.bank && i.pad == pendingDrop.pad); }), imported.end());
+    imported.push_back ({ pendingDrop.bank, pendingDrop.pad, key, pendingDrop.path });
+    pendingDrop = {};
+    saveImported();
+}
+
+void Sp12Processor::restorePad (int pad)
+{
+    const int bank = currentBank();
+    const juce::ScopedLock sl (machineLock);
+    for (auto it = imported.begin(); it != imported.end();)
+    {
+        if (it->bank == bank && it->pad == pad) { machine.replacements.erase (it->key); it = imported.erase (it); }
+        else ++it;
+    }
+    saveImported();
+}
+
+juce::String Sp12Processor::importedName (int pad) const
+{
+    const int bank = currentBank();
+    for (const auto& i : imported)
+        if (i.bank == bank && i.pad == pad) return juce::File (i.path).getFileNameWithoutExtension();
+    return {};
+}
+
+void Sp12Processor::saveImported()
+{
+    juce::StringArray lines;
+    for (const auto& i : imported) lines.add (juce::String (i.bank) + "|" + juce::String (i.pad) + "|" + juce::String ((juce::int64) i.key) + "|" + i.path);
+    settings->setValue ("importedSounds", lines.joinIntoString ("\n"));
+    settings->saveIfNeeded();
+}
+
+void Sp12Processor::loadImported()
+{
+    imported.clear();
+    machine.replacements.clear();
+    for (const auto& line : juce::StringArray::fromLines (settings->getValue ("importedSounds")))
+    {
+        const auto parts = juce::StringArray::fromTokens (line, "|", "");
+        if (parts.size() < 4) continue;
+        Imported i { parts[0].getIntValue(), parts[1].getIntValue(), (uint32_t) parts[2].getLargeIntValue(),
+                     parts.joinIntoString ("|", 3) };
+        juce::String err;
+        if (auto d = decodeSample (juce::File (i.path), err))
+        {
+            machine.replacements[i.key] = d;
+            imported.push_back (i);
+        }
+    }
+}
+
+void Sp12Processor::prepareToPlay (double sr, int)
+{
+    hostRate = sr > 0 ? sr : 44100.0;
+    frac = 1.0;
+}
+
+bool Sp12Processor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false;
+    for (int i = 1; i < l.outputBuses.size(); ++i)
+        if (! l.outputBuses[i].isDisabled() && l.outputBuses[i] != juce::AudioChannelSet::mono()) return false;
+    return true;
+}
+
+void Sp12Processor::pushUi (UiEvent e)
+{
+    const auto scope = uiFifo.write (1);
+    if (scope.blockSize1 > 0) uiEvents[(size_t) scope.startIndex1] = e;
+    else if (scope.blockSize2 > 0) uiEvents[(size_t) scope.startIndex2] = e;
+}
+
+void Sp12Processor::keyDown (Sp12Key k) { pushUi ({ 0, uint8_t (k.row * 8 + k.bit), 0.0f }); }
+void Sp12Processor::keyUp (Sp12Key k) { pushUi ({ 1, uint8_t (k.row * 8 + k.bit), 0.0f }); }
+void Sp12Processor::setSlider (int i, float v) { pushUi ({ 2, uint8_t (i), v }); }
+
+void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals nd;
+    buffer.clear();
+    const juce::ScopedTryLock stl (machineLock);
+    if (! stl.isLocked() || ! machineReady.load()) { midi.clear(); return; }
+
+    // MIDI del host / controlador -> MIDI IN de la maquina (lo interpreta el propio sistema)
+    for (const auto meta : midi)
+        for (int i = 0; i < meta.numBytes; ++i)
+            machine.sio.receive (0, meta.data[i]);
+    midi.clear();
+    machine.sio.txA.clear();
+
+    {
+        const auto scope = uiFifo.read (uiFifo.getNumReady());
+        auto apply = [this] (const UiEvent& e)
+        {
+            if (e.type == 2) { machine.sliders[(size_t) (e.a & 7)] = (uint8_t) juce::jlimit (0, 255, (int) std::lround (e.v * 255.0f)); return; }
+            const int row = e.a / 8, bit = e.a % 8;
+            if (e.type == 0) machine.keyRows[(size_t) row] |= uint8_t (1 << bit);
+            else machine.keyRows[(size_t) row] &= uint8_t (~(1 << bit));
+        };
+        for (int i = 0; i < scope.blockSize1; ++i) apply (uiEvents[(size_t) (scope.startIndex1 + i)]);
+        for (int i = 0; i < scope.blockSize2; ++i) apply (uiEvents[(size_t) (scope.startIndex2 + i)]);
+    }
+
+    const int n = buffer.getNumSamples();
+    auto mixBus = getBusBuffer (buffer, false, 0);
+    const double ratio = sp12::Sp12Machine::kSampleRate / hostRate;
+    const float master = mixVolume.load() * mixVolume.load() * 0.6f;
+    float* chOut[8] {};
+    for (int c = 0; c < 8; ++c)
+        if (1 + c < getBusCount (false) && getBus (false, 1 + c)->isEnabled())
+            chOut[c] = getBusBuffer (buffer, false, 1 + c).getWritePointer (0);
+
+    for (int i = 0; i < n; ++i)
+    {
+        frac += ratio;
+        while (frac >= 1.0)
+        {
+            frac -= 1.0;
+            prev = next;
+            while (! macro.empty() && machineTime >= macro.front().at)
+            {
+                const auto m = macro.front();
+                macro.pop_front();
+                if (m.down) machine.keyRows[m.key.row] |= uint8_t (1 << m.key.bit);
+                else machine.keyRows[m.key.row] &= uint8_t (~(1 << m.key.bit));
+            }
+            machine.step (next.data());
+            machineTime += 1.0 / sp12::Sp12Machine::kSampleRate;
+        }
+        const float t = (float) frac;
+        float mix = 0.0f;
+        for (int c = 0; c < 8; ++c)
+        {
+            const float x = prev[(size_t) c] + (next[(size_t) c] - prev[(size_t) c]) * t;
+            mix += x;
+            if (chOut[c] != nullptr) chOut[c][i] = x;
+        }
+        mixBus.setSample (0, i, mix * master);
+        if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, mix * master);
+    }
+
+    const juce::SpinLock::ScopedLockType pl (panelLock);
+    panelCopy.ddram = machine.lcd.ddram;
+    panelCopy.cgram = machine.lcd.cgram;
+    panelCopy.displayOn = machine.lcd.displayOn();
+    panelCopy.led8c = machine.led8c;
+    panelCopy.led90 = machine.led90;
+    panelCopy.serial = machine.lcd.serial;
+}
+
+Sp12Processor::Panel Sp12Processor::panel() const
+{
+    const juce::SpinLock::ScopedLockType pl (panelLock);
+    return panelCopy;
+}
+
+void Sp12Processor::getStateInformation (juce::MemoryBlock& dest)
+{
+    if (! machineReady.load()) return;
+    const juce::ScopedLock sl (machineLock);
+    const auto mem = machine.saveMemory();
+    dest.append (mem.data(), mem.size());
+}
+
+void Sp12Processor::setStateInformation (const void* data, int size)
+{
+    const juce::ScopedLock sl (machineLock);
+    if (! machineReady.load() || size <= 0) return;
+    std::vector<uint8_t> v (static_cast<const uint8_t*> (data), static_cast<const uint8_t*> (data) + size);
+    if (machine.loadMemory (v)) { machine.reset(); macro.clear(); machineTime = 0.0; }
+}
+
+juce::AudioProcessorEditor* Sp12Processor::createEditor() { return new Sp12Editor (*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Sp12Processor(); }

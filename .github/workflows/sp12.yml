@@ -1,0 +1,41 @@
+name: XS-12-Turbo
+
+# Emulador de la SP-12 Turbo (exe + VST3). Nunca incluye las EPROM ni las ROM de sonidos: se cargan
+# en tiempo de ejecucion desde la carpeta del usuario.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/SP12Studio/**', 'plugins/SP1200Studio/src/cpu/**', 'third_party/chips/**', '.github/workflows/sp12.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache JUCE (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-8.0.17-security-${{ runner.os }}
+      - name: Configurar
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar XS-12 Turbo y sus pruebas
+        shell: pwsh
+        run: cmake --build build --config Release --parallel --target SP12Studio_Standalone SP12Studio_VST3 Sp12Tests
+      - name: Pruebas (sin ROM se saltan)
+        shell: pwsh
+        run: '& "build/plugins/SP12Studio/Release/Sp12Tests.exe"'
+      - name: Reunir
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path xs12 | Out-Null
+          Copy-Item -Recurse "build/plugins/SP12Studio/SP12Studio_artefacts/Release/VST3/XS-12 Turbo.vst3" xs12/
+          Copy-Item "build/plugins/SP12Studio/SP12Studio_artefacts/Release/Standalone/XS-12 Turbo.exe" xs12/
+          Copy-Item "plugins/SP12Studio/LEEME.txt" xs12/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XS-12-Turbo-Windows-x64
+          path: xs12
