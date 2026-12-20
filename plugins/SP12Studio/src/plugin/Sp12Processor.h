@@ -65,6 +65,8 @@ public:
         uint32_t serial = 0;
     };
     Panel panel() const;
+    // ultima posicion que el controlador MIDI dio a cada fader (-1 = ninguna); el panel la sigue
+    std::array<std::atomic<float>, 8> midiFader { { -1, -1, -1, -1, -1, -1, -1, -1 } };
 
     // ---- sonidos propios: arrastrar WAV/MP3 a un pad ----
     // Sustituye el sonido de ese pad (en el banco elegido con SELECT) por el archivo; el secuenciador, el MIDI
@@ -109,6 +111,7 @@ private:
     std::deque<Macro> macro;
     double machineTime = 0.0, lastMacroAt = 0.0;
     bool wantSegmentMode = false;
+    std::array<double, 8> padDownAt {}, padUpAt { { -1, -1, -1, -1, -1, -1, -1, -1 } };
 
     // remuestreo 27,5 kHz -> host
     double hostRate = 44100.0, frac = 1.0;

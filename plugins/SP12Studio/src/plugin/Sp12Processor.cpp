@@ -279,8 +279,33 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     // MIDI del host / controlador -> MIDI IN de la maquina (lo interpreta el propio sistema)
     for (const auto meta : midi)
+    {
+        // MPK mini (y controladores parecidos): sus pads (canal 10, notas 36-51) pulsan los pads 1-8 del panel
+        // en el banco elegido con SELECT, como si se tocaran con la mano (sirve para grabar); sus 8 perillas
+        // (CC 70-77 en la MK3, CC 1-8 en la MK2) mueven los 8 faders. El resto (teclado, etc.) entra por el MIDI IN.
+        const auto m = meta.getMessage();
+        if (m.getChannel() == 10 && (m.isNoteOn() || m.isNoteOff()) && m.getNoteNumber() >= 36 && m.getNoteNumber() <= 51)
+        {
+            const int pad = (m.getNoteNumber() - 36) & 7;
+            const auto k = sp12keys::pads[pad];
+            if (m.isNoteOn()) { machine.keyRows[k.row] |= uint8_t (1 << k.bit); padDownAt[(size_t) pad] = machineTime; padUpAt[(size_t) pad] = -1.0; }
+            else padUpAt[(size_t) pad] = padDownAt[(size_t) pad] + 0.03;   // al menos 30 ms pulsado: el sistema barre el teclado cada 1,2 ms
+            continue;
+        }
+        if (m.isController())
+        {
+            const int cc = m.getControllerNumber();
+            const int f = (cc >= 70 && cc <= 77) ? cc - 70 : (cc >= 1 && cc <= 8) ? cc - 1 : -1;
+            if (f >= 0)
+            {
+                machine.sliders[(size_t) f] = (uint8_t) juce::jlimit (0, 255, m.getControllerValue() * 2);
+                midiFader[(size_t) f] = (float) m.getControllerValue() / 127.0f;
+                continue;
+            }
+        }
         for (int i = 0; i < meta.numBytes; ++i)
             machine.sio.receive (0, meta.data[i]);
+    }
     midi.clear();
     machine.sio.txA.clear();
 
@@ -323,6 +348,12 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 if (m.down) machine.keyRows[m.key.row] |= uint8_t (1 << m.key.bit);
                 else machine.keyRows[m.key.row] &= uint8_t (~(1 << m.key.bit));
             }
+            for (size_t p = 0; p < 8; ++p)
+                if (padUpAt[p] >= 0.0 && machineTime >= padUpAt[p])
+                {
+                    padUpAt[p] = -1.0;
+                    machine.keyRows[sp12keys::pads[p].row] &= uint8_t (~(1 << sp12keys::pads[p].bit));
+                }
             machine.step (next.data());
             metNext = machine.metronome;
             // al encender: deja la maquina en modo SEGMENT, que es donde se graba (RECORD/EDIT + RUN/STOP)

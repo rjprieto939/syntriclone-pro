@@ -353,7 +353,10 @@ void Sp12Editor::timerCallback()
         static int ticks = 0;
         juce::AudioBuffer<float> buf (2 + 8, 1470);
         juce::MidiBuffer mb;
-        proc.processBlock (buf, mb);   // ~33 ms de maquina por tic a 44,1 kHz
+        static const bool midiTest = juce::SystemStats::getEnvironmentVariable ("XS12_MIDI_TEST", {}).isNotEmpty();
+        if (midiTest && ticks == 420) { mb.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), 0); mb.addEvent (juce::MidiMessage::noteOff (10, 36), 5); mb.addEvent (juce::MidiMessage::controllerEvent (1, 70, 20), 10); }
+        proc.processBlock (buf, mb);
+        if (midiTest && ticks >= 420 && ticks < 440) std::fprintf (stderr, "tic %d pico %.3f\n", ticks, buf.getMagnitude (0, 0, buf.getNumSamples()));   // ~33 ms de maquina por tic a 44,1 kHz
         const auto parts = juce::StringArray::fromTokens (snap, ":", "");
         static const auto drop = juce::SystemStats::getEnvironmentVariable ("XS12_DROP", {});   // pad:archivo
         if (drop.isNotEmpty() && ticks == 300)
@@ -366,6 +369,8 @@ void Sp12Editor::timerCallback()
     }
     lcd->update();
     proc.pollCapture();
+    for (size_t i = 0; i < faders.size() && i < 8; ++i)   // los faders siguen a las perillas de la MPK
+        if (const float v = proc.midiFader[i].exchange (-1.0f); v >= 0.0f) { faders[i]->value = v; faders[i]->repaint(); }
     const auto pn = proc.panel();
     if (pn.led8c != shown8c || pn.led90 != shown90)
     {
