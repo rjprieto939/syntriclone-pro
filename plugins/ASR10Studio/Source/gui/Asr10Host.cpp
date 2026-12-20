@@ -341,7 +341,19 @@ void Asr10Host::midiFromHost (const MidiMessage& msg, int source)
         m.midiIn (d.data(), (int) d.size());
     }
     else if (msg.getRawDataSize() > 0 && ! msg.isMetaEvent())
-        m.midiIn (msg.getRawData(), msg.getRawDataSize());
+    {
+        // MPK mini: los pads mandan por el canal 10; el ASR escucha en su canal base (1), asi que se pasan
+        // al canal 1 para que toquen el instrumento elegido igual que las teclas
+        if (msg.getChannel() == 10 && msg.getRawDataSize() <= 3 && (msg.isNoteOnOrOff() || msg.isAftertouch()))
+        {
+            uint8_t d[3] = {};
+            std::memcpy (d, msg.getRawData(), (size_t) msg.getRawDataSize());
+            d[0] = uint8_t (d[0] & 0xf0);
+            m.midiIn (d, msg.getRawDataSize());
+        }
+        else
+            m.midiIn (msg.getRawData(), msg.getRawDataSize());
+    }
 }
 
 String Asr10Host::midiDiagnostics() const
