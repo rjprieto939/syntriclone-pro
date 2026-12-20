@@ -152,10 +152,13 @@ jobs:
           Copy-Item -Recurse "build/plugins/SP12Studio/SP12Studio_artefacts/Release/VST3/XS-12 Turbo.vst3" "dist/Plugins/XS-12 Turbo.vst3"
           Copy-Item "build/plugins/SP12Studio/SP12Studio_artefacts/Release/Standalone/XS-12 Turbo.exe" "dist/Plugins/"
           if (Test-Path "mpc3000/MPC3000 Studio.exe") { Copy-Item -Recurse mpc3000 "dist/Plugins/MPC3000 Studio"; "MPC3000 Studio incluida" } else { Write-Warning "MPC3000 Studio no se pudo bajar: el paquete sale sin ella" }
+          New-Item -ItemType Directory -Force -Path dist/Manuales | Out-Null
+          Copy-Item docs/manuales/*.pdf dist/Manuales/
           New-Item -ItemType Directory -Force -Path asr10 | Out-Null
           Copy-Item -Recurse "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/VST3/ASR10-Studio.vst3" asr10/
           Copy-Item "build/plugins/ASR10Studio/ASR10Studio_artefacts/Release/Standalone/ASR10-Studio.exe" asr10/
           Copy-Item "third_party/musashi/readme.txt" "asr10/LICENSE-Musashi.txt"
+          Copy-Item "docs/manuales/Manual_XS-10_ASR-10.pdf" asr10/
           Set-Content -Path asr10/LEEME.txt -Value "ASR10-Studio: copia ASR10-Studio.vst3 en C:\Program Files\Common Files\VST3. ASR10-Studio.exe funciona sin DAW. No incluye firmware: al abrir, elige la carpeta con TUS EPROM y discos del sistema."
           "Motor de Xtraker: {0:N0} MB" -f ((Get-ChildItem dist/xtraker-engine -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
           Get-ChildItem dist

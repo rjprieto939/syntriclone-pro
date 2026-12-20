@@ -5,7 +5,7 @@ name: XS-12-Turbo
 on:
   push:
     branches: [ main ]
-    paths: [ 'plugins/SP12Studio/**', 'plugins/SP1200Studio/src/cpu/**', 'third_party/chips/**', '.github/workflows/sp12.yml' ]
+    paths: [ 'plugins/SP12Studio/**', 'docs/manuales/**', 'plugins/SP1200Studio/src/cpu/**', 'third_party/chips/**', '.github/workflows/sp12.yml' ]
   workflow_dispatch:
 
 jobs:
@@ -35,6 +35,7 @@ jobs:
           Copy-Item -Recurse "build/plugins/SP12Studio/SP12Studio_artefacts/Release/VST3/XS-12 Turbo.vst3" xs12/
           Copy-Item "build/plugins/SP12Studio/SP12Studio_artefacts/Release/Standalone/XS-12 Turbo.exe" xs12/
           Copy-Item "plugins/SP12Studio/LEEME.txt" xs12/
+          Copy-Item "docs/manuales/Manual_XS-12_Turbo.pdf" xs12/
       - uses: actions/upload-artifact@v4
         with:
           name: XS-12-Turbo-Windows-x64
