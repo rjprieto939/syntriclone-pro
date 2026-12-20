@@ -1,0 +1,39 @@
+name: SP1200-Studio
+
+# Emulador de la E-mu SP-1200 (exe + VST3) con sus pruebas. Nunca incluye EPROM ni discos del usuario.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/SP1200Studio/**', 'third_party/chips/**', '.github/workflows/sp1200.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache JUCE (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-8.0.17-security-${{ runner.os }}
+      - name: Configurar
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar SP1200-Studio y sus pruebas
+        shell: pwsh
+        run: cmake --build build --config Release --parallel --target SP1200Studio_Standalone SP1200Studio_VST3 Sp1200Tests
+      - name: Pruebas del Z80
+        shell: pwsh
+        run: '& "build/plugins/SP1200Studio/Release/Sp1200Tests.exe"'
+      - name: Reunir
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path sp1200 | Out-Null
+          Copy-Item -Recurse "build/plugins/SP1200Studio/SP1200Studio_artefacts/Release/VST3/SP1200-Studio.vst3" sp1200/
+          Copy-Item "build/plugins/SP1200Studio/SP1200Studio_artefacts/Release/Standalone/SP1200-Studio.exe" sp1200/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SP1200-Studio-Windows-x64
+          path: sp1200

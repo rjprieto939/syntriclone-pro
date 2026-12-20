@@ -10,6 +10,8 @@ installer/Output/
 # Firmware, sistemas y discos del usuario (ASR10-Studio): nunca al repositorio
 *.bin
 *.rom
+*.epm
+*.pdf
 *.img
 *.hfe
 *.eda
