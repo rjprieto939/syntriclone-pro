@@ -45,7 +45,9 @@ namespace
     using D = VoiceConfig::Decay;
     using E = VoiceConfig::Early;
     // Configuracion de cada tarjeta (valores de dmx.cpp; R12/R17 segun el esquema de 1983)
-    const VoiceConfig kConfigs[DmxMachine::numVoices] = {
+    const VoiceConfig* configs()
+    {
+    static const VoiceConfig kConfigs[DmxMachine::numVoices] = {
         mk (uF (0.0033f), uF (3.3f), 750.0f, 47.0f, false, false, false, D::enabled, E::enabled, FLOW),             // bombo
         mk (uF (0.0022f), 0.0f, k (1.5f), 15.0f, false, false, false, D::disabled, E::enabledOnTr1, FHIGH),         // caja
         mk (uF (0.0033f), uF (2.2f), k (6.8f), 100.0e6f, false, false, false, D::enabledOnTr12, E::enabledOnTr1, FHIGH), // charles
@@ -55,6 +57,8 @@ namespace
         mk (uF (0.0047f), 0.0f, k (1.5f), 30.0f, true, false, false, D::disabled, E::enabledOnTr1, FLOW),           // perc 2
         mk (uF (0.0033f), 0.0f, 680.0f, 100.0f, true, true, false, D::disabled, E::enabledOnTr1, FHIGH),            // platillos
     };
+    return kConfigs;
+    }
 
     // Resistencias de mezcla izquierda/derecha (placa de interruptores) y metronomo al final
     constexpr float kMixR[DmxMachine::numVoices + 1][2] = {
@@ -165,6 +169,7 @@ void VoiceCard::computePitch()
 void VoiceCard::selectPitch()
 {
     period = (cfg.pitchControl && mode > 0) ? sampleT[(size_t) mode] : sampleT[cfg.pitchControl ? 3 : 0];
+    if (! (period > 1.0e-6)) period = 1.0 / 27000.0;   // nunca 0 ni NaN
 }
 
 void VoiceCard::setPitchAdj (int pct)
@@ -261,7 +266,7 @@ DmxMachine::DmxMachine()
 {
     rom.assign (0x2000, 0xff);
     ram.assign (0x2000, 0);
-    for (int v = 0; v < numVoices; ++v) voices[(size_t) v].configure (kConfigs[v]);
+    for (int v = 0; v < numVoices; ++v) voices[(size_t) v].configure (configs()[v]);
     display.fill (' ');
     reset();
 }

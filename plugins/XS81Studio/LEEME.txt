@@ -19,7 +19,14 @@ Primera vez:
 Kit:
   Usa las ROM originales del DMX si las tienes; si no, las de las tarjetas DX / Mark II de tu carpeta
   (KICK64, REGSNAR, DXHATS, DXTOM, TAMBRIM, DXSHAKE y los platillos nuevos DXCR1F0-3 + PERID50-53).
-  Clic derecho en un fader: cambiar la ROM de esa tarjeta (ELECSNAR, punch, LONGHAT...) o su afinacion.
+  TUNE (perilla encima de cada fader): afinacion de cada canal (el PITCH ADJ. de la tarjeta de voz).
+  Arrastra arriba/abajo; doble clic = normal.
+  Clic derecho en un fader: cambiar la ROM de esa tarjeta (ELECSNAR, punch, LONGHAT...).
+
+Grabar:
+  Manten RECORD y pulsa PLAY/STOP (con el raton: clic en RECORD, que se queda hundida, y clic en PLAY).
+  Lo que toques se graba cuantizado segun QUANTIZE (de fabrica 1/16; QUANTIZE y < > para cambiarlo,
+  QUANTIZE otra vez para salir). PLAY/STOP para parar y otra vez para escuchar.
 
 Teclado del PC y MIDI:
   Q-I = fila de arriba de instrumentos, A-K = fila del medio, Z-, = fila de abajo

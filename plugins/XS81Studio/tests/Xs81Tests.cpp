@@ -48,6 +48,32 @@ int main()
             std::printf ("  %-10s mezcla L %.3f R %.3f %s\n", names[r][c], pk[0], pk[1], ok ? "" : "<- sin sonido");
         }
     check (sounding == 24, "las 24 teclas de instrumentos suenan");
+
+    // Grabar (RECORD sostenido + PLAY) golpes de bombo fuera de tiempo con QUANTIZE = 1/16 (de fabrica) y
+    // comprobar que al reproducir caen en la rejilla. Tempo de fabrica 80: semicorchea = 0,1875 s.
+    {
+        double t = 0; std::vector<double> trig; uint64_t last = m.triggerCount; bool logT = false;
+        auto runT = [&] (double s) { float o[10]; const int n = (int) (s * xs81::DmxMachine::kRate); for (int i = 0; i < n; ++i) { m.step (o); t += 1.0 / xs81::DmxMachine::kRate; if (m.triggerCount != last) { last = m.triggerCount; if (logT) trig.push_back (t); } } };
+        auto tap = [&] (int port, int bit) { m.buttons[(size_t) port] |= uint8_t (1 << bit); runT (0.04); m.buttons[(size_t) port] &= uint8_t (~(1 << bit)); };
+        runT (0.5);
+        m.buttons[2] |= 1; runT (0.1); tap (2, 4); const double t0 = t; m.buttons[2] &= uint8_t (~1);
+        std::printf ("  grabando: [%s]\n", m.displayText().c_str());
+        const double hits[] = { 0.80, 1.55, 2.30 };
+        for (double h : hits) { while (t - t0 < h) runT (0.001); tap (5, 0); }
+        while (t - t0 < 6.0) runT (0.01);
+        tap (2, 4); runT (0.3);
+        tap (2, 4); const double p0 = t; logT = true;
+        while (t - p0 < 3.0) runT (0.01);
+        logT = false; tap (2, 4); runT (0.2);
+        bool onGrid = trig.size() >= 3;
+        for (size_t i = 1; i < trig.size() && i < 3; ++i)
+        {
+            const double steps = (trig[i] - trig[i - 1]) / 0.1875;
+            std::printf ("  entre golpes: %.3f semicorcheas\n", steps);
+            onGrid = onGrid && std::abs (steps - std::round (steps)) < 0.03;
+        }
+        check (onGrid, "QUANTIZE 1/16: lo grabado fuera de tiempo suena en la rejilla");
+    }
     std::printf ("%s\n", failures == 0 ? "TODO BIEN" : "HAY FALLOS");
     return failures == 0 ? 0 : 1;
 }

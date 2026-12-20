@@ -147,6 +147,55 @@ public:
 };
 
 //==============================================================================
+// TUNE de cada canal: el trimpot PITCH ADJ. de la tarjeta de voz, sacado al panel
+class Xs81Editor::Knob final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    Knob (Xs81Editor& e, int v) : ed (e), voice (v) { setTooltip ("TUNE: arrastra arriba/abajo. Doble clic = afinacion normal."); }
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (2.0f);
+        const auto c = r.getCentre();
+        // marcas de la escala
+        g.setColour (juce::Colours::white.withAlpha (0.55f));
+        for (int k = 0; k <= 10; ++k)
+        {
+            const float a = juce::MathConstants<float>::pi * (-0.75f + 1.5f * k / 10.0f);
+            const float r0 = r.getWidth() * 0.47f, r1 = r.getWidth() * (k == 5 ? 0.56f : 0.52f);
+            g.drawLine (c.x + std::sin (a) * r0, c.y - std::cos (a) * r0, c.x + std::sin (a) * r1, c.y - std::cos (a) * r1, k == 5 ? 1.6f : 1.0f);
+        }
+        auto body = r.reduced (r.getWidth() * 0.16f);
+        g.setColour (juce::Colours::black.withAlpha (0.6f));
+        g.fillEllipse (body.translated (1.5f, 2.5f));
+        juce::ColourGradient kg (juce::Colour (0xff4a4a50), body.getX(), body.getY(), juce::Colour (0xff09090b), body.getRight(), body.getBottom(), false);
+        g.setGradientFill (kg);
+        g.fillEllipse (body);
+        g.setColour (juce::Colour (0xff6f7078));
+        g.drawEllipse (body.reduced (body.getWidth() * 0.16f), 1.0f);
+        const float v = ed.proc.pitch (voice);
+        const float a = juce::MathConstants<float>::pi * (-0.75f + 1.5f * v);
+        const float len = body.getWidth() * 0.46f;
+        g.setColour (juce::Colours::white);
+        g.drawLine (c.x + std::sin (a) * len * 0.25f, c.y - std::cos (a) * len * 0.25f, c.x + std::sin (a) * len, c.y - std::cos (a) * len, 2.2f);
+    }
+    void mouseDown (const juce::MouseEvent&) override { startV = ed.proc.pitch (voice); }
+    void mouseDrag (const juce::MouseEvent& e) override { set (startV - e.getDistanceFromDragStartY() / 160.0f); }
+    void mouseDoubleClick (const juce::MouseEvent&) override { set (0.5f); }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { set (ed.proc.pitch (voice) + w.deltaY * 0.08f); }
+    void set (float v)
+    {
+        v = juce::jlimit (0.0f, 1.0f, v);
+        ed.proc.setPitch (voice, v);
+        const int pct = (int) std::lround ((v - 0.5f) * 100.0f);
+        ed.showMessage (juce::String ("TUNE ") + xs81::DmxMachine::voiceName (voice) + ": " + (pct == 0 ? juce::String ("normal") : (pct > 0 ? "+" : "") + juce::String (pct)));
+        repaint();
+    }
+    Xs81Editor& ed;
+    int voice;
+    float startV = 0.5f;
+};
+
+//==============================================================================
 class Xs81Editor::Display final : public juce::Component
 {
 public:
@@ -238,6 +287,13 @@ Xs81Editor::Xs81Editor (Xs81Processor& p) : AudioProcessorEditor (p), proc (p)
         const float top = i == 9 ? 280.0f : 262.0f;
         place (*faders.back(), { kFaderX[i] - 25, top, 50, 205 });
     }
+    // TUNE de los 8 canales, encima de su fader
+    for (int i = 0; i < 8; ++i)
+    {
+        knobs.push_back (std::make_unique<Knob> (*this, kFaderVoice[i]));
+        addAndMakeVisible (*knobs.back());
+        place (*knobs.back(), box (kFaderX[i], 232, 46, 46));
+    }
     display = std::make_unique<Display> (proc);
     addAndMakeVisible (*display);
     place (*display, { 948, 260, 192, 34 });
@@ -313,6 +369,7 @@ void Xs81Editor::cardMenu (int f)
 void Xs81Editor::timerCallback()
 {
     display->update();
+    if (++knobTicks % 15 == 0) for (auto& k : knobs) k->repaint();   // por si la afinacion cambio desde el menu
     for (size_t i = 0; i < faders.size(); ++i)
         if (proc.faderMovedByMidi[i].exchange (false)) faders[i]->repaint();
     if (messageUntil != 0 && juce::Time::getMillisecondCounter() > messageUntil) { messageUntil = 0; repaint(); }
@@ -451,6 +508,9 @@ void Xs81Editor::drawArt (juce::Graphics& g, float s)
     g.setColour (juce::Colour (0xff050505));
     g.fillRoundedRectangle (S ({ 940, 253, 208, 48 }), 3 * s);
 
+    // TUNE
+    for (int i = 0; i < 8; ++i)
+        text (g, "TUNE", { kFaderX[i] - 25, 194, 50, 12 }, 8.5f, s, kInk);
     // nombres de los faders
     const char* fl[10] = { "BASS", "SNARE", "HI-HAT", "", "", "CYMBAL", "PERC 1", "PERC 2", "METRONOME", "VOLUME" };
     for (int i = 0; i < 10; ++i)

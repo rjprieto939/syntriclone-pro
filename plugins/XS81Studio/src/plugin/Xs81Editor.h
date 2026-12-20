@@ -18,6 +18,7 @@ public:
     class Key;
     class Fader;
     class Display;
+    class Knob;
 
 private:
     void timerCallback() override;
@@ -30,6 +31,7 @@ private:
     Xs81Processor& proc;
     std::vector<std::unique_ptr<Key>> keys;
     std::vector<std::unique_ptr<Fader>> faders;
+    std::vector<std::unique_ptr<Knob>> knobs;
     std::unique_ptr<Display> display;
     std::vector<std::pair<juce::Component*, juce::Rectangle<float>>> placed;
     juce::TextButton folderButton { "Carpeta del XS-81..." };
@@ -39,7 +41,7 @@ private:
     std::vector<std::pair<int, Xs81Key>> heldKeys;
     juce::String message;
     juce::uint32 messageUntil = 0;
-    int midiScanTicks = 59;
+    int midiScanTicks = 59, knobTicks = 0;
     friend class Key;
     friend class Fader;
 };

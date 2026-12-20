@@ -205,9 +205,10 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     const juce::ScopedTryLock stl (machineLock);
     if (! stl.isLocked() || ! machineReady.load()) { midi.clear(); return; }
 
-    for (const auto meta : midi)
+    // MIDI exacto a la muestra: cada evento se aplica justo cuando le toca dentro del bloque (asi el
+    // secuenciador lo graba en su sitio aunque la cuantizacion este apagada)
+    auto applyMidi = [this] (const juce::MidiMessage& m)
     {
-        const auto m = meta.getMessage();
         if (m.isNoteOnOrOff())
         {
             for (int i = 0; i < (int) std::size (kNotes); ++i)
@@ -232,8 +233,8 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 machine.setFader (f, (int) std::lround (v * 100.0f));
             }
         }
-    }
-    midi.clear();
+    };
+    auto midiIt = midi.begin();
 
     {
         const auto scope = uiFifo.read (uiFifo.getNumReady());
@@ -262,6 +263,7 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     for (int i = 0; i < n; ++i)
     {
+        while (midiIt != midi.end() && (*midiIt).samplePosition <= i) { applyMidi ((*midiIt).getMessage()); ++midiIt; }
         frac += ratio;
         while (frac >= 1.0)
         {
@@ -285,6 +287,8 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             if (chOut[c] != nullptr) chOut[c][i] = at (2 + c);
     }
 
+    while (midiIt != midi.end()) { applyMidi ((*midiIt).getMessage()); ++midiIt; }
+    midi.clear();
     const juce::SpinLock::ScopedLockType pl (panelLock);
     panelCopy.text = machine.display;
     panelCopy.serial = machine.displaySerial;
