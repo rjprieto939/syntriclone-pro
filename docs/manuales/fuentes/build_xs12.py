@@ -24,7 +24,7 @@ story.append(P('El XS-12 Turbo recrea la caja de ritmos sampler <b>SP-12 Turbo</
 story.append(P('Hay tres maneras de usarlo, todas con el mismo motor y el mismo panel:'))
 story.append(table([
     ['Versión', 'Dónde', 'Para qué'],
-    ['Sala XS-12 de XStudio', 'Barra de salas, botón ' + key('XS-12') + ' o Ctrl+6', 'Tocar y grabar dentro del estudio; el audio sale por la tarjeta que uses en XStudio.'],
+    ['XStudio: MÁQUINAS DE ESTUDIO', 'Botón ' + key('MÁQUINAS') + ', pestaña XS-12 Turbo, o Ctrl+6', 'Tocar y grabar dentro del estudio; el audio sale por la tarjeta que uses en XStudio.'],
     ['XS-12 Turbo.exe', 'Carpeta Plugins de XStudio o el paquete XS-12-Turbo', 'Usarlo solo, sin DAW.'],
     ['XS-12 Turbo.vst3', 'C:\\Program Files\\Common Files\\VST3', 'Instrumento en tu DAW: mezcla estéreo y 8 salidas de canal.'],
 ], [1.6 * inch, 2.4 * inch, 2.8 * inch]))
@@ -40,8 +40,9 @@ story.append(PageBreak())
 # 2
 story.append(H1('2. Primer arranque', 'arranque'))
 story += steps([
-    'Abre el XS-12 (la sala, el .exe o el VST3). La primera vez busca solo tu carpeta en el Escritorio, Documentos, Descargas y el Escritorio de OneDrive: '
-    'una carpeta cuyo nombre contenga <i>sp12</i>, <i>sp-12</i> o <i>emu</i> y que tenga las EPROM.',
+    'Abre el XS-12 (en XStudio, el .exe o el VST3). La primera vez busca solo tus EPROM (sueltas o en .zip) en el Escritorio, Documentos, Descargas, Música, '
+    'OneDrive y en una carpeta <b>roms</b> junto al programa, hasta tres niveles de subcarpetas. Al encontrarlas guarda una copia privada en '
+    '<b>%APPDATA%\\XS-12 Turbo\\roms</b>: desde entonces arranca solo aunque muevas o borres la carpeta original.',
     'Si no la encuentra, pulsa ' + key('Carpeta de la SP-12...') + ' debajo del panel y elígela. Se recuerda para siempre.',
     'La pantalla muestra ' + disp('SP-12 Turbo') + ' / ' + disp('Vers 2.6 1/20/87') + '. Con la memoria vacía (como una máquina con la pila nueva), '
     'el XS-12 hace solo lo que harías tú: ' + key('SET-UP') + ' 23 (Special) › 12 (Clear All Memory) › ' + key('YES') + '. La máquina se reinicia.',
@@ -157,12 +158,12 @@ story.append(PageBreak())
 story.append(H1('7. MIDI y MPK mini', 'mpk'))
 story.append(table([
     ['En la MPK mini', 'En el XS-12'],
-    ['Pads (canal 10, notas 36-43; banco B 44-51)', 'Pulsan los pads 1-8 del panel en el banco elegido, como con la mano: sirven para grabar.'],
+    ['Pads (notas 36-43 por cualquier canal; banco B 44-51 por el canal 10)', 'Pulsan los pads 1-8 del panel en el banco elegido, como con la mano: sirven para grabar.'],
     ['Perillas K1-K8 (CC 70-77; MK2: CC 1-8)', 'Mueven los faders 1-8 (y los faders de pantalla las siguen).'],
     ['Teclado y demás MIDI', 'Entra por el MIDI IN de la máquina; el sistema lo interpreta según ' + key('SET-UP') + ' 22 (MIDI Parameters).'],
 ], [2.5 * inch, 4.3 * inch]))
 story.append(Spacer(1, 6))
-story.append(P('En la sala de XStudio el controlador se activa solo al entrar. En el .exe, elige la entrada MIDI en <i>Options › Audio/MIDI Settings</i>. En el DAW, pon el MIDI de la pista en el XS-12.'))
+story.append(P('El controlador se activa solo: en XStudio al entrar en MÁQUINAS DE ESTUDIO, y en el .exe en cuanto lo enchufas. Los pads 1-8 de la MPK (notas 36-43) funcionan por cualquier canal. En el DAW, pon el MIDI de la pista en el XS-12.'))
 story.append(H2('Salidas', 'salidas'))
 story.append(P('El VST3 tiene la mezcla estéreo y 8 salidas mono, una por canal, como las salidas individuales de la máquina. Los canales 1 y 2 tienen filtro y envolvente (toms), '
                'los 3 a 6 un filtro fijo y los 7 y 8 salen directos. La mezcla no lleva el metrónomo en las salidas individuales.'))
@@ -177,7 +178,7 @@ story.append(table([
     ['RECORD + RUN no graba', 'Estás en modo canción.', 'SONG/SEGMENT hasta ver Seg 01 (LED SEGMENT) y repite.'],
     ['No oigo el metrónomo', 'METRONOME VOLUME abajo.', 'Sube la perilla; el clic suena mientras grabas.'],
     ['La pantalla de la sala está en blanco', 'XStudio no tiene salida de audio.', 'Elige la tarjeta en Configuración de audio (F9): la máquina corre con el audio.'],
-    ['Los pads de la MPK no hacen nada', 'Los pads mandan por otro canal o la entrada está apagada.', 'Los pads deben ir por el canal 10 (de fábrica en la MPK mini). En el .exe activa la entrada MIDI.'],
+    ['Los pads de la MPK no hacen nada', 'Otro programa usa la MPK, o los pads mandan notas distintas.', 'Cierra los otros programas; los pads deben mandar las notas 36-43 (de fábrica en la MPK mini).'],
     ['Quiero empezar de cero', 'Memoria guardada.', 'SET-UP 23 › 12 › YES (Clear All Memory), o borra memoria.bin.'],
 ], [1.8 * inch, 2.0 * inch, 3.0 * inch]))
 story.append(Spacer(1, 10))

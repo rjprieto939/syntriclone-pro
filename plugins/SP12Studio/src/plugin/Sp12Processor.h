@@ -78,6 +78,8 @@ public:
     int currentBank() const;                   // 0-3 segun los LED de SELECT
 
     juce::File romFolder() const;
+    static juce::File privateRomFolder();
+    void findAndKeepRoms();
     void setRomFolder (const juce::File& f);
     juce::String status() const;
     bool running() const noexcept { return machineReady.load(); }

@@ -140,6 +140,14 @@ public:
             juce::Timer::callAfterDelay (2500, [this, rt] {
                 if (mainWindow == nullptr) return;
                 mainWindow->content->openSection (rt.upToFirstOccurrenceOf (":", false, false).getIntValue());
+                if (juce::SystemStats::getEnvironmentVariable ("XSTUDIO_MPK_TEST", {}).isNotEmpty())
+                    juce::Timer::callAfterDelay (4000, [this] {
+                        if (mainWindow == nullptr) return;
+                        // como una MPK mini: perilla K1 abajo, K8 arriba y pad 1
+                        mainWindow->content->injectMidiForTests (juce::MidiMessage::controllerEvent (1, 70, 5));
+                        mainWindow->content->injectMidiForTests (juce::MidiMessage::controllerEvent (1, 77, 127));
+                        mainWindow->content->injectMidiForTests (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100));
+                    });
                 juce::Timer::callAfterDelay (6000, [this, rt] {
                     if (mainWindow == nullptr) return;
                     auto* c = mainWindow->content;

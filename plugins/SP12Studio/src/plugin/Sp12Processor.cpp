@@ -22,28 +22,7 @@ Sp12Processor::Sp12Processor() : AudioProcessor (makeBuses())
     if (const auto env = juce::SystemStats::getEnvironmentVariable ("SP12_ROMS", {}); env.isNotEmpty())
         settings->setValue ("romFolder", env);
 
-    if (! romFolder().isDirectory())
-    {
-        // primera vez: busca la carpeta con las EPROM en los sitios habituales
-        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
-        juce::Array<juce::File> roots { juce::File::getSpecialLocation (juce::File::userDesktopDirectory),
-                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
-                                        home.getChildFile ("Downloads"), home.getChildFile ("OneDrive").getChildFile ("Desktop") };
-        for (auto& r : roots)
-        {
-            for (const auto& e : juce::RangedDirectoryIterator (r, false, "*", juce::File::findDirectories))
-            {
-                const auto n = e.getFile().getFileName().toLowerCase();
-                if ((n.contains ("sp12") || n.contains ("sp-12") || n.contains ("emusp") || n.contains ("e-mu") || n.contains ("emu"))
-                    && Sp12RomSet::scan (e.getFile()).systemOk())
-                {
-                    settings->setValue ("romFolder", e.getFile().getFullPathName());
-                    break;
-                }
-            }
-            if (romFolder().isDirectory()) break;
-        }
-    }
+    findAndKeepRoms();
     loadMachine();
 }
 
@@ -54,10 +33,84 @@ Sp12Processor::~Sp12Processor()
 
 juce::File Sp12Processor::romFolder() const { return juce::File (settings->getValue ("romFolder")); }
 
+juce::File Sp12Processor::privateRomFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XS-12 Turbo").getChildFile ("roms");
+}
+
+// Busca las EPROM del usuario y deja una copia privada en %APPDATA%\XS-12 Turbo\roms: desde entonces el XS-12
+// arranca solo aunque la carpeta original se mueva o se borre. Nunca se distribuyen con el programa.
+void Sp12Processor::findAndKeepRoms()
+{
+    const auto priv = privateRomFolder();
+    auto complete = [] (const juce::File& d) { const auto r = Sp12RomSet::scan (d); return r.systemOk() && r.soundsOk(); };
+    auto bootable = [] (const juce::File& d) { return Sp12RomSet::scan (d).systemOk(); };
+
+    juce::File found;
+    if (romFolder().isDirectory() && bootable (romFolder())) found = romFolder();
+    if (found == juce::File() && complete (priv)) found = priv;
+    if (found == juce::File())
+    {
+        // junto al programa (carpeta roms), y en Escritorio, Documentos, Descargas, Musica y OneDrive (hasta 3 niveles)
+        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+        const auto exeDir = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();
+        juce::Array<juce::File> roots { exeDir.getChildFile ("roms"), exeDir.getParentDirectory().getChildFile ("roms"),
+                                        juce::File::getSpecialLocation (juce::File::userDesktopDirectory),
+                                        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
+                                        home.getChildFile ("Downloads"), juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                        home.getChildFile ("OneDrive").getChildFile ("Desktop"), home.getChildFile ("OneDrive").getChildFile ("Documents") };
+        std::function<bool (const juce::File&, int)> walk = [&] (const juce::File& d, int depth) -> bool
+        {
+            if (! d.isDirectory()) return false;
+            // una carpeta sirve si tiene directamente (o en zip) las EPROM del sistema
+            bool hasCandidates = false;
+            for (const auto& e : juce::RangedDirectoryIterator (d, false, "*", juce::File::findFiles))
+            {
+                const auto n = e.getFile().getFileName().toUpperCase();
+                if (n.startsWith ("SP12") || (e.getFile().hasFileExtension ("zip") && (n.contains ("SP12") || n.contains ("SP-12") || n.contains ("EMU") || n.contains ("E-MU"))))
+                { hasCandidates = true; break; }
+            }
+            if (hasCandidates && bootable (d)) { found = d; return true; }
+            if (depth <= 0) return false;
+            for (const auto& e : juce::RangedDirectoryIterator (d, false, "*", juce::File::findDirectories))
+            {
+                const auto n = e.getFile().getFileName();
+                if (n.startsWith (".") || n.equalsIgnoreCase ("node_modules") || n.equalsIgnoreCase ("AppData")) continue;
+                if (walk (e.getFile(), depth - 1)) return true;
+            }
+            return false;
+        };
+        for (auto& r : roots)
+            if (walk (r, 3)) break;
+    }
+    if (found == juce::File()) return;
+
+    // copia privada (si no es ya la privada)
+    if (found != priv)
+    {
+        const auto set = Sp12RomSet::scan (found);
+        if (set.systemOk() && priv.createDirectory())
+        {
+            auto put = [&] (const char* name, const std::vector<uint8_t>& v)
+            {
+                if (! v.empty()) priv.getChildFile (name).replaceWithData (v.data(), v.size());
+            };
+            put ("SP12A26.bin", set.a); put ("SP12B26.bin", set.b);
+            const char* ms[4] = { "SP12MS1.bin", "SP12MS2.bin", "SP12MS3.bin", "SP12MS4.bin" };
+            for (int i = 0; i < 4; ++i) put (ms[i], set.ms[(size_t) i]);
+            put ("SP12LS12.bin", set.ls[0]); put ("SP12LS34.bin", set.ls[1]);
+            if (complete (priv) || ! set.soundsOk()) found = priv;
+        }
+    }
+    settings->setValue ("romFolder", found.getFullPathName());
+    settings->saveIfNeeded();
+}
+
 void Sp12Processor::setRomFolder (const juce::File& f)
 {
     saveMemoryToDisk();
     settings->setValue ("romFolder", f.getFullPathName());
+    findAndKeepRoms();   // deja tambien la copia privada para los proximos arranques
     settings->saveIfNeeded();
     loadMachine();
 }
@@ -280,11 +333,14 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     // MIDI del host / controlador -> MIDI IN de la maquina (lo interpreta el propio sistema)
     for (const auto meta : midi)
     {
-        // MPK mini (y controladores parecidos): sus pads (canal 10, notas 36-51) pulsan los pads 1-8 del panel
+        // MPK mini (y controladores parecidos): sus pads (notas 36-43, o 44-51 por el canal 10) pulsan los pads 1-8 del panel
         // en el banco elegido con SELECT, como si se tocaran con la mano (sirve para grabar); sus 8 perillas
         // (CC 70-77 en la MK3, CC 1-8 en la MK2) mueven los 8 faders. El resto (teclado, etc.) entra por el MIDI IN.
         const auto m = meta.getMessage();
-        if (m.getChannel() == 10 && (m.isNoteOn() || m.isNoteOff()) && m.getNoteNumber() >= 36 && m.getNoteNumber() <= 51)
+        // pads 1-8 = notas 36-43 en cualquier canal (la MPK puede tener los pads en el canal 1 o el 10);
+        // banco B de la MPK (44-51) solo por el canal 10, para no robar las teclas graves del teclado
+        const int nn = m.getNoteNumber();
+        if ((m.isNoteOn() || m.isNoteOff()) && ((nn >= 36 && nn <= 43) || (m.getChannel() == 10 && nn >= 44 && nn <= 51)))
         {
             const int pad = (m.getNoteNumber() - 36) & 7;
             const auto k = sp12keys::pads[pad];

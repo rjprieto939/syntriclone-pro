@@ -26,6 +26,7 @@ private:
     void showMessage (const juce::String&);
     juce::String message;
     juce::uint32 messageUntil = 0;
+    int midiScanTicks = 0;
     Button& add (Sp12Key k, int style, float cx, float cy, float size);
     void place (juce::Component& c, juce::Rectangle<float> design);
     void drawArt (juce::Graphics&, float s);

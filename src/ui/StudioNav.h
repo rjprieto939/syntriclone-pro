@@ -9,7 +9,7 @@ namespace syntri
     class StudioNav : public juce::Component, private juce::Timer
     {
     public:
-        enum Section { crear = 0, multipista, onda, xtraker, asr, xs12, numSections };
+        enum Section { crear = 0, multipista, onda, xtraker, maquinas, numSections };
         StudioNav();
         ~StudioNav() override;
         void setSection (int s) { if (s != section) { section = s; repaint(); } }

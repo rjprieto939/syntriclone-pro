@@ -1,6 +1,7 @@
 // Onda -> maquinas: guarda el sonido abierto (o la seleccion) listo para el XS-10 (ASR), la MPC3000 y el XS-12.
 #include "MainComponent.h"
 #include "core/ProjectsFolder.h"
+#include "app/MachineTabs.h"
 
 using namespace juce;
 
@@ -174,5 +175,206 @@ void MainComponent::addMachineSaveMenu (PopupMenu& m)
     sub.addSeparator();
     sub.addItem ("Abrir la carpeta de sonidos", [this] { machineSoundsFolder ({}).startAsProcess(); });
     m.addSubMenu ("Guardar sonido para XS-10 / MPC3000 / XS-12", sub);
+}
+}
+
+// ============================================================================ MAQUINAS DE ESTUDIO
+namespace syntri
+{
+void MainComponent::ensureMachineTabs()
+{
+    if (machineTabs == nullptr)
+    {
+        machineTabs = std::make_unique<MachineTabs>();
+        machineTabs->onPick = [this] (int m) { showMachine (m); };
+        addChildComponent (*machineTabs);
+    }
+    machineTabs->active = lastMachine;
+    machineTabs->setVisible (true);
+    machineTabs->toFront (false);
+    machineTabs->repaint();
+}
+
+int MainComponent::visibleMachine() const
+{
+    if (asrVisible()) return 0;
+    if (xs12Visible()) return 1;
+    if (mpcVisible()) return 2;
+    return -1;
+}
+
+void MainComponent::showMachine (int m)
+{
+    if (m == 1) showXs12();
+    else if (m == 2) showMpc();
+    else showAsr();
+}
+
+void MainComponent::hideAsrRoom()
+{
+    if (! asrVisible()) return;
+    asrRoom->setVisible (false);
+    asrMidi.host = nullptr;
+    if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
+}
+
+bool MainComponent::mpcVisible() const { return mpc != nullptr && mpc->backdrop->isVisible(); }
+
+void MainComponent::hideMpc()
+{
+    if (! mpcVisible()) return;
+    mpc->backdrop->setVisible (false);
+    asrMidi.xs12 = nullptr;
+    if (engine.getAuxSource() == &mpcAux) engine.setAuxSource (auxBeforeAsr);
+    resized();
+}
+
+File MainComponent::findMpcVst3()
+{
+    const auto exeDir = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory();
+    const Array<File> cands {
+        exeDir.getChildFile ("Plugins").getChildFile ("MPC3000 Studio").getChildFile ("MPC3000 Studio.vst3"),
+        exeDir.getChildFile ("Plugins").getChildFile ("MPC3000 Studio.vst3"),
+        exeDir.getChildFile ("MPC3000 Studio").getChildFile ("MPC3000 Studio.vst3"),
+        File::getSpecialLocation (File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3").getChildFile ("MPC3000 Studio.vst3"),
+        File ("C:\\Program Files\\Common Files\\VST3\\MPC3000 Studio.vst3"),
+        File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst3").getChildFile ("MPC3000 Studio.vst3") };
+    for (auto& f : cands) if (f.exists()) return f.isSymbolicLink() ? f.getLinkedTarget() : f;
+    return {};
+}
+
+void MainComponent::loadMpcPlugin (const File& vst3)
+{
+    mpc->error.clear();
+    mpcAux.proc = nullptr;
+    if (engine.getAuxSource() == &mpcAux) engine.setAuxSource (auxBeforeAsr);
+    mpc->editor.reset();
+    mpc->plugin.reset();
+    if (! vst3.exists() || pluginHost == nullptr)
+    {
+        mpc->error = "No encuentro MPC3000 Studio. Viene en la carpeta Plugins\\MPC3000 Studio del paquete de XStudio; "
+                     "tambien sirve la instalada en la carpeta VST3.";
+        return;
+    }
+    VST3PluginFormat fmt;
+    OwnedArray<PluginDescription> found;
+    fmt.findAllTypesForFile (found, vst3.getFullPathName());
+    if (found.isEmpty()) { mpc->error = "No pude leer " + vst3.getFullPathName(); return; }
+    const auto info = engine.getLatencyInfo();
+    const double sr = info.sampleRate > 0 ? info.sampleRate : 44100.0;
+    const int block = jmax (64, engine.getBlockSize());
+    String err;
+    mpc->plugin = pluginHost->create (*found[0], sr, block, err);
+    if (mpc->plugin == nullptr) { mpc->error = "MPC3000 Studio no se pudo cargar: " + err; return; }
+    mpc->plugin->enableAllBuses();
+    mpc->plugin->prepareToPlay (sr, block);
+    mpcAux.preparedRate = sr;
+    mpc->midi.reset (sr);
+    mpc->editor.reset (mpc->plugin->createEditorIfNeeded());
+    if (mpc->editor != nullptr) mpc->backdrop->addAndMakeVisible (*mpc->editor);
+    props->getUserSettings()->setValue ("mpc3000Vst3", vst3.getFullPathName());
+}
+
+void MainComponent::layoutMpc (Rectangle<int> area)
+{
+    mpc->backdrop->setBounds (area);
+    if (auto* ed = mpc->editor.get())
+    {
+        // el panel del plugin es una ventana nativa: se le cambia el tamano (si lo admite) manteniendo sus proporciones
+        if (mpcAspect <= 0.0f) mpcAspect = (float) jmax (1, ed->getWidth()) / (float) jmax (1, ed->getHeight());
+        int w = ed->getWidth(), h = ed->getHeight();
+        if (ed->isResizable())
+        {
+            w = area.getWidth(); h = (int) (w / mpcAspect);
+            if (h > area.getHeight()) { h = area.getHeight(); w = (int) (h * mpcAspect); }
+            if (auto* c = ed->getConstrainer()) { w = jlimit (c->getMinimumWidth(), c->getMaximumWidth(), w); h = jlimit (c->getMinimumHeight(), c->getMaximumHeight(), h); }
+            ed->setSize (w, h);
+        }
+        ed->setTopLeftPosition (jmax (0, (area.getWidth() - ed->getWidth()) / 2), jmax (0, (area.getHeight() - ed->getHeight()) / 2));
+    }
+}
+
+void MainComponent::showMpc()
+{
+    if (mpc == nullptr)
+    {
+        mpc = std::make_unique<MpcRoom>();
+        struct Backdrop : Component
+        {
+            MainComponent& owner;
+            TextButton choose { "Elegir MPC3000 Studio.vst3..." };
+            explicit Backdrop (MainComponent& o) : owner (o)
+            {
+                addChildComponent (choose);
+                choose.onClick = [this]
+                {
+                    owner.chooser = std::make_unique<FileChooser> ("MPC3000 Studio.vst3", File ("C:\\Program Files\\Common Files\\VST3"), "*.vst3");
+                    owner.chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectDirectories,
+                                                    [this] (const FileChooser& fc)
+                    {
+                        if (fc.getResult() == File()) return;
+                        owner.loadMpcPlugin (fc.getResult());
+                        owner.hideMpc();
+                        owner.showMpc();
+                    });
+                };
+            }
+            void paint (Graphics& g) override
+            {
+                g.fillAll (Colour (0xff1b1d22));
+                if (owner.mpc != nullptr && owner.mpc->editor == nullptr)
+                {
+                    g.setColour (Colour (0xffe04a3a));
+                    g.setFont (FontOptions (22.0f, Font::bold));
+                    g.drawText ("MPC3000", getLocalBounds().withHeight (getHeight() / 2 - 20), Justification::centredBottom);
+                    g.setColour (Colour (0xffc8ccd4));
+                    g.setFont (FontOptions (14.0f));
+                    g.drawFittedText (owner.mpc->error, getLocalBounds().reduced (60, 0).withTop (getHeight() / 2 - 10).withHeight (60), Justification::centred, 3);
+                }
+            }
+            void resized() override { choose.setBounds (getLocalBounds().withSizeKeepingCentre (260, 32).translated (0, 70)); }
+        };
+        auto bd = std::make_unique<Backdrop> (*this);
+        auto* raw = bd.get();
+        mpc->backdrop = std::move (bd);
+        addChildComponent (*mpc->backdrop);
+        File f (props->getUserSettings()->getValue ("mpc3000Vst3"));
+        if (! f.exists()) f = findMpcVst3();
+        loadMpcPlugin (f);
+        raw->choose.setVisible (mpc->editor == nullptr);
+    }
+    if (mpcVisible()) return;
+    const int prev = currentSection();
+    engine.stop();
+    sequencer.stop();
+    hideAsrRoom();
+    hideXs12();
+    if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
+    waveView.setVisible (false);
+    multiView->setVisible (false);
+    createView->setVisible (false);
+    createMode = false;
+    lastMachine = 2;
+    if (auto* bd = mpc->backdrop.get())
+        for (auto* c : bd->getChildren())
+            if (auto* b = dynamic_cast<TextButton*> (c)) b->setVisible (mpc->editor == nullptr);
+    mpc->backdrop->setVisible (true);
+    mpc->backdrop->toFront (false);
+    ensureMachineTabs();
+    if (mpc->plugin != nullptr)
+    {
+        mpcAux.tmp.setSize (jmax (2, mpc->plugin->getTotalNumOutputChannels(), mpc->plugin->getTotalNumInputChannels()), 16384);
+        mpcAux.midiIn = &mpc->midi;
+        mpcAux.proc = mpc->plugin.get();
+        asrMidi.xs12 = &mpc->midi;
+        if (engine.getAuxSource() != &mpcAux) { auxBeforeAsr = engine.getAuxSource(); engine.setAuxSource (&mpcAux); }
+    }
+    resized();
+    spectralBtn.setEnabled (false);
+    noteSectionChange (prev);
+    commands.commandStatusChanged();
+    if (onTitleChanged) onTitleChanged ("XStudio Suite - [Maquinas de estudio: MPC3000]");
+    enableAllMidiInputs();
+    if (mpc->editor != nullptr) mpc->editor->grabKeyboardFocus();
 }
 }

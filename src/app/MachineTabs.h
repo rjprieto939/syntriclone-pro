@@ -1,0 +1,57 @@
+// Pestanas de MAQUINAS DE ESTUDIO (XS-10, XS-12 Turbo, MPC3000)
+#pragma once
+#include "app/MainComponent.h"
+
+namespace syntri
+{
+using namespace juce;
+struct MainComponent::MachineTabs : public Component
+{
+    std::function<void (int)> onPick;
+    int active = 0, hover = -1;
+    static constexpr int n = 3;
+    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000" };
+    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11" };
+    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a };
+    Rectangle<int> tab (int i) const
+    {
+        auto r = getLocalBounds().reduced (4, 4);
+        r.removeFromLeft (196);
+        return r.withWidth (220).translated (i * 226, 0);
+    }
+    void paint (Graphics& g) override
+    {
+        g.fillAll (Colour (0xff14161b));
+        g.setColour (Colour (0xffcfa968));
+        g.setFont (FontOptions (15.0f, Font::bold));
+        g.drawText ("MAQUINAS DE ESTUDIO", 12, 0, 180, getHeight() / 2 + 4, Justification::bottomLeft);
+        g.setColour (Colour (0xff8a8f99));
+        g.setFont (FontOptions (10.5f));
+        g.drawText ("emulaciones con tus EPROM", 12, getHeight() / 2 + 2, 180, getHeight() / 2 - 2, Justification::topLeft);
+        for (int i = 0; i < n; ++i)
+        {
+            auto r = tab (i).toFloat();
+            const auto c = Colour (cols[i]);
+            g.setColour (i == active ? c.withAlpha (0.22f) : Colour (hover == i ? 0xff262a33 : 0xff1d2027));
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (i == active ? c : c.withAlpha (0.35f));
+            g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, i == active ? 2.0f : 1.0f);
+            g.setColour (i == active ? Colours::white : Colour (0xffc8ccd4));
+            auto txt = r.reduced (12, 5);
+            g.setFont (FontOptions (15.0f, Font::bold));
+            g.drawText (names[i], txt.removeFromTop (txt.getHeight() * 0.56f), Justification::centredLeft);
+            g.setColour (c.withAlpha (i == active ? 1.0f : 0.7f));
+            g.setFont (FontOptions (10.0f, Font::bold));
+            g.drawText (subs[i], txt, Justification::centredLeft);
+            g.setColour (Colour (0xff6d727c));
+            g.setFont (FontOptions (9.5f));
+            g.drawText ("Ctrl+" + String (5 + i), r.reduced (10, 3), Justification::topRight);
+        }
+    }
+    int hit (Point<int> p) const { for (int i = 0; i < n; ++i) if (tab (i).contains (p)) return i; return -1; }
+    void mouseMove (const MouseEvent& e) override { const int h = hit (e.getPosition()); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
+    void mouseUp (const MouseEvent& e) override { const int h = hit (e.getPosition()); if (h >= 0 && onPick) onPick (h); }
+};
+
+}

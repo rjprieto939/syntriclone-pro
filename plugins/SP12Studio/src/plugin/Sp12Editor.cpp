@@ -1,5 +1,8 @@
 #include "plugin/Sp12Editor.h"
 #include "gui/LcdFont5x7.h"
+#if JucePlugin_Build_Standalone && ! defined (XS12_EMBEDDED)
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
 
 namespace
 {
@@ -256,6 +259,7 @@ public:
 //==============================================================================
 Sp12Editor::Sp12Editor (Sp12Processor& p) : AudioProcessorEditor (p), proc (p)
 {
+    midiScanTicks = 59;   // primera comprobacion de las entradas MIDI enseguida
     using namespace sp12keys;
     // modulos superiores
     add (setup, BlueKey, 167, 213, 22);
@@ -369,6 +373,17 @@ void Sp12Editor::timerCallback()
     }
     lcd->update();
     proc.pollCapture();
+   #if JucePlugin_Build_Standalone && ! defined (XS12_EMBEDDED)
+    // version independiente: activa sola todas las entradas MIDI (la MPK mini aunque se enchufe despues)
+    if (++midiScanTicks >= 60)
+    {
+        midiScanTicks = 0;
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            for (const auto& d : juce::MidiInput::getAvailableDevices())
+                if (! holder->deviceManager.isMidiInputDeviceEnabled (d.identifier))
+                    holder->deviceManager.setMidiInputDeviceEnabled (d.identifier, true);
+    }
+   #endif
     for (size_t i = 0; i < faders.size() && i < 8; ++i)   // los faders siguen a las perillas de la MPK
         if (const float v = proc.midiFader[i].exchange (-1.0f); v >= 0.0f) { faders[i]->value = v; faders[i]->repaint(); }
     const auto pn = proc.panel();

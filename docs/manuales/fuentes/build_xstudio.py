@@ -45,8 +45,7 @@ story.append(table([
     ['MULTIPISTA · grabación', 'Ctrl+2', 'Hasta 128 pistas de audio y MIDI, grabar, editar clips y mezclar.'],
     ['ONDA · edición', 'Ctrl+3', 'Editor de audio con efectos, vista espectral y guardado para las máquinas.'],
     ['XTRAKER · stems con IA', 'Ctrl+4', 'Separar una canción en voz, batería, bajo, guitarra, piano y otros; notas y clon exacto.'],
-    ['XS-10 · sampler ASR', 'Ctrl+5', 'El Ensoniq ASR-10 con tus EPROM (manual del XS-10).'],
-    ['XS-12 · turbo SP', 'Ctrl+6', 'La SP-12 Turbo con tus EPROM (manual del XS-12 Turbo).'],
+    ['MÁQUINAS · de estudio', 'Ctrl+5', 'Las emulaciones: XS-10 (ASR-10), XS-12 Turbo (SP-12) y MPC3000, cada una en su pestaña.'],
 ], [1.9 * inch, 0.7 * inch, 4.2 * inch]))
 story.append(Spacer(1, 6))
 story.append(P('<b>MESA:</b> el selector de la barra elige el mezclador de cada sala: <i>simple</i>, la consola analógica <i>RETRACKER</i> o la mesa digital <i>RT-16D</i>. '
@@ -105,12 +104,13 @@ story += steps([
 story.append(P('El motor de IA viene incluido (carpeta xtraker-engine). La primera vez puede descargar sus componentes de IA (una sola vez).'))
 story.append(PageBreak())
 
-story.append(H1('7. Las máquinas: XS-10, XS-12 y MPC3000', 'maquinas2'))
-story += img('xstudio_room4.png', 5.6 * inch, 'La sala XS-10.')
+story.append(H1('7. MÁQUINAS DE ESTUDIO', 'maquinas2'))
+story.append(P('El botón ' + key('MÁQUINAS') + ' de la barra abre el área de emulaciones. Arriba hay una pestaña por máquina; la última que usaste se abre sola.'))
+story += img('xstudio_maquinas.png', 6.4 * inch, 'MÁQUINAS DE ESTUDIO con la pestaña XS-12 Turbo.')
 story += bullets([
-    '<b>XS-10</b> (Ctrl+5): el Ensoniq ASR-10 completo con tus EPROM y tus discos. Ver el <i>Manual del usuario XS-10</i>.',
-    '<b>XS-12 Turbo</b> (Ctrl+6): la SP-12 Turbo con tus EPROM, metrónomo, secuenciador y sonidos propios. Ver el <i>Manual del usuario XS-12 Turbo</i>.',
-    '<b>MPC3000 Studio</b>: la MPC3000 con tu MPC.SYS 3.11. Va en Plugins\\MPC3000 Studio, con acceso en el menú Inicio, y como VST3. Ver su manual.',
+    '<b>XS-10</b> (pestaña o Ctrl+5): el Ensoniq ASR-10 completo con tus EPROM y tus discos. Ver el <i>Manual del usuario XS-10</i>.',
+    '<b>XS-12 Turbo</b> (pestaña o Ctrl+6): la SP-12 Turbo con tus EPROM, metrónomo, secuenciador y sonidos propios. Ver el <i>Manual del usuario XS-12 Turbo</i>.',
+    '<b>MPC3000</b> (pestaña o Ctrl+7): MPC3000 Studio dentro de XStudio, con tu MPC.SYS 3.11 (usa el VST3 de la carpeta Plugins\\MPC3000 Studio; si no lo encuentra, el botón <i>Elegir MPC3000 Studio.vst3</i>). También va suelta en el menú Inicio. Ver su manual.',
     'Mientras una sala de máquina está abierta, su audio sale por la tarjeta de XStudio y el controlador MIDI toca solo esa máquina.',
 ])
 story.append(PageBreak())
@@ -144,7 +144,7 @@ story.append(H1('10. Atajos de teclado', 'atajos'))
 story.append(table([
     ['Acción', 'Tecla', 'Acción', 'Tecla'],
     ['Reproducir / detener', 'Espacio', 'Grabar', 'Ctrl+Espacio'],
-    ['Salas Crear ... XS-12', 'Ctrl+1 ... Ctrl+6', 'Onda / Multipista', 'F12'],
+    ['Salas / máquinas', 'Ctrl+1 ... Ctrl+7', 'Onda / Multipista', 'F12'],
     ['Vista espectral', 'Alt+S', 'Repetir último efecto', 'F2'],
     ['Marcador', 'F8', 'Dispositivos de audio', 'F9'],
     ['Gestor de plugins', 'F10', 'Convertir tipo de muestra', 'F11'],

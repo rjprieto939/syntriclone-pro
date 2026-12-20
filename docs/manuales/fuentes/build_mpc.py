@@ -23,7 +23,7 @@ story.append(table([
     ['Versión', 'Para qué'],
     ['MPC3000 Studio.exe', 'Usarla sola, sin DAW.'],
     ['MPC3000 Studio.vst3', 'Instrumento en tu DAW: estéreo + 4 buses estéreo (Out 1-2 ... 7-8).'],
-    ['En XStudio', 'Viene en el instalador y en la versión portable (carpeta Plugins\\MPC3000 Studio), con acceso en el menú Inicio.'],
+    ['En XStudio', 'Pestaña MPC3000 de MÁQUINAS DE ESTUDIO (Ctrl+7), dentro de la ventana de XStudio. También va suelta en la carpeta Plugins\\MPC3000 Studio, con acceso en el menú Inicio.'],
 ], [1.9 * inch, 4.9 * inch]))
 story.append(H2('Qué necesitas', 'necesitas'))
 story += bullets([

@@ -38,8 +38,9 @@ namespace syntri
     {
     public:
         /** Abre una sala del estudio (StudioNav::Section). */
-        void openSection (int s) { setSection (s); }
+        void openSection (int s) { if (s >= 10) showMachine (s - 10); else setSection (s); }
         juce::AudioIODeviceCallback& audioEngineForTests() { return engine; }
+        void injectMidiForTests (const juce::MidiMessage& m) { auto mm = m; mm.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001); asrMidi.handleIncomingMidiMessage (nullptr, mm); }
         /** Modo de comprobacion: guarda capturas de los paneles (variable XSTUDIO_SNAPSHOTS = carpeta). */
         void runUiSnapshots (const juce::File& dir);
         /** Prueba de extremo a extremo de XTRAKER (variable XSTUDIO_XTRAKER_TEST = loop.wav;carpeta): separa, clona al rack
@@ -165,7 +166,7 @@ namespace syntri
         std::unique_ptr<Xs12Room> xs12;
         struct Xs12Aux : AuxSource
         {
-            Sp12Processor* proc = nullptr;
+            juce::AudioProcessor* proc = nullptr;
             juce::MidiMessageCollector* midiIn = nullptr;
             juce::AudioBuffer<float> tmp;
             juce::MidiBuffer midi;
@@ -173,6 +174,31 @@ namespace syntri
             void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override;
         };
         Xs12Aux xs12Aux;
+        // ---- MAQUINAS DE ESTUDIO: XS-10, XS-12 Turbo y MPC3000 en una sola area con pestanas ----
+        struct MachineTabs;
+        std::unique_ptr<MachineTabs> machineTabs;
+        int lastMachine = 0;                       // 0 XS-10, 1 XS-12, 2 MPC3000
+        void showMachine (int m);
+        int visibleMachine() const;                // -1 si ninguna
+        void ensureMachineTabs();
+        struct MpcRoom
+        {
+            std::unique_ptr<juce::AudioPluginInstance> plugin;
+            std::unique_ptr<juce::AudioProcessorEditor> editor;
+            juce::MidiMessageCollector midi;
+            std::unique_ptr<juce::Component> backdrop;
+            juce::String error;
+        };
+        std::unique_ptr<MpcRoom> mpc;
+        Xs12Aux mpcAux;
+        float mpcAspect = 0.0f;
+        void showMpc();
+        bool mpcVisible() const;
+        void hideMpc();
+        void loadMpcPlugin (const juce::File& vst3);
+        static juce::File findMpcVst3();
+        void layoutMpc (juce::Rectangle<int> area);
+        void hideAsrRoom();
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();
