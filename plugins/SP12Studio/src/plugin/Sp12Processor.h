@@ -107,11 +107,13 @@ private:
     // arranque en frio: el sistema 2.6 inicializa su memoria con Set-up 23 (Special), 12 (Clear All Mem), YES
     struct Macro { double at; Sp12Key key; bool down; };
     std::deque<Macro> macro;
-    double machineTime = 0.0;
+    double machineTime = 0.0, lastMacroAt = 0.0;
+    bool wantSegmentMode = false;
 
     // remuestreo 27,5 kHz -> host
     double hostRate = 44100.0, frac = 1.0;
     std::array<float, 8> prev {}, next {};
+    float metPrev = 0.0f, metNext = 0.0f;
 
     mutable juce::SpinLock panelLock;
     Panel panelCopy;

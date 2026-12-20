@@ -431,8 +431,12 @@ MainComponent::~MainComponent()
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
     if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
+    if (engine.getAuxSource() == &xs12Aux) engine.setAuxSource (auxBeforeAsr);
     asrAux.host = nullptr;
     asrMidi.host = nullptr;
+    asrMidi.xs12 = nullptr;
+    xs12Aux.proc = nullptr;
+    xs12.reset();
     xtrakerOwner.reset();
     asrRoom.reset();
     asrHost.reset();
@@ -496,6 +500,7 @@ void MainComponent::resized()
     createView->setBounds (main);
     if (xtrakerOwner != nullptr) xtrakerOwner->setBounds (main);
     if (asrRoom != nullptr) asrRoom->setBounds (main);
+    if (xs12 != nullptr) layoutXs12 (main);
     {
         auto b = main.withHeight (28).withTrimmedLeft (main.getWidth() - 460).translated (-8, 4);
         padCancelBtn.setBounds (b.removeFromRight (90));
@@ -1060,6 +1065,7 @@ void MainComponent::setMultitrackMode (bool m)
 int MainComponent::currentSection() const
 {
     if (asrVisible()) return StudioNav::asr;
+    if (xs12Visible()) return StudioNav::xs12;
     if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) return StudioNav::xtraker;
     if (createMode) return StudioNav::crear;
     return multitrackMode ? StudioNav::multipista : StudioNav::onda;
@@ -1087,6 +1093,7 @@ void MainComponent::setSection (int s)
         case StudioNav::onda:       setMultitrackMode (false); break;
         case StudioNav::xtraker:    showXtraker(); break;
         case StudioNav::asr:        showAsr(); break;
+        case StudioNav::xs12:       showXs12(); break;
         default: break;
     }
 }
@@ -1170,7 +1177,7 @@ void MainComponent::showDeskMenu()
     PopupMenu others;
     for (int s = 0; s < StudioNav::numSections; ++s)
     {
-        if (s == sec || s == StudioNav::asr) continue;   // el XS-10 aun no pasa por mesa (llega con su audio)
+        if (s == sec || s == StudioNav::asr || s == StudioNav::xs12) continue;   // el XS-10 aun no pasa por mesa (llega con su audio)
         PopupMenu sub;
         const int c = deskModeFor (s);
         sub.addItem (100 + s * 10, "Simple", true, c == 0);
@@ -1202,6 +1209,7 @@ void MainComponent::openDeskWindow()
 
 void MainComponent::hideXtrakerSection()
 {
+    hideXs12();
     if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) { xtrakerOwner->setVisible (false); resized(); }
     if (asrVisible())
     {
@@ -1233,6 +1241,90 @@ void MainComponent::enableAllMidiInputs()
 
 bool MainComponent::asrVisible() const { return asrRoom != nullptr && asrRoom->isVisible(); }
 
+// ============================================================================ sala XS-12 Turbo
+// El mismo Sp12Processor y Sp12Editor que el VST3/Standalone; el audio entra por la fuente auxiliar del motor.
+
+void MainComponent::Xs12Aux::addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate)
+{
+    if (proc == nullptr || out.getNumChannels() < 1 || numSamples > tmp.getNumSamples()) return;
+    if (deviceRate != preparedRate)
+    {
+        preparedRate = deviceRate;
+        proc->prepareToPlay (deviceRate, numSamples);
+        if (midiIn != nullptr) midiIn->reset (deviceRate);
+    }
+    midi.clear();
+    if (midiIn != nullptr) midiIn->removeNextBlockOfMessages (midi, numSamples);
+    juce::AudioBuffer<float> view (tmp.getArrayOfWritePointers(), tmp.getNumChannels(), numSamples);
+    proc->processBlock (view, midi);
+    out.addFrom (0, 0, view, 0, 0, numSamples);
+    out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, view, 1, 0, numSamples);
+}
+
+bool MainComponent::xs12Visible() const { return xs12 != nullptr && xs12->backdrop->isVisible(); }
+
+void MainComponent::hideXs12()
+{
+    if (! xs12Visible()) return;
+    xs12->backdrop->setVisible (false);
+    asrMidi.xs12 = nullptr;
+    if (engine.getAuxSource() == &xs12Aux) engine.setAuxSource (auxBeforeAsr);
+    resized();
+}
+
+void MainComponent::layoutXs12 (juce::Rectangle<int> main)
+{
+    xs12->backdrop->setBounds (main);
+    // el panel conserva las proporciones de la maquina
+    const float k = juce::jmin ((float) main.getWidth() / Sp12Editor::kW, (float) main.getHeight() / Sp12Editor::kH);
+    const int w = (int) (Sp12Editor::kW * k), h = (int) (Sp12Editor::kH * k);
+    xs12->editor->setBounds ((main.getWidth() - w) / 2, (main.getHeight() - h) / 2, w, h);
+}
+
+void MainComponent::showXs12()
+{
+    if (xs12 == nullptr)
+    {
+        xs12 = std::make_unique<Xs12Room>();
+        struct Backdrop : Component { void paint (Graphics& g) override { g.fillAll (Colour (0xff1b1d22)); } };
+        xs12->backdrop = std::make_unique<Backdrop>();
+        xs12->editor.reset (xs12->proc.createEditor());
+        if (auto* ed = dynamic_cast<AudioProcessorEditor*> (xs12->editor.get())) ed->setResizable (false, false);
+        xs12->backdrop->addAndMakeVisible (*xs12->editor);
+        addChildComponent (*xs12->backdrop);
+        xs12->midi.reset (44100.0);
+    }
+    if (xs12Visible()) return;
+    const int prev = currentSection();
+    engine.stop();
+    sequencer.stop();
+    if (asrVisible())
+    {
+        asrRoom->setVisible (false);
+        asrMidi.host = nullptr;
+        if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
+    }
+    if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
+    waveView.setVisible (false);
+    multiView->setVisible (false);
+    createView->setVisible (false);
+    createMode = false;
+    xs12->backdrop->setVisible (true);
+    xs12->backdrop->toFront (false);
+    xs12Aux.tmp.setSize (jmax (2, xs12->proc.getTotalNumOutputChannels(), xs12->proc.getTotalNumInputChannels()), 16384);
+    xs12Aux.midiIn = &xs12->midi;
+    xs12Aux.proc = &xs12->proc;
+    asrMidi.xs12 = &xs12->midi;
+    if (engine.getAuxSource() != &xs12Aux) { auxBeforeAsr = engine.getAuxSource(); engine.setAuxSource (&xs12Aux); }
+    resized();
+    spectralBtn.setEnabled (false);
+    noteSectionChange (prev);
+    commands.commandStatusChanged();
+    if (onTitleChanged) onTitleChanged ("XStudio Suite - [XS-12 Turbo] caja de ritmos con tus EPROM");
+    enableAllMidiInputs();
+    xs12->editor->grabKeyboardFocus();
+}
+
 void MainComponent::showAsr()
 {
     if (asrRoom == nullptr)
@@ -1246,6 +1338,7 @@ void MainComponent::showAsr()
     const int prev = currentSection();
     engine.stop();
     sequencer.stop();
+    hideXs12();
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
     multiView->setVisible (false);
@@ -1566,7 +1659,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -1611,6 +1704,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewWaveform:       info.setInfo ("Onda (edicion)", "Vista de onda", "Vista", 0); info.addDefaultKeypress ('3', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::onda); break;
         case cmd::viewCreate:         info.setInfo ("Crear (produccion: secuenciador, pads, piano roll)", "Crear", "Vista", 0); info.addDefaultKeypress (KeyPress::F7Key, 0); info.addDefaultKeypress ('1', ModifierKeys::commandModifier); info.setTicked (createMode); break;
         case cmd::viewMultitrack:     info.setInfo ("Multipista (grabacion)", "Vista multipista", "Vista", 0); info.addDefaultKeypress ('2', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::multipista); break;
+        case cmd::viewXs12:           info.setInfo ("XS-12 Turbo (caja de ritmos con tus EPROM)", "XS-12 Turbo", "Vista", 0); info.addDefaultKeypress ('6', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::xs12); break;
         case cmd::viewAsr:            info.setInfo ("XS-10 (sampler con tus EPROM)", "XS-10 sampler", "Vista", 0); info.addDefaultKeypress ('5', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::asr); break;
         case cmd::viewXtraker:        info.setInfo ("Xtraker (stems con IA)", "Xtraker", "Vista", 0); info.addDefaultKeypress ('4', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::xtraker); break;
         case cmd::viewBack:           info.setInfo ("Volver a la sala anterior", "Volver", "Vista", 0); info.addDefaultKeypress (KeyPress::leftKey, ModifierKeys::altModifier); info.setActive (! navHistory.empty()); break;
@@ -1759,6 +1853,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewCreate:      setCreateMode (true); return true;
         case cmd::viewXtraker:     showXtraker(); return true;
         case cmd::viewAsr:         showAsr(); return true;
+        case cmd::viewXs12:        showXs12(); return true;
         case cmd::viewBack:        goBackSection(); return true;
         case cmd::viewWaveform:    setMultitrackMode (false); return true;
         case cmd::viewMultitrack:  setMultitrackMode (true); return true;
@@ -1923,6 +2018,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::fileSave); add (cmd::fileSaveAs);
             m.addItem ("Abrir la carpeta de PROYECTOS (" + projects::root().getFullPathName() + ")", [] { projects::root().startAsProcess(); });
             m.addItem ("Exportar para OTRO DAW (Ableton, FL, Cubase, Studio One, Bitwig, Reaper, Pro Tools)...", [this] { exportForDaw(); });
+            addMachineSaveMenu (m);
             m.addSeparator();
             PopupMenu recent;
             RecentlyOpenedFilesList rl;
@@ -1949,7 +2045,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             addEditMenuItems (1, m);
             break;
         case 2:
-            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewAsr); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
+            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewAsr); add (cmd::viewXs12); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
             add (cmd::viewSpectral); m.addSeparator();
             add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
             add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
@@ -2072,6 +2168,13 @@ void MainComponent::showXtraker (const File& file, bool clone)
         const int prev = currentSection();
         engine.stop();
         sequencer.stop();
+        hideXs12();
+        if (asrVisible())
+        {
+            asrRoom->setVisible (false);
+            asrMidi.host = nullptr;
+            if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
+        }
         waveView.setVisible (false);
         multiView->setVisible (false);
         createView->setVisible (false);

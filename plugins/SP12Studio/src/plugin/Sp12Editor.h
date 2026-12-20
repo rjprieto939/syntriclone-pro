@@ -2,7 +2,7 @@
 // LEDs y pantalla), con marca propia. Coordenadas de diseno = pixeles de la foto de referencia (1024 x 853).
 #pragma once
 
-#include "plugin/PluginProcessor.h"
+#include "plugin/Sp12Processor.h"
 
 class Sp12Editor final : public juce::AudioProcessorEditor, private juce::Timer
 {

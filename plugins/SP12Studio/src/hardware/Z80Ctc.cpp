@@ -41,6 +41,10 @@ void Z80Ctc::zero (int n)
     ch.counter = ch.constant ? ch.constant : 256;
     if (ch.control & 0x80) ch.irq = true;
     if (onZeroCount && n < 3) onZeroCount (n);
+    // Reloj del secuenciador de la SP-12: ZC/TO1 dispara el canal 2 y ZC/TO2 dispara el canal 1. El canal 1
+    // cuenta 4 periodos gruesos, el canal 2 anade el ajuste fino del tempo y su interrupcion es el tic.
+    if (n == 1) trigger (2);
+    else if (n == 2) trigger (1);
 }
 
 void Z80Ctc::tick()

@@ -1,5 +1,5 @@
-#include "plugin/PluginProcessor.h"
-#include "plugin/PluginEditor.h"
+#include "plugin/Sp12Processor.h"
+#include "plugin/Sp12Editor.h"
 
 juce::AudioProcessor::BusesProperties Sp12Processor::makeBuses()
 {
@@ -99,6 +99,7 @@ void Sp12Processor::loadMachine()
     machine.reset();
     machine.sliders.fill (200);
     machineTime = 0.0;
+    lastMacroAt = 0.0;
     macro.clear();
     juce::MemoryBlock mb;
     bool restored = false;
@@ -119,6 +120,7 @@ void Sp12Processor::loadMachine()
         }
     }
     loadImported();
+    wantSegmentMode = true;
     statusText = roms.soundsOk() ? "SP-12 Turbo 2.6 con sus sonidos de fabrica" : "Sistema cargado; faltan ROM de sonidos: " + roms.missing.joinIntoString (", ");
     machineReady = true;
 }
@@ -299,6 +301,7 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     auto mixBus = getBusBuffer (buffer, false, 0);
     const double ratio = sp12::Sp12Machine::kSampleRate / hostRate;
     const float master = mixVolume.load() * mixVolume.load() * 0.6f;
+    const float metro = metronomeVolume.load() * metronomeVolume.load() * 0.5f;
     float* chOut[8] {};
     for (int c = 0; c < 8; ++c)
         if (1 + c < getBusCount (false) && getBus (false, 1 + c)->isEnabled())
@@ -311,14 +314,30 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         {
             frac -= 1.0;
             prev = next;
+            metPrev = metNext;
             while (! macro.empty() && machineTime >= macro.front().at)
             {
                 const auto m = macro.front();
                 macro.pop_front();
+                lastMacroAt = machineTime;
                 if (m.down) machine.keyRows[m.key.row] |= uint8_t (1 << m.key.bit);
                 else machine.keyRows[m.key.row] &= uint8_t (~(1 << m.key.bit));
             }
             machine.step (next.data());
+            metNext = machine.metronome;
+            // al encender: deja la maquina en modo SEGMENT, que es donde se graba (RECORD/EDIT + RUN/STOP)
+            if (wantSegmentMode && macro.empty() && machineTime > lastMacroAt + 4.0
+                && (int (machineTime * 1000.0) % 100) == 0)
+            {
+                const auto l0 = machine.lcd.line (0);
+                if (l0.rfind ("Seg", 0) == 0) wantSegmentMode = false;
+                else if (l0.rfind ("Song", 0) == 0)
+                {
+                    macro.push_back ({ machineTime + 0.01, sp12keys::songSeg, true });
+                    macro.push_back ({ machineTime + 0.09, sp12keys::songSeg, false });
+                    lastMacroAt = machineTime + 0.09;
+                }
+            }
             machineTime += 1.0 / sp12::Sp12Machine::kSampleRate;
         }
         const float t = (float) frac;
@@ -329,8 +348,9 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             mix += x;
             if (chOut[c] != nullptr) chOut[c][i] = x;
         }
-        mixBus.setSample (0, i, mix * master);
-        if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, mix * master);
+        const float click = (metPrev + (metNext - metPrev) * t) * metro;
+        mixBus.setSample (0, i, mix * master + click);
+        if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, mix * master + click);
     }
 
     const juce::SpinLock::ScopedLockType pl (panelLock);
@@ -366,4 +386,6 @@ void Sp12Processor::setStateInformation (const void* data, int size)
 
 juce::AudioProcessorEditor* Sp12Processor::createEditor() { return new Sp12Editor (*this); }
 
+#if ! defined (XS12_EMBEDDED)
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Sp12Processor(); }
+#endif

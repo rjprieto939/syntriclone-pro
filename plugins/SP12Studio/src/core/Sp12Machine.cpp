@@ -64,6 +64,14 @@ void Sp12Machine::startVoice (int v)
 void Sp12Machine::step (float ch[8])
 {
     cpu.run (kCyclesPerSample);
+    // metronomo: el monoestable del clic (un golpe corto y seco)
+    metronome = 0.0f;
+    if (clickPos >= 0)
+    {
+        const float t = float (clickPos) / float (kSampleRate);
+        metronome = std::sin (2.0f * 3.14159265f * 1800.0f * t) * std::exp (-t * 450.0f);
+        if (++clickPos > (int) (kSampleRate * 0.03)) clickPos = -1;
+    }
     for (int v = 0; v < 8; ++v)
     {
         auto& vo = voices[(size_t) v];
@@ -217,8 +225,6 @@ void Sp12Machine::ioWrite (uint16_t p16, uint8_t v)
     if (p >= 0x48 && p <= 0x4b)
     {
         // las constantes de tiempo de los canales 1 y 2 del CTC fijan el decaimiento de los canales 1 y 2
-        if ((p == 0x49 || p == 0x4a) && ctcExpectConst[p - 0x49]) decayTc[p - 0x49] = v;
-        if (p == 0x49 || p == 0x4a) ctcExpectConst[p - 0x49] = ! ctcExpectConst[p - 0x49] && (v & 0x05) == 0x05;
         ctc.write (p - 0x48, v);
         return;
     }
@@ -244,6 +250,8 @@ void Sp12Machine::ioWrite (uint16_t p16, uint8_t v)
         // bits 5 / 4 a cero: disparo de la envolvente de los canales 1 / 2
         if ((lastPort88 & 0x20) && ! (v & 0x20)) voices[0].env = 1.0f;
         if ((lastPort88 & 0x10) && ! (v & 0x10)) voices[1].env = 1.0f;
+        // bit 7: pulso del metronomo (el sistema lo sube durante un tic de 1,2 ms en cada golpe)
+        if (! (lastPort88 & 0x80) && (v & 0x80) && cpu.totalCycles() - lastClickCycle > 66000) { clickPos = 0; ++clickCount; lastClickCycle = cpu.totalCycles(); }
         lastPort88 = v;
         led88 = v; row = v & 7;
         return;

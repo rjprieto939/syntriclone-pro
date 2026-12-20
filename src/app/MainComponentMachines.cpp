@@ -1,0 +1,178 @@
+// Onda -> maquinas: guarda el sonido abierto (o la seleccion) listo para el XS-10 (ASR), la MPC3000 y el XS-12.
+#include "MainComponent.h"
+#include "core/ProjectsFolder.h"
+
+using namespace juce;
+
+namespace syntri
+{
+namespace
+{
+    // nombre corto y seguro para las maquinas (la MPC acepta 16 caracteres A-Z 0-9 _ - ! # &)
+    String machineName (const String& title)
+    {
+        String out;
+        for (auto c : File::createLegalFileName (title).upToLastOccurrenceOf (".", false, false).toUpperCase())
+        {
+            if (out.length() >= 16) break;
+            if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') out += String::charToString (c);
+            else if (c == ' ' || c == '.' || c == '(' || c == ')') out += "_";
+        }
+        return out.isEmpty() ? String ("SONIDO") : out;
+    }
+
+    std::vector<float> resampleMono (const AudioBuffer<float>& b, int64 start, int64 len, double fromRate, double toRate)
+    {
+        std::vector<float> mono ((size_t) len + 64, 0.0f);
+        for (int ch = 0; ch < b.getNumChannels(); ++ch)
+            for (int64 i = 0; i < len; ++i) mono[(size_t) i] += b.getSample (ch, (int) (start + i)) / (float) b.getNumChannels();
+        if (std::abs (fromRate - toRate) < 0.5) { mono.resize ((size_t) len); return mono; }
+        const double ratio = fromRate / toRate;
+        std::vector<float> out ((size_t) std::max<int64> (1, (int64) std::floor ((double) len / ratio)), 0.0f);
+        WindowedSincInterpolator interp;
+        interp.process (ratio, mono.data(), out.data(), (int) out.size());
+        return out;
+    }
+
+    bool writeWav (const File& f, const std::vector<float>& x, double rate, String& err)
+    {
+        f.deleteFile();
+        std::unique_ptr<FileOutputStream> os (f.createOutputStream());
+        if (os == nullptr) { err = "No se pudo escribir " + f.getFullPathName(); return false; }
+        WavAudioFormat wav;
+        std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (os.get(), rate, 1, 16, {}, 0));
+        if (w == nullptr) { err = "No se pudo crear el WAV"; return false; }
+        os.release();
+        const float* ch[1] = { x.data() };
+        return w->writeFromFloatArrays (ch, 1, (int) x.size());
+    }
+
+    void put16 (uint8_t* p, int v) { p[0] = uint8_t (v); p[1] = uint8_t (v >> 8); }
+    void put32 (uint8_t* p, uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = uint8_t (v >> (8 * i)); }
+
+    // .SND de la MPC3000: cabecera de 38 bytes + PCM 16 bits mono 44,1 kHz (el mismo formato que escribe MPC3000 Studio)
+    MemoryBlock makeMpcSnd (const String& name, const std::vector<float>& x)
+    {
+        const auto n = (uint32_t) x.size();
+        MemoryBlock mb (38 + (size_t) n * 2, true);
+        auto* h = static_cast<uint8_t*> (mb.getData());
+        h[0] = 1; h[1] = 2;
+        for (int i = 0; i < 16; ++i) h[2 + i] = (uint8_t) (i < name.length() ? (char) name[i] : ' ');
+        h[0x13] = 100;
+        put32 (h + 0x16, 0);
+        put32 (h + 0x1a, n > 0 ? n - 1 : 0);
+        put32 (h + 0x1e, n);
+        put16 (h + 0x22, 0x07d0);
+        put16 (h + 0x24, 1);
+        for (uint32_t i = 0; i < n; ++i)
+            put16 (h + 38 + i * 2, (int) std::lround (jlimit (-1.0f, 1.0f, x[i]) * 32767.0f));
+        return mb;
+    }
+}
+
+File MainComponent::machineSoundsFolder (const String& machine)
+{
+    auto d = projects::root().getParentDirectory().getChildFile ("Sonidos").getChildFile (machine);
+    d.createDirectory();
+    return d;
+}
+
+void MainComponent::saveSoundForMachine (int machine, int pad)
+{
+    const auto& b = doc.getBuffer();
+    if (b.getNumSamples() == 0)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Guardar para las maquinas", "Abre o graba un sonido en la Onda primero.", {}, this);
+        return;
+    }
+    const bool sel = doc.hasSelection();
+    const int64 start = sel ? doc.getSelectionStart() : 0;
+    const int64 len = sel ? doc.getSelectionLength() : b.getNumSamples();
+    const String name = machineName (doc.getTitle());
+    String err, msg;
+
+    if (machine == 1)   // MPC3000
+    {
+        auto x = resampleMono (b, start, len, doc.getSampleRate(), 44100.0);
+        float pk = 0; for (auto v : x) pk = jmax (pk, std::abs (v));
+        if (pk > 1.0f) for (auto& v : x) v /= pk;
+        const auto dir = machineSoundsFolder ("MPC3000");
+        const auto snd = dir.getChildFile (name + ".SND");
+        const auto mb = makeMpcSnd (name, x);
+        if (! snd.replaceWithData (mb.getData(), mb.getSize()) || ! writeWav (dir.getChildFile (name + ".wav"), x, 44100.0, err))
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "MPC3000", err.isNotEmpty() ? err : "No se pudo guardar.", {}, this);
+            return;
+        }
+        msg << "Guardado para la MPC3000 (44,1 kHz mono, " << String ((double) x.size() / 44100.0, 2) << " s):\n"
+            << snd.getFullPathName() << "\n\nEl .SND es el formato de la propia MPC (copialo a un disco). El .wav sirve para "
+            << "'Crear programa con WAV/MP3' de MPC3000 Studio, que lo pone en su disco SCSI.";
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "MPC3000", msg, {}, this);
+        dir.startAsProcess();
+        return;
+    }
+
+    if (machine == 2)   // XS-12 Turbo (27,5 kHz, 12 bits)
+    {
+        auto x = resampleMono (b, start, len, doc.getSampleRate(), 27500.0);
+        float pk = 0; for (auto v : x) pk = jmax (pk, std::abs (v));
+        for (auto& v : x) v = std::round ((pk > 1.0e-6f ? v / pk * 0.97f : v) * 2047.0f) / 2048.0f;
+        const auto f = machineSoundsFolder ("XS-12").getChildFile (name + ".wav");
+        if (! writeWav (f, x, 27500.0, err)) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "XS-12 Turbo", err, {}, this); return; }
+        if (pad >= 0)
+        {
+            showXs12();
+            const auto r = xs12->proc.dropSample (pad, f);
+            if (auto* ed = dynamic_cast<Sp12Editor*> (xs12->editor.get())) ed->repaint();
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "XS-12 Turbo", r + "\n\nArchivo: " + f.getFullPathName(), {}, this);
+        }
+        else
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "XS-12 Turbo",
+                                              "Guardado a 27,5 kHz / 12 bits (como lo sampleria la SP-12):\n" + f.getFullPathName()
+                                              + "\n\nArrastralo a un pad del XS-12 Turbo.", {}, this);
+            f.getParentDirectory().startAsProcess();
+        }
+        return;
+    }
+
+    // XS-10 (ASR-10): se guarda el WAV y la propia maquina lo samplea y lo graba en un disquete con SAVE INSTRUMENT
+    auto x = resampleMono (b, start, len, doc.getSampleRate(), doc.getSampleRate());
+    const auto dir = machineSoundsFolder ("XS-10");
+    const auto wavFile = dir.getChildFile (name + ".wav");
+    if (! writeWav (wavFile, x, doc.getSampleRate(), err)) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "XS-10", err, {}, this); return; }
+    if (asrHost == nullptr)
+    {
+        asrHost = std::make_unique<asr10::Asr10Host>();
+        asrHost->pauseWithoutAudio = true;
+    }
+    const auto img = dir.getChildFile (name + " (disco XS-10).img");
+    if (asrHost->roms().complete() && asrHost->startDiskBuild ({ wavFile }, img, err))
+        msg << "Creando un disquete del XS-10 con '" << name << "':\n" << img.getFullPathName()
+            << "\n\nLa propia maquina samplea el sonido y lo guarda con SAVE INSTRUMENT. Cuando termine, el disco entra en la "
+            << "disquetera del XS-10 (abre la sala XS-10 y cargalo con LOAD).";
+    else
+        msg << "Guardado el WAV para el XS-10:\n" << wavFile.getFullPathName() << "\n\n"
+            << (err.isNotEmpty() ? err + "\n\n" : String())
+            << "Para hacer el disquete hacen falta tus EPROM y el disco del sistema: abre la sala XS-10, elige la carpeta y "
+            << "vuelve a guardar (o usa 'Crear disco con WAV/MP3' en la sala).";
+    AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "XS-10 (ASR-10)", msg, {}, this);
+}
+
+void MainComponent::addMachineSaveMenu (PopupMenu& m)
+{
+    PopupMenu sub;
+    const bool any = doc.getBuffer().getNumSamples() > 0;
+    const String what = doc.hasSelection() ? " (la seleccion)" : "";
+    sub.addItem ("XS-10 (ASR-10): disquete con el sonido" + what, any, false, [this] { saveSoundForMachine (0, -1); });
+    sub.addItem ("MPC3000: .SND (y .wav para MPC3000 Studio)" + what, any, false, [this] { saveSoundForMachine (1, -1); });
+    PopupMenu pads;
+    for (int p = 0; p < 8; ++p) pads.addItem ("Pad " + String (p + 1), any, false, [this, p] { saveSoundForMachine (2, p); });
+    pads.addSeparator();
+    pads.addItem ("Solo guardar el WAV de 27,5 kHz", any, false, [this] { saveSoundForMachine (2, -1); });
+    sub.addSubMenu ("XS-12 Turbo (SP-12)" + what, pads, any);
+    sub.addSeparator();
+    sub.addItem ("Abrir la carpeta de sonidos", [this] { machineSoundsFolder ({}).startAsProcess(); });
+    m.addSubMenu ("Guardar sonido para XS-10 / MPC3000 / XS-12", sub);
+}
+}

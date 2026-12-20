@@ -32,15 +32,19 @@ int main()
     run (1.6);
     // Set-up 23, 12 (Clear All Memory), YES
     press (4, 5); press (7, 5); press (7, 4); press (7, 6); press (7, 5); press (6, 3);
-    run (3.0);
+    run (8.0);
     check (m.lcd.line (0).find ("Song") != std::string::npos, "memoria inicializada: pantalla 'Song'");
     // grabar: RECORD/EDIT sostenido + RUN, tocar dos pads, RUN para parar y RUN otra vez para escuchar
     meter = false;
     press (4, 4); run (0.3);   // SONG/SEGMENT -> modo segmento
+    const int clicksBefore = m.clickCount;
     m.keyRows[2] |= 1 << 3; run (0.1); press (1, 3); m.keyRows[2] &= uint8_t (~(1 << 3)); run (0.3);
     std::printf ("  [%s|%s] 8C=%02X 90=%02X\n", m.lcd.line (0).c_str(), m.lcd.line (1).c_str(), m.led8c, m.led90);
     press (1, 5); run (0.4); press (1, 6); run (1.5);
+    const int clicks = m.clickCount - clicksBefore;
     press (1, 3); run (0.5);
+    std::printf ("  clics del metronomo en 2,3 s: %d\n", clicks);
+    check (clicks >= 3 && clicks <= 6, "metronomo a negras (120 BPM) mientras graba");
     std::printf ("  [%s|%s] 8C=%02X 90=%02X\n", m.lcd.line (0).c_str(), m.lcd.line (1).c_str(), m.led8c, m.led90);
     for (float& p : peak) p = 0;
     activeSamples = 0;

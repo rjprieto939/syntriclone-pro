@@ -556,7 +556,10 @@ void StemPlayer::addTo (AudioBuffer<float>& out, int n, double)
     if (auto* con = console.load())
     {
         const SpinLock::ScopedTryLockType sl (swapLock);
-        if (sl.isLocked()) addThroughConsole (*con, out, n);
+        // la consola puede conectarse antes de que se instalen los stems: sin buferes preparados todavia
+        // (conOut vacio) no se procesa; antes escribia en un puntero nulo y XStudio se cerraba al abrir XTRAKER
+        if (sl.isLocked() && conOut.getNumSamples() >= 2048 && scratch.getNumChannels() >= 2 * maxStems)
+            addThroughConsole (*con, out, n);
         return;
     }
     if (! playing.load()) { for (auto& m : meters) m = m.load() * 0.8f; masterPeak[0] = masterPeak[0].load() * 0.8f; masterPeak[1] = masterPeak[1].load() * 0.8f; return; }

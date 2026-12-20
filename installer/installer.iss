@@ -47,7 +47,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "xs10icon"; Description: "Icono en el escritorio para XS-10 (ASR10-Studio standalone)"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#AppName}"; GroupDescription: "Asociaciones de archivos:"
-Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory, VocalStudio Pro y ASR10-Studio en ella"; GroupDescription: "Plugins:"; Flags: unchecked
+Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory, VocalStudio Pro, ASR10-Studio, XS-12 Turbo y MPC3000 Studio en ella"; GroupDescription: "Plugins:"; Flags: unchecked
 
 [Dirs]
 ; carpeta unica de proyectos (la misma que usa el programa); no se borra al desinstalar
@@ -75,6 +75,11 @@ Source: "..\dist\Plugins\VocalStudio Pro.exe"; DestDir: "{app}\Plugins"; Flags: 
 Source: "..\dist\Plugins\ASR10-Studio.vst3\*"; DestDir: "{app}\Plugins\ASR10-Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\ASR10-Studio.vst3\*"; DestDir: "{commoncf64}\VST3\ASR10-Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\ASR10-Studio.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\XS-12 Turbo.vst3\*"; DestDir: "{app}\Plugins\XS-12 Turbo.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\XS-12 Turbo.vst3\*"; DestDir: "{commoncf64}\VST3\XS-12 Turbo.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\XS-12 Turbo.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\MPC3000 Studio\*"; DestDir: "{app}\Plugins\MPC3000 Studio"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\MPC3000 Studio\MPC3000 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC3000 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\README.md"; DestDir: "{app}"; DestName: "LEEME.md"; Flags: ignoreversion
 ; Codificador MP3 opcional: si el CI deja lame.exe en dist\, se incluye
 Source: "..\dist\lame.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
@@ -85,6 +90,8 @@ Name: "{group}\Proyectos de XStudio"; Filename: "{userdocs}\XStudio\Proyectos"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 Name: "{group}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
+Name: "{group}\XS-12 Turbo"; Filename: "{app}\Plugins\XS-12 Turbo.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-12 Turbo.exe'))
+Name: "{group}\MPC3000 Studio"; Filename: "{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe"; WorkingDir: "{app}\Plugins\MPC3000 Studio"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe'))
 Name: "{autodesktop}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Tasks: xs10icon; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 
 [Registry]

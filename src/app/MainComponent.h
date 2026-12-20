@@ -1,5 +1,6 @@
 #pragma once
 #include "gui/Asr10Studio.h"
+#include "plugin/Sp12Editor.h"   // sala XS-12 Turbo (mismo procesador y panel que el VST3)
 #include "ui/rtconsole/RackConsole.h"
 #include "seq/MixAssistant.h"
 #include "ui/AudioMidiSettings.h"
@@ -36,6 +37,9 @@ namespace syntri
                           private juce::ChangeListener
     {
     public:
+        /** Abre una sala del estudio (StudioNav::Section). */
+        void openSection (int s) { setSection (s); }
+        juce::AudioIODeviceCallback& audioEngineForTests() { return engine; }
         /** Modo de comprobacion: guarda capturas de los paneles (variable XSTUDIO_SNAPSHOTS = carpeta). */
         void runUiSnapshots (const juce::File& dir);
         /** Prueba de extremo a extremo de XTRAKER (variable XSTUDIO_XTRAKER_TEST = loop.wav;carpeta): separa, clona al rack
@@ -137,10 +141,11 @@ namespace syntri
             // reparte el MIDI de los controladores: con la sala XS-10 abierta va SOLO al XS-10 (si no, el
             // MPK mini tocaria a la vez los pads/instrumento de Crear o el VSTi del rack, sonidos superpuestos)
             std::atomic<asr10::Asr10Host*> host { nullptr };
-            std::atomic<juce::MidiMessageCollector*> rack { nullptr }, seq { nullptr };
+            std::atomic<juce::MidiMessageCollector*> rack { nullptr }, seq { nullptr }, xs12 { nullptr };
             void handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& m) override
             {
                 if (auto* h = host.load()) { h->midiFromHost (m); return; }
+                if (auto* x = xs12.load()) { x->addMessageToQueue (m); return; }
                 if (auto* r = rack.load()) r->handleIncomingMidiMessage (src, m);
                 if (auto* q = seq.load()) q->handleIncomingMidiMessage (src, m);
             }
@@ -149,6 +154,33 @@ namespace syntri
         AuxSource* auxBeforeAsr = nullptr;
         void showAsr();
         bool asrVisible() const;
+        // ---- sala XS-12 Turbo ----
+        struct Xs12Room
+        {
+            Sp12Processor proc;
+            juce::MidiMessageCollector midi;
+            std::unique_ptr<juce::Component> backdrop;
+            std::unique_ptr<juce::AudioProcessorEditor> editor;
+        };
+        std::unique_ptr<Xs12Room> xs12;
+        struct Xs12Aux : AuxSource
+        {
+            Sp12Processor* proc = nullptr;
+            juce::MidiMessageCollector* midiIn = nullptr;
+            juce::AudioBuffer<float> tmp;
+            juce::MidiBuffer midi;
+            double preparedRate = 0.0;
+            void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override;
+        };
+        Xs12Aux xs12Aux;
+        void showXs12();
+        bool xs12Visible() const;
+        void hideXs12();
+        // Onda -> maquinas (MainComponentMachines.cpp): 0 XS-10, 1 MPC3000, 2 XS-12 (pad 0-7 o -1)
+        void saveSoundForMachine (int machine, int pad);
+        void addMachineSaveMenu (juce::PopupMenu& m);
+        static juce::File machineSoundsFolder (const juce::String& machine);
+        void layoutXs12 (juce::Rectangle<int> main);
         std::unique_ptr<juce::Component> xtrakerOwner;   // XTRAKER como sala de la app (no como ventana)
         std::map<juce::String, std::shared_ptr<PluginRack>> stemRacks;   // inserts VST / nativos de cada stem de XTRAKER
         /** XTRAKER dentro de la app (una sola ventana interna). */

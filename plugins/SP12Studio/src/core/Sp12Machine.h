@@ -83,6 +83,8 @@ public:
     std::array<Voice, 8> voices;
     // Genera una muestra a 27,5 kHz (ejecuta 120 ciclos del Z80) y deja las 8 salidas en ch[].
     void step (float ch[8]);
+    float metronome = 0.0f;        // salida del clic del metronomo (va a la mezcla con METRONOME VOLUME)
+    int clickCount = 0;
     // Memoria que guarda la pila de la maquina (RAM del CPU y bancos de RAM de sonido 6 y 7).
     std::vector<uint8_t> saveMemory() const;
     bool loadMemory (const std::vector<uint8_t>& d);
@@ -101,7 +103,8 @@ private:
     void startVoice (int v);
     uint8_t lastPort88 = 0x78;
     std::array<uint8_t, 2> decayTc { { 128, 128 } };
-    std::array<bool, 2> ctcExpectConst {};
+    int clickPos = -1;
+    uint64_t lastClickCycle = 0;
     std::array<uint8_t, 0x4000> romA {};
     std::array<uint8_t, 0x2000> romB {};
     std::array<uint8_t, 0xA000> ram {};

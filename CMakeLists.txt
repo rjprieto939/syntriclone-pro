@@ -125,9 +125,17 @@ else()
     message(STATUS "SyntriClone: host VST2 deshabilitado (VST3 siempre disponible)")
 endif()
 
+# Sala XS-12 Turbo: el mismo procesador y panel que el VST3/Standalone, dentro de la app
+target_sources(SyntriClonePro PRIVATE
+    plugins/SP12Studio/src/plugin/Sp12Processor.cpp
+    plugins/SP12Studio/src/plugin/Sp12Editor.cpp
+    plugins/SP12Studio/src/plugin/Sp12Roms.cpp)
+target_compile_definitions(SyntriClonePro PRIVATE XS12_EMBEDDED=1)
+
 target_link_libraries(SyntriClonePro
     PRIVATE
         asr10emu
+        sp12emu
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

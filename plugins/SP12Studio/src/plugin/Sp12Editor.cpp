@@ -1,4 +1,4 @@
-#include "plugin/PluginEditor.h"
+#include "plugin/Sp12Editor.h"
 #include "gui/LcdFont5x7.h"
 
 namespace

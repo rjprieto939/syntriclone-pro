@@ -34,6 +34,49 @@ public:
 
 // Si la app se cae, deja un informe con la pila (con el .pdb junto al exe salen los nombres de funcion) en
 // Documentos\XStudio-crash.txt y junto al exe, para poder arreglarlo con datos y no a ciegas.
+// Prueba sin tarjeta de sonido (XSTUDIO_FAKE_AUDIO=1): un hilo llama al motor como lo haria el dispositivo
+struct FakeAudioDevice : juce::AudioIODevice
+{
+    FakeAudioDevice() : AudioIODevice ("Fake", "Fake") {}
+    juce::StringArray getOutputChannelNames() override { return { "L", "R" }; }
+    juce::StringArray getInputChannelNames() override { return { "L", "R" }; }
+    juce::Array<double> getAvailableSampleRates() override { return { 44100.0 }; }
+    juce::Array<int> getAvailableBufferSizes() override { return { 512 }; }
+    int getDefaultBufferSize() override { return 512; }
+    juce::String open (const juce::BigInteger&, const juce::BigInteger&, double, int) override { return {}; }
+    void close() override {}
+    bool isOpen() override { return true; }
+    void start (juce::AudioIODeviceCallback*) override {}
+    void stop() override {}
+    bool isPlaying() override { return true; }
+    juce::String getLastError() override { return {}; }
+    int getCurrentBufferSizeSamples() override { return 512; }
+    double getCurrentSampleRate() override { return 44100.0; }
+    int getCurrentBitDepth() override { return 32; }
+    juce::BigInteger getActiveOutputChannels() const override { return 3; }
+    juce::BigInteger getActiveInputChannels() const override { return 3; }
+    int getOutputLatencyInSamples() override { return 0; }
+    int getInputLatencyInSamples() override { return 0; }
+};
+struct FakeAudioThread : juce::Thread
+{
+    juce::AudioIODeviceCallback& cb;
+    FakeAudioDevice dev;
+    explicit FakeAudioThread (juce::AudioIODeviceCallback& c) : Thread ("fake audio"), cb (c) {}
+    void run() override
+    {
+        cb.audioDeviceAboutToStart (&dev);
+        juce::AudioBuffer<float> in (2, 512), out (2, 512);
+        in.clear();
+        while (! threadShouldExit())
+        {
+            cb.audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), 2, out.getArrayOfWritePointers(), 2, 512, {});
+            wait (11);
+        }
+    }
+};
+static std::unique_ptr<FakeAudioThread> fakeAudio;
+
 static void xstudioCrashHandler (void*)
 {
     const auto text = "XStudio Suite " + juce::String (JUCE_APPLICATION_VERSION_STRING) + " se cerro por un error - "
@@ -86,6 +129,29 @@ public:
                     mainWindow->content->runXtrakerTest (juce::File (xt.upToFirstOccurrenceOf (";", false, false)), juce::File (xt.fromFirstOccurrenceOf (";", false, false)));
             });
 
+        if (juce::SystemStats::getEnvironmentVariable ("XSTUDIO_FAKE_AUDIO", {}).isNotEmpty())
+        {
+            fakeAudio = std::make_unique<FakeAudioThread> (mainWindow->content->audioEngineForTests());
+            fakeAudio->startThread();
+        }
+        // XSTUDIO_ROOM_TEST=sala:captura.png  abre una sala (0 Crear ... 4 XS-10, 5 XS-12), espera y guarda una captura
+        const auto rt = juce::SystemStats::getEnvironmentVariable ("XSTUDIO_ROOM_TEST", {});
+        if (rt.isNotEmpty())
+            juce::Timer::callAfterDelay (2500, [this, rt] {
+                if (mainWindow == nullptr) return;
+                mainWindow->content->openSection (rt.upToFirstOccurrenceOf (":", false, false).getIntValue());
+                juce::Timer::callAfterDelay (6000, [this, rt] {
+                    if (mainWindow == nullptr) return;
+                    auto* c = mainWindow->content;
+                    auto img = c->createComponentSnapshot (c->getLocalBounds());
+                    juce::File f (rt.fromFirstOccurrenceOf (":", false, false));
+                    f.deleteFile();
+                    juce::FileOutputStream os (f);
+                    juce::PNGImageFormat().writeImageToStream (img, os);
+                    std::fprintf (stderr, "ROOM_TEST ok\n");
+                });
+            });
+
         const auto mt = juce::SystemStats::getEnvironmentVariable ("XSTUDIO_MIDI_TEST", {});
         if (mt.isNotEmpty())
             juce::Timer::callAfterDelay (2500, [this, mt] { if (mainWindow != nullptr) mainWindow->content->runMidiTrackTest (juce::File (mt)); });
@@ -97,6 +163,8 @@ public:
 
     void shutdown() override
     {
+        if (fakeAudio != nullptr) fakeAudio->stopThread (2000);
+        fakeAudio.reset();
         mainWindow = nullptr;
         commandManager = nullptr;
         juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
