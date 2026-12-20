@@ -26,3 +26,11 @@ Teclado del PC:
   siguiente tecla).
 
 La memoria (secuencias y ajustes) se guarda en %APPDATA%\XS-12 Turbo\memoria.bin y en el proyecto del DAW.
+
+STUDIO BRIDGE (barra de arriba)
+- Boton de encendido, Carpeta EPROM, Sonidos en pads, Grabar WAV, Grabar MIDI, Proyecto (.xs12), MIDI.
+- Archivos en Documentos\XStudio\XS-12.
+
+ERASE CON EL RATON
+- Grabando: clic en ERASE (queda hundida), clic en los pads a borrar (quedan hundidos mientras da
+  la vuelta), y ERASE o STOP para terminar. Sin grabar, ERASE es una tecla normal.

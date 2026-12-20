@@ -128,10 +128,25 @@ public:
         // (se borra grabando: RECORD/EDIT + RUN/STOP, ERASE hundida y mantener el pad mientras da la vuelta)
         if (key.row == sp12keys::del.row && key.bit == sp12keys::del.bit)
         {
-            if (ed.latchedErase == this) { ed.latchedErase = nullptr; down = false; repaint(); ed.proc.keyUp (key); }
-            else { ed.latchedErase = this; down = true; repaint(); ed.proc.keyDown (key); ed.showMessage ("ERASE hundida: manten el pad mientras graba para borrar sus golpes. Otro clic la suelta."); }
+            if (ed.latchedErase == this) { ed.releaseErase(); return; }
+            if (ed.recording())
+            {
+                // grabando: ERASE queda hundida; cada pad que toques queda sostenido borrando sus golpes
+                ed.latchedErase = this; down = true; repaint(); ed.proc.keyDown (key);
+                ed.showMessage ("ERASE: toca los pads a borrar (quedan hundidos mientras da la vuelta). Otro clic en ERASE o STOP termina.");
+                return;
+            }
+            // sin grabar es una tecla normal (no se queda hundida ni silencia los pads)
+            down = true; repaint(); ed.proc.keyDown (key);
             return;
         }
+        if (padIndex >= 0 && ed.latchedErase != nullptr)
+        {
+            if (down) { down = false; repaint(); ed.proc.keyUp (key); ed.erasePads.removeAllInstancesOf (this); }
+            else      { down = true;  repaint(); ed.proc.keyDown (key); ed.erasePads.addIfNotAlreadyThere (this); }
+            return;
+        }
+        if (ed.latchedErase != nullptr) ed.releaseErase();   // cualquier otra tecla (STOP...) suelta ERASE
         // con el raton no se pueden pulsar dos teclas: RECORD/EDIT queda pulsada hasta la siguiente tecla
         const bool latchable = key.row == sp12keys::record.row && key.bit == sp12keys::record.bit;
         if (latchable)
@@ -145,7 +160,7 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu() && padIndex >= 0) return;
-        if (ed.latched == this || ed.latchedErase == this) return;
+        if (ed.latched == this || ed.latchedErase == this || ed.erasePads.contains (this)) return;
         release();
         if (ed.latched != nullptr) ed.latched->release();
     }
@@ -373,8 +388,15 @@ void Sp12Editor::timerCallback()
         juce::AudioBuffer<float> buf (2 + 8, 1470);
         juce::MidiBuffer mb;
         static const bool midiTest = juce::SystemStats::getEnvironmentVariable ("XS12_MIDI_TEST", {}).isNotEmpty();
+        static const bool uiTest = juce::SystemStats::getEnvironmentVariable ("XS12_UI_TEST", {}).isNotEmpty();
+        if (uiTest && ticks == 390) { juce::String m; proc.recorder.startMidi(); proc.recorder.startWav (juce::File ("/tmp/xs12rec.wav"), m); }
+        if (uiTest && ticks == 430) { juce::String m; proc.recorder.stopWav(); proc.recorder.stopMidi (juce::File ("/tmp/xs12rec.mid"), m); std::fprintf (stderr, "midi: %s\n", m.toRawUTF8()); }
+        if (uiTest && ticks == 400) for (auto& b : buttons) if (b->padIndex == 0) { b->mouseDownKey(); }
+        if (uiTest && ticks == 402) for (auto& b : buttons) if (b->padIndex == 0) { b->release(); }
+        if (uiTest && ticks >= 398 && ticks < 412) { juce::AudioBuffer<float> tb (10, 1470); juce::MidiBuffer tm; }
         if (midiTest && ticks == 420) { mb.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), 0); mb.addEvent (juce::MidiMessage::noteOff (10, 36), 5); mb.addEvent (juce::MidiMessage::controllerEvent (1, 70, 20), 10); }
         proc.processBlock (buf, mb);
+        if (uiTest && ticks >= 398 && ticks < 412) std::fprintf (stderr, "ui tic %d pico %.3f\n", ticks, buf.getMagnitude (0, 0, buf.getNumSamples()));
         if (midiTest && ticks >= 420 && ticks < 440) std::fprintf (stderr, "tic %d pico %.3f\n", ticks, buf.getMagnitude (0, 0, buf.getNumSamples()));   // ~33 ms de maquina por tic a 44,1 kHz
         const auto parts = juce::StringArray::fromTokens (snap, ":", "");
         static const auto drop = juce::SystemStats::getEnvironmentVariable ("XS12_DROP", {});   // pad:archivo
@@ -402,6 +424,11 @@ void Sp12Editor::timerCallback()
     for (size_t i = 0; i < faders.size() && i < 8; ++i)   // los faders siguen a las perillas de la MPK
         if (const float v = proc.midiFader[i].exchange (-1.0f); v >= 0.0f) { faders[i]->value = v; faders[i]->repaint(); }
     const auto pn = proc.panel();
+    {   // ERASE hundida: se suelta sola al terminar de grabar
+        const bool rec = proc.running() && ! (pn.led90 & 1);
+        if (latchedErase != nullptr && wasRecording && ! rec) releaseErase();
+        wasRecording = rec;
+    }
     if (pn.led8c != shown8c || pn.led90 != shown90)
     {
         shown8c = pn.led8c; shown90 = pn.led90; repaint();
@@ -439,6 +466,15 @@ void Sp12Editor::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float> (300, 740, 440, 40).transformedBy (juce::AffineTransform::scale (s)));
         text (g, proc.status(), 520, 760, 12, s, juce::Colours::white, juce::Justification::centred, true, 430);
     }
+}
+
+bool Sp12Editor::recording() const { return proc.running() && ! (proc.panel().led90 & 1); }
+
+void Sp12Editor::releaseErase()
+{
+    for (auto* b : erasePads) b->release();
+    erasePads.clear();
+    if (auto* e = latchedErase) { latchedErase = nullptr; e->release(); }
 }
 
 void Sp12Editor::drawLeds (juce::Graphics& g)
@@ -616,4 +652,55 @@ bool Sp12Editor::keyStateChanged (bool)
         else ++it;
     }
     return false;
+}
+
+//==============================================================================
+juce::AudioProcessorEditor* makeSp12Editor (Sp12Processor& proc)
+{
+    auto* ed = new xstudio::BridgedEditor (proc, new Sp12Editor (proc), Sp12Editor::kW / Sp12Editor::kH, "XS-12 TURBO", juce::Colour (0xffd23a2a));
+    auto& bar = ed->getBar();
+    auto* barPtr = &bar;
+    auto* procPtr = &proc;
+    bar.isOn = [procPtr] { return procPtr->powered(); };
+    bar.setOn = [procPtr, ed] (bool on) { procPtr->setPowered (on); if (auto* p = ed->getPanel()) p->repaint(); };
+    bar.statusText = [procPtr] { return procPtr->status(); };
+    bar.add ({ "Carpeta EPROM...", "Elige la carpeta con las EPROM de la SP-12 Turbo (SP12A26/B26, SP12MS1-4, LS12, LS34). Se hace una copia privada.",
+        [procPtr, barPtr] (juce::Component&)
+        {
+            xstudio::chooseFile ("Carpeta con las EPROM", procPtr->romFolder(), {},
+                                 juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                 [procPtr, barPtr] (const juce::File& f) { procPtr->setRomFolder (f); barPtr->say (procPtr->status()); });
+        }, {} });
+    bar.add ({ "Sonidos en pads", "Pon un WAV/MP3 en un pad del banco actual (tambien arrastrandolo al pad) o vuelve al sonido de fabrica",
+        [procPtr, barPtr, ed] (juce::Component& b)
+        {
+            juce::PopupMenu m;
+            m.addSectionHeader ("Banco actual: " + juce::String::charToString (juce::juce_wchar ('A' + procPtr->currentBank())));
+            for (int pad = 0; pad < 8; ++pad)
+            {
+                juce::PopupMenu sub;
+                sub.addItem ("Cargar WAV/MP3...", [procPtr, barPtr, ed, pad]
+                {
+                    xstudio::chooseFile ("Sonido para el pad " + juce::String (pad + 1), juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                         "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                         [procPtr, barPtr, ed, pad] (const juce::File& f) { barPtr->say (procPtr->dropSample (pad, f)); ed->repaint(); });
+                });
+                const auto name = procPtr->importedName (pad);
+                sub.addItem ("Volver al sonido de fabrica", name.isNotEmpty(), false, [procPtr, barPtr, ed, pad] { procPtr->restorePad (pad); barPtr->say ("Pad " + juce::String (pad + 1) + ": sonido de fabrica"); ed->repaint(); });
+                m.addSubMenu ("Pad " + juce::String (pad + 1) + (name.isNotEmpty() ? "   (" + name + ")" : juce::String()), sub);
+            }
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b));
+        }, {} });
+    xstudio::addCommonItems (bar, proc, proc.recorder, "XS-12", ".xs12");
+    bar.add ({ "MIDI...", "Controladores MIDI (la MPK mini toca los pads y mueve los faders)",
+        [] (juce::Component& b)
+        {
+            juce::AudioDeviceManager* dm = nullptr;
+           #if JucePlugin_Build_Standalone && ! defined (XS12_EMBEDDED)
+            if (auto* holder = juce::StandalonePluginHolder::getInstance()) dm = &holder->deviceManager;
+           #endif
+            xstudio::midiDevicesMenu (b, dm, "Dentro de XStudio o de un DAW, el MIDI lo reparte el anfitrion");
+        }, {} });
+    bar.refresh();
+    return ed;
 }

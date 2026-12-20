@@ -101,6 +101,8 @@ public:
     std::vector<uint8_t> ram;
     sp1200::Z80Cpu cpu { *this };
     uint64_t triggerCount = 0;
+    uint8_t newTriggers = 0;                     // bit v = la voz v se disparo (lo limpia quien lo lee)
+    std::array<uint8_t, 8> lastVariant {};       // TR0 | TR1 << 1 del ultimo disparo de cada voz
 
     // Bus
     uint8_t memRead (uint16_t a) override;
@@ -133,4 +135,52 @@ private:
     float master = 0.04f;
     double cycleAcc = 0.0;
 };
+    // Teclas del usuario -> maquina. Con ERASE sostenida, el sistema borra un golpe cuando la tecla del
+    // instrumento se pulsa justo despues de que ese golpe suena (unos 0-100 ms). Para que "mantener ERASE +
+    // instrumento" borre todos sus golpes al pasar, la tecla sostenida se vuelve a pulsar sola 10 ms despues
+    // de cada disparo de su voz.
+    struct KeyFeeder
+    {
+        static constexpr int kColVoice[8] = { 0, 1, 2, 3, 4, 7, 5, 6 };   // columna del panel -> voz
+        std::array<uint8_t, 6> prev {};
+        std::array<double, 24> downAt {}, pulseAt {};
+        void reset() { prev.fill (0); downAt.fill (-10.0); pulseAt.fill (-10.0); }
+        KeyFeeder() { reset(); }
+        void beforeStep (DmxMachine& m, const std::array<uint8_t, 6>& held, double now)
+        {
+            for (int p = 3; p <= 5; ++p)
+            {
+                const uint8_t rising = uint8_t (held[(size_t) p] & ~prev[(size_t) p]);
+                for (int b = 0; b < 8; ++b) if ((rising >> b) & 1) downAt[(size_t) ((p - 3) * 8 + b)] = now;
+            }
+            prev = held;
+            const bool erase = (held[2] & 2) != 0;
+            for (int p = 0; p < 6; ++p)
+            {
+                uint8_t out = held[(size_t) p];
+                if (erase && p >= 3)
+                {
+                    out = 0;
+                    for (int b = 0; b < 8; ++b)
+                    {
+                        if (! ((held[(size_t) p] >> b) & 1)) continue;
+                        const auto k = (size_t) ((p - 3) * 8 + b);
+                        if (now - downAt[k] < 0.06 || (now >= pulseAt[k] && now < pulseAt[k] + 0.05)) out |= uint8_t (1 << b);
+                    }
+                }
+                m.buttons[(size_t) p] = out;
+            }
+        }
+        void afterStep (uint8_t t, const std::array<uint8_t, 6>& held, double now)
+        {
+            if (t == 0 || ! (held[2] & 2)) return;
+            for (int p = 3; p <= 5; ++p)
+                for (int b = 0; b < 8; ++b)
+                    if (((held[(size_t) p] >> b) & 1) && ((t >> kColVoice[b]) & 1))
+                    {
+                        const auto k = (size_t) ((p - 3) * 8 + b);
+                        if (now - pulseAt[k] > 0.12) pulseAt[k] = now + 0.01;
+                    }
+        }
+    };
 } // namespace xs81

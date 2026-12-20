@@ -10,6 +10,7 @@ public:
     explicit Xs81Editor (Xs81Processor&);
     ~Xs81Editor() override;
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
     bool keyStateChanged (bool) override;
@@ -38,6 +39,11 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Image art;
     Key* latched = nullptr;
+    Key* latchedErase = nullptr;
+    juce::Array<Key*> erased;
+    bool wasRecording = false;
+    bool recording() const;
+    void releaseErase();
     std::vector<std::pair<int, Xs81Key>> heldKeys;
     juce::String message;
     juce::uint32 messageUntil = 0;
@@ -45,3 +51,6 @@ private:
     friend class Key;
     friend class Fader;
 };
+
+// Panel + barra Studio Bridge (lo que devuelve createEditor)
+juce::AudioProcessorEditor* makeXs81Editor (Xs81Processor&);

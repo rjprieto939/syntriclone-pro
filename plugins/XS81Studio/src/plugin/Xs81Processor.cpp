@@ -41,9 +41,63 @@ Xs81Processor::Xs81Processor() : AudioProcessor (makeBuses())
     for (int v = 0; v < 8; ++v) cardNames[(size_t) v] = settings->getValue ("card" + juce::String (v));
     findAndKeepRoms();
     loadMachine();
+    keyMacro.startTimer (20);
 }
 
-Xs81Processor::~Xs81Processor() { saveMemoryToDisk(); }
+Xs81Processor::~Xs81Processor() { keyMacro.stopTimer(); saveMemoryToDisk(); }
+
+void Xs81Processor::setPowered (bool on)
+{
+    if (on == poweredOn.load()) return;
+    if (! on)
+    {
+        saveMemoryToDisk();
+        recorder.stopWav();
+        {
+            const juce::ScopedLock sl (machineLock);
+            poweredOn = false;
+            machineReady = false;
+            statusText = "Apagada: pulsa el boton de encendido";
+        }
+        const juce::SpinLock::ScopedLockType pl (panelLock);
+        panelCopy.text.fill (' ');
+        ++panelCopy.serial;
+        return;
+    }
+    poweredOn = true;
+    loadMachine();
+}
+
+void Xs81Processor::typeTempo (int bpm)
+{
+    bpm = juce::jlimit (20, 250, bpm);
+    auto& s = keyMacro.steps;
+    double t = keyMacro.clock + 0.05;
+    auto tap = [&] (Xs81Key k) { s.push_back ({ t, k, true }); s.push_back ({ t + 0.08, k, false }); t += 0.28; };
+    tap (xs81keys::tempo);
+    const auto digits = juce::String (bpm).paddedLeft ('0', 3);
+    for (auto ch : digits) tap (xs81keys::digit (ch - '0'));
+    tap (xs81keys::tempo);
+    keyMacro.lastTyped = bpm;
+}
+
+void Xs81Processor::KeyMacro::timerCallback()
+{
+    clock += 0.02;
+    while (! steps.empty() && clock >= steps.front().at)
+    {
+        const auto st = steps.front();
+        steps.erase (steps.begin());
+        st.down ? proc.keyDown (st.key) : proc.keyUp (st.key);
+    }
+    // seguir el tempo de XStudio / del DAW: se escribe cuando la maquina esta parada (SELECT SEQ)
+    if (steps.empty() && proc.followHostTempo.load() && proc.running())
+    {
+        const int want = (int) std::lround (proc.hostBpm.load());
+        if (want >= 20 && want <= 250 && want != lastTyped && juce::String (proc.panel().text.data(), 16).contains ("SELECT"))
+            proc.typeTempo (want);
+    }
+}
 
 juce::File Xs81Processor::romFolder() const { return juce::File (settings->getValue ("romFolder")); }
 
@@ -141,6 +195,7 @@ void Xs81Processor::saveMemoryToDisk()
 
 void Xs81Processor::loadMachine()
 {
+    if (! poweredOn.load()) { statusText = "Apagada: pulsa el boton de encendido"; return; }
     const juce::ScopedLock sl (machineLock);
     machineReady = false;
     roms = Xs81RomSet::scan (romFolder());
@@ -165,12 +220,14 @@ void Xs81Processor::loadMachine()
     for (int v = 0; v < 8; ++v) machine.pitchAdj[(size_t) v] = (int) std::lround (pitchPos[(size_t) v].load() * 100.0f);
     machine.reset();
     machineTime = 0.0;
+    held.fill (0);
+    feeder.reset();
     midiUpAt.fill (-1.0);
     statusText = "Sistema " + roms.systemName + (missing.isEmpty() ? juce::String() : "  -  sin ROM: " + missing.joinIntoString (", "));
     machineReady = true;
 }
 
-void Xs81Processor::prepareToPlay (double sr, int) { hostRate = sr > 0 ? sr : 44100.0; }
+void Xs81Processor::prepareToPlay (double sr, int) { hostRate = sr > 0 ? sr : 44100.0; recorder.prepare (hostRate); }
 
 bool Xs81Processor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -215,7 +272,7 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 if (kNotes[i].note == m.getNoteNumber())
                 {
                     const auto k = xs81keys::drum (kNotes[i].row, kNotes[i].col);
-                    if (m.isNoteOn()) { machine.buttons[k.port] |= uint8_t (1 << k.bit); midiDownAt[(size_t) i] = machineTime; midiUpAt[(size_t) i] = -1.0; }
+                    if (m.isNoteOn()) { held[k.port] |= uint8_t (1 << k.bit); midiDownAt[(size_t) i] = machineTime; midiUpAt[(size_t) i] = -1.0; }
                     else midiUpAt[(size_t) i] = midiDownAt[(size_t) i] + 0.06;
                     break;
                 }
@@ -242,8 +299,8 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         {
             switch (e.type)
             {
-                case 0: machine.buttons[e.a] |= uint8_t (1 << e.b); break;
-                case 1: machine.buttons[e.a] &= uint8_t (~(1 << e.b)); break;
+                case 0: held[e.a] |= uint8_t (1 << e.b); break;
+                case 1: held[e.a] &= uint8_t (~(1 << e.b)); break;
                 case 2: machine.setFader (e.a, (int) std::lround (e.v * 100.0f)); break;
                 case 3: machine.setPitch (e.a, (int) std::lround (e.v * 100.0f)); break;
                 default: break;
@@ -274,9 +331,23 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 {
                     midiUpAt[k] = -1.0;
                     const auto key = xs81keys::drum (kNotes[k].row, kNotes[k].col);
-                    machine.buttons[key.port] &= uint8_t (~(1 << key.bit));
+                    held[key.port] &= uint8_t (~(1 << key.bit));
                 }
+            feeder.beforeStep (machine, held, machineTime);
             machine.step (next.data());
+            const uint8_t trig = machine.newTriggers;
+            machine.newTriggers = 0;
+            feeder.afterStep (trig, held, machineTime);
+            if (trig != 0 && recorder.midiActive())
+            {
+                static constexpr int kVoiceCol[8] = { 0, 1, 2, 3, 4, 6, 7, 5 };
+                for (int v = 0; v < 8; ++v)
+                    if ((trig >> v) & 1)
+                    {
+                        const int row = juce::jlimit (0, 2, (int) machine.lastVariant[(size_t) v] - 1);
+                        recorder.note (kNotes[kVoiceCol[v] * 3 + row].note, 100, i);
+                    }
+            }
             machineTime += 1.0 / xs81::DmxMachine::kRate;
         }
         const float t = (float) frac;
@@ -289,6 +360,10 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     while (midiIt != midi.end()) { applyMidi ((*midiIt).getMessage()); ++midiIt; }
     midi.clear();
+    recorder.process (mixBus);
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+            if (const auto bpm = pos->getBpm()) hostBpm = *bpm;
     const juce::SpinLock::ScopedLockType pl (panelLock);
     panelCopy.text = machine.display;
     panelCopy.serial = machine.displaySerial;
@@ -323,7 +398,7 @@ void Xs81Processor::setStateInformation (const void* data, int size)
     }
 }
 
-juce::AudioProcessorEditor* Xs81Processor::createEditor() { return new Xs81Editor (*this); }
+juce::AudioProcessorEditor* Xs81Processor::createEditor() { return makeXs81Editor (*this); }
 
 #if ! defined (XS81_EMBEDDED)
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Xs81Processor(); }

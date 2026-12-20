@@ -62,7 +62,7 @@ int main()
     m.keyRows[2] |= 1 << 3; run (0.1); press (1, 3); m.keyRows[2] &= uint8_t (~(1 << 3));
     run (0.2);
     m.keyRows[2] |= 1 << 6; run (0.05); m.keyRows[1] |= 1 << 5;
-    run (4.5);
+    run (std::getenv ("XS12_EDUR") ? std::atof (std::getenv ("XS12_EDUR")) : 4.5);
     m.keyRows[1] &= uint8_t (~(1 << 5)); m.keyRows[2] &= uint8_t (~(1 << 6));
     std::printf ("  [%s|%s] (borrando %s)\n", m.lcd.line (0).c_str(), m.lcd.line (1).c_str(), how);
     press (1, 3); run (0.3);

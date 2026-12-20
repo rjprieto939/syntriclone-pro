@@ -6,6 +6,7 @@
 #include "plugin/Xs81Roms.h"
 
 #include <JuceHeader.h>
+#include "../../../common/StudioBridge.h"
 
 #include <array>
 #include <atomic>
@@ -72,6 +73,14 @@ public:
     juce::String status() const { return statusText; }
     bool running() const noexcept { return machineReady.load(); }
 
+    // ---- Studio Bridge ----
+    xstudio::BridgeRecorder recorder;
+    bool powered() const noexcept { return poweredOn.load(); }
+    void setPowered (bool on);
+    void typeTempo (int bpm);                   // TEMPO, los numeros y TEMPO, como a mano
+    std::atomic<bool> followHostTempo { false };
+    std::atomic<double> hostBpm { 0.0 };
+
 private:
     static BusesProperties makeBuses();
     void findAndKeepRoms();
@@ -86,6 +95,19 @@ private:
     juce::CriticalSection machineLock;
     std::unique_ptr<juce::PropertiesFile> settings;
     juce::String statusText;
+    std::atomic<bool> poweredOn { true };
+    // teclas pulsadas solas desde el hilo de mensajes (tempo)
+    struct KeyMacro final : juce::Timer
+    {
+        explicit KeyMacro (Xs81Processor& p) : proc (p) {}
+        void timerCallback() override;
+        Xs81Processor& proc;
+        struct Step { double at; Xs81Key key; bool down; };
+        std::vector<Step> steps;
+        double clock = 0;
+        int lastTyped = 0;
+    };
+    KeyMacro keyMacro { *this };
     std::array<std::atomic<float>, 10> faderPos;
     std::array<std::atomic<float>, 8> pitchPos;
 
@@ -97,6 +119,8 @@ private:
     // teclas pulsadas por MIDI: el sistema barre el panel cada ~20 ms, asi que se mantienen al menos 60 ms
     std::array<double, 24> midiDownAt {}, midiUpAt {};
     double machineTime = 0.0;
+    std::array<uint8_t, 6> held {};
+    xs81::KeyFeeder feeder;   // teclas que el usuario mantiene (panel, teclado, MIDI)
 
     double hostRate = 44100.0, frac = 1.0;
     std::array<float, 10> prev {}, next {};

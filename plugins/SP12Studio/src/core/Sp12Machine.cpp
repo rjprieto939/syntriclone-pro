@@ -54,7 +54,7 @@ void Sp12Machine::startVoice (int v)
     vo.count = voiceRegs[(size_t) (v * 8 + 0)];
     vo.phase = 0;
     vo.startAddr = vo.addr;
-    if (vo.count < 0xff00) ++voiceStarts;   // disparo de verdad (no la escritura de "parar")
+    if (vo.count < 0xff00) { ++voiceStarts; newStarts |= uint8_t (1 << (v & 7)); }   // disparo de verdad (no la escritura de "parar")
     vo.resolve = true;
     vo.repl.reset();
     vo.replPos = 0;

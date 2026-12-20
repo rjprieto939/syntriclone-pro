@@ -86,6 +86,7 @@ public:
     float metronome = 0.0f;        // salida del clic del metronomo (va a la mezcla con METRONOME VOLUME)
     int clickCount = 0;
     uint64_t voiceStarts = 0;     // disparos de voz (para las pruebas)
+    uint8_t newStarts = 0;        // bit v = la voz v se disparo (lo limpia quien lo lee: MIDI del Studio Bridge)
     // Memoria que guarda la pila de la maquina (RAM del CPU y bancos de RAM de sonido 6 y 7).
     std::vector<uint8_t> saveMemory() const;
     bool loadMemory (const std::vector<uint8_t>& d);

@@ -36,3 +36,17 @@ Teclado del PC y MIDI:
 
 Basado en el driver obdmx de MAME (BSD-3-Clause), ver LICENSE-MAME-BSD.txt. Oberheim y DMX son marcas de
 sus propietarios; el XS-81 no esta afiliado a ellos ni reproduce su logotipo.
+
+STUDIO BRIDGE (barra de arriba)
+- Boton de encendido (tambien el interruptor rojo del panel). Al apagar se guarda la memoria.
+- Carpeta ROM, Sonidos (EPROM) por canal, Tempo (escribirlo o seguir el de XStudio/DAW),
+  Grabar WAV, Grabar MIDI (cada golpe que suena), Proyecto (.xs81) y MIDI.
+- Archivos en Documentos\XStudio\XS-81.
+
+BORRAR NOTAS (ERASE)
+- Grabando (*RECORD SEQ), mantén ERASE y el instrumento mientras la secuencia da la vuelta:
+  se borran todos sus golpes. Con el raton: clic en ERASE (queda hundida), clic en los
+  instrumentos a borrar (quedan hundidos) y ERASE otra vez para terminar.
+
+TEMPO
+- TEMPO, los numeros (o < >) y TEMPO otra vez. Tambien mientras toca.

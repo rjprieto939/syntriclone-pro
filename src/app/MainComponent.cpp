@@ -1294,10 +1294,8 @@ void MainComponent::hideXs12()
 void MainComponent::layoutXs12 (juce::Rectangle<int> main)
 {
     xs12->backdrop->setBounds (main);
-    // el panel conserva las proporciones de la maquina
-    const float k = juce::jmin ((float) main.getWidth() / Sp12Editor::kW, (float) main.getHeight() / Sp12Editor::kH);
-    const int w = (int) (Sp12Editor::kW * k), h = (int) (Sp12Editor::kH * k);
-    xs12->editor->setBounds ((main.getWidth() - w) / 2, (main.getHeight() - h) / 2, w, h);
+    // barra Studio Bridge arriba y el panel debajo con las proporciones de la maquina
+    xs12->editor->setBounds (0, 0, main.getWidth(), main.getHeight());
 }
 
 void MainComponent::showXs12()
@@ -1358,9 +1356,7 @@ void MainComponent::hideXs81()
 void MainComponent::layoutXs81 (juce::Rectangle<int> main)
 {
     xs81->backdrop->setBounds (main);
-    const float k = juce::jmin ((float) main.getWidth() / Xs81Editor::kW, (float) main.getHeight() / Xs81Editor::kH);
-    const int w = (int) (Xs81Editor::kW * k), h = (int) (Xs81Editor::kH * k);
-    xs81->editor->setBounds ((main.getWidth() - w) / 2, (main.getHeight() - h) / 2, w, h);
+    xs81->editor->setBounds (0, 0, main.getWidth(), main.getHeight());
 }
 
 void MainComponent::showXs81()

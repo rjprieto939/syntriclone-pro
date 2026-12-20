@@ -31,6 +31,27 @@ Sp12Processor::~Sp12Processor()
     saveMemoryToDisk();
 }
 
+void Sp12Processor::setPowered (bool on)
+{
+    if (on == poweredOn.load()) return;
+    if (! on)
+    {
+        saveMemoryToDisk();
+        recorder.stopWav();
+        {
+            const juce::ScopedLock sl (machineLock);
+            poweredOn = false;
+            machineReady = false;
+            statusText = "Apagada: pulsa el boton de encendido";
+        }
+        const juce::SpinLock::ScopedLockType pl (panelLock);
+        panelCopy = Panel {};
+        return;
+    }
+    poweredOn = true;
+    loadMachine();
+}
+
 juce::File Sp12Processor::romFolder() const { return juce::File (settings->getValue ("romFolder")); }
 
 juce::File Sp12Processor::privateRomFolder()
@@ -134,6 +155,7 @@ void Sp12Processor::saveMemoryToDisk()
 
 void Sp12Processor::loadMachine()
 {
+    if (! poweredOn.load()) { statusText = "Apagada: pulsa el boton de encendido"; return; }
     const juce::ScopedLock sl (machineLock);
     machineReady = false;
     const auto roms = Sp12RomSet::scan (romFolder());
@@ -301,6 +323,7 @@ void Sp12Processor::loadImported()
 void Sp12Processor::prepareToPlay (double sr, int)
 {
     hostRate = sr > 0 ? sr : 44100.0;
+    recorder.prepare (hostRate);
     frac = 1.0;
 }
 
@@ -411,6 +434,12 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                     machine.keyRows[sp12keys::pads[p].row] &= uint8_t (~(1 << sp12keys::pads[p].bit));
                 }
             machine.step (next.data());
+            if (machine.newStarts != 0)
+            {
+                if (recorder.midiActive())
+                    for (int v = 0; v < 8; ++v) if ((machine.newStarts >> v) & 1) recorder.note (36 + v, 100, i);
+                machine.newStarts = 0;
+            }
             metNext = machine.metronome;
             // al encender: deja la maquina en modo SEGMENT, que es donde se graba (RECORD/EDIT + RUN/STOP)
             if (wantSegmentMode && macro.empty() && machineTime > lastMacroAt + 4.0
@@ -439,6 +468,7 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         mixBus.setSample (0, i, mix * master + click);
         if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, mix * master + click);
     }
+    recorder.process (mixBus);
 
     const juce::SpinLock::ScopedLockType pl (panelLock);
     panelCopy.ddram = machine.lcd.ddram;
@@ -471,7 +501,7 @@ void Sp12Processor::setStateInformation (const void* data, int size)
     if (machine.loadMemory (v)) { machine.reset(); macro.clear(); machineTime = 0.0; }
 }
 
-juce::AudioProcessorEditor* Sp12Processor::createEditor() { return new Sp12Editor (*this); }
+juce::AudioProcessorEditor* Sp12Processor::createEditor() { return makeSp12Editor (*this); }
 
 #if ! defined (XS12_EMBEDDED)
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Sp12Processor(); }

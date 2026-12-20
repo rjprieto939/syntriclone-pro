@@ -6,6 +6,7 @@
 #include "plugin/Sp12Roms.h"
 
 #include <JuceHeader.h>
+#include "../../../common/StudioBridge.h"
 
 #include <array>
 #include <atomic>
@@ -84,6 +85,11 @@ public:
     juce::String status() const;
     bool running() const noexcept { return machineReady.load(); }
 
+    // ---- Studio Bridge ----
+    xstudio::BridgeRecorder recorder;
+    bool powered() const noexcept { return poweredOn.load(); }
+    void setPowered (bool on);
+
 private:
     static BusesProperties makeBuses();
     void loadMachine();
@@ -102,6 +108,7 @@ private:
     juce::CriticalSection machineLock;     // carga / guardado frente al hilo de audio
     std::unique_ptr<juce::PropertiesFile> settings;
     juce::String statusText;
+    std::atomic<bool> poweredOn { true };
 
     struct UiEvent { uint8_t type, a; float v; };   // 0 tecla abajo, 1 tecla arriba, 2 fader
     juce::AbstractFifo uiFifo { 512 };

@@ -41,8 +41,10 @@ int main()
         {
             for (auto& p : pk) p = 0;
             const auto before = m.triggerCount;
+            m.newTriggers = 0;
             press (5 - r, c);
             run (0.15);
+            for (int v = 0; v < 8; ++v) if ((m.newTriggers >> v) & 1) std::printf ("  [voz %d variante %d] ", v, m.lastVariant[(size_t) v]);
             const bool ok = m.triggerCount > before && pk[2 + (c == 5 ? 7 : c == 6 ? 5 : c == 7 ? 6 : c)] > 0.005f;
             sounding += ok;
             std::printf ("  %-10s mezcla L %.3f R %.3f %s\n", names[r][c], pk[0], pk[1], ok ? "" : "<- sin sonido");
@@ -73,6 +75,95 @@ int main()
             onGrid = onGrid && std::abs (steps - std::round (steps)) < 0.03;
         }
         check (onGrid, "QUANTIZE 1/16: lo grabado fuera de tiempo suena en la rejilla");
+
+        if (std::getenv ("XS81_WIN"))
+        {
+            // diagnostico: en que momento (respecto al golpe) borra una pulsacion de ERASE + bombo
+            const double first = trig.empty() ? 0.0 : trig[0] - p0;
+            std::printf ("  primer golpe a %.3f s del PLAY\n", first);
+            for (double d = -0.20; d <= 0.201; d += 0.04)
+            {
+                m.buttons[2] |= 1; runT (0.1); tap (2, 4); const double r0 = t; m.buttons[2] &= uint8_t (~1);
+                while (t - r0 < first + d - 0.03) runT (0.001);
+                m.buttons[2] |= 2; runT (0.03); m.buttons[5] |= 1; runT (0.06); m.buttons[5] &= uint8_t (~1); runT (0.03); m.buttons[2] &= uint8_t (~2);
+                runT (0.3); tap (2, 4); runT (0.3);
+                tap (2, 4); const auto c0 = m.triggerCount; runT (6.5); const auto c = m.triggerCount - c0; tap (2, 4); runT (0.3);
+                std::printf ("  d=%+.2f -> golpes %llu\n", d, (unsigned long long) c);
+            }
+        }
+        // TEMPO: a 160 lo grabado suena el doble de rapido
+        {
+            tap (2, 5); runT (0.3);
+            for (int d : { 1, 6, 0 }) { const auto k = d >= 2 ? std::pair<int,int> { 0, d - 2 } : std::pair<int,int> { 1, d }; tap (k.first, k.second); runT (0.25); }
+            std::printf ("  tempo nuevo: [%s]\n", m.displayText().c_str());
+            tap (2, 5); runT (0.3);
+            trig.clear(); tap (2, 4); const double q0 = t; logT = true;
+            while (t - q0 < 2.0) runT (0.01);
+            logT = false; tap (2, 4); runT (0.3);
+            const double gap = trig.size() >= 2 ? trig[1] - trig[0] : 0.0;
+            std::printf ("  a 160: entre golpes %.3f s (a 80 eran 0,750 s)\n", gap);
+            check (std::abs (gap - 0.375) < 0.01, "TEMPO cambia la velocidad del secuenciador");
+            tap (2, 5); runT (0.3);
+            for (int d : { 0, 8, 0 }) { const auto k = d >= 2 ? std::pair<int,int> { 0, d - 2 } : std::pair<int,int> { 1, d }; tap (k.first, k.second); runT (0.25); }
+            tap (2, 5); runT (0.3);
+        }
+        // ERASE al vuelo: grabando, ERASE + tecla del bombo sostenidas borran los golpes de bombo
+        auto countPlay = [&] { tap (2, 4); const auto c0 = m.triggerCount; runT (6.5); const auto c = m.triggerCount - c0; tap (2, 4); runT (0.3); return c; };
+        const auto before = countPlay();
+        m.buttons[2] |= 1; runT (0.1); tap (2, 4); m.buttons[2] &= uint8_t (~1);
+        runT (0.3);
+        std::printf ("  borrando: [%s]\n", m.displayText().c_str());
+        {   // como el procesador: ERASE y bombo sostenidos una vuelta entera, con el KeyFeeder
+            xs81::KeyFeeder feeder;
+            std::array<uint8_t, 6> held {};
+            held[2] = 2; runT (0.05); held[5] = 1;
+            float o[10];
+            for (double e0 = t; t - e0 < 7.0; t += 1.0 / xs81::DmxMachine::kRate)
+            {
+                feeder.beforeStep (m, held, t);
+                m.step (o);
+                const uint8_t tr = m.newTriggers; m.newTriggers = 0;
+                feeder.afterStep (tr, held, t);
+            }
+            last = m.triggerCount;
+            std::printf ("  borrando (fin): [%s]\n", m.displayText().c_str());
+        }
+        m.buttons[5] &= uint8_t (~1); m.buttons[2] &= uint8_t (~2);
+        tap (2, 4); runT (0.3);
+        const auto after = countPlay();
+        if (std::getenv ("XS81_EDBG"))
+        {
+            // diagnostico: segunda tanda de borrado y conteo
+            m.buttons[2] |= 1; runT (0.1); tap (2, 4); m.buttons[2] &= uint8_t (~1); runT (0.3);
+            m.buttons[2] |= 2; runT (0.05);
+            for (double e0 = t; t - e0 < 13.0;) { if (((int) (t / 0.06)) & 1) m.buttons[5] &= uint8_t (~1); else m.buttons[5] |= 1; runT (0.001); }
+            m.buttons[5] &= uint8_t (~1); m.buttons[2] &= uint8_t (~2); tap (2, 4); runT (0.3);
+            std::printf ("  tras otra tanda: %llu\n", (unsigned long long) countPlay());
+        }
+        std::printf ("  golpes en 6,5 s: antes %llu, despues de ERASE %llu\n", (unsigned long long) before, (unsigned long long) after);
+        check (before >= 3 && after == 0, "ERASE + tecla grabando borra los golpes de ese instrumento");
+    }
+    // TEMPO: la tecla TEMPO muestra el tempo; < > lo cambian (o los numeros)
+    {
+        auto tapK = [&] (int port, int bit, double hold = 0.08) { m.buttons[(size_t) port] |= uint8_t (1 << bit); run (hold); m.buttons[(size_t) port] &= uint8_t (~(1 << bit)); run (0.25); };
+        tapK (2, 5);
+        std::printf ("  TEMPO: [%s]\n", m.displayText().c_str());
+        for (int i = 0; i < 5; ++i) tapK (1, 3);
+        std::printf ("  > x5: [%s]\n", m.displayText().c_str());
+        tapK (1, 3, 1.5);
+        std::printf ("  > sostenido: [%s]\n", m.displayText().c_str());
+        tapK (0, 0); tapK (1, 0); tapK (0, 0);
+        std::printf ("  2,0,2: [%s]\n", m.displayText().c_str());
+        tapK (2, 5);
+        std::printf ("  TEMPO otra vez: [%s]\n", m.displayText().c_str());
+        tapK (2, 4);
+        std::printf ("  PLAY: [%s]\n", m.displayText().c_str());
+        tapK (2, 5);
+        std::printf ("  TEMPO tocando: [%s]\n", m.displayText().c_str());
+        for (int i = 0; i < 5; ++i) tapK (1, 2);
+        std::printf ("  < x5 tocando: [%s]\n", m.displayText().c_str());
+        tapK (2, 5); tapK (2, 4);
+        std::printf ("  STOP: [%s]\n", m.displayText().c_str());
     }
     std::printf ("%s\n", failures == 0 ? "TODO BIEN" : "HAY FALLOS");
     return failures == 0 ? 0 : 1;

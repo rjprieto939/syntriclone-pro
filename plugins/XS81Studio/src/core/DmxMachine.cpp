@@ -345,7 +345,7 @@ void DmxMachine::genTrigger (int group, uint8_t data)
     for (int i = 0; i < numVoices; ++i)
         if ((data >> i) & 1) tr[map[group][i]] = true;
     for (int i = 0; i < numVoices; ++i)
-        if (tr[2 * i] || tr[2 * i + 1]) { voices[(size_t) i].trigger (tr[2 * i], tr[2 * i + 1]); ++triggerCount; }
+        if (tr[2 * i] || tr[2 * i + 1]) { voices[(size_t) i].trigger (tr[2 * i], tr[2 * i + 1]); ++triggerCount; newTriggers |= uint8_t (1 << i); lastVariant[(size_t) i] = uint8_t ((tr[2 * i] ? 1 : 0) | (tr[2 * i + 1] ? 2 : 0)); }
 }
 
 void DmxMachine::refreshIntFlipflop()

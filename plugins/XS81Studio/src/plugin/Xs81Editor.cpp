@@ -63,8 +63,27 @@ public:
             g.drawText (label, cap, juce::Justification::centred, false);
         }
     }
+    bool isDrum() const { return key.port >= 3 && key.port <= 5; }
     void mouseDown (const juce::MouseEvent&) override
     {
+        // ERASE: grabando queda hundida; cada instrumento que toques queda sostenido y se borra al pasar
+        if (key.port == xs81keys::erase.port && key.bit == xs81keys::erase.bit)
+        {
+            if (ed.latchedErase == this) { ed.releaseErase(); return; }
+            if (ed.recording())
+            {
+                ed.latchedErase = this; down = true; repaint(); ed.proc.keyDown (key);
+                ed.showMessage ("ERASE: toca los instrumentos a borrar (quedan hundidos mientras da la vuelta). ERASE otra vez termina.");
+                return;
+            }
+        }
+        else if (ed.latchedErase != nullptr && isDrum())
+        {
+            if (down) { down = false; repaint(); ed.proc.keyUp (key); ed.erased.removeAllInstancesOf (this); }
+            else      { down = true;  repaint(); ed.proc.keyDown (key); ed.erased.addIfNotAlreadyThere (this); }
+            return;
+        }
+        else if (ed.latchedErase != nullptr) ed.releaseErase();
         // con el raton no se pueden pulsar dos teclas: RECORD queda pulsada hasta la siguiente tecla
         const bool latchable = key.port == xs81keys::record.port && key.bit == xs81keys::record.bit;
         if (latchable)
@@ -77,7 +96,7 @@ public:
     }
     void mouseUp (const juce::MouseEvent&) override
     {
-        if (ed.latched == this) return;
+        if (ed.latched == this || ed.latchedErase == this || ed.erased.contains (this)) return;
         release();
         if (ed.latched != nullptr) ed.latched->release();
     }
@@ -366,8 +385,32 @@ void Xs81Editor::cardMenu (int f)
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (faders[(size_t) f].get()));
 }
 
+bool Xs81Editor::recording() const { return proc.running() && juce::String (proc.panel().text.data(), 16).contains ("RECORD"); }
+
+void Xs81Editor::releaseErase()
+{
+    for (auto* k : erased) k->release();
+    erased.clear();
+    if (auto* e = latchedErase) { latchedErase = nullptr; e->release(); }
+}
+
+void Xs81Editor::mouseDown (const juce::MouseEvent& e)
+{
+    const float s = (float) getWidth() / kW;
+    if (juce::Rectangle<float> (1046 * s, 56 * s, 40 * s, 30 * s).contains (e.position))
+    {
+        proc.setPowered (! proc.powered());
+        repaint();
+    }
+}
+
 void Xs81Editor::timerCallback()
 {
+    {   // ERASE hundida: se suelta sola al salir de grabacion
+        const bool rec = recording();
+        if (latchedErase != nullptr && wasRecording && ! rec) releaseErase();
+        wasRecording = rec;
+    }
     display->update();
     if (++knobTicks % 15 == 0) for (auto& k : knobs) k->repaint();   // por si la afinacion cambio desde el menu
     for (size_t i = 0; i < faders.size(); ++i)
@@ -500,10 +543,17 @@ void Xs81Editor::drawArt (juce::Graphics& g, float s)
                           l.reduced (8 * s).toNearestInt(), juce::Justification::centred, 5);
     }
     // interruptor rojo
+    // interruptor rojo = encendido (clic para encender / apagar)
     g.setColour (juce::Colour (0xff3a0b08));
     g.fillRoundedRectangle (S ({ 1046, 56, 40, 30 }), 3 * s);
-    g.setColour (juce::Colour (0xffd8241b));
-    g.fillRoundedRectangle (S ({ 1051, 60, 30, 22 }), 3 * s);
+    {
+        const bool on = proc.powered();
+        g.setColour (on ? juce::Colour (0xffd8241b) : juce::Colour (0xff7a1510));
+        g.fillRoundedRectangle (S ({ 1051, 60, 30, 22 }), 3 * s);
+        g.setColour (juce::Colours::white.withAlpha (on ? 0.35f : 0.12f));
+        g.fillRoundedRectangle (S (on ? juce::Rectangle<float> { 1053, 62, 26, 7 } : juce::Rectangle<float> { 1053, 73, 26, 7 }), 2 * s);
+        text (g, on ? "ENCENDIDO" : "APAGADO", { 1026, 88, 80, 12 }, 7.5f, s, juce::Colour (0xffb9bcc4));
+    }
     // marco de la pantalla
     g.setColour (juce::Colour (0xff050505));
     g.fillRoundedRectangle (S ({ 940, 253, 208, 48 }), 3 * s);
@@ -523,9 +573,9 @@ void Xs81Editor::drawArt (juce::Graphics& g, float s)
     for (int c = 0; c < 8; ++c)
         for (int r = 0; r < 3; ++r)
             text (g, kDrumLabels[c][r], { kCol[c] - 40, kRow[r] + 26, 80, 14 }, 9.5f, s, kInk);
-    text (g, "TEMPO", { 778, 553, 50, 14 }, 7.2f, s, kInk);
-    text (g, "SIGNATURE", { 823, 553, 60, 14 }, 7.2f, s, kInk);
-    text (g, "QUANTIZE", { 877, 553, 56, 14 }, 7.2f, s, kInk);
+    text (g, "TEMPO", { 773, 553, 60, 14 }, 9.0f, s, kInk);
+    text (g, "SIGNAT.", { 823, 553, 60, 14 }, 9.0f, s, kInk);
+    text (g, "QUANTIZE", { 873, 553, 64, 14 }, 9.0f, s, kInk);
     text (g, "PLAY/STOP", { 816, 656, 80, 14 }, 9.5f, s, kInk);
     text (g, "CHECK", { 1003, 556, 50, 14 }, 9.0f, s, kInk);
     text (g, "PLAY", { 1068, 556, 40, 14 }, 9.0f, s, kInk);
@@ -578,4 +628,79 @@ bool Xs81Editor::keyStateChanged (bool)
         else ++it;
     }
     return false;
+}
+
+//==============================================================================
+juce::AudioProcessorEditor* makeXs81Editor (Xs81Processor& proc)
+{
+    auto* ed = new xstudio::BridgedEditor (proc, new Xs81Editor (proc), Xs81Editor::kW / Xs81Editor::kH, "XS-81", juce::Colour (0xff3f86d8));
+    auto& bar = ed->getBar();
+    auto* barPtr = &bar;
+    auto* procPtr = &proc;
+    bar.isOn = [procPtr] { return procPtr->powered(); };
+    bar.setOn = [procPtr, ed] (bool on) { procPtr->setPowered (on); if (auto* p = ed->getPanel()) p->repaint(); };
+    bar.statusText = [procPtr] { return procPtr->status(); };
+    bar.add ({ "Carpeta ROM...", "Elige la carpeta con el sistema (DMX F0/F1...) y las EPROM de sonido (.BIN o .ZIP). Se hace una copia privada.",
+        [procPtr, barPtr] (juce::Component&)
+        {
+            xstudio::chooseFile ("Carpeta con las ROM del DMX", procPtr->romFolder(), {},
+                                 juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                 [procPtr, barPtr] (const juce::File& f) { procPtr->setRomFolder (f); barPtr->say (procPtr->status()); });
+        }, {} });
+    bar.add ({ "Sonidos (EPROM)", "Cambia la EPROM de sonido de cada tarjeta de voz (tambien con clic derecho en su fader)",
+        [procPtr, barPtr] (juce::Component& b)
+        {
+            juce::PopupMenu m;
+            const auto sounds = procPtr->availableSounds();
+            m.addSectionHeader (juce::String (sounds.size()) + " EPROM de sonido en la carpeta");
+            for (int v = 0; v < 8; ++v)
+            {
+                juce::PopupMenu sub;
+                sub.addItem ("Kit de fabrica", [procPtr, barPtr, v] { procPtr->chooseCardRom (v, {}); barPtr->say (juce::String (xs81::DmxMachine::voiceName (v)) + ": kit de fabrica"); });
+                sub.addSeparator();
+                for (const auto& n : sounds)
+                    sub.addItem (n, true, procPtr->cardRomName (v) == n, [procPtr, barPtr, v, n] { procPtr->chooseCardRom (v, n); barPtr->say (juce::String (xs81::DmxMachine::voiceName (v)) + ": " + n); });
+                m.addSubMenu (juce::String (xs81::DmxMachine::voiceName (v)) + "   (" + procPtr->cardRomName (v) + ")", sub);
+            }
+            m.addSeparator();
+            m.addItem (-1, "Mas sonidos: pon sus .BIN o .ZIP en la carpeta de ROM (los .RAR hay que descomprimirlos)", false);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b));
+        }, {} });
+    bar.add ({ "Tempo...", "Escribe el tempo (la maquina pulsa TEMPO, los numeros y TEMPO) o sigue el tempo de XStudio / del DAW",
+        [procPtr, barPtr] (juce::Component& b)
+        {
+            juce::PopupMenu m;
+            for (int bpm : { 80, 90, 95, 100, 110, 120, 130, 140 })
+                m.addItem (juce::String (bpm) + " BPM", [procPtr, barPtr, bpm] { procPtr->typeTempo (bpm); barPtr->say ("Tempo " + juce::String (bpm)); });
+            m.addItem ("Otro tempo...", [procPtr, barPtr]
+            {
+                auto* w = new juce::AlertWindow ("Tempo", "Tempo nuevo (20-250 BPM):", juce::MessageBoxIconType::NoIcon);
+                w->addTextEditor ("bpm", "120");
+                w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+                w->addButton ("Cancelar", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+                w->enterModalState (true, juce::ModalCallbackFunction::create ([w, procPtr, barPtr] (int r)
+                {
+                    const int bpm = w->getTextEditorContents ("bpm").getIntValue();
+                    if (r == 1 && bpm >= 20 && bpm <= 250) { procPtr->typeTempo (bpm); barPtr->say ("Tempo " + juce::String (bpm)); }
+                }), true);
+            });
+            m.addSeparator();
+            m.addItem ("Seguir el tempo de XStudio / del DAW (al parar)", true, procPtr->followHostTempo.load(),
+                       [procPtr] { procPtr->followHostTempo = ! procPtr->followHostTempo.load(); });
+            m.addSeparator();
+            m.addItem (-1, "En el panel: TEMPO, numeros o < >, y TEMPO otra vez (tambien mientras toca)", false);
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b));
+        }, [procPtr] { return procPtr->followHostTempo.load(); } });
+    xstudio::addCommonItems (bar, proc, proc.recorder, "XS-81", ".xs81");
+    bar.add ({ "MIDI...", "Controladores MIDI (la MPK mini toca los instrumentos y mueve los faders)",
+        [] (juce::Component& b)
+        {
+            juce::AudioDeviceManager* dm = nullptr;
+           #if JucePlugin_Build_Standalone && ! defined (XS81_EMBEDDED)
+            if (auto* holder = juce::StandalonePluginHolder::getInstance()) dm = &holder->deviceManager;
+           #endif
+            xstudio::midiDevicesMenu (b, dm, "Dentro de XStudio o de un DAW, el MIDI lo reparte el anfitrion");
+        }, {} });
+    bar.refresh();
+    return ed;
 }

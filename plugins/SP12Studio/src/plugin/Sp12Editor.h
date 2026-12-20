@@ -44,6 +44,13 @@ private:
     uint8_t shown8c = 0, shown90 = 0;
     Button* latched = nullptr;
     Button* latchedErase = nullptr;
+    juce::Array<Button*> erasePads;
+    bool wasRecording = false;
+    bool recording() const;
+    void releaseErase();
     std::vector<std::pair<int, Sp12Key>> heldKeys;
     friend class Button;
 };
+
+// Panel + barra Studio Bridge (lo que devuelve createEditor)
+juce::AudioProcessorEditor* makeSp12Editor (Sp12Processor&);

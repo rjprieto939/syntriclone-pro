@@ -124,7 +124,7 @@ void MainComponent::saveSoundForMachine (int machine, int pad)
         {
             showXs12();
             const auto r = xs12->proc.dropSample (pad, f);
-            if (auto* ed = dynamic_cast<Sp12Editor*> (xs12->editor.get())) ed->repaint();
+            xs12->editor->repaint();
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "XS-12 Turbo", r + "\n\nArchivo: " + f.getFullPathName(), {}, this);
         }
         else
