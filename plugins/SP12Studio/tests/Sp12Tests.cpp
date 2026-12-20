@@ -54,6 +54,21 @@ int main()
     float sum = 0; for (float p : peak) sum += p;
     std::printf ("  reproduccion: 90=%02X suma de picos %.3f\n", playLeds, sum);
     check (sum > 0.05f, "el secuenciador reproduce lo grabado");
+    // ERASE: grabando, ERASE (DELETE/ERASE) + pad 1 sostenidos borran los golpes de ese pad
+    auto countPlay = [&] { const auto v0 = m.voiceStarts; press (1, 3); run (4.2); const auto n = m.voiceStarts - v0; press (1, 3); run (0.3); return n; };
+    const auto before = countPlay();
+    // como en la maquina: se borra grabando (RECORD/EDIT + RUN/STOP), con ERASE y el pad sostenidos
+    const char* how = "grabando";
+    m.keyRows[2] |= 1 << 3; run (0.1); press (1, 3); m.keyRows[2] &= uint8_t (~(1 << 3));
+    run (0.2);
+    m.keyRows[2] |= 1 << 6; run (0.05); m.keyRows[1] |= 1 << 5;
+    run (4.5);
+    m.keyRows[1] &= uint8_t (~(1 << 5)); m.keyRows[2] &= uint8_t (~(1 << 6));
+    std::printf ("  [%s|%s] (borrando %s)\n", m.lcd.line (0).c_str(), m.lcd.line (1).c_str(), how);
+    press (1, 3); run (0.3);
+    const auto after = countPlay();
+    std::printf ("  disparos por vuelta: antes %llu, despues de ERASE %llu\n", (unsigned long long) before, (unsigned long long) after);
+    check (after < before, "ERASE + pad borra los golpes grabados de ese pad");
     for (float& p : peak) p = 0;
     meter = true;
     press (1, 5); press (1, 6); press (1, 7); press (0, 7);

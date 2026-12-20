@@ -9,10 +9,10 @@ struct MainComponent::MachineTabs : public Component
 {
     std::function<void (int)> onPick;
     int active = 0, hover = -1;
-    static constexpr int n = 3;
-    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000" };
-    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11" };
-    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a };
+    static constexpr int n = 4;
+    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81" };
+    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)" };
+    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8 };
     Rectangle<int> tab (int i) const
     {
         auto r = getLocalBounds().reduced (4, 4);

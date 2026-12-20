@@ -43,6 +43,7 @@ private:
     juce::Image art;
     uint8_t shown8c = 0, shown90 = 0;
     Button* latched = nullptr;
+    Button* latchedErase = nullptr;
     std::vector<std::pair<int, Sp12Key>> heldKeys;
     friend class Button;
 };

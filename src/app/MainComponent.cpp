@@ -440,6 +440,9 @@ MainComponent::~MainComponent()
     xs12.reset();
     if (engine.getAuxSource() == &mpcAux) engine.setAuxSource (auxBeforeAsr);
     mpcAux.proc = nullptr;
+    if (engine.getAuxSource() == &xs81Aux) engine.setAuxSource (auxBeforeAsr);
+    xs81Aux.proc = nullptr;
+    xs81.reset();
     if (mpc != nullptr) { mpc->editor.reset(); mpc->plugin.reset(); }
     mpc.reset();
     xtrakerOwner.reset();
@@ -515,6 +518,7 @@ void MainComponent::resized()
         if (asrRoom != nullptr) asrRoom->setBounds (m);
         if (xs12 != nullptr) layoutXs12 (m);
         if (mpc != nullptr) layoutMpc (m);
+        if (xs81 != nullptr) layoutXs81 (m);
     }
     {
         auto b = main.withHeight (28).withTrimmedLeft (main.getWidth() - 460).translated (-8, 4);
@@ -1224,6 +1228,7 @@ void MainComponent::hideXtrakerSection()
 {
     hideXs12();
     hideMpc();
+    hideXs81();
     if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) { xtrakerOwner->setVisible (false); resized(); }
     if (asrVisible())
     {
@@ -1314,6 +1319,7 @@ void MainComponent::showXs12()
     sequencer.stop();
     hideAsrRoom();
     hideMpc();
+    hideXs81();
     lastMachine = 1;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
@@ -1337,6 +1343,69 @@ void MainComponent::showXs12()
     xs12->editor->grabKeyboardFocus();
 }
 
+// ============================================================================ pestana XS-81
+bool MainComponent::xs81Visible() const { return xs81 != nullptr && xs81->backdrop->isVisible(); }
+
+void MainComponent::hideXs81()
+{
+    if (! xs81Visible()) return;
+    xs81->backdrop->setVisible (false);
+    asrMidi.xs12 = nullptr;
+    if (engine.getAuxSource() == &xs81Aux) engine.setAuxSource (auxBeforeAsr);
+    resized();
+}
+
+void MainComponent::layoutXs81 (juce::Rectangle<int> main)
+{
+    xs81->backdrop->setBounds (main);
+    const float k = juce::jmin ((float) main.getWidth() / Xs81Editor::kW, (float) main.getHeight() / Xs81Editor::kH);
+    const int w = (int) (Xs81Editor::kW * k), h = (int) (Xs81Editor::kH * k);
+    xs81->editor->setBounds ((main.getWidth() - w) / 2, (main.getHeight() - h) / 2, w, h);
+}
+
+void MainComponent::showXs81()
+{
+    if (xs81 == nullptr)
+    {
+        xs81 = std::make_unique<Xs81Room>();
+        struct Backdrop : Component { void paint (Graphics& g) override { g.fillAll (Colour (0xff1b1d22)); } };
+        xs81->backdrop = std::make_unique<Backdrop>();
+        xs81->editor.reset (xs81->proc.createEditor());
+        if (auto* ed = dynamic_cast<AudioProcessorEditor*> (xs81->editor.get())) ed->setResizable (false, false);
+        xs81->backdrop->addAndMakeVisible (*xs81->editor);
+        addChildComponent (*xs81->backdrop);
+        xs81->midi.reset (44100.0);
+    }
+    if (xs81Visible()) return;
+    const int prev = currentSection();
+    engine.stop();
+    sequencer.stop();
+    hideAsrRoom();
+    hideXs12();
+    hideMpc();
+    lastMachine = 3;
+    if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
+    waveView.setVisible (false);
+    multiView->setVisible (false);
+    createView->setVisible (false);
+    createMode = false;
+    xs81->backdrop->setVisible (true);
+    xs81->backdrop->toFront (false);
+    ensureMachineTabs();
+    xs81Aux.tmp.setSize (jmax (2, xs81->proc.getTotalNumOutputChannels(), xs81->proc.getTotalNumInputChannels()), 16384);
+    xs81Aux.midiIn = &xs81->midi;
+    xs81Aux.proc = &xs81->proc;
+    asrMidi.xs12 = &xs81->midi;
+    if (engine.getAuxSource() != &xs81Aux) { auxBeforeAsr = engine.getAuxSource(); engine.setAuxSource (&xs81Aux); }
+    resized();
+    spectralBtn.setEnabled (false);
+    noteSectionChange (prev);
+    commands.commandStatusChanged();
+    if (onTitleChanged) onTitleChanged ("XStudio Suite - [Maquinas de estudio: XS-81]");
+    enableAllMidiInputs();
+    xs81->editor->grabKeyboardFocus();
+}
+
 void MainComponent::showAsr()
 {
     if (asrRoom == nullptr)
@@ -1352,6 +1421,7 @@ void MainComponent::showAsr()
     sequencer.stop();
     hideXs12();
     hideMpc();
+    hideXs81();
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
     multiView->setVisible (false);
@@ -1674,7 +1744,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -1721,6 +1791,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewMultitrack:     info.setInfo ("Multipista (grabacion)", "Vista multipista", "Vista", 0); info.addDefaultKeypress ('2', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::multipista); break;
         case cmd::viewAsr:            info.setInfo ("Maquinas de estudio: XS-10 (ASR-10)", "Maquinas: XS-10", "Vista", 0); info.addDefaultKeypress ('5', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 0); break;
         case cmd::viewXs12:           info.setInfo ("Maquinas de estudio: XS-12 Turbo (SP-12)", "Maquinas: XS-12 Turbo", "Vista", 0); info.addDefaultKeypress ('6', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 1); break;
+        case cmd::viewXs81:           info.setInfo ("Maquinas de estudio: XS-81 (caja de ritmos de 1981)", "Maquinas: XS-81", "Vista", 0); info.addDefaultKeypress ('8', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 3); break;
         case cmd::viewMpc:            info.setInfo ("Maquinas de estudio: MPC3000", "Maquinas: MPC3000", "Vista", 0); info.addDefaultKeypress ('7', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 2); break;
         case cmd::viewXtraker:        info.setInfo ("Xtraker (stems con IA)", "Xtraker", "Vista", 0); info.addDefaultKeypress ('4', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::xtraker); break;
         case cmd::viewBack:           info.setInfo ("Volver a la sala anterior", "Volver", "Vista", 0); info.addDefaultKeypress (KeyPress::leftKey, ModifierKeys::altModifier); info.setActive (! navHistory.empty()); break;
@@ -1871,6 +1942,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewAsr:         showAsr(); return true;
         case cmd::viewXs12:        showXs12(); return true;
         case cmd::viewMpc:         showMpc(); return true;
+        case cmd::viewXs81:        showXs81(); return true;
         case cmd::viewBack:        goBackSection(); return true;
         case cmd::viewWaveform:    setMultitrackMode (false); return true;
         case cmd::viewMultitrack:  setMultitrackMode (true); return true;
@@ -2062,7 +2134,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             addEditMenuItems (1, m);
             break;
         case 2:
-            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewAsr); add (cmd::viewXs12); add (cmd::viewMpc); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
+            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewAsr); add (cmd::viewXs12); add (cmd::viewMpc); add (cmd::viewXs81); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
             add (cmd::viewSpectral); m.addSeparator();
             add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
             add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
@@ -2187,6 +2259,7 @@ void MainComponent::showXtraker (const File& file, bool clone)
         sequencer.stop();
         hideXs12();
         hideMpc();
+        hideXs81();
         if (asrVisible())
         {
             asrRoom->setVisible (false);

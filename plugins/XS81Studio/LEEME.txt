@@ -1,0 +1,31 @@
+XS-81  -  XStudio Suite
+=======================
+
+Emulador de la caja de ritmos digital de 1981 (Oberheim DMX): corre el sistema original (2.21 o 1.00) en un
+Z80 emulado, con las 8 tarjetas de voz (DAC companded, afinacion por 555, envolventes y filtros analogicos),
+la pantalla roja de 16 caracteres, los 10 faders y la mezcla estereo con 8 salidas individuales.
+
+Archivos:
+  "XS-81.exe"    version independiente
+  "XS-81.vst3"   plugin: copialo a C:\Program Files\Common Files\VST3
+  En XStudio Suite: MAQUINAS DE ESTUDIO > pestana XS-81 (Ctrl+8)
+
+Primera vez:
+  Busca sola tu carpeta (por ejemplo "oberheimdx" en el Escritorio) con el sistema (DMX F0/F1 o B0/B1,
+  sueltos o en .zip) y las ROM de sonido, y guarda una copia privada en %APPDATA%\XS-81\roms. Si no la
+  encuentra, pulsa "Carpeta del XS-81...". No se incluye ningun firmware.
+  Al encender con la memoria vacia sale "! MEMORY EMPTY !" y luego "SELECT SEQ 00": lista para usarse.
+
+Kit:
+  Usa las ROM originales del DMX si las tienes; si no, las de las tarjetas DX / Mark II de tu carpeta
+  (KICK64, REGSNAR, DXHATS, DXTOM, TAMBRIM, DXSHAKE y los platillos nuevos DXCR1F0-3 + PERID50-53).
+  Clic derecho en un fader: cambiar la ROM de esa tarjeta (ELECSNAR, punch, LONGHAT...) o su afinacion.
+
+Teclado del PC y MIDI:
+  Q-I = fila de arriba de instrumentos, A-K = fila del medio, Z-, = fila de abajo
+  Espacio = PLAY/STOP   Enter = RECORD   0-9 = teclado numerico   flechas = < >
+  MIDI / MPK mini: pads 36-43 y 44-51 (y las notas GM) tocan las teclas de instrumentos; perillas
+  CC 70-77 (MK2: 1-8) = faders, CC 7 = VOLUME.
+
+Basado en el driver obdmx de MAME (BSD-3-Clause), ver LICENSE-MAME-BSD.txt. Oberheim y DMX son marcas de
+sus propietarios; el XS-81 no esta afiliado a ellos ni reproduce su logotipo.

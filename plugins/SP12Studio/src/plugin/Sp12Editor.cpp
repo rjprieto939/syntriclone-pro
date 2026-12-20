@@ -27,7 +27,7 @@ namespace
                juce::Justification j = juce::Justification::centred, bool bold = true, float w = 120)
     {
         g.setColour (c);
-        g.setFont (juce::FontOptions (size * s, bold ? juce::Font::bold : juce::Font::plain));
+        g.setFont (juce::FontOptions (size * 1.22f * s, bold ? juce::Font::bold : juce::Font::plain));
         auto r = juce::Rectangle<float> (x - w / 2, y - size, w, size * 2).transformedBy (juce::AffineTransform::scale (s));
         if (j == juce::Justification::left) r = juce::Rectangle<float> (x, y - size, w, size * 2).transformedBy (juce::AffineTransform::scale (s));
         g.drawText (t, r, j, false);
@@ -124,6 +124,14 @@ public:
     }
     void mouseDownKey()
     {
+        // DELETE/ERASE: con el raton no se puede sostener junto al pad, asi que queda pulsada hasta otro clic
+        // (se borra grabando: RECORD/EDIT + RUN/STOP, ERASE hundida y mantener el pad mientras da la vuelta)
+        if (key.row == sp12keys::del.row && key.bit == sp12keys::del.bit)
+        {
+            if (ed.latchedErase == this) { ed.latchedErase = nullptr; down = false; repaint(); ed.proc.keyUp (key); }
+            else { ed.latchedErase = this; down = true; repaint(); ed.proc.keyDown (key); ed.showMessage ("ERASE hundida: manten el pad mientras graba para borrar sus golpes. Otro clic la suelta."); }
+            return;
+        }
         // con el raton no se pueden pulsar dos teclas: RECORD/EDIT queda pulsada hasta la siguiente tecla
         const bool latchable = key.row == sp12keys::record.row && key.bit == sp12keys::record.bit;
         if (latchable)
@@ -137,7 +145,7 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu() && padIndex >= 0) return;
-        if (ed.latched == this) return;
+        if (ed.latched == this || ed.latchedErase == this) return;
         release();
         if (ed.latched != nullptr) ed.latched->release();
     }
@@ -315,8 +323,15 @@ Sp12Editor::Sp12Editor (Sp12Processor& p) : AudioProcessorEditor (p), proc (p)
     setWantsKeyboardFocus (true);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio (kW / kH);
-    setResizeLimits (640, (int) (640 * kH / kW), 1800, (int) (1800 * kH / kW));
-    setSize (1024, 853);
+    setResizeLimits (640, (int) (640 * kH / kW), 3000, (int) (3000 * kH / kW));
+    // ventana grande para que el panel se lea bien: el 90 % de la altura de la pantalla
+    int h = 960;
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        h = juce::jlimit (700, 2400, (int) (d->userArea.getHeight() * 0.9));
+    int w = (int) (h * kW / kH);
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        if (w > d->userArea.getWidth() * 0.96) { w = (int) (d->userArea.getWidth() * 0.96); h = (int) (w * kH / kW); }
+    setSize (w, h);
     startTimerHz (30);
 }
 
@@ -495,22 +510,22 @@ void Sp12Editor::drawArt (juce::Graphics& g, float s)
     g.setColour (kBlue);
     g.fillRoundedRectangle (S ({ 695, 579, 199, 104 }), 6 * s);
 
-    auto lines = [&] (float x, float y, const juce::StringArray& l, float dy = 9.6f, float size = 6.2f)
+    auto lines = [&] (float x, float y, const juce::StringArray& l, float dy = 9.6f, float size = 6.6f)
     {
         for (int i = 0; i < l.size(); ++i) text (g, l[i], x, y + i * dy, size, s, kInk, juce::Justification::left, false, 160);
     };
     lines (190, 188, { "11 MULTI PITCH", "12 MULTI LEVEL", "13 EDIT MULTI MODE", "14 DYNAMIC BUTTONS", "15 DEFINE MIX", "16 SELECT MIX", "17 CHANNEL ASSIGN",
-                       "18 DECAY/TUNE SELECT", "19 LOOP/TRUNCATE", "20 DELETE SOUND", "21 1st SONG STEP", "22 MIDI PARAMETERS", "23 SPECIAL" }, 7.4f, 5.4f);
+                       "18 DECAY/TUNE SELECT", "19 LOOP/TRUNCATE", "20 DELETE SOUND", "21 1st SONG STEP", "22 MIDI PARAMETERS", "23 SPECIAL" }, 7.4f, 6.1f);
     lines (300, 243, { "1 CASSETTE", "2 DISK" });
     lines (375, 210, { "1 SAVE SEQUENCES", "2 SAVE SOUNDS", "3 LOAD SEQUENCES", "4 LOAD SEGMENT#", "5 LOAD SOUNDS", "6 LOAD SOUND#",
-                       "7 VERIFY SEQUENCES", "8 VERIFY SOUNDS", "9 CATALOG", "0 FORMAT" }, 7.7f, 5.4f);
+                       "7 VERIFY SEQUENCES", "8 VERIFY SOUNDS", "9 CATALOG", "0 FORMAT" }, 7.7f, 5.8f);
     g.setColour (kInk);
     g.drawVerticalLine ((int) (370 * s), 205 * s, 285 * s);
-    lines (457, 240, { "1 INTERNAL", "2 MIDI", "3 SMPTE", "4 CLICK" }, 8.5f, 5.6f);
+    lines (457, 240, { "1 INTERNAL", "2 MIDI", "3 SMPTE", "4 CLICK" }, 8.5f, 6.6f);
     text (g, "SAMPLE", 563, 236, 6, s, kInk);
     text (g, "GAIN", 640, 236, 6, s, kInk);
-    lines (533, 250, { "1 VU MODE", "2 ASSIGN VOICE", "3 LEVEL", "4 THRESHOLD SET", "5 SAMPLE LENGTH" }, 7.6f, 5.4f);
-    lines (612, 250, { "6 RE-SAMPLE", "7 ARM SAMPLING", "9 FORCE SAMPLING" }, 7.6f, 5.4f);
+    lines (533, 250, { "1 VU MODE", "2 ASSIGN VOICE", "3 LEVEL", "4 THRESHOLD SET", "5 SAMPLE LENGTH" }, 7.6f, 6.2f);
+    lines (612, 250, { "6 RE-SAMPLE", "7 ARM SAMPLING", "9 FORCE SAMPLING" }, 7.6f, 6.2f);
 
     text (g, "SONG", 214, 336, 6, s, kInk, juce::Justification::left, false, 40);
     text (g, "SEGMENT", 214, 377, 6, s, kInk, juce::Justification::left, false, 50);
@@ -520,7 +535,7 @@ void Sp12Editor::drawArt (juce::Graphics& g, float s)
     {
         const float x = 258.0f + i * 54.6f;
         g.setColour (kInk);
-        g.setFont (juce::FontOptions (5.8f * s, juce::Font::bold));
+        g.setFont (juce::FontOptions (7.0f * s, juce::Font::bold));
         g.drawFittedText (up[i], S ({ x - 30, 322, 60, 20 }).toNearestInt(), juce::Justification::centredBottom, 2);
         g.drawFittedText (dn[i], S ({ x - 30, 371, 60, 18 }).toNearestInt(), juce::Justification::centredTop, 2);
     }
@@ -542,7 +557,7 @@ void Sp12Editor::drawArt (juce::Graphics& g, float s)
     {
         const float x = 258.0f + i * 54.6f;
         g.setColour (kInk);
-        g.setFont (juce::FontOptions (5.2f * s, juce::Font::bold));
+        g.setFont (juce::FontOptions (6.4f * s, juce::Font::bold));
         g.drawFittedText (l1[i], S ({ x - 28, 586, 56, 16 }).toNearestInt(), juce::Justification::centred, 2);
         g.drawFittedText (l2[i], S ({ x - 28, 650, 56, 16 }).toNearestInt(), juce::Justification::centred, 2);
     }
@@ -578,7 +593,7 @@ bool Sp12Editor::keyPressed (const juce::KeyPress& k)
     int code = k.getKeyCode();
     if (code >= 'a' && code <= 'z') code -= 32;
     const PcKey map[] = { { 'A', pads[0] }, { 'S', pads[1] }, { 'D', pads[2] }, { 'F', pads[3] }, { 'G', pads[4] }, { 'H', pads[5] }, { 'J', pads[6] }, { 'K', pads[7] },
-                          { juce::KeyPress::spaceKey, run }, { 'R', record }, { 'T', tap }, { juce::KeyPress::returnKey, enter },
+                          { juce::KeyPress::spaceKey, run }, { 'R', record }, { 'T', tap }, { 'E', del }, { juce::KeyPress::returnKey, enter },
                           { juce::KeyPress::leftKey, left }, { juce::KeyPress::rightKey, right },
                           { '0', digits[0] }, { '1', digits[1] }, { '2', digits[2] }, { '3', digits[3] }, { '4', digits[4] },
                           { '5', digits[5] }, { '6', digits[6] }, { '7', digits[7] }, { '8', digits[8] }, { '9', digits[9] } };
