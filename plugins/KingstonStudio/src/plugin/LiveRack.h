@@ -1,0 +1,40 @@
+// Maquinas en vivo dentro de la Kingston, todas a la vez si hace falta: ASR-10, SP-12, DMX y MPC3000 con su propio sistema, su
+// panel y su secuenciador; D-50 y CS01 con su motor de sintesis completo.
+// Suenan por el canal de la Kingston que las use, reciben sus notas y siguen su PLAY, STOP y tempo.
+#pragma once
+#include <JuceHeader.h>
+#include <array>
+#include <atomic>
+#include <memory>
+
+class LiveMachine;
+class LiveRack
+{
+public:
+    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Count };
+    LiveRack(); ~LiveRack();
+    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000"
+    static juce::File mpcPlugin();                               // el MPC3000 Studio.vst3 que viene con XStudio, si esta
+    static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + ((machine == Asr || machine == Mpc) ? " " + juce::String (midiChannel) : juce::String()); }
+    static int route (const juce::String& source);               // maquina * 16 + canal MIDI (0-15), o -1
+    // hilo de mensajes
+    void start (int machine); void stop (int machine);
+    bool on (int machine) const { return live[(size_t) machine].load() != nullptr; }
+    juce::String status (int machine) const;
+    std::unique_ptr<juce::Component> view (int machine);
+    void tempo (double bpm);
+    std::atomic<bool> sync { true };
+    // hilo de audio
+    void prepare (double rate, int block);
+    void note (int route, int note, int velocity, int sample);
+    void transport (bool playing, double bpm, int samples);      // arranque, parada y reloj de 24 por negra
+    void process (int samples);
+    const float* out (int machine, int side) const { return buffers[(size_t) machine].getReadPointer (side); }
+private:
+    std::array<std::unique_ptr<LiveMachine>, Count> owned;
+    std::array<std::atomic<LiveMachine*>, Count> live;
+    juce::CriticalSection lock;
+    std::array<juce::AudioBuffer<float>, Count> buffers; std::array<juce::MidiBuffer, Count> midi;
+    std::array<std::array<uint8_t, 128>, Count> held {};
+    double rate = 44100, phase = 0; bool was = false; int lastBpm = 0; std::atomic<int> run { 0 }; int ran = 0;
+};

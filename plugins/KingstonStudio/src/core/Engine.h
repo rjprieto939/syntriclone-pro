@@ -39,7 +39,7 @@ public:
     int repeat() const { return repeatStep; }
     void holdRepeat (int channel, int note, int velocity);
     void releaseRepeat (int channel, int note);
-    // aviso de cada nota que suena: canal, nota, velocidad, tick de la secuencia, muestra dentro del bloque y origen
+    // aviso de cada nota que suena (y con velocidad 0, de cada una que se suelta): canal, nota, velocidad, tick de la secuencia, muestra dentro del bloque y origen
     enum class Source { Live = 0, Sequence, Repeat };
     using Listener = void (*) (void* user, int channel, int note, int velocity, double tick, int sample, Source from);
     void setListener (Listener f, void* user) { listener = f; listenerUser = user; }
@@ -70,8 +70,11 @@ public:
     float gainReduction() const;
     bool silent() const;                                    // ya no queda cola
     double bpmNow() const;
+    // audio de una maquina en vivo que entra por un canal, antes de su volumen, panorama y envios; vale hasta el siguiente setExternal
+    void setExternal (int ch, const float* l, const float* r) { extL[(size_t) ch] = l; extR[(size_t) ch] = r; }
 
 private:
+    std::array<const float*, kChannels> extL {}, extR {};
     struct Impl;
     std::unique_ptr<Impl> d;
     bool running = false, looping = true;

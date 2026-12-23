@@ -19,6 +19,7 @@ namespace asr10
         std::function<void (const std::string&)> log;
         const DiskBuilder::Sound* feed = nullptr;   // sonido que entra por la entrada de sampleo
         std::vector<float>* capture = nullptr;       // si no es nulo, guarda la salida (izquierda)
+        std::vector<float>* captureMix = nullptr;    // o los dos canales sumados
         bool captureRight = false;                   // guardar el canal derecho en vez del izquierdo
         double feedPos = 0.0, feedAcc = 0.0;
         bool feedDone = false;
@@ -41,7 +42,7 @@ namespace asr10
                 pump (1.0);
                 float l[256], r[256];
                 int got;
-                while ((got = m.readAudio (l, r, 256)) > 0) if (capture) capture->insert (capture->end(), captureRight ? r : l, (captureRight ? r : l) + got);
+                while ((got = m.readAudio (l, r, 256)) > 0) if (captureMix) for (int k = 0; k < got; ++k) captureMix->push_back ((l[k] + r[k]) * 0.5f); else if (capture) capture->insert (capture->end(), captureRight ? r : l, (captureRight ? r : l) + got);
             }
         }
         void pump (double ms)

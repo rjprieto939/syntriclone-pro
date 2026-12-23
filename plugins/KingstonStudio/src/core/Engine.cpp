@@ -176,7 +176,7 @@ std::shared_ptr<const Compiled> compile (const Project& p, std::shared_ptr<const
     c->p = p; c->bank = bank;
     auto get = [&] (const std::string& n) -> std::shared_ptr<const Sample>
     {
-        if (n.empty()) return {};
+        if (n.empty() || n.rfind ("LIVE/", 0) == 0) return {};      // una maquina en vivo: el sonido viene de fuera
         if (bank) if (auto s = bank->find (n)) return s;
         return modeledBank().find (n);
     };
@@ -559,7 +559,7 @@ struct Workstation::Impl
     void colour (Channel& x, const Patch& p, int n)
     {
         auto& s = x.col;
-        static constexpr float kRate[kNumColors] = { 0, 40000, 26040, 47000, 27000, 25000 };
+        static constexpr float kRate[kNumColors] = { 0, 40000, 26040, 47000, 27000, 25000, 29762 };
         const float fs = kRate[(int) p.color] * std::exp2 ((p.clock - 0.5f) * 2);
         const double inc = fs / sr;
         const float aa = coef (fs * 0.48f), out = coef (std::min (fs * 0.42f, 18000.0f));
@@ -604,7 +604,8 @@ struct Workstation::Impl
             else
             {
                 for (int k = 0; k < 2; ++k) { s.s[k] += (y - s.s[k]) * out; y = s.s[k]; }
-                if (p.color == Color::MPC60) y = std::tanh (y * 1.25f) * 0.92f;
+                if (p.color == Color::ASR10) y = std::tanh (y * 1.12f) * 0.93f;             // OTTO: 16 bits a 29,76 kHz y salida con algo de saturacion
+                else if (p.color == Color::MPC60) y = std::tanh (y * 1.25f) * 0.92f;
                 else if (p.color == Color::HR16) { s.sh += (y - s.sh) * coef (5000); y += (y - s.sh) * 0.35f; }
                 else if (p.color == Color::DMX || p.color == Color::TR707) y *= 1 - 0.25f * (1 - std::min (1.0f, s.env * 2));   // la VCA cierra la cola
             }
@@ -688,7 +689,7 @@ void Workstation::play (double from, int countInTicks)
 void Workstation::stop()
 {
     running = false; pre = 0; freePos = 0; repeatIndex = -1;
-    for (auto& o : d->offs) d->noteOff (o.channel, o.note);
+    for (auto& o : d->offs) { d->noteOff (o.channel, o.note); if (listener) listener (listenerUser, o.channel, o.note, 0, pos, 0, Source::Sequence); }
     d->offs.clear();
 }
 void Workstation::noteOn (int c, int n, int v) { d->noteOn (c, n, v); if (listener) listener (listenerUser, c, n, v, pos, 0, Source::Live); }
@@ -707,10 +708,11 @@ long Workstation::gridIndex (double at) const
     while ((double) swungTick ((int) (k + 1) * repeatStep, d->c->p) <= at + 1e-6) ++k;
     return k;
 }
-void Workstation::noteOff (int c, int n) { d->noteOff (c, n); }
+void Workstation::noteOff (int c, int n) { d->noteOff (c, n); if (listener) listener (listenerUser, c, n, 0, pos, 0, Source::Live); }
 void Workstation::setBend (int c, float s) { if (c >= 0 && c < kChannels) d->ch[(size_t) c].bend = s; }
 void Workstation::allNotesOff()
 {
+    if (listener) for (auto& o : d->offs) listener (listenerUser, o.channel, o.note, 0, pos, 0, Source::Sequence);
     d->offs.clear();
     for (size_t i = 0; i < kChannels; ++i) { d->ch[i].stack.clear(); if (d->c) for (auto& v : d->ch[i].v) if (v.on) d->release (v, d->c->p.ch[i]); }
 }
@@ -740,7 +742,7 @@ void Workstation::render (float* outL, float* outR, int total, const StemOut* st
         {
             for (size_t k = 0; k < D.offs.size();)
             {
-                if (D.offs[k].left <= 1e-6) { const auto o = D.offs[k]; D.offs[k] = D.offs.back(); D.offs.pop_back(); D.noteOff (o.channel, o.note); }
+                if (D.offs[k].left <= 1e-6) { const auto o = D.offs[k]; D.offs[k] = D.offs.back(); D.offs.pop_back(); D.noteOff (o.channel, o.note); if (listener) listener (listenerUser, o.channel, o.note, 0, pos, done, Source::Sequence); }
                 else { wait = std::min (wait, D.offs[k].left); ++k; }
             }
         };
@@ -822,6 +824,7 @@ void Workstation::render (float* outL, float* outR, int total, const StemOut* st
         {
             auto& x = D.ch[(size_t) i]; const auto& p = P.ch[(size_t) i];
             D.renderChannel (i, n);
+            if (const float* e = extL[(size_t) i]) for (int s = 0; s < n; ++s) { x.out[(size_t) s] += e[done + s]; x.outR[(size_t) s] += extR[(size_t) i][done + s]; }
             const bool on = ! p.mute && (! solo || p.solo);
             const float v = on ? p.volume * p.volume * 1.4f : 0.0f;
             const float tl = v * std::cos (p.pan * kPi / 2) * 1.2f, tr = v * std::sin (p.pan * kPi / 2) * 1.2f;
@@ -916,5 +919,6 @@ void Workstation::render (float* outL, float* outR, int total, const StemOut* st
         }
         done += n;
     }
+    for (size_t i = 0; i < kChannels; ++i) if (extL[i]) { extL[i] += total; extR[i] += total; }
 }
 }

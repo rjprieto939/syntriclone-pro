@@ -92,6 +92,41 @@ ro(A, 'D-50 Fantasia', 'D50/Fantasia', knobs=dict(sustain=.9, release=.42), inse
 ro(A, 'D-50 Native Dance', 'D50/Native Dance', knobs=dict(sustain=.9, release=.4))
 ro(A, 'Cuerdas Proteus', 'PROTEUS/Strings', knobs=dict(attack=.24, sustain=.9, release=.4))
 an(A, 'Pad PWM', knobs=dict(x1=PWM, lfoRate=.32, cutoff=.48, reso=.08, attack=.34, sustain=.9, release=.45), insert=6, insDepth=.5, insMix=.6)
+# CS01: los 24 sonidos de la XS-01 (12 con los valores del usuario) en el motor analogico
+# nombre, mono, pies, onda, [corte, reso, eg, A, D, S, R, gliss, lfo, lfo>tono, lfo>filtro]
+CS01 = [
+    ('Duck Sub Bass', True, 'F32', 'Triangle', [0.25, 0.1, 0.2, 0.0, 0.45, 0.6, 0.15, 0.0, 0, 0, 0]),
+    ('Son Bow Duck Quack', True, 'F16', 'Sawtooth', [0.22, 0.85, 0.75, 0.12, 0.2, 0.0, 0.1, 0.15, 0, 0, 0]),
+    ('Nuff Man A Dead Piano', False, 'F8', 'NarrowPulse', [0.42, 0.45, 0.68, 0.0, 0.18, 0.05, 0.12, 0.0, 0, 0, 0]),
+    ('Rod Out Heavy Bass', True, 'F32', 'Square', [0.3, 0.55, 0.52, 0.0, 0.32, 0.48, 0.1, 0.1, 0, 0, 0]),
+    ('Dem Bow Deep Sub', True, 'F32', 'Triangle', [0.22, 0.15, 0.25, 0.0, 0.5, 0.65, 0.15, 0.0, 0, 0, 0]),
+    ('Bogle Dancehall Organ', False, 'F8', 'Square', [0.5, 0.3, 0.2, 0.02, 0.25, 0.7, 0.12, 0.0, 0.58, 0.12, 0]),
+    ('Murder She Wrote Pluck', True, 'F16', 'Sawtooth', [0.28, 0.65, 0.6, 0.0, 0.24, 0.2, 0.1, 0.0, 0, 0, 0]),
+    ('The Stopper Brass Stab', False, 'F8', 'Sawtooth', [0.4, 0.55, 0.72, 0.06, 0.28, 0.35, 0.12, 0.0, 0.48, 0.1, 0]),
+    ('Poco Heavy Square', True, 'F32', 'Square', [0.32, 0.2, 0.4, 0.0, 0.35, 0.5, 0.1, 0.0, 0, 0, 0]),
+    ('Punanny Pluck Bass', True, 'F16', 'Square', [0.2, 0.6, 0.55, 0.0, 0.22, 0.15, 0.08, 0.0, 0, 0, 0]),
+    ('Jammys Rubber Sub', True, 'F32', 'Sawtooth', [0.28, 0.7, 0.48, 0.05, 0.4, 0.45, 0.12, 0.0, 0, 0, 0]),
+    ('Digital Yard Glide', True, 'F32', 'Square', [0.35, 0.2, 0.35, 0.0, 0.5, 0.7, 0.15, 0.35, 0, 0, 0]),
+    ('Solo de Sierra', True, 'F8', 'Sawtooth', [0.62, 0.35, 0.3, 0.05, 0.45, 0.75, 0.22, 0.22, 0.7, 0.06, 0]),
+    ('Bajo Redondo', True, 'F16', 'Square', [0.36, 0.25, 0.35, 0.0, 0.38, 0.55, 0.12, 0.0, 0, 0, 0]),
+    ('Flauta de Bolsillo', True, 'F8', 'Triangle', [0.6, 0.05, 0.1, 0.2, 0.4, 0.85, 0.22, 0.0, 0.7, 0.05, 0]),
+    ('PWM Ancho', False, 'F8', 'Pwm', [0.58, 0.15, 0.2, 0.35, 0.5, 0.8, 0.4, 0.0, 0.32, 0.02, 0]),
+    ('Metal Soplado', True, 'F8', 'Sawtooth', [0.38, 0.2, 0.45, 0.22, 0.4, 0.7, 0.2, 0.0, 0.68, 0.04, 0]),
+    ('Bajo Acido', True, 'F16', 'Sawtooth', [0.24, 0.88, 0.55, 0.0, 0.26, 0.1, 0.1, 0.12, 0, 0, 0]),
+    ('Organo de Juguete', False, 'F4', 'Square', [0.66, 0.05, 0.0, 0.0, 0.2, 1.0, 0.1, 0.0, 0.68, 0.05, 0]),
+    ('Viento', True, 'WhiteNoise', 'Triangle', [0.48, 0.8, 0.15, 0.55, 0.6, 0.8, 0.55, 0.0, 0.12, 0.0, 0.3]),
+    ('Caja de Ruido', True, 'WhiteNoise', 'Triangle', [0.7, 0.2, 0.3, 0.0, 0.22, 0.0, 0.2, 0.0, 0, 0, 0]),
+    ('Filtro que Canta', True, 'F16', 'Sawtooth', [0.4, 0.7, 0.1, 0.05, 0.4, 0.9, 0.2, 0.0, 0.62, 0.0, 0.45]),
+    ('Cuerdas Finas', False, 'F8', 'Sawtooth', [0.56, 0.1, 0.15, 0.45, 0.5, 0.85, 0.45, 0.0, 0.66, 0.05, 0]),
+    ('Sirena', True, 'F8', 'Square', [0.75, 0.1, 0.0, 0.05, 0.3, 1.0, 0.2, 0.0, 0.36, 0.75, 0]),
+]
+import math
+for name, mono, feet, wave, f in CS01:
+    cut, res, eg, a, d, sus, rel, gl, lsp, lp, lv = f; t = lambda sec: round(min(1, (max(0, sec - .001) / 6) ** (1 / 3)), 3); at, de, re_ = .001 + 5 * a ** 3, .005 + 10 * d ** 3, .005 + 10 * rel ** 3
+    kn = dict(x1=dict(Triangle=TRI, Sawtooth=SAW, Square=SQR, NarrowPulse=PUL, Pwm=PWM)[wave], x2=.7, cutoff=round(max(0, math.log(20 * 900 ** cut / 25) / math.log(760)), 3), reso=round(res * .9, 3), envAmt=round(eg * .8, 3),
+              fAttack=t(at), fDecay=t(de), fSustain=sus, fRelease=t(re_), attack=t(at), decay=t(de), sustain=sus, release=t(re_), glide=round(gl * .6, 3), lfoRate=round(max(0, math.log(.1 * 300 ** lsp / .05) / math.log(500)), 3), lfoPitch=lp, lfoFilter=lv,
+              tune=dict(F32=0.0, F16=.25, F8=.5, F4=.75).get(feet, .5), noise=1.0 if feet == 'WhiteNoise' else 0.0)
+    an('YAMAHA CS01', 'CS01 ' + name, mono=mono, filter='lp12', knobs=kn)
 S = 'Efectos'
 for n, s in (('Air Horn', 'SFX/Air Horn'), ('Laser', 'SFX/Laser'), ('Rewind', 'SFX/Rewind'), ('Zap Quack', 'SFX/Zap Quack')): ro(S, n, s, oneShot=True, delaySend=.45)
 DRUMS = ['Kick', 'Snare', 'Rim', 'Clap', 'Hat Cerrado', 'Hat Abierto', 'Tom Alto', 'Tom Bajo', 'Pandereta', 'Shaker', 'Cencerro', 'Conga', 'Platillo']

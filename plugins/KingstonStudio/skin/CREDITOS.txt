@@ -1,0 +1,1 @@
+Tipografias: Roboto Condensed (SIL OFL 1.1 / Apache 2.0, Google) y Share Tech Mono (SIL OFL 1.1, Carrois Apostrophe). Panel: a partir de la imagen del usuario (tools/piel.py).

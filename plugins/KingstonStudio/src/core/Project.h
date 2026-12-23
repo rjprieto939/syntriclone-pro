@@ -14,8 +14,8 @@ constexpr int kTicks16 = kPpq / 4;    // una semicorchea
 constexpr int kTicksBar = kPpq * 4;
 
 enum class Engine { FM = 0, Analog, Rompler };
-enum class Color { Clean = 0, MPC60, SP1200, HR16, DMX, TR707 };
-constexpr int kNumColors = 6;
+enum class Color { Clean = 0, MPC60, SP1200, HR16, DMX, TR707, ASR10 };
+constexpr int kNumColors = 7;
 
 //============================================================================== FM
 struct FmOp
@@ -102,7 +102,7 @@ struct Project
 {
     std::string name = "Nuevo", style;
     double bpm = 96.0;
-    int clock = 0;                    // reloj: 0 MPC60/3000, 1 SP-12/SP-1200, 2 DMX
+    int clock = 0;                    // reloj: 0 MPC60/3000, 1 SP-12/SP-1200, 2 DMX, 3 ASR-10, 4 HR-16, 5 TR-707, 6 M1
     float swing = 50.0f;              // 50-75 %
     bool swing8 = false;              // swing sobre corcheas en vez de semicorcheas
     std::array<Patch, kChannels> ch;
@@ -111,14 +111,16 @@ struct Project
     Effects fx;
 };
 
-// Relojes de las maquinas. El de la MPC sale de su manual (96 PPQN, swing del 50 al 75 % de uno en uno). El de la DMX se
+// Secuenciadores de las maquinas: resolucion, swing y valores de correccion de cada una. El de la MPC sale de su manual (96 PPQN, swing del 50 al 75 % de uno en uno). El de la DMX se
 // midio con su propio sistema (2.21): 48 PPQN y swing en pasos de un tick (50 54 58 62 66 70 = 12 a 17 ticks de 24).
-struct Clock { const char* name; int ppq; std::vector<int> swings; };
+struct Clock { const char* name; int ppq; std::vector<int> swings; std::vector<int> steps; const char* about; };   // steps: que valores de correccion tiene, como indices de kTimingSteps
 const std::vector<Clock>& clocks();
 float nearestSwing (int clock, float swing);
 
 // Timing Correct como en la MPC: 0 = off, si no el paso en ticks (1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T)
-constexpr int kTimingSteps[7] = { 1, 48, 32, 24, 16, 12, 8 };
+constexpr int kNumSteps = 11;
+constexpr int kTimingSteps[kNumSteps] = { 1, 48, 32, 24, 16, 12, 8, 96, 64, 6, 4 };      // off, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/4, 1/4T, 1/64, 1/64T
+int allowedStep (int clock, int index);                // el valor mas parecido que tiene esa maquina
 int timingCorrect (int tick, int step, int length);
 
 // swing de Roger Linn: la segunda semicorchea de cada pareja cae al 50-75 %, redondeada a ticks de 96 PPQN como el original
@@ -129,4 +131,5 @@ const std::vector<FmVoice>& fmFactory();
 const FmVoice* findFm (const std::string& name);
 // bancos .syx: DX7 (32 voces o una) y 4 operadores (DX100 / TX81Z, 32 voces)
 std::vector<FmVoice> parseFmSysex (const std::vector<uint8_t>& data);
+FmVoice fmFromDx100 (const uint8_t* rom67);            // una voz tal como esta en la ROM del DX100
 }

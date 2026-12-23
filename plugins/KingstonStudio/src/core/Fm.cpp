@@ -30,22 +30,39 @@ const std::vector<Clock>& clocks()
 {
     static const std::vector<Clock> c = []
     {
-        std::vector<Clock> v { { "MPC60 / 3000", 96, {} }, { "SP-12 / SP-1200", 48, { 50, 54, 58, 63, 67, 71 } }, { "OBERHEIM DMX", 48, { 50, 54, 58, 62, 66, 70 } } };
-        for (int i = 50; i <= 75; ++i) v[0].swings.push_back (i);
+        const std::vector<int> full { 7, 8, 1, 2, 3, 4, 5, 6 }; auto with = [&] (std::initializer_list<int> more) { auto v = full; v.insert (v.end(), more); return v; };
+        std::vector<Clock> v {
+            { "MPC60 / 3000", 96, {}, { 1, 2, 3, 4, 5, 6, 0 }, "96 por negra, swing 50-75 % de uno en uno" },
+            // leido en su sistema 2.6: Autocorrect 1/4 ... 1/32t y HiRes, swing 50 54 58 63 67 71
+            { "SP-12 / SP-1200", 48, { 50, 54, 58, 63, 67, 71 }, with ({ 0 }), "48 por negra, swing 50 54 58 63 67 71" },
+            // medido con su sistema 2.21; los valores de QUANTIZE, de su manual
+            { "OBERHEIM DMX", 48, { 50, 54, 58, 62, 66, 70 }, with ({ 0 }), "48 por negra, swing 50 54 58 62 66 70" },
+            // leido en la pantalla de su sistema 3.53 (QUANTIZE TO 1/4 ... 1/64T); no tiene swing propio: aqui se le presta el de la MPC
+            { "ENSONIQ ASR-10", 96, {}, with ({ 9, 10, 0 }), "96 por negra, hasta 1/64T; el swing es prestado" },
+            // de su manual: 1/4 ... 1/64 y OFF; el swing va en pasos de un pulso (de 24 a 32 de cada 48 en semicorcheas)
+            { "ALESIS HR-16", 96, { 50, 52, 54, 56, 58, 60, 63, 65, 67 }, with ({ 9, 0 }), "96 por negra, swing 50-67 % en 8 pasos" },
+            { "ROLAND TR-707", 24, { 50, 58, 67, 75 }, { 2, 3, 4, 5 }, "24 por negra, 4 escalas y shuffle de 3 niveles" },
+            { "KORG M1", 48, { 50 }, with ({ 0 }), "48 por negra, sin swing" } };
+        for (int i = 50; i <= 75; ++i) { v[0].swings.push_back (i); v[3].swings.push_back (i); }
         return v;
     }();
     return c;
 }
+int allowedStep (int clock, int index)
+{
+    const auto& s = clocks()[(size_t) std::clamp (clock, 0, (int) clocks().size() - 1)].steps; int best = s[0]; index = std::clamp (index, 0, kNumSteps - 1);
+    for (int x : s) if (std::abs (kTimingSteps[x] - kTimingSteps[index]) < std::abs (kTimingSteps[best] - kTimingSteps[index])) best = x; return best;
+}
 float nearestSwing (int clock, float s)
 {
-    const auto& w = clocks()[(size_t) std::clamp (clock, 0, 2)].swings;
+    const auto& w = clocks()[(size_t) std::clamp (clock, 0, (int) clocks().size() - 1)].swings;
     int best = w[0]; for (int x : w) if (std::abs ((float) x - s) < std::abs ((float) best - s)) best = x;
     return (float) best;
 }
 
 int swungTick (int tick, const Project& p)
 {
-    const int grid = kPpq / clocks()[(size_t) std::clamp (p.clock, 0, 2)].ppq;      // la maquina solo sabe caer en sus ticks
+    const int grid = kPpq / clocks()[(size_t) std::clamp (p.clock, 0, (int) clocks().size() - 1)].ppq;      // la maquina solo sabe caer en sus ticks
     const int half = p.swing8 ? kTicks16 * 2 : kTicks16, pair = half * 2, pos = tick % pair, base = tick - pos;
     const int at = (int) std::lround ((float) pair * nearestSwing (p.clock, p.swing) / 100.0f / (float) grid) * grid;   // donde cae la segunda
     const float x = pos < half ? (float) (pos * at) / (float) half : (float) at + (float) ((pos - half) * (pair - at)) / (float) half;
@@ -175,6 +192,10 @@ const FmVoice* findFm (const std::string& name)
     return nullptr;
 }
 
+FmVoice fmFromDx100 (const uint8_t* rom)
+{
+    uint8_t v[128] = {}; std::memcpy (v, rom, 67); return fourOp (v);
+}
 std::vector<FmVoice> parseFmSysex (const std::vector<uint8_t>& d)
 {
     std::vector<FmVoice> out;

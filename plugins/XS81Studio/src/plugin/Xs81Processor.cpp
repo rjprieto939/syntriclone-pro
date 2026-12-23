@@ -25,7 +25,7 @@ Xs81Processor::BusesProperties Xs81Processor::makeBuses()
     return b;
 }
 
-Xs81Processor::Xs81Processor() : AudioProcessor (makeBuses())
+Xs81Processor::Xs81Processor (const juce::String& tag) : AudioProcessor (makeBuses()), memoryTag (tag)
 {
     for (auto& f : faderPos) f = 1.0f;
     faderPos[8] = 0.6f;                      // metronomo
@@ -179,9 +179,9 @@ void Xs81Processor::chooseCardRom (int voice, const juce::String& spec)
     cardNames[(size_t) voice] = used;
 }
 
-juce::File Xs81Processor::memoryFile() const
+juce::File Xs81Processor::memoryFile (bool main) const
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XS-81").getChildFile ("memoria.bin");
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XS-81").getChildFile (main || memoryTag.isEmpty() ? juce::String ("memoria.bin") : "memoria-" + memoryTag + ".bin");
 }
 
 void Xs81Processor::saveMemoryToDisk()
@@ -214,7 +214,7 @@ void Xs81Processor::loadMachine()
         if (used.isEmpty()) missing.add (xs81::DmxMachine::voiceName (v));
     }
     juce::MemoryBlock mb;
-    if (memoryFile().loadFileAsData (mb) && mb.getSize() == machine.ram.size())
+    if (memoryFile (! memoryFile().existsAsFile()).loadFileAsData (mb) && mb.getSize() == machine.ram.size())
         std::memcpy (machine.ram.data(), mb.getData(), mb.getSize());
     for (int p = 0; p < 10; ++p) machine.faders[(size_t) p] = (int) std::lround (faderPos[(size_t) p].load() * 100.0f);
     for (int v = 0; v < 8; ++v) machine.pitchAdj[(size_t) v] = (int) std::lround (pitchPos[(size_t) v].load() * 100.0f);

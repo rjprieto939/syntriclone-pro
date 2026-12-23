@@ -6,7 +6,7 @@
 class KingstonEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
-    static constexpr float kW = 1600, kH = 900;
+    static constexpr float kW = 1316, kH = 694;
     explicit KingstonEditor (KingstonProcessor&);
     ~KingstonEditor() override;
     void paint (juce::Graphics&) override;
@@ -23,20 +23,24 @@ public:
     void showBrowser (int category);
     void setView (int);                       // 0 teclado, 1 pasos, 2 piano roll
     int view = 0, octave = 0, bar = 0, page = 0, op = 0;
-    void setPage (int);
+    void setPage (int);                       // abre la pantalla ampliada
+    void openMachine (int); void closeMachine(); int machineOpen = -1;   // panel de una maquina en vivo encima del de la Kingston
+    void openLcd(); void closeLcd(); bool browserIs (int) const;
     std::function<void (juce::String)> say = [] (juce::String) {};
     void loadDialog();
     void exportMenu (juce::Component& target);
 
 private:
-    class Lcd; class Pads; class Keys; class Grid; class Mixer; class Browser; class Content;
+    class Lcd; class Glass; class Pads; class Keys; class Grid; class Mixer; class Browser; class Content;
     void timerCallback() override;
     template <typename T, typename... A> T* add (juce::Rectangle<float> r, A&&... a);
     void build();
     juce::Image chassis;
     std::unique_ptr<Content> content;
     juce::OwnedArray<juce::Component> controls;
+    Glass* glass = nullptr; juce::Component* shut = nullptr; bool lcdOpen = false;
     Lcd* lcd = nullptr; Pads* pads = nullptr; Keys* keys = nullptr; Grid* grid = nullptr; Mixer* mixer = nullptr; juce::Component* vu = nullptr;
+    class Room; std::unique_ptr<Room> room;
     std::unique_ptr<Browser> browser;
     std::set<int> heldKeys;
     int shownRev = -1; bool blink = false; int frame = 0; juce::uint32 lastState = 0;

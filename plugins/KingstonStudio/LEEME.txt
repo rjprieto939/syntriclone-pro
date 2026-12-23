@@ -7,7 +7,11 @@ de 96 PPQN, efectos de dub y 23 riddims propios. Funciona como programa (.exe), 
 EMPEZAR
 1. Abre el programa y pulsa PLAY (o la barra espaciadora).
 2. RIDDIMS: elige otro. SONIDOS: cambia el sonido del canal marcado.
-3. REC y PLAY para grabar encima. ERASE + pad para borrar. < y > deshacen y rehacen.
+3. MAQUINAS: los presets originales de tus maquinas (DX100, ASR-10, DX/DMX, SP-12, HR-16, TR-707, D-50, CS01, M1,
+   U-110, Proteus), leidos de las ROM y discos de tu escritorio. La primera vez prepara los del ASR-10 en unos 3 minutos.
+4. EN VIVO (barra de arriba): ASR-10, SP-12, DMX, D-50, CS01 y MPC3000 enteras dentro de la Kingston, todas a la vez.
+5. CORRECCION > Secuenciador de...: MPC, SP-12, DMX, ASR-10, HR-16, TR-707 o M1, con su resolucion, swing y valores.
+6. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
 El manual completo es Manual_Kingston.pdf.
 
 INSTALAR EL VST3: copia "Kingston 90s Workstation.vst3" en C:\Program Files\Common Files\VST3 (Windows) o en

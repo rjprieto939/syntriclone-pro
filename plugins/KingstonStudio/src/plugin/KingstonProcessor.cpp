@@ -1,4 +1,6 @@
 #include "plugin/KingstonProcessor.h"
+#include "core/AsrDisk.h"
+#include "gui/Asr10Host.h"
 #include "plugin/KingstonEditor.h"
 #include "KingstonData.h"
 
@@ -28,66 +30,169 @@ struct KingstonProcessor::Scanner final : public juce::Thread
     Scanner (KingstonProcessor& o, juce::File r) : juce::Thread ("Kingston ROMs"), p (o), root (std::move (r)) {}
     ~Scanner() override { stopThread (20000); }
 
+    std::vector<RomFile> roms; std::set<juce::String> seen; std::vector<RomPreset> presets;
+    // ROM sueltas o dentro de .zip
+    void collect (const juce::File& dir)
+    {
+        if (! dir.isDirectory() || ! seen.insert (dir.getFullPathName()).second) return;
+        for (const auto& e : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles))
+        {
+            if (threadShouldExit()) return; const auto f = e.getFile();
+            if (f.hasFileExtension ("syx")) { syx (f); continue; }
+            if (f.hasFileExtension ("zip") && f.getSize() < (64 << 20))
+            {
+                juce::ZipFile z (f);
+                for (int i = 0; i < z.getNumEntries(); ++i)
+                {
+                    const auto* q = z.getEntry (i); if (q == nullptr || q->filename.contains ("__MACOSX") || q->uncompressedSize < 1024 || q->uncompressedSize > (1 << 20)) continue;
+                    if (std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i)); in != nullptr) { juce::MemoryBlock mb; in->readIntoMemoryBlock (mb); auto* d = static_cast<const uint8_t*> (mb.getData()); roms.push_back ({ q->filename.fromLastOccurrenceOf ("/", false, false).toStdString(), { d, d + mb.getSize() } }); }
+                }
+            }
+            else if (f.hasFileExtension ("bin;rom;ic;epm;eprom") && f.getSize() >= 1024 && f.getSize() <= (1 << 20)) roms.push_back ({ f.getFileName().toStdString(), bytes (f, 1 << 20) });
+        }
+    }
     void folder (const juce::File& dir, const std::string& machine)
     {
+        collect (dir);
         for (const auto& e : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles))
         {
             if (threadShouldExit()) return;
             const auto f = e.getFile(); std::string note;
-            if (f.hasFileExtension ("syx")) { syx (f); continue; }
-            if (f.hasFileExtension ("txt;zip;pdf;jpg;png;mid;exe;dll;json")) continue;
+            if (f.hasFileExtension ("syx;txt;zip;pdf;jpg;jpeg;png;webp;avif;mid;exe;dll;json")) continue;
             if (isAudio (f) && ! f.hasFileExtension ("wav"))
             {
                 Sample s; Zone z; double r = 44100; if (! p.readAudio (f, z.data, r, kMaxSample)) continue;
                 z.rate = (float) r; s.user = true; s.zones.push_back (std::move (z)); bank->add (machine + "/" + f.getFileNameWithoutExtension().toStdString(), std::move (s)); continue;
             }
-            auto d = bytes (f, 64 << 20);
-            if (! d.empty()) addRomFile (*bank, machine, f.getFileName().toStdString(), d, note);
+            RomFile r { f.getFileName().toStdString(), bytes (f, 64 << 20) };
+            if (! r.data.empty() && (machine == "DMX" || ! isMachineRom (r))) addRomFile (*bank, machine, r.name, r.data, note);
         }
     }
-    void d50 (const juce::File& dir)
+    void machinesFromRoms()
     {
-        if (haveD50 || ! dir.isDirectory()) return;
-        std::vector<std::vector<uint8_t>> all;
-        for (const auto& e : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles))
-            if (e.getFileSize() == 65536 || e.getFileSize() == 262144 || e.getFileSize() == 524288) all.push_back (bytes (e.getFile(), 1 << 20));
-        if (all.size() >= 2 && addD50 (*bank, all)) haveD50 = true;
+        std::vector<std::vector<uint8_t>> all; for (auto& r : roms) if (r.data.size() == 65536 || r.data.size() == 524288) all.push_back (r.data);
+        // las dos PCM del D-50 y su sistema, entre todo lo encontrado
+        for (size_t i = 0; i < all.size() && ! haveD50; ++i) if (all[i].size() == 65536) { std::vector<std::vector<uint8_t>> t { all[i] }; for (auto& q : all) if (q.size() == 524288) t.push_back (q); if (t.size() > 7) t.resize (7); if ((haveD50 = addD50 (*bank, t))) d50.setRoms (t); }
+        readMachineRoms (roms, *bank, presets);
+        for (auto& n : bank->names())
+        {
+            if (n.rfind ("D50/", 0) != 0) continue;
+            Patch q; q.name = n.substr (4); q.source = n; q.k[kRelease] = 0.25f; q.k[kSustain] = 1; q.volume = 0.62f; presets.push_back ({ "ROLAND D-50 (ondas PCM)", q });
+        }
     }
+    D50Patches d50;
     void syx (const juce::File& f)
     {
+        if (d50.addSysex (bytes (f, 1 << 20)) > 0) return;
         auto v = parseFmSysex (bytes (f, 1 << 20));
         if (! v.empty() && fm.size() < 60) fm.emplace_back (f.getFileNameWithoutExtension(), std::move (v));
     }
     void run() override
     {
-        for (auto& m : machines())
-        {
-            const auto dir = root.getChildFile (juce::String (m));
-            if (m == "D50") d50 (dir);
-            if (m != "D50" || ! haveD50) folder (dir, m);
-        }
-        for (const auto& e : juce::RangedDirectoryIterator (root.getChildFile ("FM"), true, "*.syx", juce::File::findFiles)) syx (e.getFile());
+        for (auto& m : machines()) folder (root.getChildFile (juce::String (m)), m);
+        collect (root);
         // lo que ya encontraron las otras maquinas de XStudio
         const auto app = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
-        d50 (app.getChildFile ("XS-50").getChildFile ("roms"));
+        collect (app.getChildFile ("XS-50").getChildFile ("roms")); collect (app.getChildFile ("XS-12 Turbo"));
         if (const auto dmx = app.getChildFile ("XS-81").getChildFile ("roms"); dmx.isDirectory()) folder (dmx, "DMX");
-        // carpetas del escritorio con nombre de sintetizador
-        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+        // carpetas del escritorio con nombre de maquina
+        const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory); std::set<juce::String> desks;
         for (const auto& desk : { juce::File::getSpecialLocation (juce::File::userDesktopDirectory), home.getChildFile ("OneDrive").getChildFile ("Desktop") })
+        {
+            if (! desk.isDirectory() || ! desks.insert (desk.getFullPathName()).second) continue;
             for (const auto& e : juce::RangedDirectoryIterator (desk, false, "*", juce::File::findDirectories))
             {
                 if (threadShouldExit()) return;
-                const auto n = e.getFile().getFileName().toLowerCase();
-                if (n.contains ("d50") || n.contains ("d-50") || n.contains ("d 50") || n.contains ("roland")) d50 (e.getFile());
-                if (n.contains ("dx100") || n.contains ("dx7") || n.contains ("tx81") || n.contains ("yamaha"))
-                    for (const auto& s : juce::RangedDirectoryIterator (e.getFile(), true, "*.syx", juce::File::findFiles)) syx (s.getFile());
+                const auto n = e.getFile().getFileName().toLowerCase().removeCharacters (" -_");
+                if (n.contains ("oberheim") || n.contains ("dmx")) { folder (e.getFile(), "DMX"); continue; }
+                for (auto* w : { "korgm1", "proteus", "u110", "707", "hr16", "dx100", "dx7", "dx21", "tx81", "yamaha", "d50", "sp12" }) if (n.contains (w)) { collect (e.getFile()); break; }
             }
+        }
+        machinesFromRoms();
         const int n = bank->userCount(); int voices = 0; for (auto& b : fm) voices += (int) b.second.size();
-        text = n == 0 && voices == 0 ? juce::String ("Sonidos propios (la carpeta ROMs esta vacia)") : juce::String (n) + " sonidos de ROM, " + juce::String (voices) + " voces FM";
+        text = n == 0 && voices == 0 && presets.empty() ? juce::String ("Sonidos propios (la carpeta ROMs esta vacia)") : juce::String ((int) presets.size()) + " presets y " + juce::String (n) + " sonidos leidos de tus ROM" + (voices ? ", " + juce::String (voices) + " voces .syx" : juce::String());
         done = true;
     }
     bool haveD50 = false;
 };
+
+//============================================================================== instrumentos de los discos del ASR-10
+// Archivo por instrumento en la carpeta de datos: cabecera de texto y las muestras a 16 bits. Se lee solo cuando un canal lo usa.
+struct KingstonProcessor::AsrBaker final : public juce::Thread
+{
+    std::atomic<bool> done { false }, news { false }; juce::CriticalSection cs; juce::String text; juce::File folder = asrFolder();
+    AsrBaker() : juce::Thread ("Kingston ASR-10") {}
+    ~AsrBaker() override { stopThread (20000); }
+    juce::String now() { const juce::ScopedLock l (cs); return text; }
+    void tell (const juce::String& t) { const juce::ScopedLock l (cs); text = t; }
+    void run() override
+    {
+        const auto env = juce::SystemStats::getEnvironmentVariable ("KINGSTON_ASR", {}); const auto f = env.isNotEmpty() ? juce::File (env) : asr10::Asr10Host::findRomFolder(); const auto set = asr10::Asr10Host::scanFolder (f);
+        if (! set.complete()) { done = true; return; }
+        std::vector<std::vector<uint8_t>> disks; juce::StringArray seen; auto images = set.osImages; std::vector<juce::File> order;
+        for (auto& i : images) if (i.hasFileExtension ("img")) order.push_back (i);
+        // primero el sistema mas nuevo: es el que arranca
+        std::stable_sort (order.begin(), order.end(), [] (auto& a, auto& b) { const auto v = [] (const juce::File& x) { return x.getFileName().containsIgnoreCase ("OS v") ? x.getFileName().fromFirstOccurrenceOf ("OS v", false, true).getDoubleValue() : 0.0; }; return v (a) > v (b); });
+        for (auto& i : order) if (seen.addIfNotAlreadyThere (i.getFileName())) disks.push_back (bytes (i, 4 << 20));
+        std::vector<std::string> have; for (auto& x : folder.findChildFiles (juce::File::findFiles, false, "*.k9")) have.push_back (header (x).name);
+        folder.createDirectory(); std::string err;
+        bakeAsr (bytes (set.hi, 1 << 20), bytes (set.lo, 1 << 20), disks, have,
+            [this] (const std::string& what, double v) { tell ("ASR-10: preparando " + juce::String (what) + " (" + juce::String (juce::roundToInt (v * 100)) + " %)"); return ! threadShouldExit(); },
+            [this] (AsrInstrument&& i) { save (i); news = true; }, err);
+        tell ({}); done = true;
+    }
+    void save (const AsrInstrument& i)
+    {
+        juce::MemoryOutputStream o; juce::String h; h << "K9 1\n" << juce::String (i.name) << "\n" << (i.kit ? 1 : 0) << "\n"; for (auto& r : i.regions) h << r.key << "=" << juce::String (r.name) << ";"; h << "\n";
+        o << h; o.writeInt ((int) i.sample.zones.size());
+        for (auto& z : i.sample.zones) { o.writeFloat (z.rate); o.writeFloat (z.root); o.writeInt (z.loop ? z.loopStart : -1); o.writeInt ((int) z.data.size()); for (float v : z.data) o.writeShort ((short) juce::jlimit (-32767, 32767, juce::roundToInt (v * 32767))); }
+        folder.getChildFile (slug (i.name) + ".k9").replaceWithData (o.getData(), o.getDataSize());
+    }
+    static AsrInstrument header (const juce::File& f, juce::InputStream* in = nullptr)
+    {
+        AsrInstrument i; std::unique_ptr<juce::InputStream> own; if (in == nullptr) { own = f.createInputStream(); in = own.get(); } if (in == nullptr || in->readNextLine() != "K9 1") return i;
+        i.name = in->readNextLine().toStdString(); i.kit = in->readNextLine() == "1"; for (auto& t : juce::StringArray::fromTokens (in->readNextLine(), ";", {})) if (t.contains ("=")) { AsrRegion r; r.key = t.getIntValue(); r.name = t.fromFirstOccurrenceOf ("=", false, false).toStdString(); i.regions.push_back (r); }
+        return i;
+    }
+};
+juce::File KingstonProcessor::asrFolder() { const auto e = juce::SystemStats::getEnvironmentVariable ("KINGSTON_ASR_CACHE", {}); return e.isNotEmpty() ? juce::File (e) : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("Kingston ASR-10"); }
+void KingstonProcessor::addAsr()
+{
+    romPresets.erase (std::remove_if (romPresets.begin(), romPresets.end(), [] (auto& r) { return r.machine.rfind ("ENSONIQ", 0) == 0; }), romPresets.end());
+    auto files = asrFolder().findChildFiles (juce::File::findFiles, false, "*.k9"); files.sort();
+    for (auto& f : files)
+    {
+        const auto i = AsrBaker::header (f); if (i.name.empty()) continue;
+        Patch q; q.name = i.name; q.source = "ASR10/" + i.name; q.volume = 0.66f; q.k[kSustain] = 1; q.k[kRelease] = i.kit ? 0.3f : 0.27f; if (i.kit) q.oneShot = true; const auto l = juce::String (i.name); if (l.contains ("BASS") || l.contains ("MOOG")) q.mono = true;
+        romPresets.push_back ({ "ENSONIQ ASR-10", q });
+        if (i.kit) for (auto& r : i.regions) { auto d = q; d.name = r.name.size() < 5 ? i.name + " " + r.name : r.name; d.source = q.source + "#" + std::to_string (r.key); d.padNote = r.key; d.k[kVelocity] = 0.7f; romPresets.push_back ({ "ENSONIQ ASR-10: " + i.name, d }); }
+    }
+}
+bool KingstonProcessor::loadAsr (const std::string& source, Sample& out) const      // "ASR10/NOMBRE" o "ASR10/NOMBRE#tecla"
+{
+    const auto cut = source.find ('#'); const juce::String name (source.substr (6, cut == std::string::npos ? cut : cut - 6)); const int key = cut == std::string::npos ? -1 : std::atoi (source.c_str() + cut + 1);
+    const auto in = asrFolder().getChildFile (slug (name) + ".k9").createInputStream(); if (in == nullptr || AsrBaker::header ({}, in.get()).name.empty()) return false;
+    for (int n = in->readInt(); --n >= 0 && ! in->isExhausted();)
+    {
+        Zone z; z.rate = in->readFloat(); z.root = in->readFloat(); const int ls = in->readInt(), len = in->readInt(); if (len <= 0 || len > (1 << 22)) return false; z.loop = ls >= 0; z.loopStart = juce::jmax (0, ls);
+        if (key >= 0 && juce::roundToInt (z.root) != key) { in->skipNextBytes ((juce::int64) len * 2); continue; }
+        std::vector<juce::int16> d ((size_t) len); if (in->read (d.data(), len * 2) != len * 2) return false; z.data.resize ((size_t) len); for (size_t i = 0; i < d.size(); ++i) z.data[i] = (float) (juce::int16) juce::ByteOrder::swapIfBigEndian ((juce::uint16) d[i]) / 32767.0f;
+        out.zones.push_back (std::move (z));
+    }
+    out.user = true; return ! out.zones.empty();
+}
+
+//============================================================================== maquinas en vivo
+void KingstonProcessor::addLive()
+{
+    for (int c = 1; c <= 8; ++c) { Patch q; q.name = "ASR-10 canal " + std::to_string (c); q.source = LiveRack::source (LiveRack::Asr, c).toStdString(); q.volume = 0.7f; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
+    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
+}
+void KingstonProcessor::useMachine (int m, int c)
+{
+    rack.start (m); for (auto& q : proj.ch) if (LiveRack::route (q.source) / 16 == m && LiveRack::route (q.source) >= 0) return;      // ya tiene canal
+    for (auto& r : romPresets) if (const int x = LiveRack::route (r.patch.source); x >= 0 && x / 16 == m) { loadPreset (r.patch, c); return; }
+}
 
 //============================================================================== exportacion de pistas
 struct KingstonProcessor::Exporter final : public juce::Thread
@@ -185,6 +290,8 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
     }
     std::sort (riddims.begin(), riddims.end(), [] (const Riddim& a, const Riddim& b) { return a.name < b.name; });
     for (auto& r : riddims) r.name = r.name.fromFirstOccurrenceOf ("|", false, false);
+    for (auto& x : liveRoute) x = -1;
+    addLive(); addCs01(); addD50Patches(); addAsr();
     bank = std::make_shared<SampleBank>();
     loadSettings();
     if (! riddims.empty()) loadRiddim (0); else publish();
@@ -196,8 +303,30 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
 KingstonProcessor::~KingstonProcessor()
 {
     stopTimer();
-    exporter.reset(); scanner.reset();
+    exporter.reset(); asrBaker.reset(); scanner.reset();
     saveSettings();
+}
+
+void KingstonProcessor::addCs01()      // la CS01 no tenia memorias: sus sonidos son los de la XS-01
+{
+    for (auto& q : presets) if (q.category == "YAMAHA CS01") romPresets.push_back ({ "YAMAHA CS01", q.patch });
+}
+
+void KingstonProcessor::addD50Patches()
+{
+    for (auto& n : d50.names())
+    {
+        Patch q; q.name = n.substr (0, 24); q.source = "D50P/" + n; q.k[kSustain] = 1; q.k[kRelease] = 0.38f; q.volume = 0.62f;
+        const auto l = juce::String (n).toLowerCase(); if (l.contains ("bass") || l.contains ("bajo") || l.contains ("lead") || l.contains ("solo")) q.mono = true;
+        romPresets.push_back ({ "ROLAND D-50", q });
+    }
+}
+bool KingstonProcessor::resolveD50 (Project& p)
+{
+    std::shared_ptr<SampleBank> b;
+    for (auto& c : p.ch) for (auto* s : { &c.source, &c.source2 })
+        if (c.engine == Engine::Rompler && (D50Patches::isPatch (*s) || s->rfind ("ASR10/", 0) == 0) && ! (b ? b : bank)->find (*s)) { Sample q; if (D50Patches::isPatch (*s) ? d50.render (*s, q) : loadAsr (*s, q)) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); } }
+    if (b) bank = b; return b != nullptr;
 }
 
 //============================================================================== ajustes
@@ -206,7 +335,7 @@ void KingstonProcessor::loadSettings()
     juce::PropertiesFile::Options o;
     o.applicationName = "Kingston"; o.filenameSuffix = ".settings"; o.folderName = "XStudio"; o.osxLibrarySubFolder = "Application Support";
     settings = std::make_unique<juce::PropertiesFile> (o);
-    stepIndex = juce::jlimit (0, 6, settings->getIntValue ("timing", 3));
+    stepIndex = juce::jlimit (0, kNumSteps - 1, settings->getIntValue ("timing", 3));
     countInEnabled = settings->getBoolValue ("countIn", true); multiChannelMidi = settings->getBoolValue ("multi", false);
     aMulti = multiChannelMidi;
     for (auto& s : juce::StringArray::fromTokens (settings->getValue ("cc"), ";", {}))
@@ -272,6 +401,9 @@ std::vector<std::string> KingstonProcessor::soundNames() const
 void KingstonProcessor::publish()
 {
     ++rev;
+    if (const int k = allowedStep (proj.clock, stepIndex); k != stepIndex) { stepIndex = k; if (repeatOn) aRepeat = kTimingSteps[k == 0 ? 3 : k]; }
+    resolveD50 (proj);
+    for (size_t i = 0; i < kChannels; ++i) { const int r = proj.ch[i].engine == Engine::Rompler ? LiveRack::route (proj.ch[i].source) : -1; if (r >= 0) rack.start (r / 16); liveRoute[i] = r; }
     auto c = compile (proj, bank);
     alive.push_back (c);
     live = c.get();
@@ -287,7 +419,7 @@ void KingstonProcessor::pushUndo (const juce::String& id)
     undoList.push_back ({ proj, id }); if (undoList.size() > 60) undoList.erase (undoList.begin());
     redoList.clear();
 }
-void KingstonProcessor::edit (const std::function<void (Project&)>& f, const juce::String& id) { pushUndo (id); f (proj); if (proj.pats.empty()) proj.pats.emplace_back(); publish(); }
+void KingstonProcessor::edit (const std::function<void (Project&)>& f, const juce::String& id) { pushUndo (id); pristine = false; f (proj); if (proj.pats.empty()) proj.pats.emplace_back(); publish(); }
 void KingstonProcessor::undo() { if (undoList.empty()) return; redoList.push_back ({ proj, {} }); proj = undoList.back().p; undoList.pop_back(); lastEditId = {}; publish(); }
 void KingstonProcessor::redo() { if (redoList.empty()) return; undoList.push_back ({ proj, {} }); proj = redoList.back().p; redoList.pop_back(); lastEditId = {}; publish(); }
 
@@ -323,7 +455,70 @@ void KingstonProcessor::loadRiddim (int i)
 {
     if (! juce::isPositiveAndBelow (i, (int) riddims.size())) return;
     juce::String err;
-    if (readJson (riddims[(size_t) i].json, err)) currentRiddim = i;
+    if (! readJson (riddims[(size_t) i].json, err)) return;
+    currentRiddim = i; machineSounds(); pristine = true;
+}
+
+//============================================================================== los riddims, con los presets de tus maquinas
+namespace
+{
+    // sonido del riddim -> presets que lo sustituyen, por orden de preferencia: "principio del nombre de la maquina|preset"
+    struct Swap { const char* from; std::vector<const char*> to; };
+    const std::vector<Swap>& swaps()
+    {
+        static const std::vector<Swap> v {
+            { "Lately Bass", { "YAMAHA DX100|SyntheBass", "ENSONIQ ASR-10|MOOG POP 1" } }, { "Lately Oscuro", { "YAMAHA DX100|Mono Bass", "ENSONIQ ASR-10|MOOG POP 1" } }, { "Solid Bass", { "YAMAHA DX100|Solid Bass" } }, { "Bajo de Goma", { "YAMAHA DX100|RubberBand" } }, { "Sub FM", { "YAMAHA DX100|Mono Bass" } },
+            { "Slap 90", { "ROLAND U-110|Slap Bass" } }, { "Sub U-110", { "ROLAND U-110|Synth Bass" } }, { "Bajo Synth Proteus", { "ENSONIQ ASR-10|MOOG POP 1", "E-MU PROTEUS/1|MiniMoogBass" } }, { "Bajo Acustico", { "ENSONIQ ASR-10|BLUES BASS" } },
+            { "Bajo CS Resonante", { "YAMAHA CS01|CS01 Rod Out Heavy Bass" } }, { "Bajo Casio 85", { "YAMAHA CS01|CS01 Jammys Rubber Sub" } }, { "Bajo Yard Gordo", { "YAMAHA CS01|CS01 Poco Heavy Square" } }, { "Sub Pulso", { "YAMAHA CS01|CS01 Bajo Redondo" } }, { "Sub Seno", { "YAMAHA CS01|CS01 Dem Bow Deep Sub" } },
+            { "Clavi Skank", { "ENSONIQ ASR-10|JM CLAV", "YAMAHA DX100|Clav 1" } }, { "Organ Bubble", { "ENSONIQ ASR-10|BLUES ORGAN", "YAMAHA DX100|Club Organ" } }, { "Organo FM", { "YAMAHA DX100|Jazz Organ" } }, { "Stab Analogico", { "ENSONIQ ASR-10|OB-8*" } }, { "Metales FM", { "YAMAHA DX100|Hard Brass" } },
+            { "U-110 Mute Guitar", { "ROLAND U-110|Mute Sw EG" } }, { "Guitarra Picada", { "YAMAHA DX100|Folk Guit" } }, { "Proteus Brass Section", { "E-MU PROTEUS/1|SectionHorns" } }, { "Brass Staccato", { "E-MU PROTEUS/1|BigCityBrass" } },
+            { "Lead Sierra Filtrada", { "YAMAHA CS01|CS01 Solo de Sierra" } }, { "Lead Cuadrada", { "YAMAHA DX100|Mono Lead" } }, { "Lead Triangulo", { "YAMAHA CS01|CS01 Flauta de Bolsillo" } }, { "Quack CS", { "YAMAHA CS01|CS01 Son Bow Duck Quack" } }, { "Quack Duck", { "YAMAHA CS01|CS01 Duck Sub Bass" } },
+            { "Agogo FM", { "YAMAHA DX100|HeiferBell" } }, { "FM Marimba", { "YAMAHA DX100|Hamarimba" } }, { "FM Tubular Bell", { "YAMAHA DX100|Tube Bells" } }, { "Metallic Spring", { "YAMAHA DX100|BellsBells" } }, { "Piano Electrico FM", { "YAMAHA DX100|IvoryEbony" } },
+            { "D-50 Fantasia", { "ROLAND D-50|Cristal Digital" } }, { "D-50 Native Dance", { "ROLAND D-50|Maquina Loop" } }, { "Cuerdas Proteus", { "ENSONIQ ASR-10|HIGH STRINGS", "E-MU PROTEUS/1|Hall Strings" } }, { "Pad PWM", { "YAMAHA CS01|CS01 PWM Ancho" } } };
+        return v;
+    }
+    // la MPC60 y la SP-1200 no traian sonidos en ROM: samplean las EPROM de la DX/DMX, con el color de cada una
+    const std::map<std::string, const char*>& drumSwaps()
+    {
+        static const std::map<std::string, const char*> v {
+            { "MPC60/Kick", "DMX/DX Kick" }, { "MPC60/Snare", "DMX/DX Snare" }, { "MPC60/Clap", "DMX/DX Clap" }, { "MPC60/Hat Abierto", "DMX/DX Hat Abierto" }, { "MPC60/Hat Cerrado", "HR16/Hat Cerrado" }, { "MPC60/Conga", "DMX/DX Conga" }, { "MPC60/Shaker", "DMX/DX Shaker" }, { "MPC60/Cencerro", "DMX/DX Cencerro" }, { "MPC60/Pandereta", "DMX/DX Pandereta" }, { "MPC60/Rim", "DMX/DX Rim" },
+            { "SP1200/Kick", "DMX/Punch Kick" }, { "SP1200/Snare", "DMX/DX Fat Snare" }, { "SP1200/Clap", "HR16/Clap" }, { "SP1200/Hat Abierto", "HR16/Hat Abierto" }, { "SP1200/Hat Cerrado", "HR16/Hat Cerrado" }, { "SP1200/Conga", "DMX/Conga antigua" }, { "SP1200/Pandereta", "DMX/DX Pandereta" }, { "SP1200/Rim", "DMX/DX Rim" }, { "SP1200/Shaker", "DMX/Shaker 1A" }, { "SP1200/Tom Bajo", "DMX/Tom B" } };
+        return v;
+    }
+    struct Heard { float rms = 0, hz = 0; };
+    Heard listen (const Patch& q, int note, const std::shared_ptr<const SampleBank>& bank)
+    {
+        constexpr int R = 22050; Project p; p.ch[0] = q; auto& c = p.ch[0]; c.volume = 0.7f; c.pan = 0.5f; c.delaySend = c.reverbSend = 0; c.mute = c.solo = false; p.fx.drive = 0;
+        const auto k = compile (p, bank); Workstation w; w.prepare (R); w.setProject (k.get()); std::vector<float> l (R), r (R), dry (R), dryR (R); StemOut so; so.ch[0][0] = dry.data(); so.ch[0][1] = dryR.data(); w.noteOn (0, note, 105); w.render (l.data(), r.data(), R, &so);
+        Heard h; double e = 0; for (int i = 0; i < R * 6 / 10; ++i) e += dry[(size_t) i] * dry[(size_t) i]; h.rms = (float) std::sqrt (e / (R * 0.6)); if (h.rms < 1e-5f) return h;
+        // altura: primer maximo de la autocorrelacion que llega al 90 % del mayor
+        const int a = R / 5, n = 2600, hi = R / 26; std::vector<double> ac ((size_t) hi + 1, 0.0); double best = 0;
+        for (int lag = 12; lag <= hi; ++lag) { double x = 0, y = 1e-12, z = 1e-12; for (int i = 0; i < n; ++i) { const double u = dry[(size_t) (a + i)], v = dry[(size_t) (a + i + lag)]; x += u * v; y += u * u; z += v * v; } ac[(size_t) lag] = x / std::sqrt (y * z); best = std::max (best, ac[(size_t) lag]); }
+        if (best > 0.6) for (int lag = 13; lag < hi; ++lag) if (ac[(size_t) lag] > best * 0.9 && ac[(size_t) lag] >= ac[(size_t) lag - 1] && ac[(size_t) lag] >= ac[(size_t) lag + 1]) { h.hz = (float) R / (float) lag; break; }
+        return h;
+    }
+}
+void KingstonProcessor::machineSounds()      // cambia el sonido de cada canal por el de la maquina, a la misma octava y al mismo volumen
+{
+    if (romPresets.empty()) return; int changed = 0;
+    std::map<std::string, const Patch*> by; for (auto& r : romPresets) by.emplace (r.machine.substr (0, r.machine.find (" (")) + "|" + r.patch.name, &r.patch);
+    for (size_t i = 0; i < kChannels; ++i)
+    {
+        auto& c = proj.ch[i]; const auto old = c; Patch q; bool drum = false;
+        if (const auto d = drumSwaps().find (c.source); c.engine == Engine::Rompler && d != drumSwaps().end()) { if (! bank->find (d->second)) continue; q = c; q.source = d->second; q.rom.clear(); q.color = c.source[0] == 'M' ? Color::MPC60 : Color::SP1200; drum = true; }
+        else
+        {
+            const Patch* to = nullptr; for (auto& s : swaps()) if (c.name == s.from) for (auto* t : s.to) if (const auto f = by.find (t); f != by.end()) { to = f->second; break; }
+            if (to == nullptr) continue; q = *to; q.pan = old.pan; q.delaySend = old.delaySend; q.reverbSend = old.reverbSend; q.mute = old.mute; q.solo = old.solo; q.shift = old.shift; q.choke = old.choke; q.padNote = old.padNote; q.oneShot = false; if (old.mono) q.mono = true;
+        }
+        // la nota que mas toca
+        std::map<int, int> count; int note = c.padNote, top = 0; for (auto& p : proj.pats) for (auto& n : p.notes[i]) if (++count[n.note] > top) { top = count[n.note]; note = n.note; }
+        Project probe; probe.ch[0] = q; resolveD50 (probe);
+        const auto a = listen (old, note, bank); auto b = listen (q, note, bank); if (b.rms < 1e-5f) continue;
+        if (! drum && a.hz > 0 && b.hz > 0) if (const int oct = juce::roundToInt (std::log2 (a.hz / b.hz)); oct != 0) { q.k[kTune] = juce::jlimit (0.0f, 1.0f, q.k[kTune] + (float) oct * 0.25f); b = listen (q, note, bank); }
+        q.volume = juce::jlimit (0.15f, 1.0f, old.volume * std::sqrt (juce::jlimit (0.2f, 5.0f, a.rms / juce::jmax (1e-5f, b.rms)))); c = q; ++changed;
+    }
+    if (changed) publish();
 }
 void KingstonProcessor::newProject()
 {
@@ -415,7 +610,7 @@ void KingstonProcessor::choosePattern (int i)
     ++rev;
 }
 void KingstonProcessor::setSongMode (bool on) { songOn = on && ! proj.song.empty(); send ({ Cmd::Song, songOn ? 1 : 0 }); ++rev; }
-void KingstonProcessor::setTimingStep (int i) { stepIndex = juce::jlimit (0, 6, i); if (repeatOn) setNoteRepeat (true); ++rev; }
+void KingstonProcessor::setTimingStep (int i) { stepIndex = allowedStep (proj.clock, i); if (repeatOn) setNoteRepeat (true); ++rev; }
 void KingstonProcessor::setNoteRepeat (bool on)
 {
     repeatOn = on;
@@ -528,8 +723,11 @@ void KingstonProcessor::timerCallback()
     aLevels = (int) levels; aFull = fullLevel; aMulti = multiChannelMidi; engine.metronome = metroOn || recOn.load();
     if (scanner != nullptr && scanner->done)
     {
-        fmBanks = scanner->fm; romText = scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b);
+        fmBanks = scanner->fm; romPresets.clear(); addLive(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; addCs01(); addD50Patches(); addAsr(); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
     }
+    if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
+        if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }
+    rack.tempo (engine.bpmNow());
     if (exporter != nullptr && exporter->done) { say (exporter->result); exporter.reset(); }
     if (sampDone.exchange (false))
     {
@@ -551,6 +749,8 @@ void KingstonProcessor::timerCallback()
 void KingstonProcessor::heard (void* u, int c, int note, int vel, double tick, int sample, Workstation::Source from)
 {
     auto& p = *static_cast<KingstonProcessor*> (u);
+    if (vel <= 0) { p.rack.note (p.liveRoute[(size_t) c].load(), note, 0, sample); return; }
+    if (const auto* q = p.using_.load(); q != nullptr && p.liveRoute[(size_t) c].load() >= 0) { bool solo = false; for (auto& x : q->p.ch) solo = solo || x.solo; const auto& x = q->p.ch[(size_t) c]; if (! x.mute && (! solo || x.solo)) p.rack.note (p.liveRoute[(size_t) c].load(), note, vel, sample); }
     ++p.hits[(size_t) c];
     p.recorder.note (c < 8 ? 36 + c : note, vel, sample);       // la bateria, en las notas de sus pads
     if (from == Workstation::Source::Sequence || ! p.recOn.load() || ! p.engine.playing()) return;
@@ -622,9 +822,9 @@ bool KingstonProcessor::isBusesLayoutSupported (const BusesLayout& l) const
     for (auto& i : l.inputBuses) if (! i.isDisabled() && i != juce::AudioChannelSet::stereo() && i != juce::AudioChannelSet::mono()) return false;
     return true;
 }
-void KingstonProcessor::prepareToPlay (double sr, int)
+void KingstonProcessor::prepareToPlay (double sr, int block)
 {
-    rate = sr > 0 ? sr : 44100;
+    rate = sr > 0 ? sr : 44100; rack.prepare (rate, juce::jmax (block, 2048));
     sampState = 0; sampBuf.assign ((size_t) (rate * kMaxSample), 0.0f); sampPos = 0;
     sustained.reserve (128);
     const auto* c = live.load(); using_ = c; engine.setProject (c);
@@ -690,6 +890,10 @@ void KingstonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     StemOut so; bool any = false;
     for (int i = 0; i < kChannels && i + 1 < getBusCount (false); ++i)
         if (auto* b = getBus (false, i + 1); b != nullptr && b->isEnabled()) { auto x = getBusBuffer (buffer, false, i + 1); if (x.getNumChannels() >= 2) { so.ch[i][0] = x.getWritePointer (0); so.ch[i][1] = x.getWritePointer (1); any = true; } }
+    // maquinas en vivo: tocan ahora lo que el secuenciador les mando en el bloque anterior, por el primer canal que las usa
+    rack.transport (engine.playing() && engine.countIn() <= 0, engine.bpmNow(), n); rack.process (n);
+    for (int i = 0; i < kChannels; ++i) engine.setExternal (i, nullptr, nullptr);
+    for (int m = 0; m < LiveRack::Count; ++m) if (rack.on (m)) for (int i = 0; i < kChannels; ++i) if (const int q = liveRoute[(size_t) i].load(); q >= 0 && q / 16 == m) { engine.setExternal (i, rack.out (m, 0), rack.out (m, 1)); break; }
     int at = 0;
     auto render = [&] (int to)
     {
@@ -708,6 +912,7 @@ void KingstonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     }
     if (sampOut.load()) sample (l, r);
     recorder.process (main);
+    for (int i = 0; i < n; i += 96) { const int k = (scopeAt.load() + 1) & 127; scope[(size_t) k] = (l[i] + r[i]) * 0.5f; scopeAt = k; }
     for (int i = 0; i < kChannels; ++i) meters[(size_t) i] = engine.meter (i);
     const float d = std::exp (-(float) n / (float) (rate * 0.25));
     peakL = juce::jmax (main.getMagnitude (0, 0, n), peakL.load() * d); peakR = juce::jmax (main.getMagnitude (juce::jmin (1, main.getNumChannels() - 1), 0, n), peakR.load() * d);

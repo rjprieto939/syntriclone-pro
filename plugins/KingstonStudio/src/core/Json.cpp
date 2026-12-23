@@ -118,7 +118,7 @@ namespace
     };
     template <typename T> T clampTo (double v, T a, T b) { return (T) std::clamp (std::isfinite (v) ? v : 0.0, (double) a, (double) b); }
     const char* const kEngines[3] = { "fm", "analog", "rompler" };
-    const char* const kColors[kNumColors] = { "clean", "mpc60", "sp1200", "hr16", "dmx", "tr707" };
+    const char* const kColors[kNumColors] = { "clean", "mpc60", "sp1200", "hr16", "dmx", "tr707", "asr10" };
     const char* const kFilters[kNumFilters] = { "lp24", "lp12", "bp", "hp", "notch" };
     const char* const kLfos[4] = { "triangle", "square", "saw", "random" };
     template <size_t N> int index (const char* const (&t)[N], const std::string& s, int d) { for (size_t i = 0; i < N; ++i) if (s == t[i]) return (int) i; return d; }

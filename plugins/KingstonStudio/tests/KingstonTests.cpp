@@ -70,7 +70,7 @@ int main()
     //------------------------------------------------------------------ note repeat, cuenta de entrada y borrado
     {
         struct Log { std::vector<std::array<double, 3>> n; } log;
-        auto hear = [] (void* u, int c, int, int, double t, int, Workstation::Source f) { ((Log*) u)->n.push_back ({ (double) c, t, (double) (int) f }); };
+        auto hear = [] (void* u, int c, int, int vel, double t, int, Workstation::Source f) { if (vel > 0) ((Log*) u)->n.push_back ({ (double) c, t, (double) (int) f }); };
         Project p; p.bpm = 120; p.swing = 62; p.ch[1].source = "DMX/Snare"; p.ch[1].oneShot = true;
         auto k = compile (p, nullptr); Workstation w; w.prepare (sr); w.setProject (k.get()); w.setListener (hear, &log);
         w.setRepeat (kTicks16); w.play(); run (w, 0.3); w.holdRepeat (1, 60, 100); run (w, 1.7);

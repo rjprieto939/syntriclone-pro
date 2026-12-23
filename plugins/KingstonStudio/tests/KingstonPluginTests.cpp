@@ -15,15 +15,48 @@ struct Rig
     const std::vector<Note>& notes (int c) { return p.project().pats[(size_t) p.editPattern()].notes[(size_t) c]; }
 };
 
-int main()
+// KingstonPluginTests maquinas: con las ROM del usuario en el escritorio de HOME; no forma parte de las pruebas automaticas
+static int machinesTest()
 {
-    juce::ScopedJuceInitialiser_GUI gui; const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kingston_prueba"); dir.deleteRecursively(); dir.createDirectory();
+    Rig r; auto& p = r.p; for (int i = 0; i < 9000; ++i) { juce::Thread::sleep (50); p.tick60(); if (i > 40 && ! p.romStatus().startsWith ("Leyendo") && ! p.romStatus().contains ("ASR-10")) break; }
+    std::printf ("%s\n", p.romStatus().toRawUTF8()); std::map<std::string, int> count; juce::StringArray mute; const auto all = p.romPresets;
+    for (auto& q : all)
+    {
+        ++count[q.machine]; if (q.patch.source.rfind ("LIVE/", 0) == 0) continue;
+        const int note = q.patch.oneShot ? q.patch.padNote : 60; p.loadPreset (q.patch, 0); p.select (0); r.run (0.02); r.peak = 0; p.keyDown (note, 0.9f); r.run (0.4); p.keyUp (note); r.run (0.05); if (r.peak < 0.02f) mute.add (juce::String (q.machine) + ": " + juce::String (q.patch.name) + " " + juce::String (r.peak, 4));
+    }
+    for (auto& [m, n] : count) std::printf ("  %4d  %s\n", n, m.c_str()); check (mute.size() < 6, "todos los presets suenan"); for (auto& m : mute) std::printf ("     callado: %s\n", m.toRawUTF8());
+    int changed = 0; for (int i = 0; i < (int) p.riddims.size(); ++i)
+    {
+        p.loadRiddim (i); juce::String line; for (auto& c : p.project().ch) for (auto& q : all) if (q.patch.engine == c.engine && q.patch.source == c.source && q.patch.name == c.name && ! c.name.empty()) { ++changed; line << juce::String (c.name) << "(" << juce::String (c.volume, 2) << "," << juce::String ((c.k[kTune] - 0.5f) * 48, 0) << ") "; break; }
+        r.peak = 0; p.play(); r.run (4); p.stop(); r.run (0.1); std::printf ("  %-22s pico %.2f  %s\n", p.riddims[(size_t) i].name.toRawUTF8(), r.peak, line.toRawUTF8()); if (r.peak < 0.2f) check (false, "riddim callado");
+    }
+    std::printf ("  %d canales con preset de maquina\n", changed);
+    p.newProject(); p.edit ([] (Project& q) { for (auto& c : q.ch) { c = Patch(); c.source = "DMX/Kick"; } });
+    for (int m = 0; m < LiveRack::Count; ++m) { p.select (m); p.useMachine (m, m); }
+    for (int i = 0; i < 1200; ++i) { r.run (0.02); juce::Thread::sleep (20); }
+    for (int m = 0; m < LiveRack::Count; ++m)
+    {
+        std::printf ("  %s: %s\n", LiveRack::name (m), p.rack.status (m).toRawUTF8()); if (m == LiveRack::Asr) check (p.rack.status (m).startsWith ("FILE"), "el ASR-10 arranca su sistema"); if (m == LiveRack::Asr || m == LiveRack::Mpc) continue;
+        p.select (m); const int n = m == LiveRack::D50 || m == LiveRack::Cs01 ? 60 : 36; r.peak = 0; p.keyDown (n, 1); r.run (0.5); p.keyUp (n); std::printf ("     pico %.3f\n", r.peak); check (r.peak > 0.02f, "la maquina en vivo suena por su canal"); r.run (3);
+        p.edit ([m] (Project& q) { q.ch[(size_t) m].mute = true; }); r.run (0.5); r.peak = 0; p.keyDown (n, 1); r.run (0.3); p.keyUp (n); check (r.peak < 0.01f, "y obedece su mute"); p.edit ([m] (Project& q) { q.ch[(size_t) m].mute = false; }); r.run (1);
+    }
+    { const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.run (10); std::printf ("  las %d a la vez: %.0f %% de un nucleo (mas el hilo del ASR-10)\n", (int) LiveRack::Count, (juce::Time::getMillisecondCounterHiRes() - t0) / 100); }
+    for (int m = 0; m < LiveRack::Count; ++m) p.rack.stop (m);
+    std::printf (fails ? "HAY FALLOS\n" : "TODO BIEN\n"); return fails;
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui; if (argc > 1 && juce::String (argv[1]) == "maquinas") return machinesTest(); const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kingston_prueba"); dir.deleteRecursively(); dir.createDirectory();
     Rig r; auto& p = r.p; juce::String msg;
     //---- lista para usar
     check (p.riddims.size() >= 22 && p.project().pats.size() >= 4, "se abre con un riddim cargado y mas de 22 en la lista");
     r.run (0.2); check (r.peak < 0.001f, "en silencio hasta que se toca"); p.play(); r.run (3); check (p.playing() && r.peak > 0.1f && r.peak < 1.0f, "PLAY suena sin tocar nada mas");
     { bool ok = true; for (int i = 0; i < (int) p.riddims.size(); ++i) { p.loadRiddim (i); r.peak = 0; r.run (1.2); ok = ok && p.playing() && r.peak > 0.1f && r.peak < 1.0f; } check (ok, "se cambia de riddim sin parar"); }
     p.stop(); r.run (0.1); check (! p.playing(), "STOP");
+    //---- secuenciadores de las maquinas
+    { bool ok = true; for (int k = 0; k < (int) clocks().size(); ++k) { p.edit ([k] (Project& q) { q.clock = k; q.swing = 66; }); const auto& c = clocks()[(size_t) k]; for (int x = 0; x < kNumSteps; ++x) { p.setTimingStep (x); ok = ok && std::find (c.steps.begin(), c.steps.end(), p.timingStep()) != c.steps.end(); } for (int t = 0; t < 384; ++t) ok = ok && swungTick (t, p.project()) % (kPpq / c.ppq) == 0; } check (ok, "cada secuenciador con sus valores y su resolucion"); }
     //---- grabar con correccion de tiempo
     p.newProject(); p.edit ([] (Project& q) { q.bpm = 120; q.swing = 62; q.clock = 0; }); p.countInEnabled = false; p.setTimingStep (3); r.run (0.1);
     p.toggleRecord(); p.play(); r.run (0.52); p.padDown (0, 0.9f); r.run (0.05); p.padUp (0); r.run (0.09); p.padDown (1, 0.9f); r.run (0.05); p.padUp (1); r.run (2);

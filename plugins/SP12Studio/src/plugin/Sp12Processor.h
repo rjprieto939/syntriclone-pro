@@ -27,7 +27,7 @@ namespace sp12keys
 class Sp12Processor final : public juce::AudioProcessor
 {
 public:
-    Sp12Processor();
+    explicit Sp12Processor (const juce::String& memoryTag = {});   // con nombre: su propia memoria, aparte de la maquina principal
     ~Sp12Processor() override;
 
     void prepareToPlay (double sampleRate, int) override;
@@ -92,8 +92,9 @@ public:
 
 private:
     static BusesProperties makeBuses();
+    const juce::String memoryTag;
     void loadMachine();
-    juce::File memoryFile() const;
+    juce::File memoryFile (bool main = false) const;
     void saveMemoryToDisk();
 
     struct Imported { int bank, pad; uint32_t key; juce::String path; };

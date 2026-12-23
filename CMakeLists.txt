@@ -154,6 +154,7 @@ target_compile_definitions(SyntriClonePro PRIVATE XS01_EMBEDDED=1)
 # Pestana KINGSTON (estacion de trabajo de reggae digital y dancehall)
 target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/KingstonProcessor.cpp
+    plugins/KingstonStudio/src/plugin/LiveRack.cpp
     plugins/KingstonStudio/src/plugin/KingstonEditor.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE KINGSTON_EMBEDDED=1)
 

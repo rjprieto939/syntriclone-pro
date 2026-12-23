@@ -5,6 +5,9 @@
 #include "../../../common/StudioBridge.h"
 #include "core/Engine.h"
 #include "core/Json.h"
+#include "core/RomPresets.h"
+#include "core/D50Patches.h"
+#include "plugin/LiveRack.h"
 #include <map>
 
 class KingstonProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -56,6 +59,7 @@ public:
     int riddimIndex() const { return currentRiddim; }
     struct Preset { juce::String category; kingston::Patch patch; };
     std::vector<Preset> presets;
+    std::vector<kingston::RomPreset> romPresets;                 // los originales, leidos de tus ROM
     void loadPreset (const kingston::Patch&, int channel);     // conserva la mezcla del canal
     void newProject();
     bool readJson (const juce::String& text, juce::String& error);
@@ -99,6 +103,7 @@ public:
     float meter (int channel) const { return meters[(size_t) channel].load(); }
     std::atomic<float> bend { 0 }, mod { 0 }, peakL { 0 }, peakR { 0 }, gainReduction { 1 };
     std::atomic<bool> siren { false }, delayThrow { false };
+    std::array<std::atomic<float>, 128> scope {}; std::atomic<int> scopeAt { 0 };   // onda de salida para la pantalla
     juce::MidiKeyboardState keyboard;
 
     // sonidos: modelados, ROM y muestras del usuario
@@ -107,7 +112,7 @@ public:
     juce::File romFolder() const;
     void setRomFolder (const juce::File&);
     void rescan();                                               // relee ROMs y .syx en segundo plano
-    juce::String romStatus() const { return romText; }
+    juce::String romStatus() const { return asrText.isEmpty() ? romText : romText + "  -  " + asrText; }
     juce::File libraryFolder() const;
     void setLibraryFolder (const juce::File&);
     bool loadFile (const juce::File&, int channel, juce::String& message);   // WAV, MP3, AIFF, FLAC, .SND, .syx, .mid, .json
@@ -145,6 +150,9 @@ public:
     bool multiChannelMidi = false;                               // canal MIDI n = pista n
     void resetCcMap();
 
+    LiveRack rack;                                               // ASR-10, SP-12 y DMX con su sistema
+    void useMachine (int machine, int channel);                  // la enciende y la pone en un canal
+
     xstudio::BridgeRecorder recorder;
     bool powered() const noexcept { return poweredOn.load(); }
     void setPowered (bool on);
@@ -155,6 +163,12 @@ private:
     static BusesProperties makeBuses();
     void timerCallback() override;
     void publish();
+    void machineSounds(); bool pristine = false, asrReady = false;
+    void addCs01(); void addD50Patches(); void addLive(); void addAsr();
+    static juce::File asrFolder(); bool loadAsr (const std::string& source, kingston::Sample&) const;
+    std::array<std::atomic<int>, kingston::kChannels> liveRoute;
+    bool resolveD50 (kingston::Project&);                        // calcula las muestras de los patches de D-50 que use el proyecto
+    kingston::D50Patches d50;
     void pushUndo (const juce::String& id);
     void setBank (std::shared_ptr<kingston::SampleBank>);
     juce::String addUserSample (const juce::String& name, kingston::Sample);
@@ -211,8 +225,9 @@ private:
     std::vector<float> sampBuf; std::atomic<int> sampPos { 0 }, sampState { 0 }; std::atomic<bool> sampOut { false }, sampDone { false }; std::atomic<float> sampLevel { 0 };
     std::vector<float> pvData; double pvRate = 44100, pvPos = 0; juce::SpinLock pvLock;
 
-    juce::String romText = "Sonidos propios";
+    juce::String romText = "Sonidos propios", asrText;
     struct Scanner; std::unique_ptr<Scanner> scanner;
+    struct AsrBaker; std::unique_ptr<AsrBaker> asrBaker;
     struct Exporter; std::unique_ptr<Exporter> exporter;
     std::unique_ptr<juce::PropertiesFile> settings;
     juce::AudioParameterBool *pSiren = nullptr, *pThrow = nullptr;

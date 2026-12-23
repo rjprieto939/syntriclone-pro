@@ -26,7 +26,7 @@ namespace xs81keys
 class Xs81Processor final : public juce::AudioProcessor
 {
 public:
-    Xs81Processor();
+    explicit Xs81Processor (const juce::String& memoryTag = {});   // con nombre: su propia memoria, aparte de la maquina principal
     ~Xs81Processor() override;
 
     void prepareToPlay (double sampleRate, int) override;
@@ -83,9 +83,10 @@ public:
 
 private:
     static BusesProperties makeBuses();
+    const juce::String memoryTag;
     void findAndKeepRoms();
     void loadMachine();
-    juce::File memoryFile() const;
+    juce::File memoryFile (bool main = false) const;
     void saveMemoryToDisk();
 
     xs81::DmxMachine machine;

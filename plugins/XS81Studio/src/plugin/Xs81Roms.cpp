@@ -99,7 +99,7 @@ Xs81RomSet Xs81RomSet::scan (const juce::File& folder)
                     if (k.slot == 0) s.systemName = k.name;
                 }
         }
-        if (n >= 1024 && n <= 16384) s.sounds.emplace (key (name), std::vector<uint8_t> (d, d + n));
+        if (n >= 1024 && n <= 16384 && n % 1024 == 0) s.sounds.emplace (key (name), std::vector<uint8_t> (d, d + n));
     };
     for (const auto& e : juce::RangedDirectoryIterator (folder, true, "*", juce::File::findFiles))
     {

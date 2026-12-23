@@ -11,7 +11,7 @@ juce::AudioProcessor::BusesProperties Sp12Processor::makeBuses()
     return b;
 }
 
-Sp12Processor::Sp12Processor() : AudioProcessor (makeBuses())
+Sp12Processor::Sp12Processor (const juce::String& tag) : AudioProcessor (makeBuses()), memoryTag (tag)
 {
     juce::PropertiesFile::Options o;
     o.applicationName = "XS-12 Turbo";
@@ -136,9 +136,9 @@ void Sp12Processor::setRomFolder (const juce::File& f)
     loadMachine();
 }
 
-juce::File Sp12Processor::memoryFile() const
+juce::File Sp12Processor::memoryFile (bool main) const
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XS-12 Turbo").getChildFile ("memoria.bin");
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XS-12 Turbo").getChildFile (main || memoryTag.isEmpty() ? juce::String ("memoria.bin") : "memoria-" + memoryTag + ".bin");
 }
 
 void Sp12Processor::saveMemoryToDisk()
@@ -178,7 +178,7 @@ void Sp12Processor::loadMachine()
     macro.clear();
     juce::MemoryBlock mb;
     bool restored = false;
-    if (memoryFile().loadFileAsData (mb))
+    if (memoryFile (! memoryFile().existsAsFile()).loadFileAsData (mb))
     {
         std::vector<uint8_t> v (static_cast<const uint8_t*> (mb.getData()), static_cast<const uint8_t*> (mb.getData()) + mb.getSize());
         restored = machine.loadMemory (v);

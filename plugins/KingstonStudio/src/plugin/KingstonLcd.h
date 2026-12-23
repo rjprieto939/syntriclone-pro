@@ -6,6 +6,8 @@ class KingstonEditor::Lcd final : public Ctl
 {
 public:
     explicit Lcd (KingstonEditor& e) : Ctl (e) {}
+    // la pagina esta dibujada a 460 x 296 y se amplia al tamano del componente
+    static constexpr float LW = 460, LH = 296; float zoom() const { return (float) Component::getWidth() / LW; } int getWidth() const { return (int) LW; } int getHeight() const { return (int) LH; } RectF page() const { return { 0, 0, LW, LH }; }
     struct Cell
     {
         String label, value; std::function<void (int)> turn; std::function<void (double)> enter; std::function<void()> click; int span = 1; bool lit = false; RectF r;
@@ -40,13 +42,13 @@ public:
 
     void paint (Graphics& g) override
     {
-        auto r = getLocalBounds().toFloat(); g.setColour (Colour (0xff08090a)); g.fillRoundedRectangle (r, 8); r.reduce (6, 6);
+        g.addTransform (juce::AffineTransform::scale (zoom())); auto r = page(); g.setColour (Colour (0xff08090a)); g.fillRoundedRectangle (r, 8); g.setColour (kCream.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.7f), 8, 1.2f); r.reduce (6, 6);
         g.setGradientFill (juce::ColourGradient (kLcd.brighter (0.12f), r.getCentreX(), r.getY(), kLcd.darker (0.22f), r.getCentreX(), r.getBottom(), false)); g.fillRoundedRectangle (r, 4);
         if (! p.powered()) { g.setColour (juce::Colours::black.withAlpha (0.75f)); g.fillRoundedRectangle (r, 4); return; }
         // pestanas
         static const char* const tabs[8] = { "RIDDIM", "SONIDO", "MODUL.", "EFECTOS", "PADS", "SAMPLER", "CANCION", "FM" };
         for (int i = 0; i < 8; ++i) { auto t = tab (i); const bool on = i == ed.page; if (on) { g.setColour (kInk); g.fillRoundedRectangle (t.reduced (1, 0), 2); } text (g, tabs[i], t, 11, on ? kLcd : kInk); }
-        g.setColour (kInk); g.fillRect (12.0f, 27.0f, (float) getWidth() - 24, 1.2f);
+        g.setColour (kInk); g.fillRect (12.0f, 27.0f, LW - 24, 1.2f);
         build();
         const auto& P = p.project(); const auto& c = p.patch();
         if (ed.page == 0)
@@ -76,32 +78,34 @@ public:
         }
         // linea baja: lo ultimo que se toco, o ayuda
         const bool now = juce::Time::getMillisecondCounter() < ed.hintUntil; const String help = p.learning().isNotEmpty() ? "APRENDIENDO MIDI: mueve una perilla..." : now ? ed.hint : bottom();
-        g.setColour (kInk); g.fillRect (12.0f, 270.0f, (float) getWidth() - 24, 1.0f); text (g, help, { 14, 271, 432, 17 }, 12, kInk, Justification::centredLeft, now);
+        g.setColour (kInk); g.fillRect (12.0f, 270.0f, LW - 24, 1.0f); text (g, help, { 14, 271, 432, 17 }, 12, kInk, Justification::centredLeft, now);
         g.setColour (juce::Colours::white.withAlpha (0.07f)); juce::Path gl; gl.addQuadrilateral (12, 8, 200, 8, 120, 288, 12, 288); g.fillPath (gl);
     }
 
-    void mouseDown (const juce::MouseEvent& e) override
+    void mouseDown (const juce::MouseEvent& ev) override
     {
-        drag = -1; for (int i = 0; i < 8; ++i) if (tab (i).contains (e.position)) { ed.setPage (i); return; }
+        const auto e = at (ev); drag = -1; for (int i = 0; i < 8; ++i) if (tab (i).contains (e.position)) { ed.setPage (i); return; }
         if (! p.powered()) return; build(); typed = {};
         if (ed.page == 0 && e.position.y < 72) { ed.showBrowser (0); return; }
-        if (ed.page == 5 && waveArea().contains (e.position) && ! p.take.data.empty()) { const float f = (e.position.x - waveArea().getX()) / waveArea().getWidth(); edge = std::abs (f - p.take.start) < std::abs (f - p.take.end) ? 1 : 2; mouseDrag (e); return; }
+        if (ed.page == 5 && waveArea().contains (e.position) && ! p.take.data.empty()) { const float f = (e.position.x - waveArea().getX()) / waveArea().getWidth(); edge = std::abs (f - p.take.start) < std::abs (f - p.take.end) ? 1 : 2; mouseDrag (ev); return; }
         if (ed.page == 6) for (int i = 0; i < 12; ++i) if (songCell (i).contains (e.position)) { songMenu (scroll + i); return; }
         for (int i = 0; i < (int) cells.size(); ++i) if (cells[(size_t) i].r.contains (e.position)) { cur = i; drag = i; steps = 0; if (e.mods.isPopupMenu() && cells[(size_t) i].click) cells[(size_t) i].click(); }
         repaint();
     }
-    void mouseDrag (const juce::MouseEvent& e) override
+    void mouseDrag (const juce::MouseEvent& ev) override
     {
-        if (edge) { const float f = juce::jlimit (0.0f, 1.0f, (e.position.x - waveArea().getX()) / waveArea().getWidth()); if (edge == 1) p.take.start = juce::jmin (f, p.take.end - 0.002f); else p.take.end = juce::jmax (f, p.take.start + 0.002f); repaint(); return; }
+        const auto e = at (ev); if (edge) { const float f = juce::jlimit (0.0f, 1.0f, (e.position.x - waveArea().getX()) / waveArea().getWidth()); if (edge == 1) p.take.start = juce::jmin (f, p.take.end - 0.002f); else p.take.end = juce::jmax (f, p.take.start + 0.002f); repaint(); return; }
         if (drag < 0 || drag >= (int) cells.size() || ! cells[(size_t) drag].turn) return;
         const int n = -e.getDistanceFromDragStartY() / 5 + e.getDistanceFromDragStartX() / 12; if (n != steps) { const auto f = cells[(size_t) drag].turn; const int d = n - steps; steps = n; f (d); build(); repaint(); }
     }
     void mouseUp (const juce::MouseEvent& e) override { if (edge) { edge = 0; return; } if (drag >= 0 && steps == 0 && ! e.mods.isPopupMenu() && drag < (int) cells.size()) if (const auto f = cells[(size_t) drag].click) f(); drag = -1; repaint(); }
-    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    void mouseWheelMove (const juce::MouseEvent& ev, const juce::MouseWheelDetails& w) override
     {
-        build(); for (int i = 0; i < (int) cells.size(); ++i) if (cells[(size_t) i].r.contains (e.position) && cells[(size_t) i].turn) { cur = i; const auto f = cells[(size_t) i].turn; f (w.deltaY > 0 ? 1 : -1); repaint(); return; }
+        const auto e = at (ev); build(); for (int i = 0; i < (int) cells.size(); ++i) if (cells[(size_t) i].r.contains (e.position) && cells[(size_t) i].turn) { cur = i; const auto f = cells[(size_t) i].turn; f (w.deltaY > 0 ? 1 : -1); repaint(); return; }
         if (ed.page == 6) { scroll = juce::jlimit (0, juce::jmax (0, (int) p.project().song.size() - 11), scroll + (w.deltaY > 0 ? -4 : 4)); repaint(); }
     }
+
+    juce::MouseEvent at (const juce::MouseEvent& e) const { return e.withNewPosition (e.position / zoom()); }
 
 private:
     std::vector<Cell> cells; int cur = 0, drag = -1, steps = 0, edge = 0, scroll = 0; String typed;
@@ -149,10 +153,10 @@ private:
                 cells.push_back ({ "SWING", String (juce::roundToInt (nearestSwing (P.clock, P.swing))) + " %", [this] (int n) { p.edit ([n] (Project& q) { const auto& s = clocks()[(size_t) q.clock].swings; const float now = nearestSwing (q.clock, q.swing); int i = 0; while (i + 1 < (int) s.size() && (float) s[(size_t) i] < now) ++i; q.swing = (float) s[(size_t) juce::jlimit (0, (int) s.size() - 1, i + n)]; }, "swing"); },
                     [this] (double x) { p.edit ([x] (Project& q) { q.swing = juce::jlimit (50.0f, 75.0f, (float) x); }); }, {}, 1, false, {} });
                 choice ("SWING EN", P.swing8 ? "1/8" : "1/16", P.swing8, 2, [] (Project& q, int x) { q.swing8 = x != 0; });
-                choice ("RELOJ DE", clocks()[(size_t) P.clock].name, P.clock, 3, [] (Project& q, int x) { q.clock = x; });
+                choice ("SECUENCIADOR", clocks()[(size_t) P.clock].name, P.clock, (int) clocks().size(), [] (Project& q, int x) { q.clock = x; });
                 number ("SECUENCIA", String (pt + 1) + " " + String (P.pats[(size_t) pt].name), pt, 0, (int) P.pats.size() - 1, [this] (int x) { p.choosePattern (x); }, [this] { patternMenu (*this); });
                 number ("COMPASES", String (P.pats[(size_t) pt].bars), P.pats[(size_t) pt].bars, 1, 64, [this, pt] (int x) { setBars (pt, x); });
-                number ("CORRECCION", kSteps[p.timingStep()], p.timingStep(), 0, 6, [this] (int x) { p.setTimingStep (x); });
+                { const auto& v = clocks()[(size_t) P.clock].steps; const int at = (int) (std::find (v.begin(), v.end(), p.timingStep()) - v.begin()); number ("CORRECCION", kSteps[p.timingStep()], at, 0, (int) v.size() - 1, [this, v] (int x) { p.setTimingStep (v[(size_t) juce::jlimit (0, (int) v.size() - 1, x)]); }); }
                 number ("CANAL", String (ch + 1), ch + 1, 1, 16, [this] (int x) { p.select (x - 1); });
                 action ("NUEVO", [this] { p.newProject(); }); action ("< RIDDIM", [this] { p.loadRiddim ((p.riddimIndex() + (int) p.riddims.size() - 1) % (int) p.riddims.size()); }); action ("RIDDIM >", [this] { p.loadRiddim ((p.riddimIndex() + 1) % (int) p.riddims.size()); }); action ("CUANTIZAR CANAL", [this] { p.quantiseChannel(); });
                 place (76, 32); break;
@@ -176,7 +180,7 @@ private:
                 par ("eqLow", "EQ GRAVES"); par ("eqMid", "EQ MEDIOS"); par ("eqHigh", "EQ AGUDOS"); par ("delaySend"); par ("reverbSend");
                 choice ("DELAY", kDivs[juce::jlimit (1, 8, P.fx.delayDiv)], P.fx.delayDiv - 1, 8, [] (Project& q, int x) { q.fx.delayDiv = x + 1; }); par ("fx.delayFeedback"); par ("fx.delayTone"); par ("fx.delayMix");
                 choice ("REVERB", kReverbs[P.fx.reverb], P.fx.reverb, 5, [] (Project& q, int x) { q.fx.reverb = x; }); par ("fx.springDecay"); par ("fx.springTone"); par ("fx.springMix"); par ("fx.consoleHp"); par ("fx.drive"); par ("fx.limiter");
-                choice ("SIRENA", kSirenWaves[P.fx.sirenWave & 3], P.fx.sirenWave, 4, [] (Project& q, int x) { q.fx.sirenWave = x; }); par ("fx.sirenLevel"); par ("fx.sirenDepth"); par ("fx.master");
+                choice ("SIRENA", kSirenWaves[P.fx.sirenWave & 3], P.fx.sirenWave, 4, [] (Project& q, int x) { q.fx.sirenWave = x; }); par ("fx.sirenLevel"); par ("fx.sirenDepth"); par ("fx.sirenRate");
                 place (50, 33); break;
             case 4:
                 choice ("MODO DEL PAD", c.oneShot ? "ONE SHOT" : "NOTE ON", c.oneShot, 2, [ch] (Project& q, int x) { q.ch[(size_t) ch].oneShot = x != 0; }, {}, 2);
