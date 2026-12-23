@@ -78,6 +78,7 @@ add_subdirectory(plugins/SP12Studio)
 add_subdirectory(plugins/XS81Studio)
 add_subdirectory(plugins/XS50Studio)
 add_subdirectory(plugins/XS01Studio)
+add_subdirectory(plugins/KingstonStudio)
 target_sources(SyntriClonePro PRIVATE ${ASR_GUI_SOURCES})
 target_include_directories(SyntriClonePro PRIVATE "${ASR_SOURCE_DIR}")
 
@@ -150,6 +151,11 @@ target_sources(SyntriClonePro PRIVATE
     plugins/XS01Studio/src/plugin/Xs01Processor.cpp
     plugins/XS01Studio/src/plugin/Xs01Editor.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE XS01_EMBEDDED=1)
+# Pestana KINGSTON (estacion de trabajo de reggae digital y dancehall)
+target_sources(SyntriClonePro PRIVATE
+    plugins/KingstonStudio/src/plugin/KingstonProcessor.cpp
+    plugins/KingstonStudio/src/plugin/KingstonEditor.cpp)
+target_compile_definitions(SyntriClonePro PRIVATE KINGSTON_EMBEDDED=1)
 
 target_link_libraries(SyntriClonePro
     PRIVATE
@@ -158,6 +164,8 @@ target_link_libraries(SyntriClonePro
         xs81emu
         xs50core
         xs01core
+        kingstoncore
+        KingstonData
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

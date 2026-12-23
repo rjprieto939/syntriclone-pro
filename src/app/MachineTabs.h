@@ -9,10 +9,10 @@ struct MainComponent::MachineTabs : public Component
 {
     std::function<void (int)> onPick;
     int active = 0, hover = -1;
-    static constexpr int n = 6;
-    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01" };
-    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)", "SINTE ANALOGICO CS01 (1982)" };
-    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6, 0xfff0893a };
+    static constexpr int n = 7;
+    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s" };
+    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)", "SINTE ANALOGICO CS01 (1982)", "WORKSTATION DANCEHALL" };
+    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6, 0xfff0893a, 0xff43c8bd };
     Rectangle<int> tab (int i) const
     {
         auto r = getLocalBounds().reduced (4, 4);
@@ -46,7 +46,7 @@ struct MainComponent::MachineTabs : public Component
             g.drawText (subs[i], txt, Justification::centredLeft);
             g.setColour (Colour (0xff6d727c));
             g.setFont (FontOptions (9.5f));
-            g.drawText ("Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
+            g.drawText (i == 6 ? String ("Ctrl+May+0") : "Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
         }
     }
     int hit (Point<int> p) const { for (int i = 0; i < n; ++i) if (tab (i).contains (p)) return i; return -1; }

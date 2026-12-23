@@ -1,0 +1,28 @@
+KINGSTON 90s WORKSTATION - XStudio Suite
+========================================
+Estacion de trabajo de reggae digital y dancehall: 16 canales, sintesis FM, analogica y PCM, sampler, secuenciador
+de 96 PPQN, efectos de dub y 23 riddims propios. Funciona como programa (.exe), como VST3 y dentro de XStudio
+(MAQUINAS DE ESTUDIO > KINGSTON 90s). Suena al abrirla: no necesita ROM.
+
+EMPEZAR
+1. Abre el programa y pulsa PLAY (o la barra espaciadora).
+2. RIDDIMS: elige otro. SONIDOS: cambia el sonido del canal marcado.
+3. REC y PLAY para grabar encima. ERASE + pad para borrar. < y > deshacen y rehacen.
+El manual completo es Manual_Kingston.pdf.
+
+INSTALAR EL VST3: copia "Kingston 90s Workstation.vst3" en C:\Program Files\Common Files\VST3 (Windows) o en
+~/Library/Audio/Plug-Ins/VST3 (macOS). En macOS la aplicacion no esta firmada: clic derecho > Abrir la primera vez.
+
+TUS ROM Y SONIDOS (opcional)
+La primera vez crea Documentos\XStudio\Kingston\ROMs con una carpeta por maquina:
+  M1  D50  U110  PROTEUS  MPC60  SP1200  DMX  TR707  HR16  y  FM (bancos .syx de DX7, DX100 y TX81Z)
+- .wav .aif .mp3 .flac y .snd de MPC: cada archivo es un sonido.
+- D50: las tres ROM del D-50 (sistema de 64 KB y las dos de PCM): 100 sonidos.
+- DMX: las EPROM de voces. - .bin de PCM lineal sin cifrar: detecta el formato y corta los sonidos.
+- Un volcado cifrado o comprimido se rechaza y te dice por que. Entonces usa muestras .wav.
+- Un archivo con el nombre de un sonido de fabrica (DMX\Kick.wav) lo sustituye en todos los riddims.
+Tambien encuentra sola las ROM que ya usen el XS-50 y el XS-81. Ninguna ROM viene con el programa.
+
+LOS RIDDIMS son composiciones propias escritas en el estilo que indica cada una (tipo de sonido, tempo, swing y patron
+de bateria). No son copias de las canciones. Si tienes un MIDI, cargalo con "Cargar..." y tocalo con estos sonidos.
+Los nombres de otras marcas solo describen el tipo de sonido; este programa no tiene relacion con ellas.

@@ -18,3 +18,4 @@ installer/Output/
 *.efe
 *.ede
 !third_party/**/*.bin
+__pycache__/

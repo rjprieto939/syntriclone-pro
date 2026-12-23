@@ -3,6 +3,7 @@
 #include "plugin/Sp12Editor.h"
 #include "plugin/Xs81Editor.h"
 #include "plugin/Xs50Editor.h"   // pestana XS-50
+#include "plugin/KingstonEditor.h"   // pestana KINGSTON
 #include "plugin/Xs01Editor.h"   // pestana XS-01   // pestana XS-81   // sala XS-12 Turbo (mismo procesador y panel que el VST3)
 #include "ui/rtconsole/RackConsole.h"
 #include "seq/MixAssistant.h"
@@ -241,6 +242,19 @@ namespace syntri
         bool xs01Visible() const;
         void hideXs01();
         void layoutXs01 (juce::Rectangle<int> main);
+        struct KingRoom
+        {
+            KingstonProcessor proc;
+            juce::MidiMessageCollector midi;
+            std::unique_ptr<juce::Component> backdrop;
+            std::unique_ptr<juce::AudioProcessorEditor> editor;
+        };
+        std::unique_ptr<KingRoom> king;
+        Xs12Aux kingAux;
+        void showKing();
+        bool kingVisible() const;
+        void hideKing();
+        void layoutKing (juce::Rectangle<int> main);
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();

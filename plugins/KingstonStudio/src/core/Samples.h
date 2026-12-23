@@ -1,0 +1,32 @@
+// Banco de sonidos: modelos propios (siempre disponibles) y los archivos de la carpeta ROMs del usuario
+#pragma once
+#include "core/Project.h"
+#include <map>
+#include <memory>
+
+namespace kingston
+{
+struct Zone { std::vector<float> data; float rate = 44100.0f; float root = 60.0f; bool loop = false; int loopStart = 0; };
+struct Sample { std::vector<Zone> zones; bool user = false; };
+
+class SampleBank
+{
+public:
+    // clave: "MAQUINA/Nombre"; no distingue mayusculas, espacios ni signos
+    static std::string key (const std::string& s);
+    std::shared_ptr<const Sample> find (const std::string& name) const;
+    std::vector<std::string> names() const;          // nombres completos, ordenados
+    void add (const std::string& name, Sample s);
+    int userCount() const;
+private:
+    struct Entry { std::string name; std::shared_ptr<const Sample> s; };
+    std::map<std::string, Entry> map;
+};
+
+const std::vector<std::string>& machines();          // subcarpetas de ROMs
+const SampleBank& modeledBank();                     // se calcula una vez
+// convierte un archivo de ROMs/<machine>/ en sonidos y los anade; devuelve cuantos y explica lo que hizo
+int addRomFile (SampleBank& bank, const std::string& machine, const std::string& fileName, const std::vector<uint8_t>& data, std::string& note);
+// las tres ROM del D-50 juntas (100 sonidos PCM)
+bool addD50 (SampleBank& bank, const std::vector<std::vector<uint8_t>>& files);
+}

@@ -1,0 +1,52 @@
+name: Kingston
+
+# KINGSTON 90s WORKSTATION (VST3 + Standalone) para Windows y macOS. Se compila solo, sin el resto de XStudio.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/KingstonStudio/**', 'plugins/XS50Studio/src/core/D50Data.*', 'docs/manuales/Manual_Kingston.pdf', 'plugins/common/**', '.github/workflows/kingston.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, artifact: Kingston-Windows-x64 }
+          - { os: macos-14, artifact: Kingston-macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.os != 'windows-latest' }}   # a veces GitHub no tiene Mac libres
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: cmake -S plugins/KingstonStudio -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar
+        run: cmake --build build --config Release --parallel 4
+      - name: Pruebas del motor
+        run: |
+          "$(find build -type f \( -name KingstonTests -o -name KingstonTests.exe \) | head -1)"
+          "$(find build -type f \( -name KingstonPluginTests -o -name KingstonPluginTests.exe \) | head -1)"
+      - name: Reunir
+        run: |
+          mkdir -p paquete
+          A=build/KingstonStudio_artefacts/Release
+          cp plugins/KingstonStudio/LEEME.txt docs/manuales/Manual_Kingston.pdf paquete/
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            codesign --force --deep -s - "$A/VST3/Kingston 90s Workstation.vst3" "$A/Standalone/Kingston 90s Workstation.app"
+            cp -R "$A/VST3/Kingston 90s Workstation.vst3" "$A/Standalone/Kingston 90s Workstation.app" paquete/
+            # el .zip interno conserva los permisos de ejecucion, que upload-artifact pierde
+            ditto -c -k paquete Kingston-macOS.zip
+            rm -rf paquete && mkdir paquete && mv Kingston-macOS.zip paquete/
+          else
+            cp -R "$A/VST3/Kingston 90s Workstation.vst3" "$A/Standalone/Kingston 90s Workstation.exe" paquete/
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: paquete
+          if-no-files-found: error

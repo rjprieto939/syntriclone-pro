@@ -203,6 +203,7 @@ int MainComponent::visibleMachine() const
     if (xs81Visible()) return 3;
     if (xs50Visible()) return 4;
     if (xs01Visible()) return 5;
+    if (kingVisible()) return 6;
     return -1;
 }
 
@@ -213,6 +214,7 @@ void MainComponent::showMachine (int m)
     else if (m == 3) showXs81();
     else if (m == 4) showXs50();
     else if (m == 5) showXs01();
+    else if (m == 6) showKing();
     else showAsr();
 }
 
@@ -358,6 +360,7 @@ void MainComponent::showMpc()
     hideXs81();
     hideXs50();
     hideXs01();
+    hideKing();
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
     multiView->setVisible (false);

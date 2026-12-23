@@ -80,6 +80,12 @@ jobs:
         shell: pwsh
         run: '& "build/plugins/XS01Studio/Release/Xs01Tests.exe"'
 
+      - name: Pruebas de la Kingston (motor, secuenciador, riddims y procesador entero)
+        shell: pwsh
+        run: |
+          & "build/plugins/KingstonStudio/Release/KingstonTests.exe"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "build/plugins/KingstonStudio/KingstonPluginTests_artefacts/Release/KingstonPluginTests.exe"
+
       - name: Pruebas del XS-81 (sin ROM se saltan)
         shell: pwsh
         run: '& "build/plugins/XS81Studio/Release/Xs81Tests.exe"'
@@ -172,6 +178,9 @@ jobs:
           Copy-Item -Recurse "build/plugins/XS01Studio/XS01Studio_artefacts/Release/VST3/XS-01.vst3" "dist/Plugins/XS-01.vst3"
           Copy-Item "build/plugins/XS01Studio/XS01Studio_artefacts/Release/Standalone/XS-01.exe" "dist/Plugins/"
           Copy-Item "plugins/XS01Studio/LEEME.txt" "dist/Plugins/XS-01 LEEME.txt"
+          Copy-Item -Recurse "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/VST3/Kingston 90s Workstation.vst3" "dist/Plugins/Kingston 90s Workstation.vst3"
+          Copy-Item "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/Standalone/Kingston 90s Workstation.exe" "dist/Plugins/"
+          Copy-Item "plugins/KingstonStudio/LEEME.txt" "dist/Plugins/Kingston LEEME.txt"
           if (Test-Path "mpc3000/MPC3000 Studio.exe") { Copy-Item -Recurse mpc3000 "dist/Plugins/MPC3000 Studio"; "MPC3000 Studio incluida" } else { Write-Warning "MPC3000 Studio no se pudo bajar: el paquete sale sin ella" }
           New-Item -ItemType Directory -Force -Path dist/Manuales | Out-Null
           Copy-Item docs/manuales/*.pdf dist/Manuales/

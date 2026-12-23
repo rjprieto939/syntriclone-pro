@@ -14,9 +14,10 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, artifact: XS-01-Windows-x64 }
-          - { os: macos-latest, artifact: XS-01-macOS }
+          - { os: macos-14, artifact: XS-01-macOS }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    continue-on-error: ${{ matrix.os != 'windows-latest' }}   # a veces GitHub no tiene Mac libres
     defaults:
       run:
         shell: bash
