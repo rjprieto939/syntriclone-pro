@@ -1,0 +1,27 @@
+XS-01 - mini sintetizador analogico (arquitectura del Yamaha CS01 de 1982) - XStudio Suite
+==========================================================================================
+No necesita ROM ni archivos: suena al abrirlo. Es un modelo propio, sin relacion con Yamaha.
+
+PANEL (doble clic en un mando = valor inicial)
+- LFO: SPEED (0,1-30 Hz), PITCH (vibrato), VCF (filtro).
+- VCO: GLISS y TIME, PITCH (+-1 semitono), FEET 32' 16' 8' 4' y WN (ruido blanco, como el original),
+  WAVE: triangulo, sierra, cuadrada, pulso estrecho (20 %) y PWM (la mueve el LFO).
+- VCF: CUTOFF, RESO (a tope oscila solo), EG DEPTH. Interruptor 12 dB (CS01) / 24 dB (CS01 II).
+- VCA: EG DEPTH. EG: A D S R (para el VCF y el VCA).
+- BREATH: tres interruptores (VCF, VCA, PITCH) y PRESSURE. Con BREATH > VCA el soplido es el volumen:
+  sin soplido (CC 2, aftertouch o el mando PRESSURE) no suena.
+- BEND (+-2 semitonos) y MOD, con destino VCO o VCF.
+- MONO / POLY 4. En MONO, tocar ligado no vuelve a disparar la envolvente (la nota se desliza si GLISS esta en ON).
+  Prioridad de nota ULTIMA o BAJA.
+- LINE / SPEAKER: salida limpia o el altavoz interno de 7,7 cm. STUDIO RACK: chorus BBD y eco de cinta.
+- El teclado no tiene velocidad, como el original.
+
+PRESETS: banco A (Steely & Clevie Dancehall Legends) y banco B (Clasicos XS-01). Cambio de programa MIDI 1-24.
+TECLADO DEL ORDENADOR: A W S E D F T G Y H U J K O L P; Z y X cambian de octava.
+MIDI: CC 1 modulacion, CC 2 y aftertouch soplido, CC 64 pedal, bend; MPK mini CC 70-77: corte, resonancia,
+EG DEPTH, ataque, caida, sostenido, relajacion y velocidad del LFO.
+STUDIO BRIDGE (barra de arriba): encendido, Grabar WAV, Grabar MIDI, Proyecto (.xs01) y MIDI.
+
+macOS: la aplicacion no esta firmada por Apple. La primera vez: clic derecho > Abrir, o en Terminal
+  xattr -dr com.apple.quarantine "XS-01.app" "XS-01.vst3"
+El VST3 va en ~/Library/Audio/Plug-Ins/VST3 (macOS) o C:\Program Files\Common Files\VST3 (Windows).

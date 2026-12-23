@@ -77,6 +77,7 @@ add_subdirectory(plugins/SP1200Studio)
 add_subdirectory(plugins/SP12Studio)
 add_subdirectory(plugins/XS81Studio)
 add_subdirectory(plugins/XS50Studio)
+add_subdirectory(plugins/XS01Studio)
 target_sources(SyntriClonePro PRIVATE ${ASR_GUI_SOURCES})
 target_include_directories(SyntriClonePro PRIVATE "${ASR_SOURCE_DIR}")
 
@@ -144,6 +145,11 @@ target_sources(SyntriClonePro PRIVATE
     plugins/XS50Studio/src/plugin/Xs50Processor.cpp
     plugins/XS50Studio/src/plugin/Xs50Editor.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE XS50_EMBEDDED=1)
+# Pestana XS-01 (mini sintetizador analogico de 1982)
+target_sources(SyntriClonePro PRIVATE
+    plugins/XS01Studio/src/plugin/Xs01Processor.cpp
+    plugins/XS01Studio/src/plugin/Xs01Editor.cpp)
+target_compile_definitions(SyntriClonePro PRIVATE XS01_EMBEDDED=1)
 
 target_link_libraries(SyntriClonePro
     PRIVATE
@@ -151,6 +157,7 @@ target_link_libraries(SyntriClonePro
         sp12emu
         xs81emu
         xs50core
+        xs01core
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

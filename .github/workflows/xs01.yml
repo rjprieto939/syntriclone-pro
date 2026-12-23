@@ -1,0 +1,49 @@
+name: XS-01
+
+# Mini sintetizador analogico de 1982 (VST3 + Standalone) para Windows y macOS. Se compila solo, sin el resto de XStudio.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/XS01Studio/**', 'plugins/common/**', '.github/workflows/xs01.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, artifact: XS-01-Windows-x64 }
+          - { os: macos-latest, artifact: XS-01-macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: cmake -S plugins/XS01Studio -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar
+        run: cmake --build build --config Release --parallel 4
+      - name: Pruebas del motor
+        run: '"$(find build -name Xs01Tests -type f -o -name Xs01Tests.exe -type f | head -1)"'
+      - name: Reunir
+        run: |
+          mkdir -p paquete
+          A=build/XS01Studio_artefacts/Release
+          cp plugins/XS01Studio/LEEME.txt paquete/
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            codesign --force --deep -s - "$A/VST3/XS-01.vst3" "$A/Standalone/XS-01.app"
+            cp -R "$A/VST3/XS-01.vst3" "$A/Standalone/XS-01.app" paquete/
+            # el .zip interno conserva los permisos de ejecucion, que upload-artifact pierde
+            ditto -c -k paquete XS-01-macOS.zip
+            rm -rf paquete && mkdir paquete && mv XS-01-macOS.zip paquete/
+          else
+            cp -R "$A/VST3/XS-01.vst3" "$A/Standalone/XS-01.exe" paquete/
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: paquete
+          if-no-files-found: error
