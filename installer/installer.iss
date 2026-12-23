@@ -81,6 +81,9 @@ Source: "..\dist\Plugins\XS-12 Turbo.exe"; DestDir: "{app}\Plugins"; Flags: igno
 Source: "..\dist\Plugins\XS-81.vst3\*"; DestDir: "{app}\Plugins\XS-81.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-81.vst3\*"; DestDir: "{commoncf64}\VST3\XS-81.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\XS-81.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\XS-50.vst3\*"; DestDir: "{app}\Plugins\XS-50.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\XS-50.vst3\*"; DestDir: "{commoncf64}\VST3\XS-50.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\XS-50.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\*"; DestDir: "{app}\Plugins\MPC3000 Studio"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\MPC3000 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC3000 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Manuales\*.pdf"; DestDir: "{app}\Manuales"; Flags: ignoreversion skipifsourcedoesntexist
@@ -97,6 +100,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Name: "{group}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 Name: "{group}\XS-12 Turbo"; Filename: "{app}\Plugins\XS-12 Turbo.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-12 Turbo.exe'))
 Name: "{group}\XS-81"; Filename: "{app}\Plugins\XS-81.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-81.exe'))
+Name: "{group}\XS-50"; Filename: "{app}\Plugins\XS-50.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-50.exe'))
 Name: "{group}\MPC3000 Studio"; Filename: "{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe"; WorkingDir: "{app}\Plugins\MPC3000 Studio"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe'))
 Name: "{autodesktop}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Tasks: xs10icon; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 

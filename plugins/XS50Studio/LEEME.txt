@@ -1,0 +1,39 @@
+XS-50 - sintetizador lineal (arquitectura del Roland D-50 de 1987) - XStudio Suite
+===================================================================================
+
+QUE ES
+- Un sintetizador con motor LA propio que sigue la arquitectura del D-50: patch con tono superior e inferior,
+  cada tono con 2 parciales, las 7 estructuras (sintesis S y PCM P, con modulador en anillo), TVF, TVA, P-ENV,
+  3 LFO, EQ, chorus (8 tipos) y reverb (32 tipos aproximados). Modos Whole, Dual, Split y Separate (y Solo).
+- Los 100 sonidos PCM son los de TUS ROM del D-50 (no se incluye ninguna ROM).
+- El chip LA32 del D-50 no esta emulado en ningun proyecto publico: el sonido es muy parecido, no identico.
+
+ROM QUE NECESITA (se buscan solas en el Escritorio, Documentos, Descargas y Musica, en carpetas con
+"d50" o "roland" en el nombre; valen los .zip)
+- Sistema del D-50 (64 KB): por ejemplo "D50-v1.06.bin" (vale cualquier version 1.xx o 2.xx).
+- PCM: "...PCM-ROM-A-IC30.bin" y "...PCM-ROM-B-IC29.bin" (256 o 512 KB cada una).
+- Se guarda una copia privada en %APPDATA%\XS-50\roms. Si no las encuentra: Studio Bridge > Carpeta ROM...
+
+PATCHES
+- Trae un banco propio de 64 patches (disenos del XS-50). Los patches de fabrica del D-50 u otros se cargan
+  con Studio Bridge > Bancos .syx... (formato sysex del D-50). Tambien se reciben por MIDI.
+- BANK 1-8 y NUMBER 1-8 eligen el patch (I-11 ... I-88). Cambio de programa MIDI 1-64 tambien.
+
+EDITAR (como el original)
+- U-P1, U-P2, UPPER, L-P1, L-P2, LOWER, PATCH: eligen que se edita. Pulsar otra vez = siguiente pagina.
+- PAGE - / PAGE + cambian de pagina; < > mueven el cursor; DEC / INC, el deslizador DATA ENTRY,
+  la rueda del raton o arrastrar sobre la pantalla cambian el valor. Flechas del teclado tambien.
+- WRITE guarda la edicion en la memoria. COMPARE escucha lo guardado. EXIT vuelve a tocar.
+- NAME cambia el nombre. INIT: copiar tonos, descartar la edicion o volver al banco propio.
+- PARTIAL MUTE U1 U2 L1 L2: encienden o apagan cada parcial. BALANCE (palanca): tonos y parciales.
+
+TOCAR
+- Teclado de 61 teclas en pantalla (mas abajo en la tecla = mas fuerte). Teclado del ordenador:
+  A W S E D F T G Y H U J K O L P; Z y X cambian de octava.
+- BENDER: arrastra a los lados = bend; hacia arriba = modulacion. PORTA y CHASE como en el original.
+- MPK mini: las teclas y pads tocan; las perillas (CC 70-77) controlan corte, resonancia, ataque, caida,
+  reverb, chorus, balance de tonos y volumen.
+
+STUDIO BRIDGE (barra de arriba)
+- Encendido, Carpeta ROM, Bancos .syx, Grabar WAV, Grabar MIDI, Proyecto (.xs50) y MIDI.
+- Archivos en Documentos\XStudio\XS-50.

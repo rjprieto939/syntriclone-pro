@@ -76,6 +76,7 @@ add_subdirectory(plugins/SP1200Studio)
 # XS-12 Turbo (SP-12 Turbo con las EPROM y ROM de sonidos del usuario)
 add_subdirectory(plugins/SP12Studio)
 add_subdirectory(plugins/XS81Studio)
+add_subdirectory(plugins/XS50Studio)
 target_sources(SyntriClonePro PRIVATE ${ASR_GUI_SOURCES})
 target_include_directories(SyntriClonePro PRIVATE "${ASR_SOURCE_DIR}")
 
@@ -138,12 +139,18 @@ target_sources(SyntriClonePro PRIVATE
     plugins/XS81Studio/src/plugin/Xs81Editor.cpp
     plugins/XS81Studio/src/plugin/Xs81Roms.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE XS81_EMBEDDED=1)
+# Pestana XS-50 (sintetizador lineal de 1987): el mismo procesador y panel que el VST3/Standalone
+target_sources(SyntriClonePro PRIVATE
+    plugins/XS50Studio/src/plugin/Xs50Processor.cpp
+    plugins/XS50Studio/src/plugin/Xs50Editor.cpp)
+target_compile_definitions(SyntriClonePro PRIVATE XS50_EMBEDDED=1)
 
 target_link_libraries(SyntriClonePro
     PRIVATE
         asr10emu
         sp12emu
         xs81emu
+        xs50core
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

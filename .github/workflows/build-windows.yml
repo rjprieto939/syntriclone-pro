@@ -72,6 +72,10 @@ jobs:
         shell: pwsh
         run: '& "build/plugins/ASR10Studio/Asr10Tests_artefacts/Release/Asr10Tests.exe"'
 
+      - name: Pruebas del XS-50 (motor LA; sin ROM se saltan las de PCM)
+        shell: pwsh
+        run: '& "build/plugins/XS50Studio/Release/Xs50Tests.exe"'
+
       - name: Pruebas del XS-81 (sin ROM se saltan)
         shell: pwsh
         run: '& "build/plugins/XS81Studio/Release/Xs81Tests.exe"'
@@ -158,6 +162,9 @@ jobs:
           Copy-Item -Recurse "build/plugins/XS81Studio/XS81Studio_artefacts/Release/VST3/XS-81.vst3" "dist/Plugins/XS-81.vst3"
           Copy-Item "build/plugins/XS81Studio/XS81Studio_artefacts/Release/Standalone/XS-81.exe" "dist/Plugins/"
           Copy-Item "plugins/XS81Studio/LICENSE-MAME-BSD.txt" "dist/Plugins/XS-81 LICENSE-MAME-BSD.txt"
+          Copy-Item -Recurse "build/plugins/XS50Studio/XS50Studio_artefacts/Release/VST3/XS-50.vst3" "dist/Plugins/XS-50.vst3"
+          Copy-Item "build/plugins/XS50Studio/XS50Studio_artefacts/Release/Standalone/XS-50.exe" "dist/Plugins/"
+          Copy-Item "plugins/XS50Studio/LEEME.txt" "dist/Plugins/XS-50 LEEME.txt"
           if (Test-Path "mpc3000/MPC3000 Studio.exe") { Copy-Item -Recurse mpc3000 "dist/Plugins/MPC3000 Studio"; "MPC3000 Studio incluida" } else { Write-Warning "MPC3000 Studio no se pudo bajar: el paquete sale sin ella" }
           New-Item -ItemType Directory -Force -Path dist/Manuales | Out-Null
           Copy-Item docs/manuales/*.pdf dist/Manuales/

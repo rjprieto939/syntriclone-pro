@@ -9,15 +9,15 @@ struct MainComponent::MachineTabs : public Component
 {
     std::function<void (int)> onPick;
     int active = 0, hover = -1;
-    static constexpr int n = 4;
-    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81" };
-    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)" };
-    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8 };
+    static constexpr int n = 5;
+    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50" };
+    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)" };
+    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6 };
     Rectangle<int> tab (int i) const
     {
         auto r = getLocalBounds().reduced (4, 4);
         r.removeFromLeft (196);
-        return r.withWidth (220).translated (i * 226, 0);
+        return r.withWidth (200).translated (i * 206, 0);
     }
     void paint (Graphics& g) override
     {

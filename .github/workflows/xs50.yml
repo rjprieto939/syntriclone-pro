@@ -1,0 +1,41 @@
+name: XS-50
+
+# Sintetizador lineal de 1987 (exe + VST3). Nunca incluye el sistema ni las ROM de PCM del D-50:
+# se cargan en tiempo de ejecucion desde la carpeta del usuario.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/XS50Studio/**', 'plugins/common/**', '.github/workflows/xs50.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache JUCE (FetchContent)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/juce-src
+          key: juce-8.0.17-security-${{ runner.os }}
+      - name: Configurar
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar XS-50 y sus pruebas
+        shell: pwsh
+        run: cmake --build build --config Release --parallel --target XS50Studio_Standalone XS50Studio_VST3 Xs50Tests
+      - name: Pruebas (sin ROM se saltan)
+        shell: pwsh
+        run: '& "build/plugins/XS50Studio/Release/Xs50Tests.exe"'
+      - name: Reunir
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path xs50 | Out-Null
+          Copy-Item -Recurse "build/plugins/XS50Studio/XS50Studio_artefacts/Release/VST3/XS-50.vst3" xs50/
+          Copy-Item "build/plugins/XS50Studio/XS50Studio_artefacts/Release/Standalone/XS-50.exe" xs50/
+          Copy-Item "plugins/XS50Studio/LEEME.txt" xs50/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XS-50-Windows-x64
+          path: xs50

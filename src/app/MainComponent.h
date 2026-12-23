@@ -1,7 +1,8 @@
 #pragma once
 #include "gui/Asr10Studio.h"
 #include "plugin/Sp12Editor.h"
-#include "plugin/Xs81Editor.h"   // pestana XS-81   // sala XS-12 Turbo (mismo procesador y panel que el VST3)
+#include "plugin/Xs81Editor.h"
+#include "plugin/Xs50Editor.h"   // pestana XS-50   // pestana XS-81   // sala XS-12 Turbo (mismo procesador y panel que el VST3)
 #include "ui/rtconsole/RackConsole.h"
 #include "seq/MixAssistant.h"
 #include "ui/AudioMidiSettings.h"
@@ -213,6 +214,19 @@ namespace syntri
         bool xs81Visible() const;
         void hideXs81();
         void layoutXs81 (juce::Rectangle<int> main);
+        struct Xs50Room
+        {
+            Xs50Processor proc;
+            juce::MidiMessageCollector midi;
+            std::unique_ptr<juce::Component> backdrop;
+            std::unique_ptr<juce::AudioProcessorEditor> editor;
+        };
+        std::unique_ptr<Xs50Room> xs50;
+        Xs12Aux xs50Aux;
+        void showXs50();
+        bool xs50Visible() const;
+        void hideXs50();
+        void layoutXs50 (juce::Rectangle<int> main);
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();
