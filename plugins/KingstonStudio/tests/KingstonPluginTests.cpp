@@ -45,6 +45,19 @@ static void screen (Rig& r)
     grid->mouseDown (ev (*grid, five, five)); grid->mouseUp (ev (*grid, five, five)); check (p.project().pats[0].notes[3].size() == 2, "clic en un paso pone un golpe"); grid->mouseDown (ev (*grid, four, four)); grid->mouseUp (ev (*grid, four, four)); check (p.project().pats[0].notes[3].size() == 1, "y sobre un golpe algo adelantado lo quita");
 }
 
+// KingstonPluginTests demo CARPETA: cada riddim como suena aqui, con las ROM y discos de HOME (coma flotante, estereo, 48 kHz)
+static int demo (const char* dir)
+{
+    Rig r; auto& p = r.p; for (int i = 0; i < 9000; ++i) { juce::Thread::sleep (50); p.tick60(); if (i > 40 && ! p.romStatus().startsWith ("Leyendo") && ! p.romStatus().contains ("ASR-10")) break; } std::printf ("%s\n", p.romStatus().toRawUTF8());
+    for (int i = 0; i < (int) p.riddims.size(); ++i)
+    {
+        p.loadRiddim (i); r.run (2); juce::String line; for (auto& c : p.project().ch) line << c.name << "=" << (c.engine == Engine::Rompler ? juce::String (c.source).fromLastOccurrenceOf ("/", false, false) : juce::String ("synt")) << (c.source2.empty() ? "" : "+") << "(" << juce::String (c.volume, 2) << "," << juce::roundToInt ((c.k[kTune] - 0.5f) * 48) << ") "; std::printf ("%-20s %s\n", p.riddims[(size_t) i].name.toRawUTF8(), line.toRawUTF8());
+        juce::FileOutputStream o (juce::File (dir).getChildFile (juce::String (i + 1).paddedLeft ('0', 2) + ".f32")); o.setPosition (0); o.truncate(); p.play(); const int blocks = (int) (p.project().pats[0].length() / 96.0 * 60 / p.project().bpm * 48000 / 400);
+        for (int b = 0; b < blocks; ++b) { r.b.clear(); p.processBlock (r.b, r.midi); for (int k = 0; k < 400; ++k) { o.writeFloat (r.b.getSample (0, k)); o.writeFloat (r.b.getSample (1, k)); } if (b % 2) p.tick60(); } p.stop();
+    }
+    return 0;
+}
+
 // KingstonPluginTests maquinas: con las ROM del usuario en el escritorio de HOME; no forma parte de las pruebas automaticas
 static int machinesTest()
 {
@@ -78,7 +91,7 @@ static int machinesTest()
 
 int main (int argc, char** argv)
 {
-    juce::ScopedJuceInitialiser_GUI gui; if (argc > 1 && juce::String (argv[1]) == "maquinas") return machinesTest(); const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kingston_prueba"); dir.deleteRecursively(); dir.createDirectory();
+    juce::ScopedJuceInitialiser_GUI gui; if (argc > 2 && juce::String (argv[1]) == "demo") return demo (argv[2]); if (argc > 2 && juce::String (argv[1]) == "cancion") { Rig r; for (int a = 0; a < 2; ++a) { juce::String m; r.p.loadSong (juce::File (argv[2]), a != 0, m); std::printf ("%s\n", m.toRawUTF8()); for (auto& c : r.p.project().ch) std::printf ("%s | ", c.name.c_str()); r.p.play(); r.run (30); r.peak = 0; r.run (4); std::printf ("pico %.2f\n", r.peak); r.p.stop(); } return 0; } if (argc > 1 && juce::String (argv[1]) == "maquinas") return machinesTest(); const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kingston_prueba"); dir.deleteRecursively(); dir.createDirectory();
     Rig r; auto& p = r.p; juce::String msg;
     //---- lista para usar
     check (p.riddims.size() >= 22 && p.project().pats.size() >= 4, "se abre con un riddim cargado y mas de 22 en la lista");

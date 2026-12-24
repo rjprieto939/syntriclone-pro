@@ -5,6 +5,7 @@
 #include "KingstonData.h"
 #include "KingstonReal.h"
 #include "core/RealSounds.h"
+#include "core/AkaiDisk.h"
 
 #include <cmath>
 #include <set>
@@ -53,6 +54,37 @@ struct KingstonProcessor::Scanner final : public juce::Thread
             else if (f.hasFileExtension ("bin;rom;ic;epm;eprom") && f.getSize() >= 1024 && f.getSize() <= (1 << 20)) roms.push_back ({ f.getFileName().toStdString(), bytes (f, 1 << 20) });
         }
     }
+    std::shared_ptr<AkaiLibrary> akai = std::make_shared<AkaiLibrary>(); std::vector<RomPreset> akaiList;      // al final de la lista: son cientos de volumenes
+    void akaiDisks (const juce::File& dir)      // CD-ROM de Akai en imagen (.iso): solo se lee el indice; cada sonido, cuando se usa
+    {
+        if (! dir.isDirectory() || ! seen.insert ("akai:" + dir.getFullPathName()).second) return; juce::Array<juce::File> all; dir.findChildFiles (all, juce::File::findFiles, true, "*.iso;*.img;*.akai"); all.sort();
+        for (auto& f : all) { if (threadShouldExit()) return; if (f.getSize() < (1 << 20)) continue; if (auto d = AkaiDisk::open (f.getFullPathName().toStdString(), f.getFileNameWithoutExtension().toStdString())) akai->add (d); }
+    }
+    void akaiPresets()
+    {
+        int n = 0;
+        for (auto& d : akai->all())
+        {
+            juce::String s (d->label()); const auto v = s.fromLastOccurrenceOf ("Volume ", false, true).retainCharacters ("0123456789"); s = v.isNotEmpty() && s.containsIgnoreCase ("akai") ? "CD " + v.substring (0, 2) : s.substring (0, 18);
+            for (auto& e : d->entries())
+            {
+                if (! e.program && e.size > 100000) continue;
+                Patch q; q.name = e.name.substr (0, 24); q.source = "AKAI/" + e.volume + "/" + (e.program ? "" : "~") + e.name; q.volume = 0.62f; q.k[kSustain] = 1; q.k[kRelease] = 0.22f; if (! e.program) { q.oneShot = true; q.k[kRelease] = 0.3f; }
+                if (! e.program) q.name = "* " + q.name.substr (0, 22); akaiList.push_back ({ ("AKAI " + s + "  " + juce::String (e.volume)).toStdString(), q }); ++n;
+            }
+        }
+        juce::ignoreUnused (n);
+        // tus golpes pasados por el sonido de la MPC60 y de la SP-1200 (de las dos solo hay sistema: los sonidos se les cargaban)
+        for (auto [machine, color, clock] : { std::tuple ("AKAI MPC60", Color::MPC60, 0.5f), { "E-MU SP-1200", Color::SP1200, 0.5f } })
+        {
+            for (auto& q : p.presets) if (q.category == (color == Color::MPC60 ? "Bateria MPC60" : "Bateria SP1200")) presets.push_back ({ machine, q.patch });
+            for (auto& d : akai->all()) for (auto& e : d->entries())
+            {
+                if (e.program || e.size > 100000 || e.name.find ("-R") == e.name.size() - 2) continue; const juce::String v (e.volume); bool drums = false; for (auto* w : { "REMIX", "DRYKIT", "HOUSEDR", "KICK", "SN", "RYTH", "HIP K", "V.M.PER", "PERC", "TIMBAL", "CONGA", "DRUM", "POWERDR", "BEAT" }) drums = drums || v.contains (w); if (! drums) continue;
+                Patch q; q.name = e.name.substr (0, 24); q.source = "AKAI/" + e.volume + "/~" + e.name; q.oneShot = true; q.color = color; q.clock = clock; q.volume = 0.62f; q.k[kRelease] = 0.3f; presets.push_back ({ machine, q });
+            }
+        }
+    }
     void folder (const juce::File& dir, const std::string& machine)
     {
         collect (dir);
@@ -92,7 +124,7 @@ struct KingstonProcessor::Scanner final : public juce::Thread
     void run() override
     {
         for (auto& m : machines()) folder (root.getChildFile (juce::String (m)), m);
-        collect (root);
+        collect (root); akaiDisks (root);
         // lo que ya encontraron las otras maquinas de XStudio
         const auto app = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
         collect (app.getChildFile ("XS-50").getChildFile ("roms")); collect (app.getChildFile ("XS-12 Turbo"));
@@ -106,13 +138,14 @@ struct KingstonProcessor::Scanner final : public juce::Thread
             {
                 if (threadShouldExit()) return;
                 const auto n = e.getFile().getFileName().toLowerCase().removeCharacters (" -_");
+                for (auto* w : { "iso", "akai", "sample", "libreria" }) if (n.contains (w)) { akaiDisks (e.getFile()); break; }
                 if (n.contains ("oberheim") || n.contains ("dmx")) { folder (e.getFile(), "DMX"); continue; }
                 for (auto* w : { "korgm1", "proteus", "u110", "707", "hr16", "dx100", "dx7", "dx21", "tx81", "yamaha", "d50", "sp12" }) if (n.contains (w)) { collect (e.getFile()); break; }
             }
         }
-        machinesFromRoms();
+        machinesFromRoms(); akaiPresets();
         const int n = bank->userCount(); int voices = 0; for (auto& b : fm) voices += (int) b.second.size();
-        text = n == 0 && voices == 0 && presets.empty() ? juce::String ("Sonidos propios (la carpeta ROMs esta vacia)") : juce::String ((int) presets.size()) + " presets y " + juce::String (n) + " sonidos leidos de tus ROM" + (voices ? ", " + juce::String (voices) + " voces .syx" : juce::String());
+        text = n == 0 && voices == 0 && presets.empty() ? juce::String ("Sonidos propios (la carpeta ROMs esta vacia)") : juce::String ((int) (presets.size() + akaiList.size())) + " presets y " + juce::String (n) + " sonidos leidos de tus ROM" + (akai->all().empty() ? juce::String() : ", " + juce::String (akai->all().size()) + " discos de Akai") + (voices ? ", " + juce::String (voices) + " voces .syx" : juce::String());
         done = true;
     }
     bool haveD50 = false;
@@ -323,18 +356,18 @@ void KingstonProcessor::addCs01()      // la CS01 no tenia memorias: sus sonidos
 
 void KingstonProcessor::addD50Patches()
 {
-    for (auto& n : d50.names())
+    int i = 0; for (auto& n : d50.names())
     {
         Patch q; q.name = n.substr (0, 24); q.source = "D50P/" + n; q.k[kSustain] = 1; q.k[kRelease] = 0.38f; q.volume = 0.62f;
         const auto l = juce::String (n).toLowerCase(); if (l.contains ("bass") || l.contains ("bajo") || l.contains ("lead") || l.contains ("solo")) q.mono = true;
-        romPresets.push_back ({ "ROLAND D-50", q });
+        romPresets.push_back ({ ++i > 64 ? "ROLAND D-50 (tu banco .syx)" : "ROLAND D-50", q });
     }
 }
 bool KingstonProcessor::resolveD50 (Project& p)
 {
     std::shared_ptr<SampleBank> b;
-    for (auto& c : p.ch) for (auto* s : { &c.source, &c.source2 })
-        if (c.engine == Engine::Rompler && (D50Patches::isPatch (*s) || s->rfind ("ASR10/", 0) == 0) && ! (b ? b : bank)->find (*s)) { Sample q; if (D50Patches::isPatch (*s) ? d50.render (*s, q) : loadAsr (*s, q)) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); } }
+    for (auto& c : p.ch) for (auto* s : { &c.source, &c.source2, &c.rom })
+        if (c.engine == Engine::Rompler && (D50Patches::isPatch (*s) || AkaiLibrary::isAkai (*s) || s->rfind ("ASR10/", 0) == 0) && ! (b ? b : bank)->find (*s)) { Sample q; if (D50Patches::isPatch (*s) ? d50.render (*s, q) : AkaiLibrary::isAkai (*s) ? akai != nullptr && akai->load (*s, q) : loadAsr (*s, q)) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); } }
     if (b) bank = b; return b != nullptr;
 }
 
@@ -495,12 +528,12 @@ namespace
             { "SP1200/Kick", "DMX/Punch Kick" }, { "SP1200/Snare", "DMX/DX Fat Snare" }, { "SP1200/Clap", "HR16/Clap" }, { "SP1200/Hat Abierto", "HR16/Hat Abierto" }, { "SP1200/Hat Cerrado", "HR16/Hat Cerrado" }, { "SP1200/Conga", "DMX/Conga antigua" }, { "SP1200/Pandereta", "DMX/DX Pandereta" }, { "SP1200/Rim", "DMX/DX Rim" }, { "SP1200/Shaker", "DMX/Shaker 1A" }, { "SP1200/Tom Bajo", "DMX/Tom B" } };
         return v;
     }
-    struct Heard { float rms = 0, hz = 0; };
+    struct Heard { float rms = 0, hz = 0, peak = 0; };
     Heard listen (const Patch& q, int note, const std::shared_ptr<const SampleBank>& bank)
     {
         constexpr int R = 22050; Project p; p.ch[0] = q; auto& c = p.ch[0]; c.volume = 0.7f; c.pan = 0.5f; c.delaySend = c.reverbSend = 0; c.mute = c.solo = false; p.fx.drive = 0;
         const auto k = compile (p, bank); Workstation w; w.prepare (R); w.setProject (k.get()); std::vector<float> l (R), r (R), dry (R), dryR (R); StemOut so; so.ch[0][0] = dry.data(); so.ch[0][1] = dryR.data(); w.noteOn (0, note, 105); w.render (l.data(), r.data(), R, &so);
-        Heard h; double e = 0; for (int i = 0; i < R * 6 / 10; ++i) e += dry[(size_t) i] * dry[(size_t) i]; h.rms = (float) std::sqrt (e / (R * 0.6)); if (h.rms < 1e-5f) return h;
+        Heard h; double e = 0; for (int i = 0; i < R * 6 / 10; ++i) e += dry[(size_t) i] * dry[(size_t) i]; h.rms = (float) std::sqrt (e / (R * 0.6)); for (float x : dry) h.peak = juce::jmax (h.peak, std::abs (x)); if (h.rms < 1e-5f) return h;
         // altura: primer maximo de la autocorrelacion que llega al 90 % del mayor
         const int a = R / 5, n = 2600, hi = R / 26; std::vector<double> ac ((size_t) hi + 1, 0.0); double best = 0;
         for (int lag = 12; lag <= hi; ++lag) { double x = 0, y = 1e-12, z = 1e-12; for (int i = 0; i < n; ++i) { const double u = dry[(size_t) (a + i)], v = dry[(size_t) (a + i + lag)]; x += u * v; y += u * u; z += v * v; } ac[(size_t) lag] = x / std::sqrt (y * z); best = std::max (best, ac[(size_t) lag]); }
@@ -514,7 +547,10 @@ void KingstonProcessor::machineSounds()      // cambia el sonido de cada canal p
     std::map<std::string, const Patch*> by; for (auto& r : romPresets) by.emplace (r.machine.substr (0, r.machine.find (" (")) + "|" + r.patch.name, &r.patch);
     for (size_t i = 0; i < kChannels; ++i)
     {
-        auto& c = proj.ch[i]; const auto old = c; Patch q; bool drum = false;
+        auto& c = proj.ch[i]; auto old = c; Patch q; bool drum = false;
+        if (c.engine == Engine::Rompler && ! c.rom.empty()) { Project probe; probe.ch[0] = c; resolveD50 (probe); }
+        if (c.engine == Engine::Rompler && ! c.rom.empty() && bank->find (c.rom)) { q = c; q.source = c.rom; q.rom.clear(); if (q.source2.rfind ("REAL/", 0) == 0) q.source2.clear(); old.rom.clear(); drum = c.oneShot; }      // el sonido de tu libreria que el riddim pide
+        else
         if (const auto d = drumSwaps().find (c.source); c.engine == Engine::Rompler && d != drumSwaps().end()) { if (! bank->find (d->second)) continue; q = c; q.source = d->second; q.rom.clear(); q.color = c.source[0] == 'M' ? Color::MPC60 : Color::SP1200; drum = true; }
         else
         {
@@ -525,8 +561,8 @@ void KingstonProcessor::machineSounds()      // cambia el sonido de cada canal p
         std::map<int, int> count; int note = c.padNote, top = 0; for (auto& p : proj.pats) for (auto& n : p.notes[i]) if (++count[n.note] > top) { top = count[n.note]; note = n.note; }
         Project probe; probe.ch[0] = q; resolveD50 (probe);
         const auto a = listen (old, note, bank); auto b = listen (q, note, bank); if (b.rms < 1e-5f) continue;
-        if (! drum && a.hz > 0 && b.hz > 0) if (const int oct = juce::roundToInt (std::log2 (a.hz / b.hz)); oct != 0) { q.k[kTune] = juce::jlimit (0.0f, 1.0f, q.k[kTune] + (float) oct * 0.25f); b = listen (q, note, bank); }
-        q.volume = juce::jlimit (0.15f, 1.0f, old.volume * std::sqrt (juce::jlimit (0.2f, 5.0f, a.rms / juce::jmax (1e-5f, b.rms)))); c = q; ++changed;
+        if (! drum && ! AkaiLibrary::isAkai (q.source) && a.hz > 0 && b.hz > 0) if (const int oct = juce::roundToInt (std::log2 (a.hz / b.hz)); oct != 0) { q.k[kTune] = juce::jlimit (0.0f, 1.0f, q.k[kTune] + (float) oct * 0.25f); b = listen (q, note, bank); }
+        q.volume = juce::jlimit (0.12f, 1.0f, old.volume * std::sqrt (juce::jlimit (0.1f, 10.0f, drum ? a.peak / juce::jmax (1e-5f, b.peak) : a.rms / juce::jmax (1e-5f, b.rms)))); c = q; ++changed;
     }
     if (changed) publish();
 }
@@ -757,7 +793,7 @@ void KingstonProcessor::timerCallback()
     aLevels = (int) levels; aFull = fullLevel; aMulti = multiChannelMidi; engine.metronome = metroOn || recOn.load();
     if (scanner != nullptr && scanner->done)
     {
-        fmBanks = scanner->fm; romPresets.clear(); addLive(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; addCs01(); addD50Patches(); addAsr(); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
+        fmBanks = scanner->fm; romPresets.clear(); addLive(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
     }
     if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
         if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }
@@ -1079,6 +1115,69 @@ void KingstonProcessor::chopTake (int slices, juce::String& msg)
     edit ([&] (Project& p) { auto& q = p.ch[(size_t) c]; const auto old = q; q = Patch(); q.name = (take.name.substring (0, 16) + " trozos").toStdString(); q.source = name.toStdString(); q.oneShot = true; q.mono = true; q.padNote = 60; q.volume = old.volume; q.pan = old.pan; q.color = old.color; });
     levels = Levels::Pitch;
     msg = juce::String (count) + " trozos: los pads 1-" + juce::String (count) + " (16 LEVELS) y las teclas desde Do central tocan cada uno";
+}
+bool KingstonProcessor::loadSong (const juce::File& dir, bool audio, juce::String& msg)
+{
+    juce::Array<juce::File> f; dir.findChildFiles (f, juce::File::findFiles, false, audio ? "*.wav;*.mp3;*.flac;*.aif" : "*.mid;*.midi"); f.sort(); auto has = [] (const juce::File& x, const char* w) { return x.getFileNameWithoutExtension().containsIgnoreCase (w); };
+    for (int i = f.size(); --i >= 0;) if (has (f[i], "original") || (audio && (has (f[i], "vocal") || has (f[i], "rest")) && f.size() > 6)) f.remove (i);
+    if (f.isEmpty()) { msg = "En " + dir.getFileName() + " no hay " + (audio ? "pistas de audio" : "archivos .mid"); return false; }
+    if (! audio)
+    {
+        juce::MidiFile all; bool tempo = false; int div = 0;
+        for (auto& x : f)
+        {
+            if (has (x, "vocal")) continue; juce::FileInputStream in (x); juce::MidiFile m; if (! in.openedOk() || ! m.readFrom (in) || m.getTimeFormat() <= 0) continue; if (div == 0) { div = m.getTimeFormat(); all.setTicksPerQuarterNote (div); }
+            const int program = has (x, "bass") || has (x, "bajo") ? 33 : has (x, "guit") ? 27 : has (x, "key") || has (x, "piano") ? 0 : has (x, "string") ? 48 : has (x, "wind") || has (x, "brass") ? 61 : has (x, "synth") ? 81 : has (x, "drum") || has (x, "bater") ? -10 : -1; const int channel = program == -10 ? 10 : juce::jlimit (1, 16, all.getNumTracks() + 1 >= 10 ? all.getNumTracks() + 2 : all.getNumTracks() + 1);
+            for (int t = 0; t < m.getNumTracks(); ++t)
+            {
+                juce::MidiMessageSequence s; if (program >= 0) s.addEvent (juce::MidiMessage::programChange (channel, program), 0);
+                for (auto* e : *m.getTrack (t)) { auto g = e->message; if (g.isProgramChange() && program != -1) continue; if (g.isTempoMetaEvent()) { if (tempo) continue; tempo = true; } else if (g.isMetaEvent()) continue; if (g.getChannel() > 0) g.setChannel (channel); g.setTimeStamp (g.getTimeStamp() * div / m.getTimeFormat()); s.addEvent (g); }
+                if (s.getNumEvents() > 1) all.addTrack (s);
+            }
+        }
+        juce::TemporaryFile tmp (".mid"); { juce::FileOutputStream o (tmp.getFile()); if (! o.openedOk() || ! all.writeTo (o)) { msg = "No pude juntar las pistas"; return false; } }
+        const auto named = tmp.getFile().getSiblingFile (juce::File::createLegalFileName (f[0].getFileNameWithoutExtension().upToLastOccurrenceOf ("_", false, false)) + ".mid"); tmp.getFile().copyFileTo (named); const bool ok = importMidi (named, msg); named.deleteFile(); return ok;
+    }
+    // audio: cada pista entera en su canal, lanzada en el primer compas
+    static constexpr int order[] = { 0, 8, 10, 12, 13, 14, 15, 11 }; int n = 0; double seconds = 0; std::vector<std::pair<int, std::string>> put; std::vector<juce::String> labels;
+    for (auto& x : f)
+    {
+        if (n >= 8) break; Zone z; double r = 0; if (! readAudio (x, z.data, r, 480)) continue; z.rate = (float) r; z.root = 60; seconds = juce::jmax (seconds, (double) z.data.size() / r); Sample s; s.zones.push_back (std::move (z)); const auto label = x.getFileNameWithoutExtension().fromLastOccurrenceOf ("_", false, false);
+        const int c = has (x, "drum") ? 0 : has (x, "bass") ? 8 : order[n == 0 || n == 1 ? n + 2 : n]; put.push_back ({ c, addUserSample (x.getFileNameWithoutExtension(), std::move (s)).toStdString() }); labels.push_back (label); ++n;
+    }
+    if (n == 0) { msg = "No pude leer las pistas"; return false; }
+    double bpm = 0; for (auto& x : dir.findChildFiles (juce::File::findFiles, false, "*.mid")) { juce::FileInputStream in (x); juce::MidiFile m; if (! in.openedOk() || ! m.readFrom (in)) continue; juce::MidiMessageSequence t; m.findAllTempoEvents (t); if (t.getNumEvents() > 0) { bpm = 60.0 / t.getEventPointer (0)->message.getTempoSecondsPerQuarterNote(); break; } }
+    stop(); edit ([&] (Project& p)
+    {
+        if (bpm > 30) p.bpm = juce::jlimit (30.0, 300.0, bpm); const int bars = juce::jlimit (1, 64, (int) std::ceil (seconds * p.bpm / 240)); Pattern q; q.name = "Pistas"; q.bars = bars; p.name = dir.getFileName().toStdString(); if (const auto t = f[0].getFileNameWithoutExtension().upToLastOccurrenceOf ("_", false, false); t.isNotEmpty()) p.name = t.substring (0, 32).toStdString(); p.style = "Pistas de audio";
+        for (size_t i = 0; i < put.size(); ++i) { auto& c = p.ch[(size_t) put[i].first]; c = Patch(); c.name = labels[i].toStdString(); c.source = put[i].second; c.oneShot = true; c.padNote = 60; c.volume = 0.7f; q.notes[(size_t) put[i].first].push_back ({ 0, bars * kTicksBar - 4, 60, 127 }); }
+        p.pats.assign (1, q); p.song.clear();
+    }); send ({ Cmd::Pattern, 0 }); uiPattern = 0; setSongMode (false); currentRiddim = -1;
+    msg = juce::String (n) + " pistas de audio, una por canal, " + juce::String (proj.bpm, 1) + " BPM. PLAY las toca; MUTE quita la que quieras para poner la tuya"; return true;
+}
+juce::File KingstonProcessor::exportMachine (int m, juce::String& msg)
+{
+    static const char* const folders[3] = { "ASR-10", "SP-12 y SP-1200", "MPC60 y MPC3000" }; static constexpr double rates[3] = { 44100, 27500, 44100 };
+    const auto dir = xstudio::bridgeFolder ("Kingston").getChildFile ("Para las maquinas").getChildFile (juce::File::createLegalFileName (juce::String (proj.name)) + " - " + folders[m]); dir.createDirectory();
+    const double R = rates[m]; int n = 0, pads = 0; resolveD50 (proj);
+    for (size_t i = 0; i < kChannels; ++i)
+    {
+        // cada canal suena solo, seco y con su filtro; la maquina pone su propio color
+        Project q; q.ch[0] = proj.ch[i]; auto& c = q.ch[0]; if (LiveRack::route (c.source) >= 0 && c.engine == Engine::Rompler) continue; c.pan = 0.5f; c.delaySend = c.reverbSend = 0; c.mute = c.solo = false; c.volume = 0.8f; c.insert = 0; c.color = Color::Clean; q.fx.drive = 0;
+        const auto k = compile (q, bank); Workstation w; w.prepare (R); w.setProject (k.get()); const int len = (int) (R * (c.oneShot ? 2.4 : 1.6)); std::vector<float> l ((size_t) len), r (l), a (l), b (l); StemOut so; so.ch[0][0] = a.data(); so.ch[0][1] = b.data(); w.noteOn (0, c.padNote, 110); w.render (l.data(), r.data(), len, &so);
+        std::vector<float> x ((size_t) len); float pk = 0; for (size_t s = 0; s < x.size(); ++s) { x[s] = (a[s] + b[s]) * 0.5f; pk = juce::jmax (pk, std::abs (x[s])); } if (pk < 1e-4f) continue;
+        size_t end = x.size(); while (end > 200 && std::abs (x[end - 1]) < pk * 0.004f) --end; x.resize (end); const size_t fade = juce::jmin<size_t> (end / 4, 400); for (size_t s = 0; s < fade; ++s) x[end - 1 - s] *= (float) s / (float) fade; for (auto& v : x) { v *= 0.97f / pk; if (m == 1) v = std::round (v * 2047) / 2048; }
+        const auto name = juce::String (i + 1).paddedLeft ('0', 2) + " " + juce::String (c.name).retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -").trim().substring (0, 12); const auto f = dir.getChildFile (name + ".wav");
+        f.deleteFile(); juce::WavAudioFormat wav; auto os = f.createOutputStream(); if (os == nullptr) continue; std::unique_ptr<juce::AudioFormatWriter> wr (wav.createWriterFor (os.get(), R, 1, 16, {}, 0)); if (wr == nullptr) continue; os.release(); const float* p[1] = { x.data() }; wr->writeFromFloatArrays (p, 1, (int) x.size()); wr.reset(); ++n;
+        if (m == 2)      // .SND de la MPC3000: 38 bytes de cabecera y PCM de 16 bits
+        {
+            juce::MemoryBlock mb (38 + x.size() * 2, true); auto* h = static_cast<uint8_t*> (mb.getData()); auto put = [&] (int at, uint32_t v, int bytes) { for (int z = 0; z < bytes; ++z) h[at + z] = (uint8_t) (v >> (8 * z)); };
+            h[0] = 1; h[1] = 2; for (int z = 0; z < 16; ++z) h[2 + z] = (uint8_t) (z < name.length() ? (char) name[z] : ' '); h[0x13] = 100; put (0x1a, (uint32_t) x.size() - 1, 4); put (0x1e, (uint32_t) x.size(), 4); put (0x22, 0x07d0, 2); put (0x24, 1, 2);
+            for (size_t s = 0; s < x.size(); ++s) put (38 + (int) s * 2, (uint32_t) (uint16_t) (int16_t) std::lround (x[s] * 32767), 2); dir.getChildFile (name + ".SND").replaceWithData (mb.getData(), mb.getSize());
+        }
+        if (m == 1 && i < 8 && rack.sample ((int) i, f)) ++pads;
+    }
+    msg = juce::String (n) + " sonidos de " + juce::String (proj.name) + " para " + folders[m] + (pads ? "; " + juce::String (pads) + " ya estan en los pads de la SP-12 en vivo" : m == 0 ? ". En la sala XS-10: Crear disco con WAV/MP3" : m == 1 ? ". Arrastralos a los pads del XS-12 Turbo" : ". En MPC3000 Studio: Crear programa con WAV/MP3; los .SND van a un disco"); return dir;
 }
 bool KingstonProcessor::saveTake (const juce::File& f) const
 {

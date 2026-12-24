@@ -110,7 +110,7 @@ public:
 private:
     std::vector<Cell> cells; int cur = 0, drag = -1, steps = 0, edge = 0, scroll = 0; String typed;
     RectF tab (int i) const { const float w = ((float) getWidth() - 20) / 8; return { 10 + (float) i * w, 9, w, 17 }; }
-    static String engineName (const Patch& c) { return c.engine == Engine::FM ? "FM " + String (c.fm.name) : c.engine == Engine::Analog ? String ("ANALOG CS") : String (c.source); }
+    static String engineName (const Patch& c) { return c.engine == Engine::FM ? "FM " + String (c.fm.name) : c.engine == Engine::Analog ? String ("ANALOG CS") : soundTitle (c.source); }
     String bottom() const
     {
         static const char* const t[8] = { "Clic en el nombre: elegir riddim. Arrastra los valores o usa el DATA DIAL", "Fuentes del sonido del canal. Clic en SONIDO para elegir otro", "Filtro, LFO y envolventes del canal", "Insercion y EQ del canal, y efectos generales",
@@ -162,7 +162,7 @@ private:
                 place (76, 32); break;
             case 1:
                 choice ("MOTOR", c.engine == Engine::FM ? "FM" : c.engine == Engine::Analog ? "ANALOG" : "PCM", (int) c.engine, 3, [ch] (Project& q, int x) { auto& d = q.ch[(size_t) ch]; d.engine = (Engine) x; d.engineDefaults(); if (d.engine == Engine::Rompler && d.source.empty()) d.source = "M1/Piano 16"; if (d.engine != Engine::Rompler) d.oneShot = false; });
-                if (c.engine == Engine::Rompler) { choice ("SONIDO", c.source.empty() ? String ("-") : String (c.source), 0, 1, [] (Project&, int) {}, [this] { ed.showBrowser (2); }, 2); choice ("CAPA 2", c.source2.empty() ? String ("-") : String (c.source2), 0, 1, [] (Project&, int) {}, [this] { layerMenu(); }); }
+                if (c.engine == Engine::Rompler) { choice ("SONIDO", c.source.empty() ? String ("-") : soundTitle (c.source), 0, 1, [] (Project&, int) {}, [this] { ed.showBrowser (2); }, 2); choice ("CAPA 2", c.source2.empty() ? String ("-") : String (c.source2), 0, 1, [] (Project&, int) {}, [this] { layerMenu(); }); }
                 else if (c.engine == Engine::FM) { choice ("PROGRAMA", c.fm.name, 0, 1, [] (Project&, int) {}, [this] { ed.showBrowser (3); }, 2); patchNumber ("TRANSPORTE", String (c.fm.transpose), c.fm.transpose, -24, 24, [] (Patch& d, int x) { d.fm.transpose = x; }); }
                 else { choice ("PRESET", c.name, 0, 1, [] (Project&, int) {}, [this] { ed.showBrowser (1); }, 3); }
                 for (int k : { (int) kX1, (int) kX2, (int) kX3, (int) kNoise, (int) kTune, (int) kFine, (int) kGlide, (int) kVelocity, (int) kDrive }) par ("k" + String (k));

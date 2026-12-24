@@ -17,16 +17,17 @@ public:
         for (auto* b : { &close, &up, &use }) b->setWantsKeyboardFocus (false); folder = p.libraryFolder();
     }
     int category() const { return cat; }
+    void sync() { if (cat == 2 && shownPresets != (int) p.romPresets.size()) start(); }      // al terminar de leer tus carpetas entran las maquinas que faltaban
     void start()
     {
-        names.clear();
+        names.clear(); const auto keep = group < 0 || shownPresets < 0 ? String() : chosen; shownPresets = (int) p.romPresets.size();
         if (cat == 0) names = { "Todos" };
         else if (cat == 1) { names = { "Todos" }; for (auto& q : p.presets) names.addIfNotAlreadyThere (q.category); }
         else if (cat == 2) { for (auto& r : p.romPresets) names.addIfNotAlreadyThere (String (r.machine)); machinesCount = names.size(); names.add ("ONDAS: todas"); for (auto& n : p.soundNames()) names.addIfNotAlreadyThere ("Ondas " + String (n).upToFirstOccurrenceOf ("/", false, false)); }
         else if (cat == 3) { names = { "De fabrica" }; for (auto& b : p.fmBanks) names.add (b.first); }
         else names = { "Carpeta" };
         for (int i = 0; i < 5; ++i) tabs[i].setColour (juce::TextButton::buttonColourId, i == cat ? juce::Colour (0xff1f6b65) : juce::Colour (0xff2c2e31));
-        up.setVisible (cat == 4); groups.updateContent(); groups.selectRow (juce::jmin (group, names.size() - 1)); fill();
+        up.setVisible (cat == 4); if (const int k = names.indexOf (keep); keep.isNotEmpty() && k >= 0) group = k; groups.updateContent(); groups.selectRow (juce::jmin (group, names.size() - 1)); fill();
     }
     void paint (Graphics& g) override
     {
@@ -46,7 +47,7 @@ private:
     {
         Browser* owner = nullptr; int getNumRows() override { return owner->names.size(); }
         void paintListBoxItem (int i, Graphics& g, int w, int h, bool s) override { if (s) g.fillAll (juce::Colour (0xff1f6b65)); text (g, owner->names[i], RectF (8, 0, (float) w - 12, (float) h), 13, kCream, Justification::centredLeft); }
-        void listBoxItemClicked (int i, const juce::MouseEvent&) override { owner->group = i; owner->fill(); }
+        void listBoxItemClicked (int i, const juce::MouseEvent&) override { owner->group = i; owner->chosen = owner->names[i]; owner->fill(); }
     } groupModel;
     void fill()
     {
@@ -89,5 +90,5 @@ private:
         if (cat >= 1 && cat <= 3 && ! p.playing()) { const int n = p.patch().padNote; p.keyDown (n, 0.8f); juce::Timer::callAfterDelay (350, [s = juce::Component::SafePointer<KingstonEditor> (&ed), n] { if (s) s->proc.keyUp (n); }); }
         list.repaint(); repaint();
     }
-    KingstonEditor& ed; KingstonProcessor& p; int cat, group = 0, machinesCount = 0; juce::ListBox list, groups; juce::TextEditor search; juce::TextButton tabs[5], close, up, use; juce::StringArray names; std::vector<Row> rows; std::vector<std::string> sounds; juce::File folder;
+    KingstonEditor& ed; KingstonProcessor& p; int cat, group = 0, machinesCount = 0, shownPresets = -1; String chosen; juce::ListBox list, groups; juce::TextEditor search; juce::TextButton tabs[5], close, up, use; juce::StringArray names; std::vector<Row> rows; std::vector<std::string> sounds; juce::File folder;
 };

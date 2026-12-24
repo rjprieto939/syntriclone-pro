@@ -186,7 +186,7 @@ std::shared_ptr<const Compiled> compile (const Project& p, std::shared_ptr<const
     {
         const auto& ch = p.ch[i];
         if (ch.engine != Engine::Rompler) continue;
-        if (! ch.rom.empty() && bank) c->s1[i] = bank->find (ch.rom);
+        if (! ch.rom.empty() && bank) if ((c->s1[i] = bank->find (ch.rom)) != nullptr) continue;
         if (! c->s1[i]) c->s1[i] = get (ch.source);
         c->s2[i] = get (ch.source2);
     }
@@ -265,6 +265,11 @@ struct Workstation::Impl
     {
         if (! s || s->zones.empty()) return nullptr;
         auto far = [&] (const Zone& z) { return std::abs ((z.key >= 0 ? z.key : z.root) - (float) note); };
+        if (s->zones[0].keyLo >= 0)      // programa de Akai: manda el grupo de teclas
+        {
+            const Zone* g = nullptr; for (auto& z : s->zones) if (note >= z.keyLo && note <= z.keyHi) { const int in = vel >= z.velLo && vel <= z.velHi ? 0 : 1000, was = g ? (vel >= g->velLo && vel <= g->velHi ? 0 : 1000) + g->keyHi - g->keyLo : 9999; if (in + z.keyHi - z.keyLo < was) g = &z; }      // entre capas, la del grupo mas estrecho
+            return g;
+        }
         const Zone* b = nullptr;
         for (auto& z : s->zones) if (vel >= z.velLo && vel <= z.velHi && (! b || far (z) < far (*b))) b = &z;
         if (! b) { b = &s->zones[0]; for (auto& z : s->zones) if (far (z) < far (*b)) b = &z; return b; }
@@ -466,8 +471,8 @@ struct Workstation::Impl
                 {
                     if (! v.zA && ! v.zB) { v.on = false; continue; }
                     bool eA = v.zA == nullptr, eB = v.zB == nullptr;
-                    const double iA = v.zA ? std::exp2 ((semis + clock - v.zA->root) / 12.0) * v.zA->rate / sr : 0;
-                    const double iB = v.zB ? std::exp2 ((semis + clock + (K[kX1] - 0.5f) * 24 - v.zB->root) / 12.0) * v.zB->rate / sr : 0;
+                    const double iA = v.zA ? std::exp2 (((v.zA->fixed ? semis - (float) v.note + 60 : semis) + clock - v.zA->root) / 12.0) * v.zA->rate / sr : 0;
+                    const double iB = v.zB ? std::exp2 ((semis + clock + (K[kX1] - 0.5f) * 24 - (v.zB->fixed ? (float) v.note - 60 : 0.0f) - v.zB->root) / 12.0) * v.zB->rate / sr : 0;
                     for (int s = 0; s < n; ++s)
                     {
                         float o = 0;
@@ -573,7 +578,8 @@ struct Workstation::Impl
         static constexpr float kRate[kNumColors] = { 0, 40000, 26040, 47000, 27000, 25000, 29762 };
         const float fs = kRate[(int) p.color] * std::exp2 ((p.clock - 0.5f) * 2);
         const double inc = fs / sr;
-        const float aa = coef (fs * 0.48f), out = coef (std::min (fs * 0.42f, 18000.0f));
+        const bool rough = p.color == Color::SP1200 || p.color == Color::TR707;      // las demas conservan el brillo: eran planas hasta cerca del limite
+        const float aa = coef (fs * (rough ? 0.48f : 0.95f)), out = coef (rough ? std::min (fs * 0.42f, 18000.0f) : fs * 0.95f);
         for (int i = 0; i < n; ++i)
         {
             float in = x.out[(size_t) i];

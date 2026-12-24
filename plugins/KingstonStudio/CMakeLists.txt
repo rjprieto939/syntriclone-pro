@@ -38,7 +38,7 @@ foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor S
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
-add_library(kingstoncore STATIC src/core/AsrDisk.cpp src/core/Engine.cpp src/core/Fm.cpp src/core/D50Patches.cpp src/core/Json.cpp src/core/RealSounds.cpp src/core/RomPresets.cpp src/core/Samples.cpp)
+add_library(kingstoncore STATIC src/core/AkaiDisk.cpp src/core/AsrDisk.cpp src/core/Engine.cpp src/core/Fm.cpp src/core/D50Patches.cpp src/core/Json.cpp src/core/RealSounds.cpp src/core/RomPresets.cpp src/core/Samples.cpp)
 if(TARGET xs50core)
     target_link_libraries(kingstoncore PUBLIC xs50core)
 else()

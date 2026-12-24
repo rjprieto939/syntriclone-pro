@@ -215,6 +215,21 @@ int main()
                 if (best < 0.35 || std::abs (cents) > 35 || low > best + 0.02) { std::printf ("  %s nota %d: %.0f centesimas, %.2f (armonicos %.2f)\n", name, note, cents, best, low); tuned = false; }
             }
         check (tuned, "y afinados");
+        // todos los presets de fabrica con altura, en dos notas: ninguno se va mas de un cuarto de semitono
+        std::stringstream ss; ss << std::ifstream (std::string (KINGSTON_RIDDIMS) + "/presets.json").rdbuf(); Json all; std::string e2; Json::parse (ss.str(), all, e2); int good = 0, off = 0;
+        for (auto& e : all.a)
+        {
+            const auto cat = e.str ("cat"); if (cat.rfind ("Bater", 0) == 0 || cat == "Efectos") continue; Project p; p.ch[0] = patchFromJson (*e.get ("patch")); auto& c = p.ch[0]; const auto n0 = c.name; if (c.k[kNoise] > 0.5f || n0.find ("Quack") != std::string::npos || n0.find ("Sirena") != std::string::npos || n0.find ("Bell") != std::string::npos || n0.find ("Metallic") != std::string::npos || n0.find ("Agogo") != std::string::npos || n0.find ("Orch") != std::string::npos || n0.find ("Orquesta") != std::string::npos || n0.find ("Caida") != std::string::npos) continue;
+            c.insert = 0; c.color = Color::Clean; c.k[kLfoPitch] = 0; c.k[kLfoFilter] = 0; c.k[kGlide] = 0; bool ok1 = true; double worst = 0;
+            for (int note : cat.find ("Bajo") != std::string::npos ? std::vector<int> { 36, 43 } : std::vector<int> { 57, 64 })
+            {
+                auto k = compile (p, nullptr); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (26000), r (26000); w.noteOn (0, note, 100); w.render (l.data(), r.data(), 26000); const double hz = 440 * std::exp2 ((note - 69) / 12.0), oct = std::exp2 (std::round ((c.k[kTune] - 0.5) * 4));
+                double best = -1, at = 0; for (double m : { 1.0, 2.0, 0.5, 4.0, 0.25 }) { const double lag = 44100 / (hz * oct) * m; if (lag > 3000 || lag < 20) continue; double mine = -1, where = 0; for (double t = lag * 0.965; t < lag * 1.035; t += lag * 0.0015) { double x = 0, y = 1e-12, q = 1e-12; const int i0 = (int) t; const float f = (float) (t - i0); for (int i = 5000; i < 11000; i += 2) { const float a = l[(size_t) i], b = l[(size_t) (i + i0)] * (1 - f) + l[(size_t) (i + i0 + 1)] * f; x += a * b; y += a * a; q += b * b; } const double v = x / std::sqrt (y * q); if (v > mine) { mine = v; where = -1200 * std::log2 (t / lag); } } if (mine > best + 0.02) { best = mine; at = where; } }
+                if (best > 0.5 && std::abs (at) > 40) ok1 = false; if (std::abs (at) > std::abs (worst)) worst = at;
+            }
+            if (! ok1) { std::printf ("  %s / %s: %.0f centesimas\n", cat.c_str(), c.name.c_str(), worst); ++off; } else ++good;
+        }
+        std::printf ("  %d presets afinados, %d fuera\n", good, off); check (off == 0 && good > 60, "los sintes y los instrumentos de fabrica, afinados");
     }
     //------------------------------------------------------------------ riddims de fabrica
     {

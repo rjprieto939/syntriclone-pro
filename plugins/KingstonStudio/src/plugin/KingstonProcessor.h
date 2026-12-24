@@ -3,6 +3,7 @@
 
 #include <JuceHeader.h>
 #include "../../../common/StudioBridge.h"
+#include "core/AkaiDisk.h"
 #include "core/Engine.h"
 #include "core/Json.h"
 #include "core/RomPresets.h"
@@ -119,6 +120,8 @@ public:
     juce::String romStatus() const { return asrText.isEmpty() ? romText : romText + "  -  " + asrText; }
     juce::File libraryFolder() const;
     void setLibraryFolder (const juce::File&);
+    juce::File exportMachine (int machine, juce::String& message);           // los 16 sonidos para 0 ASR-10, 1 SP-12 / SP-1200, 2 MPC60 / MPC3000
+    bool loadSong (const juce::File& folder, bool audio, juce::String& message);      // la separacion de una cancion (Retracker u otra): sus .mid con los sonidos de la Kingston, o sus pistas WAV, una por canal
     bool loadFile (const juce::File&, int channel, juce::String& message);   // WAV, MP3, AIFF, FLAC, .SND, .syx, .mid, .json
     void preview (const juce::File&);
     static bool isAudio (const juce::File&);
@@ -168,7 +171,7 @@ private:
     void timerCallback() override;
     void publish();
     void machineSounds(); bool pristine = false, asrReady = false;
-    void addCs01(); void addD50Patches(); void addLive(); void addAsr();
+    std::shared_ptr<kingston::AkaiLibrary> akai; void addCs01(); void addD50Patches(); void addLive(); void addAsr();
     static juce::File asrFolder(); bool loadAsr (const std::string& source, kingston::Sample&) const;
     std::array<std::atomic<int>, kingston::kChannels> liveRoute;
     bool resolveD50 (kingston::Project&);                        // calcula las muestras de los patches de D-50 que use el proyecto

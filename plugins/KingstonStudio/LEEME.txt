@@ -13,7 +13,11 @@ EMPEZAR
 5. CORRECCION > Secuenciador de...: MPC, SP-12, DMX, ASR-10, HR-16, TR-707 o M1, con su resolucion, swing y valores.
 6. Cambiar CORRECCION o SWING ajusta al momento el riddim que suena. CORRECCION en OFF devuelve las notas a su sitio.
 7. COVER: arrastra el MIDI de una cancion. Se monta entera, con sus notas exactas y los sonidos de la Kingston.
-8. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
+8. TUS LIBRERIAS AKAI: deja los CD-ROM en .iso en una carpeta del escritorio que se llame "samples iso", "akai..." o parecido.
+   Los riddims toman de ahi la bateria, los metales, los pianos y las guitarras, y todos sus programas salen en MAQUINAS.
+9. CARGAR > cancion separada en pistas: una carpeta de Retracker, con sus .mid o con su audio.
+10. EXPORTAR > Pasar los 16 sonidos a...: ASR-10, SP-12 / SP-1200 o MPC.
+11. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
 El manual completo es Manual_Kingston.pdf.
 
 INSTALAR EL VST3: copia "Kingston 90s Workstation.vst3" en C:\Program Files\Common Files\VST3 (Windows) o en

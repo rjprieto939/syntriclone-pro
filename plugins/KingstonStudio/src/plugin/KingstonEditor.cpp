@@ -553,6 +553,10 @@ public:
 };
 
 //============================================================================== la pantalla de la foto
+static String soundTitle (const std::string& source)      // "AKAI/3039 HOUSEDR/~HOUC PX01 SA@1.2;0|..." -> "AKAI HOUC PX01 SA +1"
+{
+    const String s (source); if (! s.startsWith ("AKAI/")) return s; const auto first = s.upToFirstOccurrenceOf ("|", false, false).upToFirstOccurrenceOf ("@", false, false).fromLastOccurrenceOf ("/", false, false).trimCharactersAtStart ("~"); int more = 0; for (auto c : s) more += c == '|'; return "AKAI " + first + (more ? " +" + String (more) : String());
+}
 class KingstonEditor::Glass final : public Ctl
 {
 public:
@@ -562,7 +566,7 @@ public:
     {
         if (! p.powered()) { g.setColour (juce::Colours::black.withAlpha (0.82f)); g.fillRect (getLocalBounds()); return; }
         const auto& P = p.project(); const auto& c = p.patch(); const Colour ink (0xff0c3f3c); const int t = (int) p.tick(); const bool now = juce::Time::getMillisecondCounter() < ed.hintUntil;
-        const String bank = c.engine == Engine::FM ? "FM " + String (c.fm.name) : c.engine == Engine::Analog ? String ("ANALOG CS") : String (c.source);
+        const String bank = c.engine == Engine::FM ? "FM " + String (c.fm.name) : c.engine == Engine::Analog ? String ("ANALOG CS") : soundTitle (c.source);
         const String s[6] = { "RIDDIM: " + String (P.name), "TEMPO: " + String (P.bpm, 1) + " BPM", "SWING: " + String (juce::roundToInt (nearestSwing (P.clock, P.swing))) + "%", p.counting() ? String ("SEQ: CUENTA...") : p.playing() ? "SEQ: " + String (t / kTicksBar + 1).paddedLeft ('0', 3) + "." + String (t % kTicksBar / kPpq + 1) + "." + String (t % kPpq).paddedLeft ('0', 2) : "SEQ: " + String (clocks()[(size_t) P.clock].ppq) + " PPQN",
             "CH " + String (p.selected() + 1).paddedLeft ('0', 2) + ": " + String (c.name), p.learning().isNotEmpty() ? String ("MIDI: MUEVE UNA PERILLA") : now ? ed.hint : "BANK: " + bank };
         g.setFont (lcdFont (12.6f));
@@ -777,6 +781,7 @@ void KingstonEditor::showBrowser (int c)
 }
 void KingstonEditor::timerCallback()
 {
+    if (browser) browser->sync();
     ++frame; const bool b = frame / 10 % 2 == 0; if (b != blink) { blink = b; if (proc.recording() || proc.queued() >= 0) content->repaint(); }
     pads->tick(); vu->repaint(); mixer->repaint(); glass->repaint();
     // estados que no pasan por el proyecto
@@ -830,6 +835,8 @@ void KingstonEditor::exportMenu (juce::Component& t)
     }
     m.addSeparator();
     m.addItem ("MIDI (.mid) con las 16 pistas...", [this, &p] { xstudio::chooseFile ("Exportar MIDI", xstudio::bridgeFolder ("Kingston").getChildFile (juce::File::createLegalFileName (String (p.project().name)) + ".mid"), "*.mid", juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this, &p] (const juce::File& f) { String s; p.exportMidi (f.withFileExtension ("mid"), s); say (s); }); });
+    juce::PopupMenu mq; static const char* const maq[3] = { "ASR-10 (WAV para hacer su disco)", "SP-12 / SP-1200 (12 bits; a los pads si esta encendida en vivo)", "MPC60 / MPC3000 (.SND y WAV)" };
+    for (int i = 0; i < 3; ++i) mq.addItem (maq[i], [this, i] { String s; const auto d = proc.exportMachine (i, s); say (s); d.revealToUser(); }); m.addSeparator(); m.addSubMenu ("Pasar los 16 sonidos a...", mq);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&t));
 }
 
@@ -842,7 +849,18 @@ juce::AudioProcessorEditor* makeKingstonEditor (KingstonProcessor& proc)
     panel->say = [b] (String s) { b->say (s); }; proc.onMessage = [safe = juce::Component::SafePointer<xstudio::StudioBridgeBar> (b)] (String s) { if (safe) safe->say (s); };
     bar.isOn = [p] { return p->powered(); }; bar.setOn = [p, panel] (bool on) { p->setPowered (on); panel->repaint(); };
     bar.statusText = [p]() -> String { if (! p->powered()) return "Apagada: pulsa el boton de encendido"; return String (p->project().name) + (p->project().style.empty() ? String() : "  -  " + String (p->project().style)) + "  -  " + p->romStatus(); };
-    bar.add ({ "Cargar...", "WAV, MP3, AIFF, FLAC, .SND de MPC, .syx, .mid o un proyecto .json (tambien arrastrando el archivo a un pad)", [panel] (juce::Component&) { panel->loadDialog(); }, {} });
+    bar.add ({ "Cargar...", "WAV, MP3, AIFF, FLAC, .SND de MPC, .syx, .mid o un proyecto .json (tambien arrastrando el archivo a un pad)", [panel, p] (juce::Component& c)
+    {
+        juce::PopupMenu m; m.addItem ("Un archivo...", [panel] { panel->loadDialog(); }); m.addSeparator(); m.addSectionHeader ("Cancion separada en pistas (carpeta de Retracker u otra)");
+       #if JUCE_WINDOWS
+        const auto local = juce::File::getSpecialLocation (juce::File::windowsLocalAppData);
+       #else
+        const auto local = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+       #endif
+        const auto jobs = local.getChildFile ("Retracker").getChildFile ("jobs");
+        for (int a = 0; a < 2; ++a) m.addItem (a ? "Con su audio: cada pista en un canal..." : "Con los sonidos de la Kingston (sus .mid)...", [panel, p, jobs, a] { xstudio::chooseFile ("Carpeta con las pistas", jobs.isDirectory() ? jobs : juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [panel, p, a] (const juce::File& f) { juce::String s; const auto out = f.getChildFile ("out"); p->loadSong (out.isDirectory() ? out : f, a != 0, s); panel->say (s); }); });
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&c));
+    }, {} });
     xstudio::addCommonItems (bar, proc, proc.recorder, "Kingston", ".json");
     bar.add ({ "Exportar...", "Pistas separadas en WAV, o MIDI", [panel] (juce::Component& c) { panel->exportMenu (c); }, [p] { return p->exportProgress() >= 0; } });
     bar.add ({ "ROMs...", "Carpeta de ROM, bancos .syx y biblioteca de muestras", [p, b] (juce::Component& c)

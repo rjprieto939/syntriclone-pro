@@ -158,3 +158,8 @@ void LiveRack::process (int n)
         midi[i].clear();
     }
 }
+bool LiveRack::sample (int pad, const juce::File& wav)
+{
+    if (live[Sp12].load() == nullptr || pad < 0 || pad > 7) return false; auto* m = dynamic_cast<LiveSp12*> (owned[Sp12].get()); if (m == nullptr) return false;
+    m->proc.dropSample (pad, wav); return true;
+}

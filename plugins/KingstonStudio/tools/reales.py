@@ -166,3 +166,28 @@ hit('Campana de Ride', 1.2, [(0, 127, r'{m}/ride/{m}_ride_bell_vl3_rr[123]')], (
 hit('Flam Real', .6, [(0, 127, r'{m}/snare/{m}_snare_flam_vl(10|11|12)\.')], kit)
 hit('Silbato', .5, [(0, 127, r'perc/{m}/whistle/Close_BallWhistle_Short-00[13]')], per)
 hit('Caja China', .3, [(0, 127, r'perc/oh/woodblock/woodblock_hi_v[l]?3')], (('oh', 1),))
+
+# golpes propios, con la forma medida en discos de dancehall de los 90: bombo corto que pega entre 90 y 100 Hz y caja de timbal con palmas
+def make(name, waves):
+    if want(name): save(name, [(60, 0, 127, w / np.abs(w).max(), -1) for w in waves], .4)
+rng = np.random.default_rng(11); tt = lambda s: np.arange(int(s * SR)) / SR
+def band(x, lo, hi): F = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / SR); F *= 1 / (1 + (lo / np.maximum(f, 1)) ** 6) / (1 + (f / hi) ** 6); return np.fft.irfft(F, len(x))
+def nz(s): return rng.standard_normal(int(s * SR))
+def bombo(f0, f1, fall, tail, click, sec=.34, body=.35):
+    t = tt(sec); f = f1 + (f0 - f1) * np.exp(-t / fall); y = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-t / tail); y = np.tanh(y * (1 + 2.2 * body)); c = band(nz(sec), 1800, 9000) * np.exp(-t / .0028); k = band(nz(sec), 180, 900) * np.exp(-t / .009)
+    y = y + click * c / np.abs(c).max() + .35 * k / np.abs(k).max(); y[:12] *= np.linspace(0, 1, 12); return y
+def caja(tones, decay, noise, ndecay, lo, hi, claps=0, sec=.42):
+    t = tt(sec); y = sum(a * np.sin(2 * np.pi * f * t + 2.2 * f * .012 * (1 - np.exp(-t / .012))) * np.exp(-t / (decay * d)) for f, a, d in tones); n = band(nz(sec), lo, hi); n /= np.abs(n).max(); e = np.exp(-t / ndecay)
+    if claps:
+        e = np.zeros(len(t)); 
+        for i in range(claps): d = i * .0095; e += (t >= d) * np.exp(-np.maximum(0, t - d) / (.0045 if i < claps - 1 else ndecay))
+    y = y + noise * n * e; c = band(nz(sec), 2500, 12000) * np.exp(-t / .0016); return np.tanh(1.5 * (y + .5 * c / np.abs(c).max()))
+make('Bombo Yard', [bombo(210, 92, .011, .030, .30), bombo(212, 93, .011, .031, .27)])
+make('Bombo Yard Largo', [bombo(190, 58, .020, .085, .25), bombo(192, 58, .020, .083, .28)])
+make('Bombo Yard Duro', [bombo(260, 74, .014, .052, .5, body=.9), bombo(262, 74, .014, .050, .46, body=.9)])
+make('Caja Yard Timbal', [caja([(390, .8, 1), (590, .5, .8), (905, .35, .6), (1420, .2, .45)], .040, .75, .055, 900, 9500, 3) for _ in range(3)])
+make('Caja Yard Seca', [caja([(232, .9, 1), (345, .5, .7), (520, .2, .5)], .042, .95, .062, 1400, 11000) for _ in range(3)])
+make('Caja Yard Alta', [caja([(480, .8, 1), (735, .5, .7), (1130, .3, .5)], .030, .7, .040, 1800, 12000) for _ in range(3)])
+make('Palmas Yard', [caja([(1, 0, 1)], .01, 1, .075, 800, 7000, 4) for _ in range(3)])
+def hat(dec, sec): t = tt(sec); m = sum(np.sign(np.sin(2 * np.pi * f * t + rng.uniform(0, 6))) for f in (2730, 3517, 4211, 5302, 6148, 7391)); y = band(m * .4 + nz(sec) * .8, 6500, 14500) * np.exp(-t / dec); return y
+make('Hat Yard', [hat(.016, .12) for _ in range(4)]); make('Hat Yard Abierto', [hat(.075, .5) for _ in range(2)])

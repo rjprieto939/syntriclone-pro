@@ -22,6 +22,7 @@ public:
     bool on (int machine) const { return live[(size_t) machine].load() != nullptr; }
     juce::String status (int machine) const;
     std::unique_ptr<juce::Component> view (int machine);
+    bool sample (int pad, const juce::File& wav);                // un WAV a un pad de la SP-12 encendida
     void tempo (double bpm);
     std::atomic<bool> sync { true };
     // hilo de audio
