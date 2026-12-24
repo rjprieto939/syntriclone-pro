@@ -7,6 +7,7 @@
 
 #include <JuceHeader.h>
 #include "../../../common/StudioBridge.h"
+#include "../../../common/Resample.h"
 
 #include <array>
 #include <atomic>
@@ -124,7 +125,9 @@ private:
     std::array<double, 8> padDownAt {}, padUpAt { { -1, -1, -1, -1, -1, -1, -1, -1 } };
 
     // remuestreo 27,5 kHz -> host
-    double hostRate = 44100.0, frac = 1.0;
+    double hostRate = 44100.0;
+    xstudio::Resample<9> resample;               // a 4 veces la frecuencia de la maquina: canales 7 y 8 con los escalones del conversor, como en la original
+    int quarter = 0;
     std::array<float, 8> prev {}, next {};
     float metPrev = 0.0f, metNext = 0.0f;
 

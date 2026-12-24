@@ -1,0 +1,9 @@
+Maquinas nuevas de la Kingston: DX100, TR-707 y HR-16 / HR-16B
+Cada una corre su sistema original en su procesador emulado (HD6303X y 8031), con las ROM del usuario.
+
+- Hd6303, Mcs51: nucleos escritos para XStudio.
+- Dx100Machine: mapa de memoria segun el controlador de MAME (BSD-3); chip YM2164 de ymfm (BSD-3, Aaron Giles).
+- Tr707Machine: circuito de audio y valores segun el controlador de MAME de m1macrophage (BSD-3).
+- Hr16Machine: mapa de memoria segun MAME (BSD-3, Sandro Ronco); las ordenes del chip DM3AG se dedujeron aqui viendo lo que manda el propio sistema.
+
+Las ROM y las fotos de los paneles son del usuario: se leen de sus carpetas y no vienen con el programa.

@@ -36,6 +36,11 @@ namespace asr10
             bool down = false;
         };
         const std::vector<PanelButton>& getButtons() const { return buttons; }
+        // para el panel con foto: 0 volumen, 1 DATA ENTRY, 2 pitch, 3 modulacion
+        void setControl (int i, float v) { (i == 0 ? volume : i == 1 ? data : i == 2 ? pitch : mod) = v; sendAnalog(); }
+        float control (int i) const { return i == 0 ? volume : i == 1 ? data : i == 2 ? pitch : mod; }
+        void paintVfd (juce::Graphics&, juce::Rectangle<float> where);
+        bool blinking() const { return blinkOn; }
 
     private:
         Asr10Host& host;

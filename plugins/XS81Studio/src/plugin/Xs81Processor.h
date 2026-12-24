@@ -7,6 +7,7 @@
 
 #include <JuceHeader.h>
 #include "../../../common/StudioBridge.h"
+#include "../../../common/Resample.h"
 
 #include <array>
 #include <atomic>
@@ -123,8 +124,8 @@ private:
     std::array<uint8_t, 6> held {};
     xs81::KeyFeeder feeder;   // teclas que el usuario mantiene (panel, teclado, MIDI)
 
-    double hostRate = 44100.0, frac = 1.0;
-    std::array<float, 10> prev {}, next {};
+    double hostRate = 44100.0;
+    xstudio::Resample<10> resample;
 
     mutable juce::SpinLock panelLock;
     Panel panelCopy;

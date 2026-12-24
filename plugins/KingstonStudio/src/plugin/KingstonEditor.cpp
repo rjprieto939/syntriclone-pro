@@ -657,20 +657,21 @@ public:
     ~Room() override { stopTimer(); inside.reset(); }
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff121314)); static const char* const how[LiveRack::Count] = { "Para que siga el tempo: EDIT + SEQ/SONG, CLOCK SOURCE=MIDI", "Para que siga el tempo: SYNC, elige MIDI", "Sus 24 instrumentos responden a las notas de los pads y del teclado", "Elige patch en su panel y tocala con el teclado o el secuenciador", "Mueve sus controles: es el sintetizador entero", "Para que siga el tempo, pon su reloj en MIDI" };
+        g.fillAll (Colour (0xff121314)); static const char* const how[LiveRack::Count] = { "Para que siga el tempo: EDIT + SEQ/SONG, CLOCK SOURCE=MIDI", "Para que siga el tempo: SYNC, elige MIDI", "Sus 24 instrumentos responden a las notas de los pads y del teclado", "Elige patch en su panel y tocala con el teclado o el secuenciador", "Mueve sus controles: es el sintetizador entero", "Para que siga el tempo, pon su reloj en MIDI", "Elige una de sus 192 voces y tocala", "Sigue sola el PLAY y el reloj; sus 16 sonidos responden a los pads", "Sigue sola el PLAY y el reloj; sus 16 pads responden a los de la Kingston" };
         int ch = 0; for (int i = kChannels; --i >= 0;) if (const int r = LiveRack::route (ed.proc.project().ch[(size_t) i].source); r >= 0 && r / 16 == machine) ch = i + 1;
         g.setFont (face (15)); g.setColour (kCream); g.drawFittedText (String (LiveRack::name (machine)) + " en vivo   -   " + (ch ? "canal " + String (ch) + " de la Kingston: volumen, mute, solo, eco y reverb" : String ("sin canal: no suena")) + "   -   " + how[machine], 10, 0, getWidth() - 480, 36, Justification::centredLeft, 1, 0.6f);
     }
     void resized() override
     {
-        auto r = getLocalBounds(); auto t = r.removeFromTop (36).reduced (4, 5); back.setBounds (t.removeFromRight (180)); t.removeFromRight (5); off.setBounds (t.removeFromRight (76)); t.removeFromRight (5); sync.setBounds (t.removeFromRight (200));
+        tries = 0; auto r = getLocalBounds(); auto t = r.removeFromTop (36).reduced (4, 5); back.setBounds (t.removeFromRight (180)); t.removeFromRight (5); off.setBounds (t.removeFromRight (76)); t.removeFromRight (5); sync.setBounds (t.removeFromRight (200));
         if (inside == nullptr) return; auto* ae = dynamic_cast<juce::AudioProcessorEditor*> (inside.get());
-        if (ae != nullptr && ae->getWidth() > 0) { if (natural.isEmpty()) natural = ae->getLocalBounds(); const float k = juce::jmin ((float) r.getWidth() / (float) natural.getWidth(), (float) r.getHeight() / (float) natural.getHeight()); ae->setTransform ({}); ae->setBounds (juce::Rectangle<int> (juce::roundToInt ((float) natural.getWidth() * k), juce::roundToInt ((float) natural.getHeight() * k)).withCentre (r.getCentre())); }
+        if (ae != nullptr && ae->getWidth() > 0) { if (natural.isEmpty()) natural = ae->getLocalBounds(); const float k = juce::jmin ((float) r.getWidth() / (float) natural.getWidth(), (float) r.getHeight() / (float) natural.getHeight()); wanted = juce::Rectangle<int> (juce::roundToInt ((float) natural.getWidth() * k), juce::roundToInt ((float) natural.getHeight() * k)).withCentre (r.getCentre()); ae->setTransform ({}); ae->setBounds (wanted); }
         else inside->setBounds (r);
     }
 private:
-    void timerCallback() override { repaint (0, 0, getWidth(), 36); }
-    KingstonEditor& ed; int machine; std::unique_ptr<juce::Component> inside; juce::Rectangle<int> natural; juce::TextButton back, sync, off;
+    // un plugin (la MPC3000) recupera su tamano propio al mostrarse: se le vuelve a dar el de la ventana
+    void timerCallback() override { repaint (0, 0, getWidth(), 36); if (inside && ! wanted.isEmpty() && std::abs (inside->getHeight() - wanted.getHeight()) > 2 && tries < 6) { ++tries; inside->setBounds (wanted); } }
+    KingstonEditor& ed; int machine; std::unique_ptr<juce::Component> inside; juce::Rectangle<int> natural, wanted; int tries = 0; juce::TextButton back, sync, off;
 };
 void KingstonEditor::openMachine (int m) { closeMachine(); proc.useMachine (m, proc.selected()); room = std::make_unique<Room> (*this, m); machineOpen = m; addAndMakeVisible (*room); room->setBounds (getLocalBounds()); }
 void KingstonEditor::closeMachine() { room.reset(); machineOpen = -1; grabKeyboardFocus(); }
@@ -820,7 +821,7 @@ void KingstonEditor::filesDropped (const juce::StringArray& files, int x, int y)
 }
 void KingstonEditor::loadDialog()
 {
-    xstudio::chooseFile ("Cargar en el canal " + String (proc.selected() + 1), proc.libraryFolder(), "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg;*.snd;*.syx;*.mid;*.json;*.bin", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+    xstudio::chooseFile ("Cargar en el canal " + String (proc.selected() + 1), proc.libraryFolder(), "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg;*.snd;*.sf2;*.syx;*.mid;*.json;*.bin", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
         [safe = juce::Component::SafePointer<KingstonEditor> (this)] (const juce::File& f) { if (safe) { String m; safe->proc.loadFile (f, safe->proc.selected(), m); safe->say (m); } });
 }
 void KingstonEditor::exportMenu (juce::Component& t)

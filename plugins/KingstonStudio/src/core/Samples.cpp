@@ -524,6 +524,28 @@ bool addD50 (SampleBank& bank, const std::vector<std::vector<uint8_t>>& files)
     return true;
 }
 
+std::vector<Sf2Instrument> readSf2 (const std::vector<uint8_t>& d)
+{
+    std::vector<Sf2Instrument> out; auto u16 = [&] (size_t o) { return o + 2 <= d.size() ? (int) (d[o] | d[o + 1] << 8) : 0; }; auto u32 = [&] (size_t o) { return o + 4 <= d.size() ? (size_t) d[o] | (size_t) d[o + 1] << 8 | (size_t) d[o + 2] << 16 | (size_t) d[o + 3] << 24 : (size_t) 0; };
+    if (d.size() < 64 || std::string (d.begin(), d.begin() + 4) != "RIFF" || std::string (d.begin() + 8, d.begin() + 12) != "sfbk") return out;
+    std::map<std::string, std::pair<size_t, size_t>> c; for (size_t o = 12; o + 8 <= d.size();) { const std::string id (d.begin() + (long) o, d.begin() + (long) o + 4); const size_t n = u32 (o + 4); if (id == "LIST") { o += 12; continue; } if (n > d.size() - o - 8) break; c[id] = { o + 8, n }; o += 8 + n + (n & 1); }
+    for (auto* k : { "smpl", "inst", "ibag", "igen", "shdr" }) if (c.count (k) == 0) return out; const auto smpl = c["smpl"], inst = c["inst"], ibag = c["ibag"], igen = c["igen"], shdr = c["shdr"];
+    for (size_t i = 0; i + 1 < inst.second / 22; ++i)
+    {
+        Sf2Instrument r; for (size_t k = 0; k < 20; ++k) { const char q = (char) d[inst.first + i * 22 + k]; if (! q) break; r.name += q; } r.sample.user = true; std::map<int, int> common; bool first = true;
+        for (size_t b = (size_t) u16 (inst.first + i * 22 + 20), e = (size_t) u16 (inst.first + (i + 1) * 22 + 20); b < e && (b + 2) * 4 <= ibag.second; ++b)
+        {
+            auto g = common; for (size_t k = (size_t) u16 (ibag.first + b * 4), z = (size_t) u16 (ibag.first + (b + 1) * 4); k < z && (k + 1) * 4 <= igen.second; ++k) g[u16 (igen.first + k * 4)] = u16 (igen.first + k * 4 + 2);
+            if (g.count (53) == 0) { if (first) common = g; first = false; continue; } first = false; const size_t h = shdr.first + (size_t) g[53] * 46; if (((size_t) g[53] + 2) * 46 > shdr.second) continue; auto sg = [&] (int id) { return g.count (id) ? (int) (int16_t) g[id] : 0; };
+            const size_t a = u32 (h + 20), z = u32 (h + 24), l0 = u32 (h + 28), l1 = u32 (h + 32); if (z <= a || z * 2 > smpl.second || z - a > 60u * 48000u) continue; const int mode = sg (54); Zone y; y.loop = (mode & 1) && l1 > l0 + 8 && l1 <= z && l0 >= a; const size_t end = y.loop ? l1 : z;
+            y.data.resize (end - a); for (size_t k = 0; k < y.data.size(); ++k) y.data[k] = (float) (int16_t) u16 (smpl.first + (a + k) * 2) / 32768.0f; if (y.loop) y.loopStart = (int) (l0 - a); y.rate = (float) u32 (h + 36);
+            const int root = g.count (58) ? g[58] : d[h + 40]; r.transpose = sg (51); y.root = (float) root - (float) sg (51) - (float) (sg (52) + (int8_t) d[h + 41]) / 100.0f; if (g.count (43)) { y.keyLo = g[43] & 255; y.keyHi = g[43] >> 8; } if (g.count (44)) { y.velLo = g[44] & 255; y.velHi = g[44] >> 8; }
+            r.sample.zones.push_back (std::move (y));
+        }
+        if (! r.sample.zones.empty()) out.push_back (std::move (r));
+    }
+    return out;
+}
 int addRomFile (SampleBank& bank, const std::string& machine, const std::string& file, const std::vector<uint8_t>& d, std::string& note)
 {
     const auto e = ext (file); const auto name = machine + "/" + stem (file);
@@ -537,6 +559,7 @@ int addRomFile (SampleBank& bank, const std::string& machine, const std::string&
         z.data.resize (n); for (size_t i = 0; i < n; ++i) z.data[i] = (float) (int16_t) le16 (&d[head + i * 2]) / 32768;
         s.zones = { std::move (z) }; bank.add (name, std::move (s)); return 1;
     }
+    if (e == "sf2") { auto v = readSf2 (d); if (v.empty()) note = file + ": SoundFont vacio o no valido"; for (auto& i : v) bank.add (machine + "/" + (i.name.empty() ? stem (file) : i.name), std::move (i.sample)); return (int) v.size(); }
     if (e != "bin" && e != "rom") return 0;
     if (machine == "DMX") { const int n = addDmx (bank, file, d); if (! n) note = file + ": no es una EPROM de sonido de la DMX"; return n; }
     if (machine == "D50") { note = file + ": el D-50 necesita el sistema y las dos ROM de PCM"; return 0; }

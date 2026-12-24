@@ -1,4 +1,5 @@
 #include "plugin/Xs50Editor.h"
+#include "plugin/Xs50Photo.h"
 
 #if JucePlugin_Build_Standalone && ! defined (XS50_EMBEDDED)
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -136,6 +137,25 @@ void Xs50Editor::setValue01 (float v01)
     const int b = blockOf (target), off = pg.params[(size_t) cursor].offset;
     proc.setParam (b, off, juce::roundToInt (juce::jlimit (0.0f, 1.0f, v01) * (float) paramMax (b, off)));
     repaint();
+}
+
+// numeros del panel: el valor entero del parametro bajo el cursor
+void Xs50Editor::typeDigit (int d)
+{
+    if (! editing) return;
+    const auto now = juce::Time::getMillisecondCounter();
+    typed = typed >= 0 && now - typedAt < 1500 ? juce::jmin (999, typed * 10 + d) : d;
+    typedAt = now;
+    const auto& pg = pagesFor (target)[(size_t) page[kindOf (target)]];
+    cursor = juce::jlimit (0, (int) pg.params.size() - 1, cursor);
+    const int b = blockOf (target), off = pg.params[(size_t) cursor].offset;
+    proc.setParam (b, off, juce::jlimit (0, paramMax (b, off), typed));
+}
+void Xs50Editor::toneBalance (float x, float y)
+{
+    proc.setParam (PATCH, pc::toneBalance, juce::roundToInt (x * 100.0f));
+    proc.setParam (UCOM, tc::partialBalance, juce::roundToInt (y * 100.0f));
+    proc.setParam (LCOM, tc::partialBalance, juce::roundToInt (y * 100.0f));
 }
 
 void Xs50Editor::press (int id)
@@ -817,8 +837,8 @@ void Xs50Editor::timerCallback()
 //==============================================================================
 juce::AudioProcessorEditor* makeXs50Editor (Xs50Processor& proc)
 {
-    auto* panel = new Xs50Editor (proc);
-    auto* ed = new xstudio::BridgedEditor (proc, panel, Xs50Editor::kW / Xs50Editor::kH, "XS-50", juce::Colour (0xff6f9ad6));
+    auto* photo = makeXs50Photo (proc); juce::AudioProcessorEditor* panel = photo; if (panel == nullptr) panel = new Xs50Editor (proc);      // con la foto del usuario si esta; si no, el panel dibujado
+    auto* ed = new xstudio::BridgedEditor (proc, panel, photo != nullptr ? photo->aspect() : Xs50Editor::kW / Xs50Editor::kH, "XS-50", juce::Colour (0xff6f9ad6));
     auto& bar = ed->getBar();
     auto* barPtr = &bar;
     auto* procPtr = &proc;

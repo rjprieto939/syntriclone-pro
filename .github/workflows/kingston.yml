@@ -4,7 +4,7 @@ name: Kingston
 on:
   push:
     branches: [ main ]
-    paths: [ 'plugins/KingstonStudio/**', 'plugins/XS50Studio/src/**', 'plugins/XS01Studio/src/**', 'docs/manuales/Manual_Kingston.pdf', 'plugins/common/**', 'plugins/ASR10Studio/Source/**', 'plugins/SP12Studio/src/**', 'plugins/XS81Studio/src/**', '.github/workflows/kingston.yml' ]
+    paths: [ 'plugins/KingstonStudio/**', 'plugins/XS50Studio/src/**', 'plugins/XS01Studio/src/**', 'docs/manuales/Manual_Kingston.pdf', 'plugins/common/**', 'plugins/RomStudio/**', 'plugins/ASR10Studio/Source/**', 'plugins/SP12Studio/src/**', 'plugins/XS81Studio/src/**', '.github/workflows/kingston.yml' ]
   workflow_dispatch:
 
 jobs:
@@ -16,6 +16,7 @@ jobs:
           - { os: windows-latest, artifact: Kingston-Windows-x64 }
           - { os: macos-latest, artifact: Kingston-macOS }
     runs-on: ${{ matrix.os }}
+    permissions: { contents: read, actions: read }
     timeout-minutes: 60
     continue-on-error: ${{ matrix.os != 'windows-latest' }}   # a veces GitHub no tiene Mac libres
     defaults:
@@ -31,6 +32,24 @@ jobs:
         run: |
           "$(find build -type f \( -name KingstonTests -o -name KingstonTests.exe \) | head -1)"
           "$(find build -type f \( -name KingstonPluginTests -o -name KingstonPluginTests.exe \) | head -1)"
+      # la MPC3000 (repo mpc3000-mame) entra en la Kingston como plugin: va al lado, en Plugins
+      - name: Buscar la ultima MPC3000 Studio
+        id: mpc
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "run=$(gh run list -R rjprieto939/mpc3000-mame --workflow build-mpc3000.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')" >> "$GITHUB_OUTPUT"
+      - name: Bajar MPC3000 Studio
+        if: steps.mpc.outputs.run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: MPC3000-Studio-Completo-Windows-x64
+          path: mpc3000
+          repository: rjprieto939/mpc3000-mame
+          run-id: ${{ steps.mpc.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Reunir
         run: |
           mkdir -p paquete
@@ -45,6 +64,7 @@ jobs:
             rm -rf paquete && mkdir paquete && mv Kingston-macOS.zip paquete/
           else
             cp -R "$A/VST3/Kingston 90s Workstation.vst3" "$A/Standalone/Kingston 90s Workstation.exe" paquete/
+            if [ -f "mpc3000/MPC3000 Studio.exe" ]; then mkdir -p paquete/Plugins && cp -R mpc3000 "paquete/Plugins/MPC3000 Studio"; else echo "::warning::sin MPC3000 Studio"; fi
           fi
       - uses: actions/upload-artifact@v4
         with:

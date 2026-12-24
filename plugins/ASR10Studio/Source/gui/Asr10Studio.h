@@ -1,6 +1,7 @@
 #pragma once
 // Sala completa: barra "Studio Bridge" (carpeta de EPROM/OS, encendido, disco del sistema, estado) + panel.
 #include "gui/Asr10Panel.h"
+#include "gui/Asr10Photo.h"
 
 namespace asr10
 {
@@ -20,6 +21,8 @@ namespace asr10
         static constexpr int barH = 66;
         Asr10Host& host;
         Asr10Panel panel;
+        std::unique_ptr<juce::AudioProcessor> stub;             // solo para el panel con foto
+        std::unique_ptr<xstudio::PhotoPanel> photo;
         juce::TextButton folderBtn { "Carpeta EPROM / OS..." }, powerBtn { "Reiniciar" };
         juce::ComboBox diskBox;
         juce::TextButton openDiskBtn { "Abrir disco..." }, saveDiskBtn { "Guardar disco" }, newDiskBtn { "Disco nuevo..." }, scsiBtn { "SCSI..." };

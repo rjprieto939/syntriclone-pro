@@ -28,6 +28,10 @@ private:
 const std::vector<std::string>& machines();          // subcarpetas de ROMs
 const SampleBank& modeledBank();                     // se calcula una vez
 // convierte un archivo de ROMs/<machine>/ en sonidos y los anade; devuelve cuantos y explica lo que hizo
+// SoundFont (.sf2): cada instrumento con sus zonas, su afinacion y sus bucles. Devuelve los nombres; octave = cuantas octavas baja el instrumento respecto a sus muestras
+struct Sf2Instrument { std::string name; Sample sample; int transpose = 0; };
+std::vector<Sf2Instrument> readSf2 (const std::vector<uint8_t>& data);
+
 int addRomFile (SampleBank& bank, const std::string& machine, const std::string& fileName, const std::vector<uint8_t>& data, std::string& note);
 // las tres ROM del D-50 juntas (100 sonidos PCM)
 bool addD50 (SampleBank& bank, const std::vector<std::vector<uint8_t>>& files);

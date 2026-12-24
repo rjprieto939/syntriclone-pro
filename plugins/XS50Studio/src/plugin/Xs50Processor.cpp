@@ -1,4 +1,5 @@
 #include "plugin/Xs50Processor.h"
+#include "../../../common/MachineFiles.h"
 #include "plugin/Xs50Editor.h"
 
 using namespace xs50;
@@ -61,6 +62,9 @@ Xs50Processor::Xs50Processor()
             auto pats = parseSysex (std::vector<uint8_t> ((const uint8_t*) mb.getData(), (const uint8_t*) mb.getData() + mb.getSize()), inf);
             if (pats.size() == 64) memory = pats;
         }
+        // sin banco del usuario (o con el que trae el programa): los 64 patches originales, si estan en su carpeta
+        const auto own = factoryBank(); bool untouched = memory.size() == own.size(); for (size_t i = 0; untouched && i < own.size(); ++i) untouched = std::string (memory[i].name()) == std::string (own[i].name());
+        if (std::vector<uint8_t> d; untouched && ! privateFolder().getChildFile ("banco-propio").existsAsFile() && xstudio::MachineFiles::rom (0x8aa59cc1, { "d50", "d-50" }, d)) { std::string inf; auto pats = parseSysex (d, inf); if (pats.size() == 64) memory = pats; }
     }
     if (auto xml = juce::XmlDocument::parse (settingsFile()))
         folderSetting = juce::File (xml->getStringAttribute ("carpeta"));
@@ -282,6 +286,7 @@ void Xs50Processor::compare (bool on)
 
 void Xs50Processor::resetBank()
 {
+    privateFolder().getChildFile ("banco-propio").create();      // lo pidio el usuario: no volver a poner los originales
     memory = factoryBank();
     selectPatch (0);
     saveBankToDisk();

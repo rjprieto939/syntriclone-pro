@@ -22,6 +22,7 @@ struct Params
     bool slope24 = false;                    // false = 12 dB (CS01), true = 24 dB (CS01 II)
     float vcaEg = 1.0f;
     float a = 0.0f, d = 0.4f, s = 0.7f, r = 0.15f;
+    float pwmSpeed = -1;                       // velocidad propia de la onda PWM; negativa = la del LFO
     float lfoSpeed = 0.5f, lfoPitch = 0.0f, lfoVcf = 0.0f;
     bool modToVcf = false;                   // destino de la rueda de modulacion (VCO / VCF)
     bool breathVcf = false, breathVca = false, breathPitch = false;
@@ -93,8 +94,8 @@ private:
     float bend = 0, mod = 0, breath = 0;
     float sCut = 0.6f, sReso = 0.1f, sEg = 0.3f, sBreath = 0, sBend = 0, sMod = 0, sVol = 0.7f, sVcaEg = 1.0f, smooth = 0.002f;
     float aCoef = 1, dCoef = 1, rCoef = 1, glCoef = 1;
-    double lfoPhase = 0.0;
-    float lfo = 0.0f;
+    double lfoPhase = 0.0, pwmPhase = 0.0;
+    float lfo = 0.0f, pwm = 0.0f;
     uint32_t seed = 0x12345678u;
     // decimador (media banda de 2 x)
     std::array<float, 32> fir {};

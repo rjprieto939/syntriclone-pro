@@ -1,4 +1,5 @@
 #include "plugin/Sp12Editor.h"
+#include "plugin/Sp12Photo.h"
 #include "gui/LcdFont5x7.h"
 #if JucePlugin_Build_Standalone && ! defined (XS12_EMBEDDED)
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -657,7 +658,8 @@ bool Sp12Editor::keyStateChanged (bool)
 //==============================================================================
 juce::AudioProcessorEditor* makeSp12Editor (Sp12Processor& proc)
 {
-    auto* ed = new xstudio::BridgedEditor (proc, new Sp12Editor (proc), Sp12Editor::kW / Sp12Editor::kH, "XS-12 TURBO", juce::Colour (0xffd23a2a));
+    auto* photo = makeSp12Photo (proc);                          // con la foto del usuario si esta; si no, el panel dibujado
+    auto* ed = new xstudio::BridgedEditor (proc, photo != nullptr ? (juce::AudioProcessorEditor*) photo : new Sp12Editor (proc), photo != nullptr ? photo->aspect() : Sp12Editor::kW / Sp12Editor::kH, "XS-12 TURBO", juce::Colour (0xffd23a2a));
     auto& bar = ed->getBar();
     auto* barPtr = &bar;
     auto* procPtr = &proc;

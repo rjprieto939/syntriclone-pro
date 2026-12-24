@@ -7,6 +7,7 @@ using namespace juce;
 Asr10Studio::Asr10Studio (Asr10Host& h) : host (h), panel (h)
 {
     addAndMakeVisible (panel);
+    stub = std::make_unique<Asr10Stub>(); photo = makeAsr10Photo (h, panel, *stub); if (photo) { addAndMakeVisible (*photo); panel.setVisible (false); }     // con la foto del usuario si esta
     for (auto* b : { &folderBtn, &powerBtn, &openDiskBtn, &saveDiskBtn, &newDiskBtn, &scsiBtn, &sampleFileBtn, &playFileBtn, &wavBtn, &midiBtn, &saveProjBtn, &openProjBtn, &midiDevBtn, &makeDiskBtn }) addAndMakeVisible (b);
     saveProjBtn.setTooltip ("Guarda TODO el estado de la maquina (instrumentos en memoria, secuencias, efecto, pantalla) en un archivo .xs10.");
     openProjBtn.setTooltip ("Vuelve exactamente al punto guardado en un .xs10 (necesita las mismas EPROM).");
@@ -250,6 +251,7 @@ void Asr10Studio::resized()
     row2.removeFromLeft (8);
     status.setBounds (row2);
     panel.setBounds (r);
+    if (photo) { const float k = jmin ((float) r.getWidth() / photo->aspect(), (float) r.getHeight()); photo->setBounds (r.withSizeKeepingCentre (roundToInt (k * photo->aspect()), roundToInt (k))); }
 }
 
 void Asr10Studio::showScsiMenu()

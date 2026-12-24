@@ -1,4 +1,5 @@
 #include "plugin/KingstonProcessor.h"
+#include "../../../common/MachineFiles.h"
 #include "core/AsrDisk.h"
 #include "gui/Asr10Host.h"
 #include "plugin/KingstonEditor.h"
@@ -103,6 +104,18 @@ struct KingstonProcessor::Scanner final : public juce::Thread
             if (! r.data.empty() && (machine == "DMX" || ! isMachineRom (r))) addRomFile (*bank, machine, r.name, r.data, note);
         }
     }
+    // las muestras de verdad del M1 que tenga el usuario en un SoundFont (.sf2 con "M1" en el nombre): su Piano 16' sustituye al calculado en todos los presets y riddims
+    void m1Original()
+    {
+        const auto keep = xstudio::MachineFiles::privateFolder(); juce::Array<juce::File> all; for (const auto& r : xstudio::MachineFiles::roots()) { r.findChildFiles (all, juce::File::findFiles, false, "*M1*.sf2"); for (const auto& e : juce::RangedDirectoryIterator (r, false, "*", juce::File::findDirectories)) if (e.getFile().getFileName().toLowerCase().removeCharacters (" -_").contains ("korgm1")) e.getFile().findChildFiles (all, juce::File::findFiles, true, "*.sf2"); }
+        root.findChildFiles (all, juce::File::findFiles, true, "*M1*.sf2"); keep.findChildFiles (all, juce::File::findFiles, false, "*M1*.sf2"); std::set<juce::String> done1;
+        for (const auto& f : all)
+        {
+            if (threadShouldExit()) return; if (f.getSize() > (64 << 20) || ! done1.insert (f.getFileName().toLowerCase()).second) continue; auto v = readSf2 (bytes (f, 64 << 20)); if (v.empty()) continue; if (f.getParentDirectory() != keep) { keep.createDirectory(); f.copyFileTo (keep.getChildFile (f.getFileName().containsIgnoreCase ("M1") ? f.getFileName() : "M1 " + f.getFileName())); }
+            for (auto& i : v) { const juce::String n (i.name); if (i.transpose == 0 && n.containsIgnoreCase ("piano")) bank->add ("M1/Piano 16", i.sample); auto q = tonePreset (i.name); presets.insert (presets.begin(), { "KORG M1 (muestras originales)", q }); bank->add (q.source, std::move (i.sample)); }
+        }
+    }
+    static Patch tonePreset (const std::string& name) { Patch q; q.name = name.substr (0, 24); q.source = "M1 ORIGINAL/" + name; q.volume = 0.62f; q.k[kDecay] = 0.62f; q.k[kSustain] = 0.12f; q.k[kRelease] = 0.2f; return q; }
     void machinesFromRoms()
     {
         std::vector<std::vector<uint8_t>> all; for (auto& r : roms) if (r.data.size() == 65536 || r.data.size() == 524288) all.push_back (r.data);
@@ -144,7 +157,7 @@ struct KingstonProcessor::Scanner final : public juce::Thread
                 for (auto* w : { "korgm1", "proteus", "u110", "707", "hr16", "dx100", "dx7", "dx21", "tx81", "yamaha", "d50", "sp12" }) if (n.contains (w)) { collect (e.getFile()); break; }
             }
         }
-        machinesFromRoms(); akaiPresets();
+        machinesFromRoms(); m1Original(); akaiPresets();
         const int n = bank->userCount(); int voices = 0; for (auto& b : fm) voices += (int) b.second.size();
         text = n == 0 && voices == 0 && presets.empty() ? juce::String ("Sonidos propios (la carpeta ROMs esta vacia)") : juce::String ((int) (presets.size() + akaiList.size())) + " presets y " + juce::String (n) + " sonidos leidos de tus ROM" + (akai->all().empty() ? juce::String() : ", " + juce::String (akai->all().size()) + " discos de Akai") + (voices ? ", " + juce::String (voices) + " voces .syx" : juce::String());
         done = true;
@@ -222,7 +235,7 @@ bool KingstonProcessor::loadAsr (const std::string& source, Sample& out) const  
 void KingstonProcessor::addLive()
 {
     for (int c = 1; c <= 8; ++c) { Patch q; q.name = "ASR-10 canal " + std::to_string (c); q.source = LiveRack::source (LiveRack::Asr, c).toStdString(); q.volume = 0.7f; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
-    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
+    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Dx100, LiveRack::Tr707, LiveRack::Hr16, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 || i == LiveRack::Dx100 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
 }
 void KingstonProcessor::useMachine (int m, int c)
 {

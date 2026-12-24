@@ -245,7 +245,7 @@ float Engine::voiceSample (Voice& v)
         else if (p.wave == Sawtooth) x = ((float) (2 * t - 1) - blep (t, dt)) * 0.8f;
         else
         {
-            const double w = p.wave == Square ? 0.5 : p.wave == NarrowPulse ? 0.2 : 0.5 + 0.38 * (double) lfo;
+            const double w = p.wave == Square ? 0.5 : p.wave == NarrowPulse ? 0.2 : 0.5 + 0.38 * (double) pwm;
             x = t < w ? 1.0f : -1.0f;
             x += blep (t, dt) - blep (wrap (t - w), dt);
             x = (x - (float) (2 * w - 1)) * 0.7f;          // sin componente continua
@@ -310,7 +310,7 @@ void Engine::effects (float& l, float& r)
 void Engine::render (float* left, float* right, int n)
 {
     const auto& h = halfband();
-    const double lfoInc = lfoHz (p.lfoSpeed) / osRate;
+    const double lfoInc = lfoHz (p.lfoSpeed) / osRate, pwmInc = lfoHz (p.pwmSpeed) / osRate; const bool own = p.pwmSpeed >= 0 && std::abs (p.pwmSpeed - p.lfoSpeed) > 0.002f;
     for (int i = 0; i < n; ++i)
     {
         for (int o = 0; o < 2; ++o)
@@ -319,7 +319,7 @@ void Engine::render (float* left, float* right, int n)
             sVcaEg += (p.vcaEg - sVcaEg) * smooth;
             sBreath += (breath - sBreath) * smooth;  sBend += (bend - sBend) * smooth;  sMod += (mod - sMod) * smooth;
             lfoPhase = wrap (lfoPhase + lfoInc);
-            lfo = std::sin (2 * kPi * (float) lfoPhase);
+            lfo = std::sin (2 * kPi * (float) lfoPhase); if (own) { pwmPhase = wrap (pwmPhase + pwmInc); pwm = std::sin (2 * kPi * (float) pwmPhase); } else { pwmPhase = lfoPhase; pwm = lfo; }
             float x = 0;
             if (p.poly) for (auto& v : voices) x += voiceSample (v) * 0.6f;
             else { x = voiceSample (voices[0]); for (int v = 1; v < kPoly; ++v) if (voices[(size_t) v].stage) x += voiceSample (voices[(size_t) v]) * 0.6f; }

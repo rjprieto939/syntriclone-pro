@@ -4,10 +4,10 @@
 namespace
 {
     enum Idx { iMode, iPrio, iFeet, iWave, iTune, iGlissOn, iGliss, iCut, iRes, iEg, iSlope, iVcaEg, iA, iD, iS, iR, iLs, iLp, iLv, iModDest,
-               iBvcf, iBvca, iBpit, iVol, iSpk, iCho, iChoMix, iDly, iDlyT, iDlyF, iDlyM, iCount };
+               iBvcf, iBvca, iBpit, iVol, iSpk, iCho, iChoMix, iDly, iDlyT, iDlyF, iDlyM, iPwm, iCount };
     const char* const kIds[iCount] = { "mode", "prio", "feet", "wave", "tune", "glissOn", "gliss", "cutoff", "reso", "vcfEg", "slope", "vcaEg",
                                        "attack", "decay", "sustain", "release", "lfoSpeed", "lfoPitch", "lfoVcf", "modDest",
-                                       "brVcf", "brVca", "brPitch", "volume", "speaker", "chorus", "chorusMix", "delay", "delayTime", "delayFb", "delayMix" };
+                                       "brVcf", "brVca", "brPitch", "volume", "speaker", "chorus", "chorusMix", "delay", "delayTime", "delayFb", "delayMix", "pwmSpeed" };
     // perillas de la MPK mini (CC 70-77)
     const char* const kKnobs[8] = { "cutoff", "reso", "vcfEg", "attack", "decay", "sustain", "release", "lfoSpeed" };
 }
@@ -49,6 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout Xs01Processor::layout()
     f ("sustain", "Sustain", d.s);
     f ("release", "Release", d.r, [secs] (float v) { return secs (xs01::decaySeconds (v)); });
     f ("lfoSpeed", "LFO Speed", d.lfoSpeed, [hz] (float v) { return hz (xs01::lfoHz (v)); });
+    f ("pwmSpeed", "PWM Speed", d.lfoSpeed, [hz] (float v) { return hz (xs01::lfoHz (v)); });
     f ("lfoPitch", "LFO Pitch Mod", d.lfoPitch);
     f ("lfoVcf", "LFO VCF Mod", d.lfoVcf);
     b ("modDest", "Mod Wheel", d.modToVcf, "VCO", "VCF");
@@ -94,7 +95,7 @@ xs01::Params Xs01Processor::readParams() const
     p.poly = b (iMode); p.lowPriority = b (iPrio); p.feet = (int) f (iFeet); p.wave = (int) f (iWave); p.tune = f (iTune);
     p.glissOn = b (iGlissOn); p.gliss = f (iGliss); p.cutoff = f (iCut); p.reso = f (iRes); p.vcfEg = f (iEg); p.slope24 = b (iSlope);
     p.vcaEg = f (iVcaEg); p.a = f (iA); p.d = f (iD); p.s = f (iS); p.r = f (iR);
-    p.lfoSpeed = f (iLs); p.lfoPitch = f (iLp); p.lfoVcf = f (iLv); p.modToVcf = b (iModDest);
+    p.lfoSpeed = f (iLs); p.pwmSpeed = f (iPwm); p.lfoPitch = f (iLp); p.lfoVcf = f (iLv); p.modToVcf = b (iModDest);
     p.breathVcf = b (iBvcf); p.breathVca = b (iBvca); p.breathPitch = b (iBpit); p.volume = f (iVol); p.speaker = b (iSpk);
     p.chorus = b (iCho); p.chorusMix = f (iChoMix); p.delay = b (iDly); p.delayTime = f (iDlyT); p.delayFeedback = f (iDlyF); p.delayMix = f (iDlyM);
     return p;
@@ -119,7 +120,7 @@ void Xs01Processor::loadPreset (int index)
     const std::pair<int, float> all[] = {
         { iMode, p.poly }, { iFeet, (float) p.feet }, { iWave, (float) p.wave }, { iTune, p.tune }, { iGlissOn, p.glissOn }, { iGliss, p.gliss },
         { iCut, p.cutoff }, { iRes, p.reso }, { iEg, p.vcfEg }, { iSlope, p.slope24 }, { iVcaEg, p.vcaEg }, { iA, p.a }, { iD, p.d }, { iS, p.s }, { iR, p.r },
-        { iLs, p.lfoSpeed }, { iLp, p.lfoPitch }, { iLv, p.lfoVcf }, { iModDest, p.modToVcf }, { iBvcf, p.breathVcf }, { iBvca, p.breathVca }, { iBpit, p.breathPitch },
+        { iLs, p.lfoSpeed }, { iPwm, p.lfoSpeed }, { iLp, p.lfoPitch }, { iLv, p.lfoVcf }, { iModDest, p.modToVcf }, { iBvcf, p.breathVcf }, { iBvca, p.breathVca }, { iBpit, p.breathPitch },
         { iCho, p.chorus }, { iChoMix, p.chorusMix }, { iDly, p.delay }, { iDlyT, p.delayTime }, { iDlyF, p.delayFeedback }, { iDlyM, p.delayMix } };
     for (auto& [i, v] : all) setParam (kIds[i], v);
 }

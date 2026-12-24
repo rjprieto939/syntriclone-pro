@@ -227,6 +227,13 @@ void Asr10Panel::renderChassis()
     }
 }
 
+void Asr10Panel::paintVfd (Graphics& g, Rectangle<float> r)
+{
+    Graphics::ScopedSaveState st (g);
+    g.addTransform (AffineTransform::translation (-vfdArea.getX(), -vfdArea.getY()).scaled (r.getWidth() / vfdArea.getWidth(), r.getHeight() / vfdArea.getHeight()).translated (r.getX(), r.getY()));
+    drawVfd (g);
+}
+
 void Asr10Panel::drawVfd (Graphics& g)
 {
     // pantalla fluorescente: zona de indicadores arriba (modo, pagina, estado del secuenciador, tipo de

@@ -1,4 +1,5 @@
 #include "plugin/Xs01Editor.h"
+#include "plugin/Xs01Photo.h"
 
 #if JucePlugin_Build_Standalone && ! defined (XS01_EMBEDDED)
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -594,8 +595,8 @@ void Xs01Editor::timerCallback()
 //==============================================================================
 juce::AudioProcessorEditor* makeXs01Editor (Xs01Processor& proc)
 {
-    auto* panel = new Xs01Editor (proc);
-    auto* ed = new xstudio::BridgedEditor (proc, panel, Xs01Editor::kW / Xs01Editor::kH, "XS-01", kOrange);
+    auto* photo = makeXs01Photo (proc); juce::AudioProcessorEditor* panel = photo; if (panel == nullptr) panel = new Xs01Editor (proc);      // con la foto del usuario si esta; si no, el panel dibujado
+    auto* ed = new xstudio::BridgedEditor (proc, panel, photo != nullptr ? photo->aspect() : Xs01Editor::kW / Xs01Editor::kH, "XS-01", kOrange);
     auto& bar = ed->getBar();
     auto* p = &proc;
     bar.isOn = [p] { return p->powered(); };

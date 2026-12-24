@@ -34,7 +34,7 @@ foreach(par "asr10emu:ASR10Studio" "sp1200emu:SP1200Studio" "sp12emu:SP12Studio"
 endforeach()
 set(LIVE_SOURCES src/plugin/LiveRack.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
-foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor)
+foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
@@ -82,7 +82,7 @@ juce_add_plugin(KingstonStudio
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(KingstonStudio)
 target_sources(KingstonStudio PRIVATE src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${LIVE_MACHINE_SOURCES})
-target_include_directories(KingstonStudio PRIVATE src)
+target_include_directories(KingstonStudio PRIVATE src ../RomStudio/src)
 target_compile_definitions(KingstonStudio PUBLIC XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(KingstonStudio PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
@@ -90,6 +90,6 @@ target_link_libraries(KingstonStudio PRIVATE kingstoncore sp12emu xs81emu xs50co
 juce_add_console_app(KingstonPluginTests PRODUCT_NAME "KingstonPluginTests")
 juce_generate_juce_header(KingstonPluginTests)
 target_sources(KingstonPluginTests PRIVATE tests/KingstonPluginTests.cpp src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${LIVE_MACHINE_SOURCES})
-target_include_directories(KingstonPluginTests PRIVATE src)
-target_compile_definitions(KingstonPluginTests PRIVATE KINGSTON_EMBEDDED=1 XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+target_include_directories(KingstonPluginTests PRIVATE src ../RomStudio/src)
+target_compile_definitions(KingstonPluginTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 KINGSTON_EMBEDDED=1 XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
 target_link_libraries(KingstonPluginTests PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils juce::juce_recommended_config_flags)

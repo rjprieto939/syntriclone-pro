@@ -155,6 +155,14 @@ target_compile_definitions(SyntriClonePro PRIVATE XS01_EMBEDDED=1)
 target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/KingstonProcessor.cpp
     plugins/KingstonStudio/src/plugin/LiveRack.cpp
+    plugins/RomStudio/src/plugin/RomProcessors.cpp
+    plugins/RomStudio/src/plugin/RomPanels.cpp
+    plugins/RomStudio/src/core/Hd6303.cpp
+    plugins/RomStudio/src/core/Dx100Machine.cpp
+    plugins/RomStudio/src/core/Tr707Machine.cpp
+    plugins/RomStudio/src/core/Mcs51.cpp
+    plugins/RomStudio/src/core/Hr16Machine.cpp
+    plugins/RomStudio/src/core/ymfm/ymfm_opm.cpp
     plugins/KingstonStudio/src/plugin/KingstonEditor.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE KINGSTON_EMBEDDED=1)
 

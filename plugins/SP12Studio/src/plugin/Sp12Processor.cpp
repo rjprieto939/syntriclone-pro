@@ -324,7 +324,8 @@ void Sp12Processor::prepareToPlay (double sr, int)
 {
     hostRate = sr > 0 ? sr : 44100.0;
     recorder.prepare (hostRate);
-    frac = 1.0;
+    resample.prepare (sp12::Sp12Machine::kSampleRate * 4, hostRate);
+    quarter = 0;
 }
 
 bool Sp12Processor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -403,7 +404,6 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     const int n = buffer.getNumSamples();
     auto mixBus = getBusBuffer (buffer, false, 0);
-    const double ratio = sp12::Sp12Machine::kSampleRate / hostRate;
     const float master = mixVolume.load() * mixVolume.load() * 0.6f;
     const float metro = metronomeVolume.load() * metronomeVolume.load() * 0.5f;
     float* chOut[8] {};
@@ -413,10 +413,10 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     for (int i = 0; i < n; ++i)
     {
-        frac += ratio;
-        while (frac >= 1.0)
+        float o[9];
+        resample.next (o, [&] (float* y)
         {
-            frac -= 1.0;
+            if (quarter == 0) {
             prev = next;
             metPrev = metNext;
             while (! macro.empty() && machineTime >= macro.front().at)
@@ -455,16 +455,20 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 }
             }
             machineTime += 1.0 / sp12::Sp12Machine::kSampleRate;
-        }
-        const float t = (float) frac;
+            }
+            quarter = (quarter + 1) & 3;
+            const float t = (float) (quarter == 0 ? 4 : quarter) * 0.25f;
+            for (size_t c = 0; c < 6; ++c) y[c] = prev[c] + (next[c] - prev[c]) * t;      // canales con filtro
+            y[6] = next[6]; y[7] = next[7]; y[8] = metNext;
+        });
         float mix = 0.0f;
         for (int c = 0; c < 8; ++c)
         {
-            const float x = prev[(size_t) c] + (next[(size_t) c] - prev[(size_t) c]) * t;
+            const float x = o[c];
             mix += x;
             if (chOut[c] != nullptr) chOut[c][i] = x;
         }
-        const float click = (metPrev + (metNext - metPrev) * t) * metro;
+        const float click = o[8] * metro;
         mixBus.setSample (0, i, mix * master + click);
         if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, mix * master + click);
     }

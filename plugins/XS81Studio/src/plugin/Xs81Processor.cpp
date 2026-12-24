@@ -227,7 +227,7 @@ void Xs81Processor::loadMachine()
     machineReady = true;
 }
 
-void Xs81Processor::prepareToPlay (double sr, int) { hostRate = sr > 0 ? sr : 44100.0; recorder.prepare (hostRate); }
+void Xs81Processor::prepareToPlay (double sr, int) { hostRate = sr > 0 ? sr : 44100.0; recorder.prepare (hostRate); resample.prepare (xs81::DmxMachine::kRate, hostRate); }
 
 bool Xs81Processor::isBusesLayoutSupported (const BusesLayout& l) const
 {
@@ -312,7 +312,6 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     const int n = buffer.getNumSamples();
     auto mixBus = getBusBuffer (buffer, false, 0);
-    const double ratio = xs81::DmxMachine::kRate / hostRate;
     float* chOut[8] {};
     for (int c = 0; c < 8; ++c)
         if (1 + c < getBusCount (false) && getBus (false, 1 + c)->isEnabled())
@@ -321,11 +320,9 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     for (int i = 0; i < n; ++i)
     {
         while (midiIt != midi.end() && (*midiIt).samplePosition <= i) { applyMidi ((*midiIt).getMessage()); ++midiIt; }
-        frac += ratio;
-        while (frac >= 1.0)
+        float o[10];
+        resample.next (o, [&] (float* y)
         {
-            frac -= 1.0;
-            prev = next;
             for (size_t k = 0; k < midiUpAt.size(); ++k)
                 if (midiUpAt[k] >= 0.0 && machineTime >= midiUpAt[k])
                 {
@@ -334,7 +331,7 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                     held[key.port] &= uint8_t (~(1 << key.bit));
                 }
             feeder.beforeStep (machine, held, machineTime);
-            machine.step (next.data());
+            machine.step (y);
             const uint8_t trig = machine.newTriggers;
             machine.newTriggers = 0;
             feeder.afterStep (trig, held, machineTime);
@@ -349,9 +346,8 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                     }
             }
             machineTime += 1.0 / xs81::DmxMachine::kRate;
-        }
-        const float t = (float) frac;
-        auto at = [&] (int c) { return prev[(size_t) c] + (next[(size_t) c] - prev[(size_t) c]) * t; };
+        });
+        auto at = [&] (int c) { return o[c]; };
         mixBus.setSample (0, i, at (0) * 0.5f);
         if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, at (1) * 0.5f);
         for (int c = 0; c < 8; ++c)

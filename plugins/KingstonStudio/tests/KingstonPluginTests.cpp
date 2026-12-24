@@ -1,6 +1,7 @@
 // Pruebas del procesador completo de la Kingston, como lo usa una persona: tocar, grabar, borrar, samplear, exportar
 #include "plugin/KingstonProcessor.h"
 #include "plugin/KingstonEditor.h"
+#include "../../RomStudio/src/plugin/RomProcessors.h"
 #include <cstdio>
 
 using namespace kingston;
@@ -66,7 +67,7 @@ static int machinesTest()
     for (auto& q : all)
     {
         ++count[q.machine]; if (q.patch.source.rfind ("LIVE/", 0) == 0) continue;
-        const int note = q.patch.oneShot ? q.patch.padNote : 60; p.loadPreset (q.patch, 0); p.select (0); r.run (0.02); r.peak = 0; p.keyDown (note, 0.9f); r.run (0.4); p.keyUp (note); r.run (0.05); if (r.peak < 0.02f) mute.add (juce::String (q.machine) + ": " + juce::String (q.patch.name) + " " + juce::String (r.peak, 4));
+        const int note = q.patch.oneShot ? q.patch.padNote : 60; p.loadPreset (q.patch, 0); p.select (0); r.run (0.02); r.peak = 0; p.keyDown (note, 0.9f); r.run (0.4); p.keyUp (note); r.run (0.05); for (int k : { 36, 38, 42, 48, 72 }) if (r.peak < 0.02f) { p.keyDown (k, 0.9f); r.run (0.3); p.keyUp (k); r.run (0.05); } if (r.peak < 0.02f) mute.add (juce::String (q.machine) + ": " + juce::String (q.patch.name) + " " + juce::String (r.peak, 4));
     }
     for (auto& [m, n] : count) std::printf ("  %4d  %s\n", n, m.c_str()); check (mute.size() < 6, "todos los presets suenan"); for (auto& m : mute) std::printf ("     callado: %s\n", m.toRawUTF8());
     int changed = 0; for (int i = 0; i < (int) p.riddims.size(); ++i)
@@ -82,13 +83,41 @@ static int machinesTest()
     {
         std::printf ("  %s: %s\n", LiveRack::name (m), p.rack.status (m).toRawUTF8()); if (m == LiveRack::Asr) check (p.rack.status (m).startsWith ("FILE"), "el ASR-10 arranca su sistema"); if (m == LiveRack::Asr || m == LiveRack::Mpc) continue;
         p.select (m); const int n = m == LiveRack::D50 || m == LiveRack::Cs01 ? 60 : 36; r.peak = 0; p.keyDown (n, 1); r.run (0.5); p.keyUp (n); std::printf ("     pico %.3f\n", r.peak); check (r.peak > 0.02f, "la maquina en vivo suena por su canal"); r.run (3);
-        p.edit ([m] (Project& q) { q.ch[(size_t) m].mute = true; }); r.run (0.5); r.peak = 0; p.keyDown (n, 1); r.run (0.3); p.keyUp (n); check (r.peak < 0.01f, "y obedece su mute"); p.edit ([m] (Project& q) { q.ch[(size_t) m].mute = false; }); r.run (1);
+        p.edit ([m] (Project& q) { q.ch[(size_t) m].mute = true; }); r.run (0.5); r.peak = 0; p.keyDown (n, 1); r.run (0.3); p.keyUp (n); if (r.peak >= 0.01f) std::printf ("     con mute %.3f; la maquina sola %.3f\n", r.peak, juce::FloatVectorOperations::findMaximum (p.rack.out (m, 0), 400)); check (r.peak < 0.01f, "y obedece su mute"); p.edit ([m] (Project& q) { q.ch[(size_t) m].mute = false; }); r.run (1);
     }
     { const auto t0 = juce::Time::getMillisecondCounterHiRes(); r.run (10); std::printf ("  las %d a la vez: %.0f %% de un nucleo (mas el hilo del ASR-10)\n", (int) LiveRack::Count, (juce::Time::getMillisecondCounterHiRes() - t0) / 100); }
     for (int m = 0; m < LiveRack::Count; ++m) p.rack.stop (m);
     std::printf (fails ? "HAY FALLOS\n" : "TODO BIEN\n"); return fails;
 }
 
+// cada maquina con su panel: se enciende, se toca y se fotografia
+static int panelsTest (const juce::File& dir, int only)
+{
+    dir.createDirectory(); auto rack = std::make_unique<LiveRack>(); rack->prepare (48000, 512); int bad = 0;
+    for (int m = 0; m < LiveRack::Count; ++m)
+    {
+        if ((m == LiveRack::Mpc && ! LiveRack::mpcPlugin().exists()) || (only >= 0 && m != only)) continue; rack->start (m); auto v = rack->view (m); if (v == nullptr) { std::printf ("%s sin panel\n", LiveRack::name (m)); ++bad; continue; } auto* ed = dynamic_cast<juce::AudioProcessorEditor*> (v.get()); if (ed == nullptr) v->setSize (1400, 760); v->setVisible (true);
+        const int note = m == LiveRack::Sp12 || m == LiveRack::Dmx || m == LiveRack::Tr707 || m == LiveRack::Hr16 ? 36 : 60, route = m * 16; float peak = 0; double e = 0; long cnt = 0; const double wait = m == LiveRack::Asr ? 90 : m == LiveRack::Mpc ? 40 : m == LiveRack::Sp12 ? 14 : 8;
+        for (double t = 0; t < wait + 3; t += 512.0 / 48000) { const auto at = t - wait; if (at >= 0 && at < 512.0 / 48000) rack->note (route, note, 110, 0); if (at >= 1.5 && at < 1.5 + 512.0 / 48000) rack->note (route, note, 0, 0); rack->process (512); if (at > 0) for (int i = 0; i < 512; ++i) { const float x = rack->out (m, 0)[i]; peak = std::max (peak, std::abs (x)); e += x * x; ++cnt; } if ((int) (t * 94) % 8 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil (1); if (at > 0.3 && at < 0.3 + 512.0 / 48000) { juce::MessageManager::getInstance()->runDispatchLoopUntil (120); juce::FileOutputStream o (dir.getChildFile (juce::String (LiveRack::name (m)) + ".png")); o.setPosition (0); o.truncate(); juce::PNGImageFormat().writeImageToStream (v->createComponentSnapshot (v->getLocalBounds()), o); } }
+        std::printf ("%-8s pico %.3f  rms %.4f  %dx%d  %s\n", LiveRack::name (m), peak, std::sqrt (e / cnt), v->getWidth(), v->getHeight(), rack->status (m).toRawUTF8()); if (peak < 0.02f && m != LiveRack::Asr && m != LiveRack::Mpc) ++bad; v.reset(); rack->stop (m);
+    }
+    return bad;
+}
+// KingstonPluginTests m1: el Piano 16' original (.sf2 del usuario) esta en la lista, afinado, y lo usan los demas presets
+static int m1Test()
+{
+    Rig r; auto& p = r.p; for (int i = 0; i < 400; ++i) { juce::Thread::sleep (50); p.tick60(); if (i > 40 && ! p.romStatus().startsWith ("Leyendo")) break; }
+    int n = 0; const auto all = p.romPresets; for (auto& q : all) if (juce::String (q.machine).startsWith ("KORG M1 (muestras")) { ++n; std::printf ("  %s\n", q.patch.name.c_str()); p.loadPreset (q.patch, 0); p.select (0); for (int k : { 36, 48, 60, 72, 84 }) { r.run (0.05); r.peak = 0; p.keyDown (k, 0.9f); r.run (0.4); p.keyUp (k); std::printf ("    %d pico %.3f\n", k, r.peak); check (r.peak > 0.05f && r.peak < 1, "suena"); r.run (0.4); } }
+    const auto b = p.sounds(); const auto s = b->find ("M1/Piano 16"); std::printf ("  %d presets, M1/Piano 16 con %d zonas\n", n, s ? (int) s->zones.size() : 0); check (n > 0, "presets del M1 original"); return fails;
+}
+// la TR-707 sigue el PLAY, el STOP y el tempo de la Kingston con su propio secuenciador: bombo en cada negra a 96
+static int followTest()
+{
+    Tr707Processor q; q.setRateAndBufferSizeDetails (48000, 480); q.prepareToPlay (48000, 480); for (int i : { 0, 4, 8, 12 }) q.m.nvram[(size_t) i] = 1; q.m.follow (true); q.setTempo (96); double phase = 0; std::vector<double> at; float peak = 0; bool clock = false; juce::AudioBuffer<float> b (juce::jmax (2, q.getTotalNumOutputChannels()), 480);
+    auto run = [&] (double sec) { peak = 0; for (int k = 0; k < (int) (sec * 100); ++k) { juce::MidiBuffer m; if (clock) for (int i = 0; i < 480; ++i) if ((phase += 96 / 60.0 * 24 / 48000) >= 1) { phase -= 1; m.addEvent (juce::MidiMessage::midiClock(), i); } b.clear(); const auto h = q.m.hits; q.processBlock (b, m); if (q.m.hits != h) at.push_back (k * 0.01); peak = juce::jmax (peak, b.getMagnitude (0, 0, 480)); juce::MessageManager::getInstance()->runDispatchLoopUntil (2); } };
+    run (3); { juce::MidiBuffer m; m.addEvent (juce::MidiMessage::midiStart(), 0); b.clear(); q.processBlock (b, m); } at.clear(); clock = true; q.transport (true); run (5); std::printf ("  %s, en marcha %d, %d golpes, pico %.2f\n", q.status().toRawUTF8(), (int) q.m.running(), (int) at.size(), peak); for (size_t i = 1; i < at.size(); ++i) std::printf ("  %.2f", at[i] - at[i - 1]); std::printf ("\n");
+    check (at.size() >= 7 && at.size() <= 9 && peak > 0.05f && std::abs (at.back() - at.front() - 0.625 * (double) (at.size() - 1)) < 0.05, "la TR-707 lleva el tempo de la Kingston"); q.transport (false); run (1); run (1); check (peak < 0.02f, "y para con ella"); return fails;
+}
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui; if (argc > 2 && juce::String (argv[1]) == "demo") return demo (argv[2]); if (argc > 2 && juce::String (argv[1]) == "cancion") { Rig r; for (int a = 0; a < 2; ++a) { juce::String m; r.p.loadSong (juce::File (argv[2]), a != 0, m); std::printf ("%s\n", m.toRawUTF8()); for (auto& c : r.p.project().ch) std::printf ("%s | ", c.name.c_str()); r.p.play(); r.run (30); r.peak = 0; r.run (4); std::printf ("pico %.2f\n", r.peak); r.p.stop(); } return 0; } if (argc > 2 && juce::String (argv[1]) == "volcar")      // golpes de todas las maquinas, para compararlos con un disco
@@ -97,7 +126,7 @@ int main (int argc, char** argv)
         for (auto& n : b->names()) { const auto s = b->find (n); if (! s || s->zones.empty() || s->zones.size() > 24) continue; const auto& z = s->zones[s->zones.size() / 2]; if (z.loop || z.data.size() > (size_t) (z.rate * 2.5f) || z.data.size() < 300) continue; o.write (z.data.data(), z.data.size() * 4); t << juce::String (n) << "\t" << (int) z.data.size() << "\t" << z.rate << "\n"; ++k; }
         std::printf ("%d golpes\n", k); return 0;
     }
-    if (argc > 2 && juce::String (argv[1]) == "grabacion") { Rig r; juce::String m; const bool ok = r.p.loadRecord (juce::File (argv[2]), m); std::printf ("%d %s\n", ok, m.toRawUTF8()); for (int k = 0; ok && k < 4; ++k) { r.p.choosePattern (k); r.p.play(); r.peak = 0; r.run (22); std::printf ("%s pico %.2f\n", r.p.project().pats[(size_t) k].name.c_str(), r.peak); r.p.stop(); r.run (.2); } return ! ok; } if (argc > 1 && juce::String (argv[1]) == "maquinas") return machinesTest(); const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kingston_prueba"); dir.deleteRecursively(); dir.createDirectory();
+    if (argc > 2 && juce::String (argv[1]) == "grabacion") { Rig r; juce::String m; const bool ok = r.p.loadRecord (juce::File (argv[2]), m); std::printf ("%d %s\n", ok, m.toRawUTF8()); for (int k = 0; ok && k < 4; ++k) { r.p.choosePattern (k); r.p.play(); r.peak = 0; r.run (22); std::printf ("%s pico %.2f\n", r.p.project().pats[(size_t) k].name.c_str(), r.peak); r.p.stop(); r.run (.2); } return ! ok; } if (argc > 1 && juce::String (argv[1]) == "maquinas") return machinesTest(); if (argc > 1 && juce::String (argv[1]) == "notas") { for (int m : { (int) LiveRack::Sp12, (int) LiveRack::Dmx, (int) LiveRack::Tr707, (int) LiveRack::Hr16 }) { LiveRack k; k.prepare (48000, 512); k.start (m); auto run = [&] (double s) { float pk = 0; for (double t = 0; t < s; t += 512.0 / 48000) { k.process (512); for (int i = 0; i < 512; ++i) pk = std::max ({ pk, std::abs (k.out (m, 0)[i]), std::abs (k.out (m, 1)[i]) }); } return pk; }; run (14); std::printf ("%s:", LiveRack::name (m)); for (int n = 30; n < 90; ++n) { run (1.2); k.note (m * 16, n, 100, 0); const float on = run (0.3); k.note (m * 16, n, 0, 0); if (on > 0.02f) std::printf (" %d", n); } std::printf ("\n"); } return 0; } if (argc > 1 && juce::String (argv[1]) == "soltar") { for (int m : { (int) LiveRack::Dx100, (int) LiveRack::D50, (int) LiveRack::Cs01, (int) LiveRack::Tr707, (int) LiveRack::Hr16 }) { LiveRack k; k.prepare (48000, 512); k.start (m); auto run = [&] (double s) { float pk = 0; for (double t = 0; t < s; t += 512.0 / 48000) { k.process (512); for (int i = 0; i < 512; ++i) pk = std::max ({ pk, std::abs (k.out (m, 0)[i]), std::abs (k.out (m, 1)[i]) }); } return pk; }; run (9); k.note (m * 16, 48, 100, 0); const float on = run (0.5); k.note (m * 16, 48, 0, 0); run (3); const float off = run (1); std::printf ("%s suena %.3f, soltada %.4f\n", LiveRack::name (m), on, off); check (off < 0.01f, "al soltar la tecla se calla"); } return fails; } if (argc > 1 && juce::String (argv[1]) == "m1") return m1Test(); if (argc > 1 && juce::String (argv[1]) == "seguir") return followTest(); if (argc > 2 && juce::String (argv[1]) == "paneles") return panelsTest (juce::File (argv[2]), argc > 3 ? juce::String (argv[3]).getIntValue() : -1); const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("kingston_prueba"); dir.deleteRecursively(); dir.createDirectory();
     Rig r; auto& p = r.p; juce::String msg;
     //---- lista para usar
     check (p.riddims.size() >= 22 && p.project().pats.size() >= 4, "se abre con un riddim cargado y mas de 22 en la lista");

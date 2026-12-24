@@ -1,0 +1,74 @@
+// DX100 y TR-707: procesadores (dentro de la Kingston). Corren el sistema original de cada maquina con las ROM del usuario.
+#pragma once
+#include <JuceHeader.h>
+#include "../../../common/MachineFiles.h"
+#include "../../../common/PhotoPanel.h"
+#include "../../../common/StudioBridge.h"
+#include "../core/Dx100Machine.h"
+#include "../core/Hr16Machine.h"
+#include "../core/Resample.h"
+#include "../core/Tr707Machine.h"
+
+// lo comun: teclas y mandos sin bloquear el audio, MIDI en su muestra, memoria con pila, encendido y grabadora
+class RomProcessor : public juce::AudioProcessor
+{
+public:
+    RomProcessor (const juce::String& n) : AudioProcessor (BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)), name (n) {}
+    bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
+    void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
+    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return false; } double getTailLengthSeconds() const override { return 2; }
+    int getNumPrograms() override { return 1; } int getCurrentProgram() override { return 0; } void setCurrentProgram (int) override {} const juce::String getProgramName (int) override { return {}; } void changeProgramName (int, const juce::String&) override {}
+    using AudioProcessor::processBlock;
+    void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override
+    {
+        juce::ScopedNoDenormals nd; b.clear(); const juce::ScopedTryLock l (lock); if (! l.isLocked() || ! ok.load() || ! power.load()) { midi.clear(); return; }
+        { const auto s = fifo.read (fifo.getNumReady()); for (int i = 0; i < s.blockSize1; ++i) key (events[(size_t) (s.startIndex1 + i)]); for (int i = 0; i < s.blockSize2; ++i) key (events[(size_t) (s.startIndex2 + i)]); }
+        keyboard.processNextMidiBuffer (midi, 0, b.getNumSamples(), true); auto it = midi.begin(); auto* L = b.getWritePointer (0); auto* R = b.getWritePointer (b.getNumChannels() > 1 ? 1 : 0); float o[2];
+        for (int i = 0; i < b.getNumSamples(); ++i) { for (; it != midi.end() && (*it).samplePosition <= i; ++it) midiIn ((*it).getMessage(), i); resample.next (o, [this] (float* c) { tick (c); }); after (i); L[i] = o[0]; R[i] = o[1]; }
+        for (; it != midi.end(); ++it) midiIn ((*it).getMessage(), b.getNumSamples() - 1); midi.clear(); recorder.process (b);
+    }
+    void press (int row, int bit, bool down) { const auto s = fifo.write (1); if (s.blockSize1 > 0) events[(size_t) s.startIndex1] = { (int16_t) row, (int16_t) bit, down }; else if (s.blockSize2 > 0) events[(size_t) s.startIndex2] = { (int16_t) row, (int16_t) bit, down }; }
+    // pulsa y suelta sola (para menus y para seguir a la Kingston)
+    void tap (int row, int bit, int after = 0) { juce::Timer::callAfterDelay (juce::jmax (1, after), [w = std::weak_ptr<bool> (alive), this, row, bit] { if (w.expired()) return; press (row, bit, true); juce::Timer::callAfterDelay (90, [w, this, row, bit] { if (! w.expired()) press (row, bit, false); }); }); }
+    bool powered() const { return power.load(); } bool running() const { return ok.load() && power.load(); } juce::String status() const { return power.load() ? text : juce::String ("Apagada: pulsa el boton de encendido"); }
+    void setPowered (bool on) { if (on == power.load()) return; if (! on) { saveMemory(); recorder.stopWav(); keyboard.allNotesOff (0); } else { const juce::ScopedLock l (lock); if (ok.load()) reset(); } power = on; }
+    void chooseFolder (const juce::File& f) { load (f); }
+    virtual void load (const juce::File& chosen = {}) = 0;
+    xstudio::BridgeRecorder recorder; juce::MidiKeyboardState keyboard; juce::CriticalSection lock;
+protected:
+    struct Ev { int16_t row = 0, bit = 0; bool down = false; };
+    virtual double machineRate() const = 0; virtual void tick (float*) = 0; virtual void key (const Ev&) = 0; virtual void midiIn (const juce::MidiMessage&, int) = 0; virtual void after (int) {} virtual void reset() = 0; virtual void saveMemory() = 0;
+    juce::File memoryFile() const { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("maquinas").getChildFile ("memoria-" + name + ".bin"); }
+    const juce::String name; juce::String text; double rate = 44100; std::atomic<bool> ok { false }, power { true }; rom90::Resample<2> resample; juce::AbstractFifo fifo { 512 }; std::array<Ev, 512> events; std::shared_ptr<bool> alive = std::make_shared<bool> (true);
+};
+class Dx100Processor final : public RomProcessor
+{
+public:
+    Dx100Processor(); ~Dx100Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Dx100Machine m; std::atomic<float> volume { 0.8f };
+    void preset (int voice);                                     // cualquiera de las 192 voces de fabrica, a la memoria de trabajo
+    int getNumPrograms() override { return 192; } int getCurrentProgram() override { return current; } void setCurrentProgram (int i) override { preset (i); } const juce::String getProgramName (int i) override { return m.voiceName (i); }
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override; int current = 0;
+private:
+    double machineRate() const override { return rom90::Dx100Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override { m.key (e.row, e.bit, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); ready = 0; } void saveMemory() override; double ready = 0; std::vector<uint8_t> waiting; int slot = -1, slotAt = 0; uint8_t slotWas = 0;
+};
+class Tr707Processor final : public RomProcessor
+{
+public:
+    Tr707Processor(); ~Tr707Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Tr707Machine m; void press (int k, bool d) { RomProcessor::press (k, 0, d); } void tap (int k, int after = 0) { RomProcessor::tap (k, 0, after); }
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
+    void transport (bool play); void setTempo (double bpm) { m.setBpm (bpm); }
+private:
+    double machineRate() const override { return rom90::Tr707Machine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 0.55f; c[1] *= 0.55f; if (ready < 200000) { ++ready; if (ready == 180000 && m.legend (2)) m.key (rom90::Tr707Machine::Pattern, true); if (ready == 190000) m.key (rom90::Tr707Machine::Pattern, false); } }   // arranca en modo cancion, que vacia no toca nada: enseguida pasa sola a PATTERN
+    int ready = 0; void key (const Ev& e) override { m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); ready = 0; } void saveMemory() override;
+};
+class Hr16Processor final : public RomProcessor
+{
+public:
+    Hr16Processor(); ~Hr16Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Hr16Machine m; std::atomic<float> volume { 0.8f };
+    void press (int column, int bit, bool d) { RomProcessor::press (column, bit, d); } void pad (int i, bool down, float strength) { RomProcessor::press (100 + i, juce::roundToInt (strength * 100), down); }
+    bool isB() const { return modelB; } void setModel (bool b) { if (b == modelB) return; saveMemory(); modelB = b; load ({}); }      // HR-16 o HR-16B: cada una con su sistema, sus sonidos y su memoria
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
+private:
+    double machineRate() const override { return rom90::Hr16Machine::kRate; } void tick (float* c) override { float o[4]; m.tick (o); const float v = volume.load() * volume.load() * 1.3f; c[0] = (o[0] + o[2]) * v; c[1] = (o[1] + o[3]) * v; } void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); } void saveMemory() override; juce::File memory() const { return memoryFile().getSiblingFile (modelB ? "memoria-HR-16B.bin" : "memoria-HR-16.bin"); } bool modelB = false;
+};
+xstudio::PhotoPanel* makeHr16Panel (Hr16Processor&); xstudio::PhotoPanel* makeDx100Panel (Dx100Processor&); xstudio::PhotoPanel* makeTr707Panel (Tr707Processor&);

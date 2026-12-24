@@ -35,11 +35,18 @@ public:
     int cursor = 0;
     void showMessage (const juce::String& s, int ms = 2500) { message = s; messageUntil = juce::Time::getMillisecondCounter() + (juce::uint32) ms; repaint(); }
 
+    // lo usa tambien el panel con foto
+    void press (int id);
+    void typeDigit (int d);
+    juce::String lcdLine (int line) const;
+    void setValue01 (float v01);
+    void toneBalance (float x, float y);
+    int bankWaiting() const { return pendingBank; }
+
 private:
     struct Btn { juce::Rectangle<float> r; juce::String label, sub; int id; };
     std::vector<Btn> buttons;
     void buildButtons();
-    void press (int id);
     void timerCallback() override;
 
     juce::Rectangle<float> S (juce::Rectangle<float> r) const;
@@ -53,7 +60,6 @@ private:
     void drawStick (juce::Graphics&);
     void drawSliders (juce::Graphics&);
     void drawChart (juce::Graphics&);
-    juce::String lcdLine (int line) const;
 
     // paginas
     struct Param { const char* label; int offset; };
@@ -62,7 +68,8 @@ private:
     int kindOf (int t) const { return t == tPATCH ? 2 : (t == tUCOM || t == tLCOM) ? 1 : 0; }
     int blockOf (int t) const;
     void changeValue (int delta);
-    void setValue01 (float v01);
+    int typed = -1;
+    juce::uint32 typedAt = 0;
 
     // teclado
     int keyAt (juce::Point<float> p, int& velocity) const;

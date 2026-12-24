@@ -1,4 +1,5 @@
 #include "plugin/Xs81Editor.h"
+#include "plugin/Xs81Photo.h"
 #if JucePlugin_Build_Standalone && ! defined (XS81_EMBEDDED)
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
@@ -633,7 +634,8 @@ bool Xs81Editor::keyStateChanged (bool)
 //==============================================================================
 juce::AudioProcessorEditor* makeXs81Editor (Xs81Processor& proc)
 {
-    auto* ed = new xstudio::BridgedEditor (proc, new Xs81Editor (proc), Xs81Editor::kW / Xs81Editor::kH, "XS-81", juce::Colour (0xff3f86d8));
+    auto* photo = makeXs81Photo (proc);                          // con la foto del usuario si esta; si no, el panel dibujado
+    auto* ed = new xstudio::BridgedEditor (proc, photo != nullptr ? (juce::AudioProcessorEditor*) photo : new Xs81Editor (proc), photo != nullptr ? photo->aspect() : Xs81Editor::kW / Xs81Editor::kH, "XS-81", juce::Colour (0xff3f86d8));
     auto& bar = ed->getBar();
     auto* barPtr = &bar;
     auto* procPtr = &proc;

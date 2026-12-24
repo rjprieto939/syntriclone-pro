@@ -4,6 +4,7 @@
 #include "../../../XS81Studio/src/plugin/Xs81Processor.h"
 #include "../../../XS50Studio/src/plugin/Xs50Processor.h"
 #include "../../../XS01Studio/src/plugin/Xs01Processor.h"
+#include "../../../RomStudio/src/plugin/RomProcessors.h"
 
 class LiveMachine
 {
@@ -18,14 +19,18 @@ public:
 };
 namespace
 {
-struct LiveAsr final : public LiveMachine
+struct LiveAsr final : public LiveMachine, private juce::Timer      // el primer arranque lee el disco como la original (cerca de un minuto); despues abre ya arrancado
 {
     asr10::Asr10Host host; double rate = 44100; juce::String text;
     LiveAsr()
     {
         host.pauseWithoutAudio = true; const auto f = asr10::Asr10Host::findRomFolder(); if (! f.isDirectory()) { text = "No encuentro las EPROM del ASR-10"; return; }
         host.prepareFolder (f, text); const auto c = host.bootChoices(); if (! c.isEmpty()) host.setBootDisk (c.getLast()); host.powerOn (false);
+        cache = xstudio::MachineFiles::privateFolder().getChildFile ("asr10-arrancado-" + juce::String::toHexString (c.isEmpty() ? 0 : c.getLast().getFileName().hashCode()) + ".xs10"); juce::String msg; if (! (cache.existsAsFile() && host.loadProjectFile (cache, msg))) startTimer (1000);
     }
+    ~LiveAsr() override { stopTimer(); }
+    void timerCallback() override { if (! juce::String (host.panel().screenText()).contains ("FILE")) return; stopTimer(); juce::String m; cache.getParentDirectory().createDirectory(); host.saveProjectFile (cache, m); }
+    juce::File cache;
     void prepare (double r, int) override { rate = r; }
     void process (juce::AudioBuffer<float>& b, juce::MidiBuffer& m, int n) override
     {
@@ -75,6 +80,13 @@ struct LiveDmx final : public LivePlugin<Xs81Processor>
 };
 struct LiveD50 final : public LivePlugin<Xs50Processor> { LiveD50() : LivePlugin (std::make_unique<Xs50Processor>(), 64) {} };
 struct LiveCs01 final : public LivePlugin<Xs01Processor> { LiveCs01() : LivePlugin (std::make_unique<Xs01Processor>(), 64) {} };
+struct LiveDx100 final : public LivePlugin<Dx100Processor> { LiveDx100() : LivePlugin (std::make_unique<Dx100Processor>(), 64) {} };
+struct LiveHr16 final : public LivePlugin<Hr16Processor> { LiveHr16() : LivePlugin (std::make_unique<Hr16Processor>(), 64) {} };      // su sistema sigue el reloj MIDI el solo
+struct LiveTr707 final : public LivePlugin<Tr707Processor>
+{
+    LiveTr707() : LivePlugin (std::make_unique<Tr707Processor>(), 64) { proc.m.follow (true); }
+    void transport (bool play) override { if (proc.m.followsHost()) proc.transport (play); } void tempo (int bpm) override { if (proc.m.followsHost()) proc.setTempo (bpm); }
+};
 // la MPC3000 es un programa aparte (su nucleo es de MAME): entra como plugin VST3, igual que en XStudio
 struct LiveMpc final : public LiveMachine
 {
@@ -103,7 +115,7 @@ struct LiveMpc final : public LiveMachine
 
 LiveRack::LiveRack() { for (auto& p : live) p = nullptr; for (auto& b : buffers) { b.setSize (2, 512); b.clear(); } for (auto& m : midi) m.ensureSize (4096); }
 LiveRack::~LiveRack() { for (int i = 0; i < Count; ++i) stop (i); }
-const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
+const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
 int LiveRack::route (const juce::String& s)
 {
     if (! s.startsWith ("LIVE/")) return -1;
@@ -121,7 +133,7 @@ juce::File LiveRack::mpcPlugin()
 void LiveRack::start (int i)
 {
     if (on (i)) return; std::unique_ptr<LiveMachine> m;
-    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else m = std::make_unique<LiveMpc>();
+    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else m = std::make_unique<LiveMpc>();
     m->prepare (rate, buffers[(size_t) i].getNumSamples()); lastBpm = 0; const juce::ScopedLock l (lock); owned[(size_t) i] = std::move (m); live[(size_t) i] = owned[(size_t) i].get();
 }
 void LiveRack::stop (int i) { std::unique_ptr<LiveMachine> old; { const juce::ScopedLock l (lock); live[(size_t) i] = nullptr; old = std::move (owned[(size_t) i]); buffers[(size_t) i].clear(); held[(size_t) i].fill (0); } }
