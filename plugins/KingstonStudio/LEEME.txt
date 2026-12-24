@@ -1,7 +1,7 @@
 KINGSTON 90s WORKSTATION - XStudio Suite
 ========================================
 Estacion de trabajo de reggae digital y dancehall: 16 canales, sintesis FM, analogica y PCM, sampler, secuenciador
-de 96 PPQN, efectos de dub y 56 riddims propios con instrumentos reales grabados. Funciona como programa (.exe), como VST3 y dentro de XStudio
+de 96 PPQN, efectos de dub y 62 riddims propios con instrumentos reales grabados. Funciona como programa (.exe), como VST3 y dentro de XStudio
 (MAQUINAS DE ESTUDIO > KINGSTON 90s). Suena al abrirla: no necesita ROM.
 
 EMPEZAR
