@@ -121,6 +121,7 @@ public:
     juce::File libraryFolder() const;
     void setLibraryFolder (const juce::File&);
     juce::File exportMachine (int machine, juce::String& message);           // los 16 sonidos para 0 ASR-10, 1 SP-12 / SP-1200, 2 MPC60 / MPC3000
+    std::shared_ptr<const kingston::SampleBank> sounds() const { return bank; }
     bool loadRecord (const juce::File& folder, juce::String& message);      // de una grabacion separada en pistas: su patron de bateria con sus golpes, y su bajo y sus instrumentos en bucle
     static juce::Array<juce::File> recordFolders();                          // canciones ya separadas por Retracker
     bool loadSong (const juce::File& folder, bool audio, juce::String& message);      // la separacion de una cancion (Retracker u otra): sus .mid con los sonidos de la Kingston, o sus pistas WAV, una por canal

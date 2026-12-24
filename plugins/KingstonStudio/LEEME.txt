@@ -1,7 +1,7 @@
 KINGSTON 90s WORKSTATION - XStudio Suite
 ========================================
 Estacion de trabajo de reggae digital y dancehall: 16 canales, sintesis FM, analogica y PCM, sampler, secuenciador
-de 96 PPQN, efectos de dub y 28 riddims propios con instrumentos reales grabados. Funciona como programa (.exe), como VST3 y dentro de XStudio
+de 96 PPQN, efectos de dub y 56 riddims propios con instrumentos reales grabados. Funciona como programa (.exe), como VST3 y dentro de XStudio
 (MAQUINAS DE ESTUDIO > KINGSTON 90s). Suena al abrirla: no necesita ROM.
 
 EMPEZAR
@@ -35,7 +35,8 @@ La primera vez crea Documentos\XStudio\Kingston\ROMs con una carpeta por maquina
 - Un archivo con el nombre de un sonido de fabrica (DMX\Kick.wav) lo sustituye en todos los riddims.
 Tambien encuentra sola las ROM que ya usen el XS-50 y el XS-81. Ninguna ROM viene con el programa.
 
-LOS RIDDIMS son composiciones propias escritas en el estilo que indica cada una (tipo de sonido, tempo, swing y patron
-de bateria). No son copias de las canciones; para tocar una cancion, carga su MIDI (punto 7).
+LOS RIDDIMS: 35 llevan la bateria copiada golpe a golpe de los discos que indica su estilo (patron, fuerza, tempo y swing), con el
+sonido mas parecido de tus maquinas. El bajo y los instrumentos son lineas propias en ese estilo; para tocar una cancion exacta,
+carga su MIDI (punto 7) o tu grabacion separada (punto 9).
 Los instrumentos reales salen de bibliotecas libres: autores y licencias en CREDITOS_SONIDOS.txt.
 Los nombres de otras marcas solo describen el tipo de sonido; este programa no tiene relacion con ellas.

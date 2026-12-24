@@ -1,0 +1,3147 @@
+{
+"a mi son-version": {
+"bpm": 98.6,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...8...8...",
+"snare": ".8.9..8....6..8.",
+"hat": "92.9.69.9..8..8.",
+"bombo": [
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD01S",
+5,
+0.61
+],
+[
+"AKAI/WS3003 DANCE/~KICK     1",
+-1.5,
+0.637
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD03 SA",
+0,
+0.639
+],
+[
+"AKAI/3061 NX RYTH/~BD05",
+5,
+0.644
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~SMALL SN BR1",
+5,
+0.492
+],
+[
+"AKAI/3006 DRYKIT1/~MH-AMB SN2-L",
+3,
+0.559
+],
+[
+"AKAI/1046 KICK+SN/~SN   5",
+3,
+0.583
+],
+[
+"AKAI/3006 DRYKIT1/~RIM 101   SA",
+-5,
+0.584
+]
+],
+"plato": [
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+1.5,
+0.383
+],
+[
+"AKAI/1004 DRUM #1/~CM2 CL HAT 2",
+1.5,
+0.517
+],
+[
+"AKAI/WS3003 DANCE/~HI   HAT   1",
+3,
+0.57
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX HHC S",
+3,
+0.612
+]
+],
+"mezcla": [
+-8.8,
+-5.6,
+-7.6,
+-6.9,
+-10.6,
+-14.7,
+-16.6,
+-15.2,
+-13.5
+],
+"nivel": {
+"bajo": 1.4,
+"bombo": 1.5,
+"instr": -2.1,
+"caja": -0.3,
+"platos": -3.6
+}
+},
+"a wha do dem so-version": {
+"bpm": 98.8,
+"swing": 55.5,
+"giro": -1,
+"kick": "8...4.9.5.....6.",
+"snare": "9.4...8.7.4.669.",
+"hat": "9.83989.7.838784",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD01S",
+-5,
+0.584
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD03 SA",
+-1.5,
+0.612
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD02S",
+-1.5,
+0.622
+],
+[
+"HR16B/TIGHT KICK",
+-1.5,
+0.623
+]
+],
+"caja": [
+[
+"AKAI/WS3003 DANCE/~SN  UX",
+5,
+0.594
+],
+[
+"AKAI/3038 POWERDR/~POWR SD02 SA",
+5,
+0.602
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX SD05S",
+5,
+0.608
+],
+[
+"AKAI/WS3011 HIP K/~SNARESWI1",
+5,
+0.613
+]
+],
+"plato": [
+[
+"DMX/Hat Cerrado",
+1.5,
+0.415
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+1.5,
+0.417
+],
+[
+"TR707/Hat Cerrado",
+0,
+0.443
+],
+[
+"TR707/Closed Hi Hat",
+0,
+0.443
+]
+],
+"mezcla": [
+-3.3,
+-4.7,
+-10.5,
+-17.8,
+-15.7,
+-21.3,
+-19.2,
+-20.1,
+-15.5
+],
+"nivel": {
+"bajo": 3.4,
+"bombo": 4.0,
+"instr": -7.0,
+"caja": 0.3,
+"platos": 3.6
+}
+},
+"action-version": {
+"bpm": 93.8,
+"swing": 50,
+"giro": 0,
+"kick": "9..84...9..844..",
+"snare": "9..9..9.8..9..9.",
+"hat": "6373837163737393",
+"bombo": [
+[
+"AKAI/3067 REMIX 3/~DX-MIX BD06S",
+-5,
+0.523
+],
+[
+"AKAI/WS3011 HIP K/~BASS DRUM1",
+-1.5,
+0.59
+],
+[
+"AKAI/WS3011 HIP K/~BD 1",
+-5,
+0.598
+],
+[
+"AKAI/3069 REMIX 5/~AX-MIX BD06S",
+-5,
+0.61
+]
+],
+"caja": [
+[
+"AKAI/WS3012 DANC2/~TIGHTSN",
+3,
+0.499
+],
+[
+"AKAI/WS3001 FUNK/~MH AMB-SN1-L",
+1.5,
+0.531
+],
+[
+"AKAI/3041 KICK+SN/~TT SN-R11SHP",
+3,
+0.532
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX SD04S",
+3,
+0.533
+]
+],
+"plato": [
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+-1.5,
+0.362
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX HHC S",
+-3,
+0.373
+],
+[
+"AKAI/GM PERC KIT1/~MARACAS-2",
+5,
+0.471
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+0,
+0.476
+]
+],
+"mezcla": [
+-6.9,
+-2.5,
+-10.1,
+-14.3,
+-14.0,
+-20.4,
+-18.3,
+-16.4,
+-19.6
+],
+"nivel": {
+"bajo": 3.7,
+"bombo": -0.5,
+"instr": -1.9,
+"caja": -2.1,
+"platos": -6.0
+}
+},
+"all fruits ripe-version": {
+"bpm": 106.5,
+"swing": 54.5,
+"giro": 0,
+"kick": "9.......9.......",
+"snare": "92488.9.8.38746.",
+"hat": "7.82967.7..9948.",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD01S",
+1.5,
+0.469
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD03S",
+3,
+0.539
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD01S",
+-5,
+0.541
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD06 SA",
+5,
+0.542
+]
+],
+"caja": [
+[
+"AKAI/3055 V.M.PER/~CLAP003",
+1.5,
+0.624
+],
+[
+"AKAI/TIMBALES/~L-TIMBA O1-L",
+-5,
+0.63
+],
+[
+"AKAI/GM PERC KIT1/~L-TIMBA O1-L",
+-5,
+0.63
+],
+[
+"AKAI/TIMBALES/~L-TIMBA OP01",
+-5,
+0.633
+]
+],
+"plato": [
+[
+"DMX/Hat Cerrado",
+0,
+0.543
+],
+[
+"TR707/Closed Hi Hat",
+-3,
+0.582
+],
+[
+"TR707/Hat Cerrado",
+-3,
+0.582
+],
+[
+"AKAI/WS3001 FUNK/~EG MHHP C4",
+-3,
+0.589
+]
+],
+"mezcla": [
+-5.2,
+-6.4,
+-9.1,
+-11.4,
+-8.8,
+-10.8,
+-15.8,
+-18.0,
+-17.5
+],
+"nivel": {
+"bajo": 6.0,
+"bombo": -0.5,
+"instr": -4.2,
+"caja": 0.6,
+"platos": 2.4
+}
+},
+"bam bam-version": {
+"bpm": 95.6,
+"swing": 54.0,
+"giro": 0,
+"kick": "9...............",
+"snare": "9..9..8....9..8.",
+"hat": "9999999.9999997.",
+"bombo": [
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD04S",
+-5,
+0.563
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD05S",
+1.5,
+0.578
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD01S",
+-3,
+0.594
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD03S",
+3,
+0.596
+]
+],
+"caja": [
+[
+"TR707/Rimshot",
+-3,
+0.479
+],
+[
+"TR707/Rim",
+-3,
+0.479
+],
+[
+"AKAI/1155 CUBA/~TIMBAL CLRIM",
+1.5,
+0.52
+],
+[
+"AKAI/3006 DRYKIT1/~RIM 101   SA",
+-3,
+0.582
+]
+],
+"plato": [
+[
+"AKAI/WS3001 FUNK/~EG MHHP F1",
+-5,
+0.536
+],
+[
+"DMX/Hat Cerrado",
+-3,
+0.572
+]
+],
+"mezcla": [
+-7.7,
+-7.0,
+-4.7,
+-11.3,
+-11.6,
+-11.3,
+-13.2,
+-17.3,
+-22.0
+],
+"nivel": {
+"bajo": 4.2,
+"bombo": -1.0,
+"instr": -3.7,
+"caja": -0.6,
+"platos": 1.2
+}
+},
+"bandelero-version": {
+"bpm": 80.9,
+"swing": 50,
+"giro": 0,
+"kick": "9.989.9.9.898.9.",
+"snare": "..98..9.3...9...",
+"hat": "5154416291335151",
+"bombo": [
+[
+"AKAI/1046 KICK+SN/~KICK 2",
+-5,
+0.454
+],
+[
+"AKAI/WS3011 HIP K/~BASS DRUM1",
+-5,
+0.469
+],
+[
+"AKAI/1046 KICK+SN/~KICK 3",
+-5,
+0.47
+],
+[
+"AKAI/WS3011 HIP K/~KICK DR3",
+-5,
+0.495
+]
+],
+"caja": [
+[
+"AKAI/1155 CUBA/~TIMBAL OP",
+0,
+0.515
+],
+[
+"TR707/Rimshot",
+-5,
+0.536
+],
+[
+"TR707/Rim",
+-5,
+0.536
+],
+[
+"AKAI/3055 V.M.PER/~RIM004",
+-5,
+0.548
+]
+],
+"plato": [
+[
+"TR707/Hat Cerrado",
+-5,
+0.387
+],
+[
+"TR707/Closed Hi Hat",
+-5,
+0.387
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+-1.5,
+0.402
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+-3,
+0.415
+]
+],
+"mezcla": [
+-3.3,
+-9.5,
+-11.4,
+-11.9,
+-13.5,
+-10.9,
+-9.4,
+-14.0,
+-22.7
+],
+"nivel": {
+"bajo": 0.2,
+"bombo": -3.0,
+"instr": 0.7,
+"caja": 3.0,
+"platos": 0.0
+}
+},
+"big up-version": {
+"bpm": 99.6,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...8.9.",
+"snare": "9...9...9...9.7.",
+"hat": "9.898.8.9.798.9.",
+"bombo": [
+[
+"AKAI/1046 KICK+SN/~KICK 3",
+-3,
+0.429
+],
+[
+"AKAI/WS3011 HIP K/~KICK DR3",
+-1.5,
+0.429
+],
+[
+"AKAI/1046 KICK+SN/~KICK 2",
+-1.5,
+0.456
+],
+[
+"AKAI/3006 DRYKIT1/~KICK 103  SA",
+0,
+0.49
+]
+],
+"caja": [
+[
+"AKAI/3055 V.M.PER/~RIM004",
+5,
+0.384
+],
+[
+"AKAI/TIMBALES/~H-TIMBA SV 1",
+5,
+0.453
+],
+[
+"DMX/Rim",
+5,
+0.465
+],
+[
+"DMX/DX Rim",
+5,
+0.465
+]
+],
+"plato": [
+[
+"AKAI/WS3011 HIP K/~808 CLPHH",
+-1.5,
+0.569
+],
+[
+"AKAI/WS3006 HOUSE/~TR-HHC    SA",
+-3,
+0.574
+],
+[
+"DMX/Shaker 1A",
+3,
+0.594
+]
+],
+"mezcla": [
+-6.2,
+-3.5,
+-11.6,
+-13.3,
+-20.2,
+-17.1,
+-10.3,
+-13.1,
+-15.6
+],
+"nivel": {
+"bajo": -0.5,
+"bombo": 1.0,
+"instr": 0.0,
+"caja": 0.0,
+"platos": 3.6
+}
+},
+"bookshelf-version": {
+"bpm": 97.2,
+"swing": 54.5,
+"giro": 0,
+"kick": "9..8..6.8..7..7.",
+"snare": "..2...4...2...9.",
+"hat": "7849483979494939",
+"bombo": [
+[
+"AKAI/WS3003 DANCE/~KICK     1",
+1.5,
+0.514
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD05S",
+-1.5,
+0.63
+],
+[
+"AKAI/WS3011 HIP K/~KIK BR1",
+0,
+0.645
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD05S",
+5,
+0.646
+]
+],
+"caja": [
+[
+"AKAI/TIMBALES/~TIMB GATE H",
+1.5,
+0.588
+],
+[
+"AKAI/3055 V.M.PER/~CLAP001",
+-5,
+0.6
+],
+[
+"AKAI/3038 POWERDR/~POWR SD04 SA",
+-5,
+0.622
+],
+[
+"AKAI/TIMBALES/~TIMB 1-LO",
+-5,
+0.633
+]
+],
+"plato": [
+[
+"AKAI/WS3001 FUNK/~EG MHHP F#4",
+5,
+0.579
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX HHC S",
+-5,
+0.613
+],
+[
+"AKAI/WS3011 HIP K/~CABASA 2",
+-3,
+0.624
+],
+[
+"AKAI/1004 DRUM #1/~CM HAT CL 5",
+1.5,
+0.625
+]
+],
+"mezcla": [
+-4.3,
+-4.4,
+-8.5,
+-15.5,
+-15.5,
+-15.1,
+-17.1,
+-20.5,
+-19.8
+],
+"nivel": {
+"bajo": 0.7,
+"bombo": 0.5,
+"instr": -3.3,
+"caja": -0.7,
+"platos": 3.0
+}
+},
+"bow cat list(penny for u)-version": {
+"bpm": 94.0,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...8...",
+"snare": "....9.......7...",
+"hat": "8496749.8.967495",
+"bombo": [
+[
+"DMX/ELKICK3",
+-5,
+0.356
+],
+[
+"DMX/Electric Kick 3",
+-5,
+0.356
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 02  SA",
+5,
+0.369
+],
+[
+"AKAI/WS3011 HIP K/~TEACH KIK 1",
+-5,
+0.396
+]
+],
+"caja": [
+[
+"TR707/Rim",
+-5,
+0.5
+],
+[
+"TR707/Rimshot",
+-5,
+0.5
+],
+[
+"AKAI/3006 DRYKIT1/~RIM 101   SA",
+-5,
+0.548
+],
+[
+"AKAI/TIMBALES/~TIMB2LOW",
+5,
+0.592
+]
+],
+"plato": [
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+-3,
+0.549
+],
+[
+"AKAI/WS3003 DANCE/~HI   HAT   1",
+-1.5,
+0.556
+],
+[
+"TR707/Hat Cerrado",
+-5,
+0.564
+],
+[
+"TR707/Closed Hi Hat",
+-5,
+0.564
+]
+],
+"mezcla": [
+-14.5,
+-2.4,
+-8.6,
+-13.2,
+-13.4,
+-13.2,
+-13.7,
+-14.1,
+-15.0
+],
+"nivel": {
+"bajo": -5.0,
+"bombo": 4.0,
+"instr": -1.4,
+"caja": 0.6,
+"platos": -4.8
+}
+},
+"breath again-version": {
+"bpm": 100.2,
+"swing": 50,
+"giro": 0,
+"kick": "9...4...4...3...",
+"snare": "9.59..9.7.38..8.",
+"hat": "9221721.22117212",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD01S",
+1.5,
+0.516
+],
+[
+"AKAI/WS3011 HIP K/~TEACH KIK 1",
+-5,
+0.547
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX BD02S",
+-5,
+0.575
+],
+[
+"AKAI/3061 NX RYTH/~BD02",
+-5,
+0.575
+]
+],
+"caja": [
+[
+"AKAI/TIMBALES/~H-TIMBA OP 1",
+1.5,
+0.523
+],
+[
+"AKAI/TIMBALES/~TIMB 1-LO",
+5,
+0.543
+],
+[
+"AKAI/1155 CUBA/~TIMBAL OP",
+-1.5,
+0.546
+],
+[
+"AKAI/1155 CUBA/~TIMBAL OPRIM",
+1.5,
+0.557
+]
+],
+"plato": [
+[
+"TR707/Hat Cerrado",
+-5,
+0.492
+],
+[
+"TR707/Closed Hi Hat",
+-5,
+0.492
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+-3,
+0.498
+],
+[
+"AKAI/WS3003 DANCE/~TAMBA GX",
+-5,
+0.505
+]
+],
+"mezcla": [
+-6.9,
+-2.8,
+-10.0,
+-14.5,
+-13.6,
+-13.0,
+-15.7,
+-19.3,
+-23.1
+],
+"nivel": {
+"bajo": 2.0,
+"bombo": 4.0,
+"instr": -3.3,
+"caja": 0.3,
+"platos": -3.0
+}
+},
+"buduff baff-version": {
+"bpm": 98.0,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...8...",
+"snare": "4..93.9.5..93.9.",
+"hat": "4.194.9.4.194.9.",
+"bombo": [
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+-5,
+0.468
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD05S",
+-5,
+0.469
+],
+[
+"AKAI/WS#2  FUNK/~ANALG LT",
+-5,
+0.486
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD02S",
+1.5,
+0.486
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~DOPIN SKSN",
+3,
+0.486
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX SD07S",
+-3,
+0.493
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC SD03 SA",
+-1.5,
+0.501
+],
+[
+"AKAI/WS3011 HIP K/~TEACH SN",
+0,
+0.511
+]
+],
+"plato": [
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+-3,
+0.455
+],
+[
+"AKAI/WS3003 DANCE/~TAMBA GX",
+-3,
+0.484
+],
+[
+"TR707/Hat Cerrado",
+-5,
+0.503
+],
+[
+"TR707/Closed Hi Hat",
+-5,
+0.503
+]
+],
+"mezcla": [
+-5.5,
+-5.2,
+-14.3,
+-20.2,
+-17.8,
+-19.6,
+-12.8,
+-6.2,
+-13.1
+],
+"nivel": {
+"bajo": -1.1,
+"bombo": 0.5,
+"instr": -3.7,
+"caja": 1.4,
+"platos": 6.0
+}
+},
+"chop chop-version": {
+"bpm": 98.9,
+"swing": 50,
+"giro": 0,
+"kick": "9...5...5...5...",
+"snare": "...9..6.......4.",
+"hat": "9972996.9761987.",
+"bombo": [
+[
+"DMX/Beat Kick",
+-5,
+0.666
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD05S",
+5,
+0.676
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD04S",
+-5,
+0.682
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD01S",
+5,
+0.682
+]
+],
+"caja": [
+[
+"TR707/Rimshot",
+-3,
+0.576
+],
+[
+"TR707/Rim",
+-3,
+0.576
+],
+[
+"AKAI/3006 DRYKIT1/~RIM 101   SA",
+1.5,
+0.66
+],
+[
+"AKAI/WS3011 HIP K/~909CLAP",
+5,
+0.67
+]
+],
+"plato": [
+[
+"AKAI/1004 DRUM #1/~CM2 CL HAT 2",
+-1.5,
+0.483
+],
+[
+"AKAI/WS3001 FUNK/~EG MHHP F1",
+-5,
+0.516
+],
+[
+"DMX/Hat Cerrado",
+-3,
+0.55
+]
+],
+"mezcla": [
+-5.0,
+-7.6,
+-5.0,
+-13.6,
+-13.8,
+-14.2,
+-14.9,
+-19.8,
+-16.2
+],
+"nivel": {
+"bajo": 2.5,
+"bombo": -0.5,
+"instr": -2.6,
+"caja": -1.4,
+"platos": 1.2
+}
+},
+"dancehall rock-version": {
+"bpm": 95.0,
+"swing": 50,
+"giro": 0,
+"kick": "9..68.6.8...9.4.",
+"snare": "9...9...9...9.4.",
+"hat": "9.719.9.91719.9.",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~BASS DRUM1",
+-1.5,
+0.472
+],
+[
+"AKAI/WS#2  FUNK/~ANALG LT",
+-5,
+0.478
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+-5,
+0.5
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD02S",
+3,
+0.516
+]
+],
+"caja": [
+[
+"AKAI/3006 DRYKIT1/~SN  101   SA",
+3,
+0.588
+],
+[
+"AKAI/1046 KICK+SN/~SN BRUSH",
+5,
+0.591
+],
+[
+"AKAI/1155 CUBA/~PAILA LO",
+1.5,
+0.599
+],
+[
+"AKAI/3041 KICK+SN/~TT 12SN 7A",
+5,
+0.6
+]
+],
+"plato": [
+[
+"AKAI/3066 REMIX 2/~FX+MIX HHC S",
+-3,
+0.43
+],
+[
+"AKAI/WS#7 ELECTRC/~ELEK CABASA",
+-5,
+0.438
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+0,
+0.471
+],
+[
+"AKAI/1004 DRUM #1/~CM2 CL HAT 2",
+-5,
+0.473
+]
+],
+"mezcla": [
+-5.1,
+-2.9,
+-13.3,
+-15.1,
+-16.0,
+-16.9,
+-16.3,
+-17.7,
+-17.2
+],
+"nivel": {
+"bajo": 1.0,
+"bombo": 0.0,
+"instr": -3.3,
+"caja": 0.6,
+"platos": -4.2
+}
+},
+"day o-version": {
+"bpm": 93.3,
+"swing": 50,
+"giro": 0,
+"kick": "9...6...6...6.6.",
+"snare": "9..9..9....9..9.",
+"hat": "8.728.9.8.838.9.",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX-MIX BD06S",
+-5,
+0.488
+],
+[
+"AKAI/WS3011 HIP K/~BASS DRUM1",
+1.5,
+0.505
+],
+[
+"AKAI/WS3011 HIP K/~BD 1",
+-3,
+0.511
+],
+[
+"AKAI/3067 REMIX 3/~DX-MIX BD06S",
+-5,
+0.515
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~909CLAP",
+-5,
+0.387
+],
+[
+"AKAI/3055 V.M.PER/~727-TIMBA  H",
+-5,
+0.516
+],
+[
+"AKAI/TIMBALES/~TIMB GATE L",
+-5,
+0.529
+],
+[
+"AKAI/1155 CUBA/~PAILA HI",
+-5,
+0.531
+]
+],
+"plato": [
+[
+"AKAI/WS#7 ELECTRC/~ELEK CABASA",
+-3,
+0.365
+],
+[
+"AKAI/1004 DRUM #1/~CM2 CL HAT 2",
+-3,
+0.387
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX HHC S",
+1.5,
+0.445
+],
+[
+"TR707/Tambourine",
+1.5,
+0.461
+]
+],
+"mezcla": [
+-10.3,
+-3.5,
+-9.3,
+-12.4,
+-10.8,
+-9.6,
+-13.0,
+-17.5,
+-16.3
+],
+"nivel": {
+"bajo": -1.0,
+"bombo": 1.0,
+"instr": -0.7,
+"caja": -0.3,
+"platos": 0.0
+}
+},
+"dem bow just reality-version": {
+"bpm": 98.1,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...8...",
+"snare": "...9..9....9..9.",
+"hat": "4.194.9.4.196.9.",
+"bombo": [
+[
+"AKAI/WS#2  FUNK/~ANALG LT",
+-5,
+0.386
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+-5,
+0.414
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 02  SA",
+1.5,
+0.436
+],
+[
+"AKAI/WS3011 HIP K/~808KIK1",
+-3,
+0.469
+]
+],
+"caja": [
+[
+"AKAI/3006 DRYKIT1/~SN  101   SA",
+1.5,
+0.527
+],
+[
+"AKAI/1046 KICK+SN/~SN   5",
+5,
+0.577
+],
+[
+"AKAI/WS3011 HIP K/~SN ROONBR",
+0,
+0.598
+],
+[
+"AKAI/WS3011 HIP K/~TEACH SN",
+1.5,
+0.604
+]
+],
+"plato": [
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+-5,
+0.3
+],
+[
+"TR707/Hat Cerrado",
+-5,
+0.37
+],
+[
+"TR707/Closed Hi Hat",
+-5,
+0.37
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+-3,
+0.393
+]
+],
+"mezcla": [
+-4.4,
+-5.7,
+-9.4,
+-11.4,
+-13.8,
+-18.1,
+-16.5,
+-11.3,
+-16.5
+],
+"nivel": {
+"bajo": 4.0,
+"bombo": -3.5,
+"instr": 1.2,
+"caja": -1.0,
+"platos": 6.0
+}
+},
+"dickie remix-version": {
+"bpm": 92.4,
+"swing": 50,
+"giro": 3,
+"kick": "95.6956.9..5886.",
+"snare": "97798.9.9.698.8.",
+"hat": "9222934192129341",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~KIK BR1",
+1.5,
+0.482
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD04 SA",
+3,
+0.574
+],
+[
+"DMX/ELKICK3",
+-3,
+0.581
+],
+[
+"DMX/Electric Kick 3",
+-3,
+0.581
+]
+],
+"caja": [
+[
+"AKAI/1046 KICK+SN/~SN   5",
+1.5,
+0.717
+],
+[
+"AKAI/3041 KICK+SN/~TT 12SN 7A",
+1.5,
+0.728
+],
+[
+"AKAI/3041 KICK+SN/~TT 12SN-7B-L",
+5,
+0.752
+],
+[
+"AKAI/WS3011 HIP K/~SN ROONBR",
+-1.5,
+0.766
+]
+],
+"plato": [
+[
+"DMX/Shaker 1A",
+-1.5,
+0.571
+],
+[
+"AKAI/3055 V.M.PER/~727-SHAKER",
+1.5,
+0.601
+]
+],
+"mezcla": [
+-7.5,
+-5.8,
+-4.5,
+-10.2,
+-16.4,
+-19.7,
+-17.2,
+-16.2,
+-15.3
+],
+"nivel": {
+"bajo": 2.0,
+"bombo": -0.5,
+"instr": -3.0,
+"caja": -1.8,
+"platos": 4.2
+}
+},
+"dickie-version": {
+"bpm": 92.4,
+"swing": 52.5,
+"giro": 0,
+"kick": "986.96.5887.9..4",
+"snare": "..7...9...7...9.",
+"hat": "8491849684919394",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~KIK BR1",
+-1.5,
+0.432
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD03 SA",
+1.5,
+0.5
+],
+[
+"AKAI/WS3011 HIP K/~909KIK 1",
+-3,
+0.505
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD08 SA",
+-3,
+0.512
+]
+],
+"caja": [
+[
+"AKAI/1155 CUBA/~TIMBAL OP",
+5,
+0.969
+],
+[
+"AKAI/WS3006 HOUSE/~TR-SD 01  SA",
+-3,
+0.969
+],
+[
+"AKAI/3006 DRYKIT1/~SN  101   SA",
+3,
+0.976
+],
+[
+"AKAI/1046 KICK+SN/~SN   5",
+5,
+0.983
+]
+],
+"plato": [
+[
+"AKAI/1004 DRUM #1/~CM2 CL HAT 2",
+-5,
+0.414
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX HHC S",
+0,
+0.465
+],
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+0,
+0.476
+],
+[
+"AKAI/WS#7 ELECTRC/~ELEK CABASA",
+-5,
+0.487
+]
+],
+"mezcla": [
+-6.3,
+-5.9,
+-6.5,
+-11.0,
+-14.4,
+-16.7,
+-11.2,
+-13.7,
+-15.5
+],
+"nivel": {
+"bajo": 4.2,
+"bombo": -1.5,
+"instr": -3.5,
+"caja": 3.0,
+"platos": 3.6
+}
+},
+"father crab-vaersion": {
+"bpm": 100.1,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...5...",
+"snare": "9..84.8.9..75.8.",
+"hat": "9.49619.9.485.8.",
+"bombo": [
+[
+"HR16B/MONSTER KICK",
+1.5,
+0.568
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD01S",
+1.5,
+0.605
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD03S",
+0,
+0.607
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD02S",
+0,
+0.62
+]
+],
+"caja": [
+[
+"AKAI/3006 DRYKIT1/~MH AMB SNE",
+1.5,
+0.45
+],
+[
+"AKAI/WS3011 HIP K/~DOPIN SKSN",
+3,
+0.463
+],
+[
+"AKAI/WS3011 HIP K/~TEACH SN",
+0,
+0.491
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX SD01S",
+0,
+0.515
+]
+],
+"plato": [
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+-5,
+0.309
+],
+[
+"TR707/Tambourine",
+-1.5,
+0.316
+],
+[
+"DMX/Hat Cerrado",
+-5,
+0.328
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+-5,
+0.366
+]
+],
+"mezcla": [
+-7.9,
+-7.4,
+-9.4,
+-12.8,
+-15.3,
+-14.3,
+-12.4,
+-5.4,
+-11.2
+],
+"nivel": {
+"bajo": -2.4,
+"bombo": -2.5,
+"instr": 4.4,
+"caja": 1.8,
+"platos": 6.0
+}
+},
+"fed up-version": {
+"bpm": 92.3,
+"swing": 50,
+"giro": 7,
+"kick": "9...8.8.9..98.8.",
+"snare": "9.....9.9..7..9.",
+"hat": "5242637152526391",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~KICK 909 AR1",
+0,
+0.473
+],
+[
+"AKAI/WS3012 DANC2/~KICK   6",
+3,
+0.482
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX BD08S",
+-5,
+0.493
+],
+[
+"AKAI/3039 HOUSEDR/~HOUC BD08 SA",
+5,
+0.494
+]
+],
+"caja": [
+[
+"AKAI/3055 V.M.PER/~RIM005",
+1.5,
+0.373
+],
+[
+"AKAI/3055 V.M.PER/~RIM006",
+-5,
+0.391
+],
+[
+"AKAI/3055 V.M.PER/~8000-RIM",
+-5,
+0.439
+],
+[
+"AKAI/3055 V.M.PER/~RIM001",
+-1.5,
+0.446
+]
+],
+"plato": [
+[
+"AKAI/WS3003 DANCE/~HI   HAT   1",
+-5,
+0.549
+],
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+-5,
+0.56
+],
+[
+"TR707/Closed Hi Hat",
+-5,
+0.68
+],
+[
+"TR707/Hat Cerrado",
+-5,
+0.68
+]
+],
+"mezcla": [
+-4.8,
+-9.3,
+-4.8,
+-11.9,
+-13.5,
+-16.7,
+-20.4,
+-11.1,
+-22.0
+],
+"nivel": {
+"bajo": 5.0,
+"bombo": -3.0,
+"instr": 1.6,
+"caja": 1.0,
+"platos": 0.0
+}
+},
+"fish market-version": {
+"bpm": 101.7,
+"swing": 50,
+"giro": -1,
+"kick": "9.......8.......",
+"snare": "9..6..7.9.354.5.",
+"hat": "9.287.8.8.288.9.",
+"bombo": [
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+-5,
+0.6
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD06S",
+-5,
+0.659
+],
+[
+"AKAI/WS3011 HIP K/~BD 1",
+-5,
+0.663
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD02S",
+-1.5,
+0.674
+]
+],
+"caja": [
+[
+"DMX/DX Snare",
+3,
+0.448
+],
+[
+"DMX/REGSNAR",
+3,
+0.448
+],
+[
+"DMX/Snare",
+3,
+0.448
+],
+[
+"AKAI/1046 KICK+SN/~SN BRUSH",
+-1.5,
+0.458
+]
+],
+"plato": [
+[
+"AKAI/WS3011 HIP K/~CABASA 2",
+-1.5,
+0.497
+],
+[
+"AKAI/3055 V.M.PER/~727-MARACAS",
+0,
+0.591
+],
+[
+"AKAI/WS3011 HIP K/~808 CLPHH",
+0,
+0.623
+]
+],
+"mezcla": [
+-2.9,
+-7.6,
+-14.9,
+-19.4,
+-14.2,
+-11.0,
+-12.6,
+-10.8,
+-18.4
+],
+"nivel": {
+"bajo": -0.8,
+"bombo": 0.0,
+"instr": -2.1,
+"caja": -0.3,
+"platos": 1.2
+}
+},
+"hippitti hippitti hop-version": {
+"bpm": 93.0,
+"swing": 58.5,
+"giro": 6,
+"kick": "9..45.8.4.7.8...",
+"snare": "62..9......39.32",
+"hat": "8959698877697989",
+"bombo": [
+[
+"HR16B/TIGHT KICK",
+-1.5,
+0.62
+],
+[
+"AKAI/WS3011 HIP K/~BASS DRUM1",
+-5,
+0.621
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD04S",
+-5,
+0.671
+],
+[
+"DMX/Beat Kick",
+-5,
+0.672
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~SN BR1",
+-1.5,
+0.38
+],
+[
+"AKAI/3055 V.M.PER/~AL   CLAP",
+0,
+0.479
+],
+[
+"AKAI/WS3011 HIP K/~STAR SNAR3",
+3,
+0.496
+],
+[
+"AKAI/WS#5 DANCE/~SNARE2",
+1.5,
+0.518
+]
+],
+"plato": [
+[
+"HR16B/CLOSED HI HAT",
+0,
+1
+]
+],
+"mezcla": [
+-3.4,
+-5.8,
+-9.7,
+-15.8,
+-11.7,
+-13.9,
+-18.2,
+-23.0,
+-17.7
+],
+"nivel": {
+"bajo": 2.0,
+"bombo": -2.5,
+"instr": 0.7,
+"caja": -0.3,
+"platos": -4.2
+}
+},
+"holy spirit-version": {
+"bpm": 101.0,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...8...",
+"snare": "9..79.8.9..79.8.",
+"hat": "9.649.629.27787.",
+"bombo": [
+[
+"DMX/Electric Kick 3",
+-5,
+0.362
+],
+[
+"DMX/ELKICK3",
+-5,
+0.362
+],
+[
+"AKAI/WS#2  FUNK/~ANALG LT",
+1.5,
+0.378
+],
+[
+"AKAI/WS3011 HIP K/~KIK BR1",
+-5,
+0.423
+]
+],
+"caja": [
+[
+"AKAI/3068 REMIX 4/~EX-MIX SD06S",
+0,
+0.503
+],
+[
+"AKAI/3006 DRYKIT1/~SN  101   SA",
+0,
+0.509
+],
+[
+"AKAI/WS3011 HIP K/~DOPIN SKSN",
+0,
+0.513
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX SD07S",
+-5,
+0.53
+]
+],
+"plato": [
+[
+"AKAI/3068 REMIX 4/~EX-MIX HHO S",
+-5,
+0.417
+],
+[
+"AKAI/WS3003 DANCE/~HI   HAT   1",
+-5,
+0.444
+],
+[
+"AKAI/3061 NX RYTH/~TAMBA",
+-5,
+0.454
+],
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+-5,
+0.502
+]
+],
+"mezcla": [
+-8.3,
+-2.2,
+-10.8,
+-16.7,
+-15.9,
+-17.9,
+-14.6,
+-12.0,
+-23.1
+],
+"nivel": {
+"bajo": 3.2,
+"bombo": 4.0,
+"instr": -3.0,
+"caja": -3.0,
+"platos": -4.8
+}
+},
+"mi son-version": {
+"bpm": 104.8,
+"swing": 50,
+"giro": 4,
+"kick": "8...4...5...5...",
+"snare": "...9..9....6..8.",
+"hat": "81.9.19.9.18.19.",
+"bombo": [
+[
+"DMX/Beat Kick",
+-5,
+0.629
+],
+[
+"HR16B/TIGHT KICK",
+-1.5,
+0.643
+],
+[
+"HR16/22\" GATED KICK",
+-5,
+0.682
+],
+[
+"HR16/22\"DBL HD KICK B",
+0,
+0.684
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~SN ROONBR",
+-5,
+0.591
+],
+[
+"AKAI/1046 KICK+SN/~SN   5",
+-1.5,
+0.593
+],
+[
+"AKAI/1155 CUBA/~PAILA HI",
+-1.5,
+0.607
+],
+[
+"AKAI/WS3012 DANC2/~TIGHT SN 4",
+3,
+0.611
+]
+],
+"plato": [
+[
+"TR707/Tambourine",
+-5,
+0.427
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHO 01",
+-1.5,
+0.446
+],
+[
+"DMX/DXTAMB",
+0,
+0.448
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+-5,
+0.468
+]
+],
+"mezcla": [
+-5.7,
+-5.8,
+-12.0,
+-11.9,
+-13.3,
+-10.4,
+-8.5,
+-13.7,
+-17.4
+],
+"nivel": {
+"bajo": -0.1,
+"bombo": 0.0,
+"instr": 0.9,
+"caja": 3.0,
+"platos": 1.2
+}
+},
+"murder she wrote-version": {
+"bpm": 95.6,
+"swing": 56.0,
+"giro": 0,
+"kick": "9...4...5...4...",
+"snare": "9..9..8....9..8.",
+"hat": "9996999.9996999.",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD02S",
+-1.5,
+0.583
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD04S",
+-5,
+0.689
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD01S",
+-5,
+0.697
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD05S",
+0,
+0.704
+]
+],
+"caja": [
+[
+"TR707/Rimshot",
+-1.5,
+0.495
+],
+[
+"TR707/Rim",
+-1.5,
+0.495
+],
+[
+"AKAI/3055 V.M.PER/~RIM002",
+1.5,
+0.591
+],
+[
+"AKAI/3006 DRYKIT1/~RIM 101   SA",
+1.5,
+0.622
+]
+],
+"plato": [
+[
+"AKAI/3061 NX RYTH/~SHAKER",
+-5,
+0.901
+],
+[
+"DMX/Shaker 1A",
+0,
+0.978
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX HHC S",
+-3,
+0.98
+]
+],
+"mezcla": [
+-8.3,
+-7.6,
+-5.5,
+-13.3,
+-12.2,
+-9.2,
+-9.4,
+-13.9,
+-19.4
+],
+"nivel": {
+"bajo": 2.8,
+"bombo": -2.0,
+"instr": -0.2,
+"caja": 1.8,
+"platos": 1.2
+}
+},
+"noche enferma-version": {
+"bpm": 87.0,
+"swing": 50,
+"giro": 0,
+"kick": "9.48..7.8...8...",
+"snare": "5..5..5.8...9..3",
+"hat": "89979.729.996.92",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX-MIX BD06S",
+-5,
+0.405
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD05S",
+-1.5,
+0.416
+],
+[
+"AKAI/WS3011 HIP K/~BD 1",
+-1.5,
+0.424
+],
+[
+"AKAI/WS3011 HIP K/~KICK DR3",
+-3,
+0.436
+]
+],
+"caja": [
+[
+"AKAI/TIMBALES/~L-TIMBA S2-L",
+-5,
+0.547
+],
+[
+"AKAI/TIMBALES/~H-TIMBA SV 1",
+-3,
+0.561
+],
+[
+"AKAI/TIMBALES/~L-TIMBA S1-L",
+-3,
+0.562
+],
+[
+"AKAI/TIMBALES/~H-TIMBA SV 2",
+-3,
+0.563
+]
+],
+"plato": [
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+-3,
+0.406
+],
+[
+"TR707/Tambourine",
+-5,
+0.454
+],
+[
+"AKAI/3061 NX RYTH/~TAMBA",
+-3,
+0.476
+],
+[
+"DMX/Hat Cerrado",
+-5,
+0.487
+]
+],
+"mezcla": [
+-5.0,
+-3.8,
+-9.6,
+-13.0,
+-15.9,
+-16.2,
+-15.4,
+-16.3,
+-19.9
+],
+"nivel": {
+"bajo": 1.2,
+"bombo": 1.0,
+"instr": 0.0,
+"caja": -2.0,
+"platos": -2.4
+}
+},
+"pitch dub-version": {
+"bpm": 98.8,
+"swing": 50,
+"giro": 0,
+"kick": "9...4...4...4...",
+"snare": "93.9..7.8..8..7.",
+"hat": "983.883.873.883.",
+"bombo": [
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD02S",
+-5,
+0.642
+],
+[
+"HR16B/MONSTER KICK",
+1.5,
+0.718
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD04S",
+-5,
+0.734
+],
+[
+"DMX/Beat Kick",
+-5,
+0.748
+]
+],
+"caja": [
+[
+"AKAI/3055 V.M.PER/~CLAP003",
+5,
+0.479
+],
+[
+"AKAI/WS3011 HIP K/~909CLAP",
+-5,
+0.692
+],
+[
+"TR707/Rimshot",
+-5,
+0.709
+],
+[
+"TR707/Rim",
+-5,
+0.709
+]
+],
+"plato": [
+[
+"AKAI/3061 NX RYTH/~SHAKER",
+-3,
+0.869
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX HHC S",
+-3,
+0.925
+]
+],
+"mezcla": [
+-3.2,
+-9.0,
+-8.0,
+-12.2,
+-11.5,
+-12.4,
+-16.7,
+-17.1,
+-22.3
+],
+"nivel": {
+"bajo": 2.6,
+"bombo": 0.5,
+"instr": -3.3,
+"caja": -1.4,
+"platos": -0.6
+}
+},
+"poco man jam-version": {
+"bpm": 102.0,
+"swing": 50,
+"giro": -1,
+"kick": "9...4...8...4...",
+"snare": "9..6..6.9.554.6.",
+"hat": "9.589.7.9.389.9.",
+"bombo": [
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+-3,
+0.616
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD06S",
+-5,
+0.674
+],
+[
+"AKAI/3067 REMIX 3/~DX-MIX BD06S",
+-3,
+0.706
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD02S",
+-3,
+0.711
+]
+],
+"caja": [
+[
+"AKAI/1046 KICK+SN/~SN BRUSH",
+1.5,
+0.413
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX SD01S",
+-3,
+0.452
+],
+[
+"AKAI/3006 DRYKIT1/~SN  101   SA",
+0,
+0.471
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX SD05S",
+-1.5,
+0.475
+]
+],
+"plato": [
+[
+"AKAI/3061 NX RYTH/~TAMBA",
+-3,
+0.343
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+-5,
+0.361
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHO 01",
+-5,
+0.365
+],
+[
+"TR707/Tambourine",
+-5,
+0.384
+]
+],
+"mezcla": [
+-2.8,
+-7.7,
+-15.1,
+-20.0,
+-14.3,
+-11.3,
+-12.6,
+-11.0,
+-18.8
+],
+"nivel": {
+"bajo": -0.5,
+"bombo": -0.5,
+"instr": -0.7,
+"caja": 0.3,
+"platos": 0.0
+}
+},
+"pounder-version": {
+"bpm": 98.8,
+"swing": 50,
+"giro": 0,
+"kick": "9...8...9...8...",
+"snare": "...94.8.5.893.7.",
+"hat": "9.139.3.9.239.3.",
+"bombo": [
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD05S",
+5,
+0.59
+],
+[
+"AKAI/WS3003 DANCE/~KICK     1",
+-5,
+0.591
+],
+[
+"AKAI/3066 REMIX 2/~FX+MIX BD06S",
+3,
+0.609
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+5,
+0.614
+]
+],
+"caja": [
+[
+"AKAI/TIMBALES/~TIMB2LOW",
+1.5,
+0.489
+],
+[
+"AKAI/WS3011 HIP K/~909CLAP",
+-5,
+0.565
+],
+[
+"AKAI/3006 DRYKIT1/~MH-AMB SN2-L",
+1.5,
+0.572
+],
+[
+"AKAI/1155 CUBA/~PAILA LO",
+-5,
+0.576
+]
+],
+"plato": [
+[
+"AKAI/3061 NX RYTH/~TAMBA",
+-3,
+0.445
+],
+[
+"DMX/DX Shaker",
+-5,
+0.532
+],
+[
+"DMX/Shaker",
+-5,
+0.532
+],
+[
+"DMX/DXSHK",
+-3,
+0.534
+]
+],
+"mezcla": [
+-4.0,
+-11.1,
+-6.9,
+-14.5,
+-15.3,
+-13.7,
+-11.9,
+-10.2,
+-12.8
+],
+"nivel": {
+"bajo": 0.6,
+"bombo": -2.5,
+"instr": -0.9,
+"caja": 1.4,
+"platos": 5.4
+}
+},
+"saddest day-version": {
+"bpm": 84.6,
+"swing": 50,
+"giro": 0,
+"kick": "9...9...9...9...",
+"snare": "9...9.8.9...8.8.",
+"hat": "9.458.9.9.558.9.",
+"bombo": [
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD05S",
+-5,
+0.491
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD07S",
+-3,
+0.506
+],
+[
+"AKAI/3041 KICK+SN/~MG KICK 2 EQ",
+-3,
+0.528
+],
+[
+"AKAI/3006 DRYKIT1/~MG KICK 5",
+-1.5,
+0.538
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~909CLAP",
+-1.5,
+0.529
+],
+[
+"AKAI/3055 V.M.PER/~727-TIMBA  H",
+-5,
+0.608
+],
+[
+"DMX/DX Timbal",
+-3,
+0.651
+],
+[
+"DMX/TIMBALE",
+-3,
+0.651
+]
+],
+"plato": [
+[
+"DMX/DXSHK",
+0,
+0.366
+],
+[
+"DMX/Shaker",
+-1.5,
+0.396
+],
+[
+"DMX/DX Shaker",
+-1.5,
+0.396
+],
+[
+"AKAI/WS3012 DANC2/~SYN HHO 01",
+-1.5,
+0.454
+]
+],
+"mezcla": [
+-6.8,
+-5.0,
+-13.5,
+-10.1,
+-14.0,
+-8.5,
+-10.8,
+-13.5,
+-16.4
+],
+"nivel": {
+"bajo": -0.3,
+"bombo": 3.5,
+"instr": -2.8,
+"caja": 0.3,
+"platos": -0.6
+}
+},
+"santa barbara-version(2)": {
+"bpm": 95.6,
+"swing": 56.8,
+"giro": 0,
+"kick": "9...4...5...5...",
+"snare": "9..9..9....9..9.",
+"hat": "9899999.9999999.",
+"bombo": [
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD04S",
+-5,
+0.555
+],
+[
+"DMX/Beat Kick",
+-5,
+0.557
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX BD02S",
+-1.5,
+0.57
+],
+[
+"AKAI/3068 REMIX 4/~EX-MIX BD02S",
+-1.5,
+0.619
+]
+],
+"caja": [
+[
+"TR707/Rimshot",
+-5,
+0.498
+],
+[
+"TR707/Rim",
+-5,
+0.498
+],
+[
+"AKAI/1155 CUBA/~TIMBAL CLRIM",
+1.5,
+0.585
+],
+[
+"AKAI/1155 CUBA/~TIMBAL OP",
+0,
+0.588
+]
+],
+"plato": [
+[
+"AKAI/WS3012 DANC2/~SYN HHC 01",
+-3,
+0.67
+],
+[
+"DMX/Shaker 1A",
+-5,
+0.704
+]
+],
+"mezcla": [
+-12.7,
+-6.6,
+-2.8,
+-10.6,
+-14.3,
+-12.8,
+-17.2,
+-23.8,
+-30.9
+],
+"nivel": {
+"bajo": 1.2,
+"bombo": 0.0,
+"instr": -2.6,
+"caja": -2.8,
+"platos": -6.0
+}
+},
+"shipment a mask-version": {
+"bpm": 98.9,
+"swing": 50,
+"giro": -4,
+"kick": "9...8...9...8...",
+"snare": "9..7..7.9.394.9.",
+"hat": "6393538.7595683.",
+"bombo": [
+[
+"AKAI/3068 REMIX 4/~EX-MIX BD02S",
+1.5,
+0.447
+],
+[
+"AKAI/1046 KICK+SN/~KICK 1",
+-1.5,
+0.481
+],
+[
+"AKAI/1046 KICK+SN/~KICK 2",
+-5,
+0.495
+],
+[
+"AKAI/WS3012 DANC2/~ROOM BD02",
+1.5,
+0.5
+]
+],
+"caja": [
+[
+"AKAI/WS3012 DANC2/~TIGHTSN",
+3,
+0.486
+],
+[
+"AKAI/3041 KICK+SN/~TT 12SN 7A",
+3,
+0.502
+],
+[
+"AKAI/3006 DRYKIT1/~MH-AMB SN2-L",
+-3,
+0.518
+],
+[
+"AKAI/3041 KICK+SN/~TT SN-R11SHP",
+5,
+0.518
+]
+],
+"plato": [
+[
+"AKAI/WS3001 FUNK/~EG MHHP C4",
+-3,
+0.372
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+0,
+0.451
+],
+[
+"TR707/Tambourine",
+1.5,
+0.466
+],
+[
+"DMX/Hat Cerrado",
+-1.5,
+0.5
+]
+],
+"mezcla": [
+-5.4,
+-4.8,
+-11.7,
+-13.9,
+-11.2,
+-14.0,
+-12.9,
+-12.1,
+-13.7
+],
+"nivel": {
+"bajo": 0.1,
+"bombo": 0.5,
+"instr": -1.6,
+"caja": 0.3,
+"platos": 1.8
+}
+},
+"terremoto-version": {
+"bpm": 99.8,
+"swing": 61.8,
+"giro": -4,
+"kick": "8...9.8.9...9...",
+"snare": "8..99.8.9..99.4.",
+"hat": "8.499.9.8.598.6.",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~BD 1",
+1.5,
+0.461
+],
+[
+"AKAI/3067 REMIX 3/~DX-MIX BD06S",
+-1.5,
+0.461
+],
+[
+"AKAI/3069 REMIX 5/~AX-MIX BD06S",
+-1.5,
+0.503
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD05S",
+-1.5,
+0.535
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~909CLAP",
+-5,
+0.477
+],
+[
+"AKAI/TIMBALES/~TIMB2LOW",
+1.5,
+0.523
+],
+[
+"AKAI/3055 V.M.PER/~727-TIMBA  H",
+-5,
+0.551
+],
+[
+"DMX/DX Timbal",
+3,
+0.567
+]
+],
+"plato": [
+[
+"DMX/Hat Cerrado",
+-3,
+0.37
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+0,
+0.4
+],
+[
+"TR707/Tambourine",
+0,
+0.401
+],
+[
+"AKAI/3038 POWERDR/~POWR HH02 SA",
+-5,
+0.423
+]
+],
+"mezcla": [
+-10.4,
+-2.4,
+-9.1,
+-14.5,
+-16.2,
+-14.0,
+-12.1,
+-13.6,
+-20.9
+],
+"nivel": {
+"bajo": 2.9,
+"bombo": 0.0,
+"instr": -1.9,
+"caja": 0.7,
+"platos": -1.2
+}
+},
+"teves buena-version": {
+"bpm": 94.2,
+"swing": 50,
+"giro": 0,
+"kick": "8...9...9...8...",
+"snare": "8...9...7...9...",
+"hat": "9.86869.9.878.96",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~BASS DRUM1",
+-1.5,
+0.446
+],
+[
+"AKAI/3067 REMIX 3/~DX+MIX BD02S",
+5,
+0.452
+],
+[
+"AKAI/WS3011 HIP K/~KIKSIMON",
+-1.5,
+0.482
+],
+[
+"HR16B/RAP KICK",
+5,
+0.489
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~TEACH SN",
+5,
+0.466
+],
+[
+"AKAI/WS3006 HOUSE/~TR-SD 01  SA",
+1.5,
+0.571
+],
+[
+"AKAI/WS3011 HIP K/~PPG BSDR",
+-5,
+0.603
+],
+[
+"AKAI/TIMBALES/~L-TIMBA S2-L",
+-3,
+0.643
+]
+],
+"plato": [
+[
+"AKAI/3065 REMIX 1/~PW+MIX HHC S",
+-3,
+0.273
+],
+[
+"DMX/Hat largo",
+-5,
+0.329
+],
+[
+"DMX/LONGHAT0",
+-5,
+0.329
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX HHO S",
+-1.5,
+0.338
+]
+],
+"mezcla": [
+-4.9,
+-3.6,
+-15.6,
+-10.1,
+-18.5,
+-17.9,
+-14.5,
+-15.7,
+-17.8
+],
+"nivel": {
+"bajo": 2.8,
+"bombo": -0.5,
+"instr": -1.8,
+"caja": 0.3,
+"platos": -3.0
+}
+},
+"trailer load of girls pocomix-version": {
+"bpm": 96.5,
+"swing": 50,
+"giro": 0,
+"kick": "94..6...7...7...",
+"snare": "9..95.8.9.594.9.",
+"hat": "81384.6165997182",
+"bombo": [
+[
+"AKAI/3039 HOUSEDR/~HOUC BD10 SA",
+-1.5,
+0.564
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 01  SA",
+-3,
+0.565
+],
+[
+"AKAI/3061 NX RYTH/~BD02",
+-1.5,
+0.584
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 02  SA",
+5,
+0.591
+]
+],
+"caja": [
+[
+"AKAI/3006 DRYKIT1/~SN  101   SA",
+-1.5,
+0.386
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX SD03S",
+1.5,
+0.388
+],
+[
+"AKAI/1046 KICK+SN/~SN   1    -L",
+0,
+0.403
+],
+[
+"AKAI/WS3011 HIP K/~DOPIN SKSN",
+-3,
+0.422
+]
+],
+"plato": [
+[
+"AKAI/WS3012 DANC2/~SYN HHO 01",
+1.5,
+0.321
+],
+[
+"DMX/LONGHAT1",
+-1.5,
+0.337
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX HHC S",
+-3,
+0.374
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX HHO S",
+-1.5,
+0.402
+]
+],
+"mezcla": [
+-14.8,
+-8.0,
+-10.2,
+-6.3,
+-6.2,
+-9.4,
+-12.9,
+-13.1,
+-16.6
+],
+"nivel": {
+"bajo": -6.0,
+"bombo": -3.5,
+"instr": 7.0,
+"caja": 1.8,
+"platos": 3.0
+}
+},
+"when-version": {
+"bpm": 98.3,
+"swing": 50,
+"giro": 0,
+"kick": "946.4.8.9.6.4.5.",
+"snare": ".......9....3.52",
+"hat": "71678.61.61.9.7.",
+"bombo": [
+[
+"AKAI/WS3011 HIP K/~808KIK1",
+-3,
+0.389
+],
+[
+"AKAI/WS#2  FUNK/~ANALG LT",
+-5,
+0.424
+],
+[
+"AKAI/3065 REMIX 1/~PW+MIX BD02S",
+-3,
+0.435
+],
+[
+"AKAI/WS3006 HOUSE/~TR-BD 02  SA",
+-1.5,
+0.435
+]
+],
+"caja": [
+[
+"AKAI/WS3011 HIP K/~DOPIN SKSN",
+-3,
+0.409
+],
+[
+"AKAI/3069 REMIX 5/~AX+MIX SD03S",
+1.5,
+0.426
+],
+[
+"AKAI/3006 DRYKIT1/~MH AMB SNE",
+-5,
+0.444
+],
+[
+"AKAI/WS3011 HIP K/~TEACH SN",
+-3,
+0.455
+]
+],
+"plato": [
+[
+"AKAI/WS#7 ELECTRC/~ELEK HAT2",
+3,
+0.501
+],
+[
+"AKAI/1004 DRUM #1/~CM2 CL HAT 2",
+1.5,
+0.513
+],
+[
+"AKAI/WS#5 DANCE/~TAMB 1",
+3,
+0.575
+],
+[
+"TR707/Tambourine",
+5,
+0.58
+]
+],
+"mezcla": [
+-3.1,
+-5.1,
+-9.6,
+-15.8,
+-17.4,
+-21.5,
+-21.1,
+-18.9,
+-18.3
+],
+"nivel": {
+"bajo": 0.1,
+"bombo": 2.5,
+"instr": -0.7,
+"caja": 0.3,
+"platos": -1.2
+}
+}
+}

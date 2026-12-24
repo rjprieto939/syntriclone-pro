@@ -202,7 +202,7 @@ def inst(name, **k):
 R = []; PV = {}
 EMPTY = '.' * 16
 def riddim(name, style, bpm, swing, kit, kick, snare, hat, bass, skank, clock=0, clap=None, opn=None, perc=None, perc2=None, sfx='Air Horn', sub=None, organ=None, brass=None, lead=None, bell=None, pad=None, fill=None, fx=None, mix=None):
-    R.append(dict(name=name, style=style, bpm=bpm, swing=swing, kit=kit, clock=clock, kick=kick, snare=snare, hat=hat, clap=clap, opn=opn, perc=perc, perc2=perc2, sfx=sfx, bass=bass, sub=sub, skank=skank, organ=organ, brass=brass, lead=lead, bell=bell, pad=pad, fill=fill, fx=fx or {}, mix=mix or {}))
+    R.append(dict(name=name, style=style, bpm=bpm, swing=swing, kit=kit, clock=clock, kick=kick, snare=snare, hat=hat, clap=clap, opn=opn, perc=perc, perc2=perc2, sfx=sfx, bass=bass, sub=sub, skank=skank, organ=organ, brass=brass, lead=lead, bell=bell, pad=pad, fill=fill, fx=fx or {}, mix=mix or {}, grave=False))
 
 OFF = ['..x...x...x...x.']; EIGHT = ['x.o.x.o.x.o.x.o.']; SIX = ['xoxoxoxoxoxoxoxo']
 def off(*c, l=1.5): return [' '.join(f'{s}{{{x}}}/{l}' for s in (4, 12)) for x in c]             # skank a tiempo 2 y 4
@@ -366,6 +366,32 @@ mas('Estrella de Cine', organ=(GP, pick(['Bbm', 'Gb+Ab'], (0, 3, 6, 8, 11, 14), 
 mas('El Dia mas Largo', organ=(GL, pick(['C#m+B', 'A+B'], (0, 2, 4, 6, 8, 10, 12, 14), (0, 1, 2, 1), l=1.8)), brass=('Trompeta con Sordina', ['0c#5/5 6b4/1.5 8g#4/6', '0a4/3 4b4/3 8c#5/6', '0e5/5 6d#5/1.5 8b4/6', '0c#5/3 4b4/3 8g#4/6'], WIND))
 mas('Mango Verde', sub=('Sub Seno', ['0a1/7 8e2/6', '0d2/7 8g1/6', '0a1/7 8e2/6', '0f1/7 8g1/7']), pad=(GS, sk('Am', 'Dm', 'Am', 'G')))
 
+#=============================================================================== baterias copiadas de los discos del usuario
+# tools/discos.json: medidas de 35 instrumentales (tempo, swing, fuerza de cada paso, golpes mas parecidos y balance). La bateria se copia; el bajo y los instrumentos son lineas propias
+MEDIDAS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'discos.json')))
+DISCOS = {'Ella Escribe': ('murder she', 'Murder She Wrote'), 'Poco Yard': ('poco man', 'Poco Man Jam'), 'Accion Directa': ('action', 'Action'), 'Corta Corta': ('chop chop', 'Chop Chop'), 'El Dia mas Largo': ('saddest', 'Saddest Day'), 'Trailer de Oro': ('trailer', 'Trailer Load Pocomix'), 'Noche de Fuego': ('noche', 'Noche Enferma'),
+          'Estante': ('bookshelf', 'Bookshelf'), 'Realidad': ('dem bow', 'Dem Bow'), 'Hijo de la Costa': ('a mi son', 'A Mi Son'), 'Hijo del Barrio': ('mi son-', 'Mi Son'), 'Que Hacen': ('a wha', 'A Wha Do Dem So'), 'Fruta Madura': ('all fruits', 'All Fruits Ripe'), 'Golpe Doble': ('bam bam', 'Bam Bam'), 'Forajido': ('bandelero', 'Bandelero'),
+          'Respeto Grande': ('big up', 'Big Up'), 'Lista de Gatos': ('bow cat', 'Bow Cat List / Penny for U'), 'Respira Hondo': ('breath', 'Breath Again'), 'Bufa Bufa': ('buduff', 'Buduff Baff'), 'Salon Yard': ('dancehall rock', 'Dancehall Rock'), 'Dia de Muelle': ('day o', 'Day O'), 'Corbatin': ('dickie-', 'Dickie'), 'Corbatin Remix': ('dickie remix', 'Dickie Remix'),
+          'Padre Cangrejo': ('father', 'Father Crab'), 'Harto Ya': ('fed up', 'Fed Up'), 'Plaza del Pescado': ('fish', 'Fish Market'), 'Salta Salta': ('hippitti', 'Hippitti Hop'), 'Espiritu de Yard': ('holy', 'Holy Spirit'), 'Tono Dub': ('pitch', 'Pitch Dub'), 'Machacadora': ('pounder', 'Pounder'), 'Santa del Sur': ('santa', 'Santa Barbara'),
+          'Mascaras': ('shipment', 'Shipment a Mask'), 'Temblor': ('terremoto', 'Terremoto'), 'Te Ves Bien': ('teves', 'Te Ves Buena'), 'Cuando Sea': ('when', 'When')}
+def disco(n): k = DISCOS[n][0]; return next(v for q, v in MEDIDAS.items() if (q.startswith(k) if k in ('mi son-', 'a mi son', 'dickie-') else k in q))
+NOTAS = ('c', 'c#', 'd', 'eb', 'e', 'f', 'f#', 'g', 'ab', 'a', 'bb', 'b')
+BAJOS_ = ('Bajo Yard Seno', 'Lately Bass', 'Bajo CS Resonante', 'Solid Bass', 'Bajo de Goma', 'Bajo Casio 85', 'Sub FM', 'Bajo Yard Seno'); GOLPE_ = ('Piano Seco Real', 'Clavi Skank', 'Piano House Real', 'Stab Analogico', 'Guitarra Tapada Real', 'Organ Bubble', 'Guitarra Skank Real'); GANCHO_ = ('Muelle D-50', 'Quack CS', 'Marimba D-50', 'Golpe de Orquesta Real', 'Agogo D-50', 'Stab Analogico', 'Piano Electrico FM', 'M1 Organ 2', 'Campana D-50')
+CELDAS = [((0, 1.7), (3, 1.3), (6, 1.2), (8, 1.7), (14, 1.2)), ((0, 2.2), (6, 1.4), (11, 1.4), (14, 1)), ((0, 1.6), (4, 1), (6, 1), (8, 1.6), (12, 1.8)), ((2, 1.4), (6, 1.6), (8, 1.4), (11, 1.6)), ((0, 1.4), (3, 1.4), (8, 1.4), (11, 1.4)), ((0, 2.6), (8, 1), (10, 1), (12, 2)), ((0, 1.2), (6, 1.2), (7, .9), (10, 1.6), (14, 1.3))]
+GRADOS = [(0, 0, 7, 0, 10), (0, 7, 10, 7, 0), (0, 3, 0, 10, 7), (0, 0, 10, 12, 7), (0, 5, 7, 0, 3)]
+SKANKS = [(4, 12), (3, 6), (2, 6, 10, 14), (3, 11), (4, 7, 12), (6, 14), (0, 3, 6), (10, 12)]
+for q, n in enumerate(DISCOS):
+    if any(r['name'] == n for r in R): continue
+    g = random.Random(900 + q * 31); raiz = (q * 5 + 2) % 12; nota = lambda k: NOTAS[k % 12] + str(1 + k // 12); m_ = disco(n)['kick']; cel = max(CELDAS, key=lambda c: (sum(int(m_[a]) if m_[a] != '.' else -5 for a, _ in c) / len(c), g.random()))      # el bajo va con el bombo
+    gr = GRADOS[g.randrange(5)]; g2 = GRADOS[g.randrange(5)]; ac = lambda k, m='m': NOTAS[k % 12][0].upper() + NOTAS[k % 12][1:] + m
+    bajo = [' '.join(f'{a}{nota(raiz + G[i % 5])}/{l}' + ('!' if i == 0 else '') for i, (a, l) in enumerate(cel if v == 0 else cel[:-1] + ((min(14, cel[-1][0]), 1.2),))) for v, G in enumerate((gr, g2))]
+    sk_ = SKANKS[(q * 3) % 8]; seg = raiz + g.choice((0, 10, 8, 5)); golpe = [' '.join(f'{a}{{{ac(raiz)}}}/.8' for a in sk_), ' '.join(f'{a}{{{ac(raiz) if i == 0 else ac(seg, "" if (seg - raiz) in (10, 8) else "m")}}}/.8' for i, a in enumerate(sk_))]
+    pos = sorted(g.sample([a for a in (0, 2, 3, 5, 8, 10, 11, 13, 14) if a not in sk_], g.choice((2, 3)))); gancho = [' '.join(f'{a}{NOTAS[(raiz + g.choice((0, 3, 7, 10))) % 12]}{4 + g.randrange(2)}/.8' for a in pos), '']
+    riddim(n, 'x', 95, 50, 'SP1200', ['X...X...X...X...'], ['...X..X....X..X.'], EIGHT, (BAJOS_[q % 8], bajo), (GOLPE_[q % 7], golpe), bell=(GANCHO_[q % 9], gancho[::-1] if q % 2 else gancho))
+COPIA = {}
+for n, (k, titulo) in DISCOS.items():
+    m = disco(n); kick, sn = m['kick'], m['snare']; caja = ''.join('.' if i % 8 == 0 and kick[i] >= '7' and kick[i] != '.' and sum(c != '.' for c in sn) > 2 else c for i, c in enumerate(sn))
+    COPIA[n] = dict(style=f'Estilo {titulo}', bpm=m['bpm'], swing=m['swing'], clock=0, kick=[kick], snare=[caja], clap=[''.join('.' if c == '.' else str(max(2, int(c) - 1)) for c in caja)], hat=[m['hat']], opn=None, perc=None, perc2=None, grave=m['mezcla'][0] > -7.5, nivel=m.get('nivel', {}))
 #=============================================================================== montaje
 SENDS = {'skank': dict(reverbSend=.4, delaySend=.2, pan=.44), 'organ': dict(reverbSend=.3, pan=.24), 'brass': dict(reverbSend=.5, delaySend=.26, pan=.6), 'lead': dict(reverbSend=.44, delaySend=.36, pan=.54),
          'bell': dict(reverbSend=.44, delaySend=.28, pan=.28), 'pad': dict(reverbSend=.44, pan=.74), 'bass': {}, 'sub': {}}
@@ -407,11 +433,18 @@ DISCO = {'Piano House Real': '3106 POP PF/POPLT-PIANO1', 'Piano Seco Real': '305
          'Guitarra Tapada Real': 'WS3001 FUNK/FUNK MUTE GT', 'Guitarra Skank Real': '3076 2-EL GT/E.GUITAR STT', 'Guitarra Limpia Real': '1040 EL.G #1/CHORUSTRAT 2', 'Guitarra Picada Real': '3076 2-EL GT/E.GUITAR TLC',
          'Golpe de Orquesta Real': 'WS#5 DANCE/DANCE ORCH',          'Cuerdas Reales': '3104 POP STR/ARCOSTRINGS-', 'Pizzicato Real': '3009STR SCT1/PIZZ SECT',
          'Organ Bubble': '3002 ORGAN 1/B3 ORGAN-1', 'M1 Organ 2': '1059 ORGAN#2/LESLIE B3', 'Bajo Electrico Real': '3024 BASS #1/ELE BASS 1', 'Stab Analogico': '3034 ANA BRS/OBX-ANA BRAS'}
+# la caja, el bombo y los platos mas parecidos a cada disco entre los 1912 golpes de todas las maquinas (DMX, HR-16, TR-707, SP-12 y tus Akai)
+def rom_(q, i=0): n, t = q[i][0], q[i][1]; return n + (f'@{t:g}' if t and n.startswith('AKAI') else '')
+for n in DISCOS:
+    m = disco(n); duro = m['mezcla'][1] > m['mezcla'][0] + 2; claro = 'RIM' in m['caja'][0][0].upper()
+    JUEGOS[n] = (('Bombo Yard Duro' if duro else 'Bombo Yard', rom_(m['bombo'])), ('Caja Yard Timbal' if claro else 'Caja Yard Seca', rom_(m['caja'])), ('Caja Yard Alta', rom_(m['caja'], 1)), ('Hat Yard', rom_(m['plato'])), ('Hat Yard Abierto', 'AKAI/3039 HOUSEDR/~HOUC HO01 SA')); JUEGO[n] = n
+for r in R:
+    if r['name'] in COPIA: r.update(COPIA[r['name']])
 def bateria(r):
     if r['name'] not in JUEGO: return [drum('DMX', d, **k) for d, k in (('Kick', {}), ('Snare', dict(reverbSend=.34)), ('Clap', dict(reverbSend=.4)), ('Hat Cerrado', {}), ('Hat Abierto', {}))]
     out = []
-    for name, (src, rom), k in zip(('Bombo', 'Caja', 'Palmas', 'Hat', 'Hat Abierto'), JUEGOS[JUEGO[r['name']]], ({}, dict(reverbSend=.34, delaySend=.06), dict(reverbSend=.42, pan=.56), dict(choke=1, pan=.42, eqHigh=.56), dict(choke=1, pan=.42, reverbSend=.12, eqHigh=.68))):
-        out.append(dict(name=name, engine='rompler', source='REAL/' + src, rom=AK + rom, oneShot=True, color='mpc60', knobs=dict(velocity=.6, release=.3), **k))
+    for name, (src, rom), k in zip(('Bombo', 'Caja', 'Palmas', 'Hat', 'Hat Abierto'), JUEGOS[JUEGO[r['name']]], ({}, dict(reverbSend=.14 if r['name'] in COPIA else .3), dict(reverbSend=.14 if r['name'] in COPIA else .34, pan=.5), dict(choke=1, pan=.42, eqHigh=.56), dict(choke=1, pan=.42, reverbSend=.12, eqHigh=.68))):
+        out.append(dict(name=name, engine='rompler', source='REAL/' + src, rom=rom if '/' in rom and rom.split('/')[0] in ('AKAI', 'TR707', 'HR16', 'HR16B', 'DMX', 'SP1200') else AK + rom, oneShot=True, color='mpc60', knobs=dict(velocity=.6, release=.3), **k))
     return out
 KIT6 = dict(name='Percusion', engine='rompler', source='REAL/Kit Percusion', oneShot=True, color='mpc60', padNote=63, pan=.7, reverbSend=.3, eqHigh=.6, eqLow=.4, delaySend=.05, knobs=dict(velocity=.75, release=.3))
 KIT7 = dict(name='Redobles', engine='rompler', source='REAL/Kit Bateria', oneShot=True, color='mpc60', padNote=47, pan=.36, reverbSend=.4, eqHigh=.58, delaySend=.08, knobs=dict(velocity=.75, release=.3))
@@ -474,7 +507,7 @@ def viva(q, rng, n, medido):
                 s = x[0] % 384 // 24
                 if c == 4 and not medido: x[3] = x[3] + ACENTO[s] // (1 if x[3] < 118 else 2)
                 elif c == 6: x[3] = x[3] + ACENTO[s] // 2
-                elif c == 2 and s not in (4, 12) and x[3] > 110: x[3] -= rng.choice((0, 4, 8))
+                elif c == 2 and not medido and s not in (4, 12) and x[3] > 110: x[3] -= rng.choice((0, 4, 8))
                 x[3] = max(12, min(127, x[3] + lift))
 def human(notes, c, preset, rng, total):
     a, b, dv = FEEL[c]; out = []; groups = {}
@@ -534,7 +567,7 @@ def build(r, vol, index):
     rng = random.Random(index * 77 + 5); n = 8; total = n * 384
     grave = lambda q: q and q[0].startswith(('Sub', 'Bajo'))
     # un solo instrumento en los graves: entre 60 y 120 Hz, como en los discos. Dos a la vez retumban y desafinan
-    low = sorted(x[2] for x in line(r['bass'][1], 4)); up = 12 if low[len(low) // 2] < 36 else 0
+    low = sorted(x[2] for x in line(r['bass'][1], 4)); up = (12 if low[len(low) // 2] < 29 else 0 if low[len(low) // 2] < 41 else -12) if r.get('grave') else 12 if low[len(low) // 2] < 36 else 0
     extra = None if grave(r['sub']) else r['sub']
     ch = bateria(r) + [json.loads(json.dumps(KIT6)), json.loads(json.dumps(KIT7)), inst(r['sfx'], reverbSend=.36, delaySend=.4)]
     parts = {k: r[k] for k in ROLES}; parts['sub'] = extra
@@ -547,6 +580,7 @@ def build(r, vol, index):
     for i, c in enumerate(ch):
         if i >= 8 and names[i] in DISCO: c['rom'] = AK + DISCO[names[i]]
         c['volume'] = vol.get(str(i + 1), round(PV.get(names[i], .6) * .6, 3))
+        dB = r.get('nivel', {}).get('bombo' if i == 0 else 'caja' if i in (1, 2) else 'platos' if i in (3, 4) else 'bajo' if i == 8 else 'instr' if i > 8 else '', 0); c['volume'] = round(max(.08, min(1.0, c['volume'] * 10 ** (dB / 40))), 3)
         if i >= 8: root = low[0] + up; c['padNote'] = root if i == 8 else 60 + root % 12
     full = {1: beat(r['kick'], n), 2: beat(r['snare'], n), 4: beat(r['hat'], n), 6: [], 7: []}
     if r['clap']: full[3] = beat(r['clap'], n)
@@ -566,7 +600,7 @@ def build(r, vol, index):
     small, big = r['fill'] or (index % len(SMALL), index % len(FILLS)); base = {k: [list(x) for x in v] for k, v in full.items()}
     keep = lambda src, *c: {k: [list(x) for x in v] for k, v in src.items() if k in c}
     bars = lambda v, *b: [list(x) for x in v if x[0] // 384 in b]
-    viva(base, rng, n, r['hat'] is T92H); dinamica(base, rng)
+    viva(base, rng, n, r['hat'] is T92H or r['name'] in COPIA); dinamica(base, rng)
     # el riddim: bateria y bajo delante, el skank siempre, y una sola voz mas cada vez. Primero la melodia; luego contestan los vientos o la guitarra
     full = keep(base, 1, 2, 3, 4, 5, 6, 7, 9, 11); wind = [9 + i for i, k in enumerate(ROLES) if parts[k] and len(parts[k]) > 2 and parts[k][2] == WIND and k != 'sub']
     hook = [c for c in (14, 15, 13) if c in base and c not in wind][:1]
