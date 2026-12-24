@@ -233,6 +233,7 @@ int main()
         }
         std::printf ("  %d presets afinados, %d fuera\n", good, off); check (off == 0 && good > 60, "los sintes y los instrumentos de fabrica, afinados");
     }
+    check (SampleBank::key ("AKAI/A/~B@-1.5") != SampleBank::key ("AKAI/A/~B@1.5"), "la misma muestra tres semitonos abajo y arriba son dos sonidos");
     //------------------------------------------------------------------ campanas del D-50 en estereo
     {
         Project p; p.fx.delayMix = p.fx.springMix = 0; p.ch[0].source = "D50P/Campana de Cristal"; auto k = compile (p, bankWithD50 (p)); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (44100), r (44100); w.noteOn (0, 72, 110); w.render (l.data(), r.data(), 44100);

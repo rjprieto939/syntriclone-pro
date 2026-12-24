@@ -334,7 +334,7 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
     std::sort (riddims.begin(), riddims.end(), [] (const Riddim& a, const Riddim& b) { return a.name < b.name; });
     for (auto& r : riddims) r.name = r.name.fromFirstOccurrenceOf ("|", false, false);
     for (auto& x : liveRoute) x = -1;
-    addLive(); addCs01(); addD50Patches(); addAsr();
+    openPack(); addLive(); addPack(); addCs01(); addD50Patches(); addAsr();
     bank = std::make_shared<SampleBank>();
     loadSettings();
     if (! riddims.empty()) loadRiddim (0); else publish();
@@ -364,11 +364,35 @@ void KingstonProcessor::addD50Patches()
         romPresets.push_back ({ ++i > D50Patches::ownCount() ? "ROLAND D-50 (tu banco .syx)" : "ROLAND D-50", q });
     }
 }
+// "Kingston sonidos.k9p": junto al programa, en Documentos\XStudio\Kingston, en Descargas o en el escritorio. Si esta suelto se copia a Documentos, para que tambien lo vean el VST3 y las versiones siguientes
+void KingstonProcessor::openPack()
+{
+    const juce::String name ("Kingston sonidos.k9p"); const auto keep = xstudio::bridgeFolder ("Kingston").getChildFile (name); using F = juce::File; std::vector<F> places;
+    if (const auto env = juce::SystemStats::getEnvironmentVariable ("KINGSTON_PACK", {}); env.isNotEmpty()) places.push_back (F (env));
+    const auto home = F::getSpecialLocation (F::userHomeDirectory), exe = F::getSpecialLocation (F::currentExecutableFile).getParentDirectory();
+    for (const auto& d : { exe, exe.getParentDirectory(), home.getChildFile ("Downloads"), home.getChildFile ("Downloads").getChildFile ("Kingston"), F::getSpecialLocation (F::userDesktopDirectory), home.getChildFile ("OneDrive").getChildFile ("Desktop") }) places.push_back (d.getChildFile (name));
+    F best = keep; for (auto& f : places) if (f.existsAsFile() && (! best.existsAsFile() || (f.getSize() != best.getSize() && f.getLastModificationTime() > best.getLastModificationTime()))) best = f;
+    if (! best.existsAsFile()) return; pack = SoundPack::open (best.getFullPathName().toStdString()); if (pack == nullptr) { if (keep.existsAsFile()) pack = SoundPack::open (keep.getFullPathName().toStdString()); return; }
+    if (best != keep && juce::SystemStats::getEnvironmentVariable ("KINGSTON_PACK", {}).isEmpty()) juce::Thread::launch ([best, keep] { juce::TemporaryFile t (keep); keep.getParentDirectory().createDirectory(); if (best.copyFileTo (t.getFile())) t.overwriteTargetFileWithTemporary(); });
+}
+void KingstonProcessor::addPack()
+{
+    if (pack == nullptr) return;
+    for (auto& [n, e] : pack->entries())
+    {
+        if (n.find ('|') != std::string::npos || n.find ('@') != std::string::npos) continue; const auto a = n.find ('/'), b = n.rfind ('/'); const bool akaiOne = n.rfind ("AKAI/", 0) == 0; Patch q; q.name = n.substr (b + 1, 24); if (! q.name.empty() && q.name[0] == '~') q.name = "* " + q.name.substr (1);
+        q.source = n; q.volume = 0.62f; q.oneShot = e.oneShot; q.k[kSustain] = 1; q.k[kRelease] = e.oneShot ? 0.3f : 0.22f; romPresets.push_back ({ akaiOne ? "INCLUIDO  " + n.substr (a + 1, b - a - 1) : "INCLUIDO  " + n.substr (0, a), q });
+    }
+}
 bool KingstonProcessor::resolveD50 (Project& p)
 {
     std::shared_ptr<SampleBank> b;
     for (auto& c : p.ch) for (auto* s : { &c.source, &c.source2, &c.rom })
-        if (c.engine == Engine::Rompler && (D50Patches::isPatch (*s) || AkaiLibrary::isAkai (*s) || s->rfind ("ASR10/", 0) == 0) && ! (b ? b : bank)->find (*s)) { Sample q; if (D50Patches::isPatch (*s) ? d50.render (*s, q) : AkaiLibrary::isAkai (*s) ? akai != nullptr && akai->load (*s, q) : loadAsr (*s, q)) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); } }
+    {
+            if (c.engine != Engine::Rompler || s->empty() || (b ? b : bank)->find (*s)) continue; Sample q; bool ok = pack != nullptr && pack->has (*s) && pack->load (*s, q);
+            if (! ok) ok = D50Patches::isPatch (*s) ? d50.render (*s, q) : AkaiLibrary::isAkai (*s) ? akai != nullptr && akai->load (*s, q) : s->rfind ("ASR10/", 0) == 0 && loadAsr (*s, q);
+            if (ok) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); }
+        }
     if (b) bank = b; return b != nullptr;
 }
 
@@ -794,7 +818,7 @@ void KingstonProcessor::timerCallback()
     aLevels = (int) levels; aFull = fullLevel; aMulti = multiChannelMidi; engine.metronome = metroOn || recOn.load();
     if (scanner != nullptr && scanner->done)
     {
-        fmBanks = scanner->fm; romPresets.clear(); addLive(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
+        fmBanks = scanner->fm; romPresets.clear(); addLive(); if (pack != nullptr && scanner->akaiList.empty()) addPack(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = (pack != nullptr ? juce::String ((int) pack->entries().size()) + " sonidos tuyos incluidos. " : juce::String()) + scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
     }
     if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
         if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }

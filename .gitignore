@@ -19,3 +19,4 @@ installer/Output/
 *.ede
 !third_party/**/*.bin
 __pycache__/
+*.k9p

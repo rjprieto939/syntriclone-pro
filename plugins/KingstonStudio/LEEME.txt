@@ -5,6 +5,8 @@ de 96 PPQN, efectos de dub y 64 riddims propios con instrumentos reales grabados
 (MAQUINAS DE ESTUDIO > KINGSTON 90s). Suena al abrirla: no necesita ROM.
 
 EMPEZAR
+0. Si tienes el archivo "Kingston sonidos.k9p" (tus discos en un solo archivo), dejalo en Descargas, en el escritorio o junto al
+   programa. La Kingston lo encuentra, lo guarda en Documentos\XStudio\Kingston y suena completa sin buscar los ISO.
 1. Abre el programa y pulsa PLAY (o la barra espaciadora).
 2. RIDDIMS: elige otro. SONIDOS: cambia el sonido del canal marcado.
 3. MAQUINAS: los presets originales de tus maquinas (DX100, ASR-10, DX/DMX, SP-12, HR-16, TR-707, D-50, CS01, M1,

@@ -11,6 +11,7 @@ struct RealSource { std::vector<std::string> names; std::function<std::vector<ui
 void setRealSource (RealSource s);
 RealSource realFolder (const std::string& path);
 std::vector<std::string> realNames();                         // "REAL/Piano de Cola", y los dos juegos de percusion por notas
+std::vector<float> decodeOgg (const uint8_t* data, size_t bytes);      // mono
 std::shared_ptr<const Sample> realSound (const std::string& name);
 
 // juegos por notas (mapa General MIDI): "REAL/Kit Percusion" y "REAL/Kit Bateria"

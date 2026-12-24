@@ -8,6 +8,7 @@
 #include "core/Json.h"
 #include "core/RomPresets.h"
 #include "core/D50Patches.h"
+#include "core/SoundPack.h"
 #include "plugin/LiveRack.h"
 #include <map>
 
@@ -174,7 +175,7 @@ private:
     void timerCallback() override;
     void publish();
     void machineSounds(); bool pristine = false, asrReady = false;
-    std::shared_ptr<kingston::AkaiLibrary> akai; void addCs01(); void addD50Patches(); void addLive(); void addAsr();
+    std::shared_ptr<kingston::AkaiLibrary> akai; std::shared_ptr<kingston::SoundPack> pack; void openPack(); void addPack(); void addCs01(); void addD50Patches(); void addLive(); void addAsr();
     static juce::File asrFolder(); bool loadAsr (const std::string& source, kingston::Sample&) const;
     std::array<std::atomic<int>, kingston::kChannels> liveRoute;
     bool resolveD50 (kingston::Project&);                        // calcula las muestras de los patches de D-50 que use el proyecto

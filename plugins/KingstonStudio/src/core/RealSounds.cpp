@@ -50,6 +50,13 @@ namespace {
 
 namespace kingston
 {
+std::vector<float> decodeOgg (const uint8_t* data, size_t bytes)
+{
+    int err = 0; auto* v = stb_vorbis_open_memory (data, (int) bytes, &err, nullptr); if (v == nullptr) return {};
+    std::vector<float> all (stb_vorbis_stream_length_in_samples (v) + 4096u, 0.0f); size_t pos = 0;
+    for (;;) { float* to = all.data() + pos; const int n = stb_vorbis_get_samples_float (v, 1, &to, (int) std::min<size_t> (4096, all.size() - pos)); if (n <= 0) break; pos += (size_t) n; if (pos >= all.size()) break; }
+    stb_vorbis_close (v); return all;
+}
 namespace
 {
     struct Store { std::recursive_mutex m; RealSource src; std::map<std::string, std::shared_ptr<const Sample>> done; };
@@ -72,11 +79,7 @@ namespace
             q.root = whole + std::atoi (frac) / std::pow (10.0, (double) std::strlen (frac)); h.push_back (q);
         }
         if (at >= d.size()) return {};
-        int err = 0; auto* v = stb_vorbis_open_memory (d.data() + at, (int) (d.size() - at), &err, nullptr);
-        if (v == nullptr) return {};
-        std::vector<float> all (stb_vorbis_stream_length_in_samples (v) + 4096u, 0.0f); size_t pos = 0;
-        for (;;) { float* to = all.data() + pos; const int n = stb_vorbis_get_samples_float (v, 1, &to, (int) std::min<size_t> (4096, all.size() - pos)); if (n <= 0) break; pos += (size_t) n; if (pos >= all.size()) break; }
-        stb_vorbis_close (v);
+        const auto all = decodeOgg (d.data() + at, d.size() - at); if (all.empty()) return {};
         auto out = std::make_shared<Sample>();
         for (auto& q : h)
         {

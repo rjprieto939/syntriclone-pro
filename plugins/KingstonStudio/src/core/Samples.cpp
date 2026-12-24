@@ -466,7 +466,7 @@ namespace
 std::string SampleBank::key (const std::string& s)
 {
     std::string k;
-    for (unsigned char c : s) if (std::isalnum (c) || c == '/') k += (char) std::tolower (c);
+    for (unsigned char c : s) if (std::isalnum (c) || c == '/') k += (char) std::tolower (c); else if (c == '-' && ! k.empty() && s.find ("@-") != std::string::npos) k += '-';
     return k;
 }
 std::shared_ptr<const Sample> SampleBank::find (const std::string& n) const
