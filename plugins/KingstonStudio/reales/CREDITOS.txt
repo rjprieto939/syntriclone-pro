@@ -20,3 +20,6 @@ CC BY 3.0  (https://creativecommons.org/licenses/by/3.0/)
      https://github.com/sfzinstruments/GregSullivan.E-Pianos
 
 Descompresor OGG Vorbis: stb_vorbis, Sean Barrett (dominio publico / MIT).
+
+Voz Aah, Coro Humano y Voz Corta: Hadzi-Fia / Legato Vocal Tutorial, Karoryfer Samples (CC0 1.0).
+Mellotron y sonidos al reves: hechos a partir de los instrumentos de esta lista.

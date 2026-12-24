@@ -317,7 +317,8 @@ struct Workstation::Impl
         x.lastPitch = v->target;
         if (legato) return;
         v->vel = (float) vel / 127.0f;
-        v->hLp = 0; if (p.human > 0) { v->hTime = 0; v->hPh = 0; v->hScoop = -(0.18f + 0.22f * (rng() * 0.5f + 0.5f)) * (1.3f - v->vel); v->hTune = rng() * 0.045f; v->hRate = 4.9f + rng() * 0.45f; v->hBody = 0.92f + rng() * 0.08f; v->hLp = 0; }
+        v->hLp = 0; if (p.touch > 0 && p.human <= 0) { v->hTune = rng() * 0.05f * p.touch; v->hBody = 1 - 0.1f * p.touch * (rng() * 0.5f + 0.5f); }      // ninguna nota sale igual que la anterior
+        if (p.human > 0) { v->hTime = 0; v->hPh = 0; v->hScoop = -(0.18f + 0.22f * (rng() * 0.5f + 0.5f)) * (1.3f - v->vel); v->hTune = rng() * 0.045f; v->hRate = 4.9f + rng() * 0.45f; v->hBody = 0.92f + rng() * 0.08f; v->hLp = 0; }
         v->amp.on(); v->fil.on();
         if (p.engine == Engine::Rompler)
         {
@@ -448,6 +449,7 @@ struct Workstation::Impl
                 v.pitch += (v.target - v.pitch) * gl;
                 float semisLive = 0; float semis = v.pitch + (K[kTune] - 0.5f) * 48 + (K[kFine] - 0.5f) * 2 + x.bend + x.lfo * (K[kLfoPitch] * K[kLfoPitch] * 12 + x.mod * 0.6f);
                 float body = 1, bright = 0.3f + 0.72f * v.vel;
+                if (p.touch > 0 && p.human <= 0) { semisLive = v.hTune; body = v.hBody; }
                 if (p.human > 0)      // como un musico: entra un poco bajo y sube, el vibrato aparece en las notas largas, el aire empuja y el brillo sigue a la fuerza
                 {
                     v.hTime += (float) n / (float) sr; v.hPh += v.hRate * (float) n / (float) sr; v.hPh -= std::floor (v.hPh);
@@ -496,7 +498,7 @@ struct Workstation::Impl
                     }
                     end = eA && eB;
                 }
-                const float tone = std::max (p.human, p.touch); if (tone > 0) { const float c = coef (std::min (15000.0f, 1500 + 11500 * bright * bright * std::exp2 (((float) v.note - 60) / 24))); for (int k = 0; k < n; ++k) { v.hLp += (tmp[k] - v.hLp) * c; tmp[k] = (tmp[k] + (v.hLp - tmp[k]) * 0.85f * tone) * (1 + (body - 1) * p.human); } }
+                const float tone = std::max (p.human, p.touch); if (tone > 0) { const float c = coef (std::min (15000.0f, 1500 + 11500 * bright * bright * std::exp2 (((float) v.note - 60) / 24))); for (int k = 0; k < n; ++k) { v.hLp += (tmp[k] - v.hLp) * c; tmp[k] = (tmp[k] + (v.hLp - tmp[k]) * 0.85f * tone) * (1 + (body - 1) * (p.human > 0 ? p.human : 1)); } }
                 // filtro y VCA
                 const float velG = 1 - K[kVelocity] * (1 - v.vel);
                 const float envF = v.fil.v;

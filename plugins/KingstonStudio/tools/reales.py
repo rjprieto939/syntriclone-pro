@@ -246,3 +246,17 @@ def alreves(name, base, sec, gate=.02):
         x = x[:int(sec * SR)].copy(); f = int(.08 * SR); x[-f:] *= np.linspace(1, 0, f); y = x[::-1].copy(); q = int(.004 * SR); y[-q:] *= np.linspace(1, 0, q); out.append((r, lo, hi, y, -1))
     save(name, out)
 alreves('Platillo al Reves', 'Platillo Real', 2.2); alreves('Caja al Reves', 'Caja Real', .5); alreves('Guitarra al Reves', 'Guitarra Limpia', 1.5); alreves('Piano al Reves', 'Piano de Cola', 1.5)
+#=============================================================================== voz humana (cantante real, vocal A)
+VZ = '/tmp/voz/legato_vocal_tutorial/Samples/'
+def canta(f, sec, pre=.004):
+    p = VZ + f; x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', p, '-f', 'f32le', '-ac', '1', '-ar', str(SR), '-'], capture_output=True).stdout, np.float32).astype(float); return trim(x, sec, pre=pre)
+if want('Voz Aah') or want('Coro Humano') or want('Voz Corta'):
+    NT = [n + o for o in '34' for n in ('c', 'eb', 'gb', 'a')] + ['d3', 'f3', 'ab3', 'b3', 'd4', 'f4', 'bb4']; larga = []
+    for n in NT: x = canta(f'vowel_sustain/a/vowel_a_{n}.wav', 3.2); larga.append((fino(x, midi(n)), x))
+    save('Voz Aah', [(r, 0, 127, x, -1) for r, x in sorted(larga, key=lambda t: t[0])], .5)
+    def coro(m):      # ocho cantantes: tomas distintas llevadas a la misma nota, cada una con su entrada, su afinacion y su garganta; las graves, como hombres
+        mix = np.zeros(int(3.1 * SR)); near = sorted(larga, key=lambda t: abs(t[0] - m))[:4]
+        for k in range(8): r, x = near[k % 4]; y = shift(x, m - r + rng.uniform(-.09, .09)); d = int(rng.uniform(.0, .06) * SR) + (k // 4) * 700; y = np.concatenate([np.zeros(d), y])[:len(mix)]; mix[:len(y)] += y * rng.uniform(.7, 1)
+        return mix * np.minimum(1, np.arange(len(mix)) / (.05 * SR))
+    save('Coro Humano', [(m, 0, 127, coro(m), -1) for m in range(43, 80, 3)], .7)
+    save('Voz Corta', [(fino(x, midi(n)), 0, 127, x, -1) for n in ('c3', 'e3', 'g3', 'bb3', 'c4', 'e4', 'g4', 'a4') for k in (1, 2, 3) for x in (canta(f'vowel_short/a/vowel_a_{n}_short_rr{k}.wav', .7),)])

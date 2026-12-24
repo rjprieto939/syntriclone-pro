@@ -10,7 +10,7 @@ struct AkaiProgram { Sample sound; bool drums = false, oneShot = false; int filt
 class AkaiDisk
 {
 public:
-    struct Entry { std::string volume, name; int part = 0; bool program = false, s3000 = false; uint32_t size = 0; uint16_t block = 0; };
+    struct Entry { std::string volume, name; int part = 0; bool program = false, s3000 = false; uint32_t size = 0; uint16_t block = 0; uint32_t sector = 0; };      // sector: archivo WAV de un CD-ROM corriente
     static std::shared_ptr<AkaiDisk> open (const std::string& path, const std::string& label);    // nada si no es un disco de Akai
     ~AkaiDisk();
     const std::vector<Entry>& entries() const { return list; }
@@ -21,6 +21,7 @@ private:
     struct Part { uint64_t at = 0; std::vector<uint16_t> fat; };
     struct Raw { std::vector<float> x; float rate = 44100, root = 60; int start = 0, loopStart = -1, loopEnd = 0; };
     std::FILE* f = nullptr; std::string name; std::vector<Part> parts; std::vector<Entry> list;
+    bool wavDisc(); bool wav (const Entry& e, Raw& r);
     bool block (uint64_t at, uint8_t* to);
     std::vector<uint8_t> read (const Entry& e);
     const Entry* find (const std::string& v, const std::string& n, bool prog) const;

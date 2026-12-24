@@ -2,7 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cctype>
 #include <filesystem>
+#include <map>
 
 namespace kingston
 {
@@ -52,6 +54,7 @@ std::shared_ptr<AkaiDisk> AkaiDisk::open (const std::string& path, const std::st
     d->f = std::fopen (path.c_str(), "rb");
    #endif
     if (d->f == nullptr) return {};
+    if (d->wavDisc()) return d;
     uint64_t at = 0; std::vector<uint8_t> h (B * 3);
     for (int p = 0; p < 64; ++p)
     {
@@ -76,6 +79,37 @@ std::shared_ptr<AkaiDisk> AkaiDisk::open (const std::string& path, const std::st
     }
     return d->list.empty() ? nullptr : d;
 }
+// CD-ROM corriente (ISO 9660) con archivos WAV: cada carpeta es un volumen. Las carpetas repetidas (mismo archivo dos veces) cuentan una
+bool AkaiDisk::wavDisc()
+{
+    std::vector<uint8_t> v (2048); if (! seek (f, 16 * 2048) || std::fread (v.data(), 1, 2048, f) != 2048 || v[0] != 1 || std::string (v.begin() + 1, v.begin() + 6) != "CD001") return false;
+    struct Dir { uint32_t at, size; std::string name; int deep; }; std::vector<Dir> todo { { u32 (&v[158]), u32 (&v[166]), "", 0 } }; std::map<std::string, bool> have; const std::string tag = name.substr (0, 12);
+    for (size_t q = 0; q < todo.size() && q < 400; ++q)
+    {
+        const auto d = todo[q]; if (d.size > (1u << 21) || ! seek (f, (uint64_t) d.at * 2048)) continue; std::vector<uint8_t> b (d.size); if (std::fread (b.data(), 1, b.size(), f) != b.size()) continue;
+        for (size_t i = 0; i + 33 < b.size();)
+        {
+            const size_t n = b[i]; if (n == 0) { i = (i / 2048 + 1) * 2048; continue; } if (i + n > b.size() || n < 34 || (size_t) 33 + b[i + 32] > n) break;
+            const uint32_t at = u32 (&b[i + 2]), size = u32 (&b[i + 10]); std::string s (b.begin() + (long) i + 33, b.begin() + (long) i + 33 + b[i + 32]); const bool dir = (b[i + 25] & 2) != 0; i += n; if (s.size() < 2) continue; s = s.substr (0, s.find (';'));
+            if (dir) { if (d.deep < 7) todo.push_back ({ at, size, s, d.deep + 1 }); continue; }
+            const auto dot = s.rfind ('.'); std::string ext = dot == std::string::npos ? "" : s.substr (dot); for (char& c : ext) c = (char) std::toupper ((unsigned char) c); if (ext != ".WAV" || size < 400 || size > 40000000) continue;
+            Entry e; e.volume = tag + " " + d.name; e.name = s.substr (0, dot); e.size = size; e.sector = at; if (have[e.volume + "/" + e.name + "/" + std::to_string (size)]) continue; have[e.volume + "/" + e.name + "/" + std::to_string (size)] = true; list.push_back (e); if (list.size() > 6000) return true;
+        }
+    }
+    return ! list.empty();
+}
+bool AkaiDisk::wav (const Entry& e, Raw& r)
+{
+    std::vector<uint8_t> d (std::min<uint32_t> (e.size, 12000000)); if (! seek (f, (uint64_t) e.sector * 2048) || std::fread (d.data(), 1, d.size(), f) != d.size() || std::string (d.begin(), d.begin() + 4) != "RIFF") return false;
+    int ch = 1, bits = 16; for (size_t i = 12; i + 8 <= d.size();)
+    {
+        const std::string id (d.begin() + (long) i, d.begin() + (long) i + 4); const size_t n = u32 (&d[i + 4]), at = i + 8;
+        if (id == "fmt " && at + 16 <= d.size()) { if (const int kind = u16 (&d[at]); kind != 1 && kind != 0xfffe) return false; ch = std::clamp (u16 (&d[at + 2]), 1, 8); r.rate = (float) std::clamp (u32 (&d[at + 4]), 4000u, 192000u); bits = u16 (&d[at + 14]); if (bits != 8 && bits != 16 && bits != 24) return false; }
+        if (id == "data") { const size_t w = (size_t) bits / 8, step = w * (size_t) ch, len = std::min (n, d.size() - at) / step; r.x.resize (len); for (size_t k = 0; k < len; ++k) { float s = 0; for (int c = 0; c < ch; ++c) { const uint8_t* p = &d[at + k * step + (size_t) c * w]; s += w == 1 ? ((float) p[0] - 128) / 128 : w == 2 ? (float) (int16_t) u16 (p) / 32768 : (float) (int32_t) ((uint32_t) p[0] << 8 | (uint32_t) p[1] << 16 | (uint32_t) p[2] << 24) / 2147483648.0f; } r.x[k] = s / (float) ch; } r.root = 60; return len > 16; }
+        i = at + n + (n & 1);
+    }
+    return false;
+}
 std::vector<uint8_t> AkaiDisk::read (const Entry& e)
 {
     std::vector<uint8_t> v; const auto& q = parts[(size_t) e.part]; int b = e.block;
@@ -85,7 +119,7 @@ std::vector<uint8_t> AkaiDisk::read (const Entry& e)
 const AkaiDisk::Entry* AkaiDisk::find (const std::string& v, const std::string& n, bool prog) const { for (auto& e : list) if (e.program == prog && e.volume == v && e.name == n) return &e; return nullptr; }
 bool AkaiDisk::raw (const std::string& v, const std::string& n, Raw& r)
 {
-    const auto* e = find (v, n, false); if (e == nullptr) return false; const auto d = read (*e); const size_t head = e->s3000 ? 192 : 150; if (d.size() < head + 32 || d[0] != 3) return false;
+    const auto* e = find (v, n, false); if (e == nullptr) return false; if (e->sector) return wav (*e, r); const auto d = read (*e); const size_t head = e->s3000 ? 192 : 150; if (d.size() < head + 32 || d[0] != 3) return false;
     const size_t len = std::min<size_t> (u32 (&d[26]), (d.size() - head) / 2); if (len < 16) return false;
     const int hz = u16 (&d[138]); r.rate = hz >= 4000 && hz <= 48000 ? (float) hz : d[1] ? 44100.0f : 22050.0f; r.root = (float) d[2] - ((float) s8 (d[21]) + (float) d[20] / 256.0f);
     r.x.resize (len); for (size_t i = 0; i < len; ++i) r.x[i] = (float) (int16_t) u16 (&d[head + i * 2]) / 32768.0f;

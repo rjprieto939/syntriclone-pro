@@ -69,9 +69,9 @@ struct KingstonProcessor::Scanner final : public juce::Thread
             juce::String s (d->label()); const auto v = s.fromLastOccurrenceOf ("Volume ", false, true).retainCharacters ("0123456789"); s = v.isNotEmpty() && s.containsIgnoreCase ("akai") ? "CD " + v.substring (0, 2) : s.substring (0, 18);
             for (auto& e : d->entries())
             {
-                if (! e.program && e.size > 100000) continue;
+                if (! e.program && e.size > (e.sector ? 700000u : 100000u)) continue;
                 Patch q; q.name = e.name.substr (0, 24); q.source = "AKAI/" + e.volume + "/" + (e.program ? "" : "~") + e.name; q.volume = 0.62f; q.k[kSustain] = 1; q.k[kRelease] = 0.22f; if (! e.program) { q.oneShot = true; q.k[kRelease] = 0.3f; }
-                if (! e.program) q.name = "* " + q.name.substr (0, 22); akaiList.push_back ({ ("AKAI " + s + "  " + juce::String (e.volume)).toStdString(), q }); ++n;
+                if (! e.program) q.name = "* " + q.name.substr (0, 22); akaiList.push_back ({ (e.sector ? "CD-ROM  " + juce::String (e.volume) : "AKAI " + s + "  " + juce::String (e.volume)).toStdString(), q }); ++n;
             }
         }
         juce::ignoreUnused (n);
@@ -81,7 +81,7 @@ struct KingstonProcessor::Scanner final : public juce::Thread
             for (auto& q : p.presets) if (q.category == (color == Color::MPC60 ? "Bateria MPC60" : "Bateria SP1200")) presets.push_back ({ machine, q.patch });
             for (auto& d : akai->all()) for (auto& e : d->entries())
             {
-                if (e.program || e.size > 100000 || e.name.find ("-R") == e.name.size() - 2) continue; const juce::String v (e.volume); bool drums = false; for (auto* w : { "REMIX", "DRYKIT", "HOUSEDR", "KICK", "SN", "RYTH", "HIP K", "V.M.PER", "PERC", "TIMBAL", "CONGA", "DRUM", "POWERDR", "BEAT" }) drums = drums || v.contains (w); if (! drums) continue;
+                if (e.program || e.sector || e.size > 100000 || e.name.find ("-R") == e.name.size() - 2) continue; const juce::String v (e.volume); bool drums = false; for (auto* w : { "REMIX", "DRYKIT", "HOUSEDR", "KICK", "SN", "RYTH", "HIP K", "V.M.PER", "PERC", "TIMBAL", "CONGA", "DRUM", "POWERDR", "BEAT" }) drums = drums || v.contains (w); if (! drums) continue;
                 Patch q; q.name = e.name.substr (0, 24); q.source = "AKAI/" + e.volume + "/~" + e.name; q.oneShot = true; q.color = color; q.clock = clock; q.volume = 0.62f; q.k[kRelease] = 0.3f; presets.push_back ({ machine, q });
             }
         }
