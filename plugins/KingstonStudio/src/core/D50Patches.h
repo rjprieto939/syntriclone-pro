@@ -11,6 +11,7 @@ public:
     static int ownCount();
     bool setRoms (const std::vector<std::vector<uint8_t>>& files);   // sistema + dos PCM
     int addSysex (const std::vector<uint8_t>& syx);                  // bancos .syx de una D-50: los de fabrica u otros
+    std::string group (size_t i) const;              // en que lista sale
     std::vector<std::string> names() const;
     static bool isPatch (const std::string& source) { return source.rfind ("D50P/", 0) == 0; }
     bool render (const std::string& source, Sample& out) const;      // "D50P/Nombre"

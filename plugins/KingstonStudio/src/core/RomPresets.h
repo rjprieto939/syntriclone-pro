@@ -10,6 +10,9 @@ struct RomPreset { std::string machine; Patch patch; };
 void readMachineRoms (const std::vector<RomFile>& files, SampleBank& bank, std::vector<RomPreset>& presets);
 // true si un archivo ya lo entiende readMachineRoms (no hay que tratarlo como PCM suelto)
 bool isMachineRom (const RomFile& f);
+// programas de fabrica del M1 y M1EX (volcado .syx): 100 programas con sus ajustes y sus kits de bateria. Los nombres de las ondas salen de su sistema (files).
+// Las ondas estan en otras ROM: suena el Piano 16' si esta y, en lo demas, la grabacion o el modelo mas parecido. Devuelve cuantos anadio.
+int readM1Programs (const std::vector<uint8_t>& syx, const std::vector<RomFile>& files, SampleBank& bank, std::vector<RomPreset>& presets);
 // timbre modelado que mejor corresponde a un nombre de instrumento ("Tenor Sax" -> "MODELO/Saxo")
 std::string modelFor (const std::string& instrumentName);
 }

@@ -43,14 +43,14 @@ struct KingstonProcessor::Scanner final : public juce::Thread
         for (const auto& e : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles))
         {
             if (threadShouldExit()) return; const auto f = e.getFile();
-            if (f.hasFileExtension ("syx")) { syx (f); continue; }
+            if (f.hasFileExtension ("syx")) { syx (f); continue; } if (f.hasFileExtension ("mid")) { if (f.getSize() < (1 << 20)) { const auto b = bytes (f, 1 << 20); bankDump (b.data(), b.size()); } continue; }
             if (f.hasFileExtension ("zip") && f.getSize() < (64 << 20))
             {
                 juce::ZipFile z (f);
                 for (int i = 0; i < z.getNumEntries(); ++i)
                 {
                     const auto* q = z.getEntry (i); if (q == nullptr || q->filename.contains ("__MACOSX") || q->uncompressedSize < 1024 || q->uncompressedSize > (1 << 20)) continue;
-                    if (std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i)); in != nullptr) { juce::MemoryBlock mb; in->readIntoMemoryBlock (mb); auto* d = static_cast<const uint8_t*> (mb.getData()); roms.push_back ({ q->filename.fromLastOccurrenceOf ("/", false, false).toStdString(), { d, d + mb.getSize() } }); }
+                    if (std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i)); in != nullptr) { juce::MemoryBlock mb; in->readIntoMemoryBlock (mb); auto* d = static_cast<const uint8_t*> (mb.getData()); if (! bankDump (d, mb.getSize())) roms.push_back ({ q->filename.fromLastOccurrenceOf ("/", false, false).toStdString(), { d, d + mb.getSize() } }); }
                 }
             }
             else if (f.hasFileExtension ("bin;rom;ic;epm;eprom") && f.getSize() >= 1024 && f.getSize() <= (1 << 20)) roms.push_back ({ f.getFileName().toStdString(), bytes (f, 1 << 20) });
@@ -128,10 +128,17 @@ struct KingstonProcessor::Scanner final : public juce::Thread
             Patch q; q.name = n.substr (4); q.source = n; q.k[kRelease] = 0.25f; q.k[kSustain] = 1; q.volume = 0.62f; presets.push_back ({ "ROLAND D-50 (ondas PCM)", q });
         }
     }
-    D50Patches d50;
+    D50Patches d50; std::vector<std::vector<uint8_t>> m1Banks;      // volcados de programas del M1
+    // programas del M1 o patches del D-50, en .syx o en .mid; el mismo banco repetido cuenta una vez
+    std::set<uint32_t> dumps;
+    bool bankDump (const uint8_t* d, size_t n)
+    {
+        auto b = xstudio::MachineFiles::sysex (d, n); if (b.size() < 400) return false; const bool m1 = b[1] == 0x42 && b[3] == 0x19; if (! m1 && b[1] != 0x41) return false;
+        if (! dumps.insert (xstudio::crc32 (b.data(), b.size())).second) return true; if (m1) { m1Banks.push_back (std::move (b)); return true; } return d50.addSysex (b) > 0;
+    }
     void syx (const juce::File& f)
     {
-        if (d50.addSysex (bytes (f, 1 << 20)) > 0) return;
+        { const auto b = bytes (f, 1 << 20); if (bankDump (b.data(), b.size())) return; }
         auto v = parseFmSysex (bytes (f, 1 << 20));
         if (! v.empty() && fm.size() < 60) fm.emplace_back (f.getFileNameWithoutExtension(), std::move (v));
     }
@@ -145,7 +152,8 @@ struct KingstonProcessor::Scanner final : public juce::Thread
         if (const auto dmx = app.getChildFile ("XS-81").getChildFile ("roms"); dmx.isDirectory()) folder (dmx, "DMX");
         // carpetas del escritorio con nombre de maquina
         const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory); std::set<juce::String> desks;
-        for (const auto& desk : { juce::File::getSpecialLocation (juce::File::userDesktopDirectory), home.getChildFile ("OneDrive").getChildFile ("Desktop") })
+        juce::Array<juce::File> places { juce::File::getSpecialLocation (juce::File::userDesktopDirectory), home.getChildFile ("OneDrive").getChildFile ("Desktop") }; places.addArray (xstudio::MachineFiles::inside (xstudio::MachineFiles::roots())); places.addArray (xstudio::MachineFiles::inside (places));
+        for (const auto& desk : places)
         {
             if (! desk.isDirectory() || ! desks.insert (desk.getFullPathName()).second) continue;
             for (const auto& e : juce::RangedDirectoryIterator (desk, false, "*", juce::File::findDirectories))
@@ -154,10 +162,10 @@ struct KingstonProcessor::Scanner final : public juce::Thread
                 const auto n = e.getFile().getFileName().toLowerCase().removeCharacters (" -_");
                 for (auto* w : { "iso", "akai", "sample", "libreria" }) if (n.contains (w)) { akaiDisks (e.getFile()); break; }
                 if (n.contains ("oberheim") || n.contains ("dmx")) { folder (e.getFile(), "DMX"); continue; }
-                for (auto* w : { "korgm1", "proteus", "u110", "707", "hr16", "dx100", "dx7", "dx21", "tx81", "yamaha", "d50", "sp12" }) if (n.contains (w)) { collect (e.getFile()); break; }
+                for (auto* w : { "korgm1", "korm1", "m1prom", "proteus", "u110", "707", "hr16", "dx100", "dx7", "dx21", "tx81", "yamaha", "d50", "sp12" }) if (n.contains (w)) { collect (e.getFile()); break; }
             }
         }
-        machinesFromRoms(); m1Original(); akaiPresets();
+        machinesFromRoms(); m1Original(); for (auto& b : m1Banks) readM1Programs (b, roms, *bank, presets); akaiPresets();
         const int n = bank->userCount(); int voices = 0; for (auto& b : fm) voices += (int) b.second.size();
         text = n == 0 && voices == 0 && presets.empty() ? juce::String ("Sonidos propios (la carpeta ROMs esta vacia)") : juce::String ((int) (presets.size() + akaiList.size())) + " presets y " + juce::String (n) + " sonidos leidos de tus ROM" + (akai->all().empty() ? juce::String() : ", " + juce::String (akai->all().size()) + " discos de Akai") + (voices ? ", " + juce::String (voices) + " voces .syx" : juce::String());
         done = true;
@@ -374,7 +382,7 @@ void KingstonProcessor::addD50Patches()
     {
         Patch q; q.name = n.substr (0, 24); q.source = "D50P/" + n; q.k[kSustain] = 1; q.k[kRelease] = 0.38f; q.volume = 0.62f;
         const auto l = juce::String (n).toLowerCase(); if (l.contains ("bass") || l.contains ("bajo") || l.contains ("lead") || l.contains ("solo")) q.mono = true;
-        romPresets.push_back ({ ++i > D50Patches::ownCount() ? "ROLAND D-50 (tu banco .syx)" : "ROLAND D-50", q });
+        romPresets.push_back ({ d50.group ((size_t) i++), q });
     }
 }
 // "Kingston sonidos.k9p": junto al programa, en Documentos\XStudio\Kingston, en Descargas o en el escritorio. Si esta suelto se copia a Documentos, para que tambien lo vean el VST3 y las versiones siguientes
@@ -445,6 +453,7 @@ juce::File KingstonProcessor::libraryFolder() const
     const juce::File s (settings->getValue ("library", "/")); if (settings->getValue ("library").isNotEmpty() && s.isDirectory()) return s;
     const auto desk = juce::File::getSpecialLocation (juce::File::userDesktopDirectory);
     if (const auto e = desk.getChildFile ("mpc expansions"); e.isDirectory()) return e;
+    for (const auto& r : xstudio::MachineFiles::roots()) if (const auto e = r.getChildFile ("mpc expansions"); e.isDirectory()) return e;
     return juce::File::getSpecialLocation (juce::File::userMusicDirectory);
 }
 void KingstonProcessor::setLibraryFolder (const juce::File& f) { settings->setValue ("library", f.getFullPathName()); saveSettings(); }

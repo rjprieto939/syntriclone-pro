@@ -9,24 +9,25 @@
 
 namespace kingston
 {
-struct D50Patches::Impl { xs50::PcmRom rom; bool haveRom = false; std::vector<xs50::Patch> list; std::vector<std::string> names; };
+struct D50Patches::Impl { xs50::PcmRom rom; bool haveRom = false; std::vector<xs50::Patch> list; std::vector<std::string> names, group; };
 
 namespace
 {
     std::string clean (std::string s) { while (! s.empty() && s.back() == ' ') s.pop_back(); for (auto& c : s) if (c == '/') c = '-'; return s; }
 }
-D50Patches::D50Patches() : d (std::make_shared<Impl>()) { for (auto& v : { xs50::factoryBank(), xs50::kingstonBells() }) for (auto& p : v) { d->names.push_back (clean (p.name())); d->list.push_back (p); } }
+D50Patches::D50Patches() : d (std::make_shared<Impl>()) { for (auto& v : { xs50::factoryBank(), xs50::kingstonBells() }) for (auto& p : v) { d->names.push_back (clean (p.name())); d->list.push_back (p); d->group.push_back ("ROLAND D-50"); } }
 int D50Patches::ownCount() { static const int n = (int) (xs50::factoryBank().size() + xs50::kingstonBells().size()); return n; }
 std::vector<std::string> D50Patches::names() const { return d->names; }
+std::string D50Patches::group (size_t i) const { return i < d->group.size() ? d->group[i] : std::string(); }
 int D50Patches::addSysex (const std::vector<uint8_t>& syx)
 {
     if (syx.size() < 12 || syx[0] != 0xf0 || syx[1] != 0x41) return 0;
-    std::string info; auto v = xs50::parseSysex (syx, info); int n = 0;
+    std::string info; auto v = xs50::parseSysex (syx, info); int n = 0; bool factory = false; for (auto& p : v) factory = factory || clean (p.name()) == "Fantasia";
     for (auto& p : v)
     {
         auto name = clean (p.name()); if (name.empty()) continue; const auto base = name;
         for (int i = 2; std::find (d->names.begin(), d->names.end(), name) != d->names.end(); ++i) name = base + " " + std::to_string (i);
-        d->names.push_back (name); d->list.push_back (p); ++n;
+        d->names.push_back (name); d->list.push_back (p); d->group.push_back (factory ? "ROLAND D-50 (patches de fabrica)" : "ROLAND D-50 (tu banco .syx)"); ++n;
     }
     return n;
 }

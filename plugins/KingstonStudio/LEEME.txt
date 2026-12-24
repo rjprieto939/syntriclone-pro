@@ -30,6 +30,9 @@ INSTALAR EL VST3: copia "Kingston 90s Workstation.vst3" en C:\Program Files\Comm
 ~/Library/Audio/Plug-Ins/VST3 (macOS). En macOS la aplicacion no esta firmada: clic derecho > Abrir la primera vez.
 
 TUS ROM Y SONIDOS (opcional)
+Tus carpetas de maquinas pueden estar en el escritorio o juntas dentro de una (por ejemplo, "proyecto maquinas").
+M1: con los .syx de programas de fabrica salen los programas y kits del M1 y del M1EX. D-50: deja el banco de fabrica (.syx, .mid o .zip)
+en la carpeta "roland d50".
 La primera vez crea Documentos\XStudio\Kingston\ROMs con una carpeta por maquina:
   M1  D50  U110  PROTEUS  MPC60  SP1200  DMX  TR707  HR16  y  FM (bancos .syx de DX7, DX100 y TX81Z)
 - .wav .aif .mp3 .flac y .snd de MPC: cada archivo es un sonido.

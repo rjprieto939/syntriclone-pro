@@ -110,7 +110,7 @@ std::vector<Patch> parseSysex (const std::vector<uint8_t>& syx, std::string& inf
         while (end < syx.size() && syx[end] != 0xF7) ++end;
         if (end >= syx.size()) break;
         // F0 41 dev 14 12 a1 a2 a3 data... sum F7
-        if (end - i >= 10 && syx[i + 1] == 0x41 && syx[i + 3] == 0x14 && syx[i + 4] == 0x12)
+        if (end - i >= 10 && syx[i + 1] == 0x41 && syx[i + 3] == 0x14 && (syx[i + 4] == 0x12 || syx[i + 4] == 0x42))
         {
             uint32_t addr = ((uint32_t) syx[i + 5] << 14) | ((uint32_t) syx[i + 6] << 7) | syx[i + 7];
             for (size_t k = i + 8; k + 1 < end; ++k) mem[addr++] = syx[k];

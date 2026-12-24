@@ -195,7 +195,7 @@ std::string modelFor (const std::string& name)
         { { "timbal", "conga", "latin drum" }, "MPC60/Conga" }, { { "cowbell", "agogo" }, "MPC60/Cencerro" }, { { "clap", "whip" }, "MPC60/Clap" }, { { "tambourin", "latin perc" }, "MPC60/Pandereta" }, { { "shaker", "cabasa" }, "MPC60/Shaker" }, { { "drum" }, "MPC60/Kick" }, { { "snap", "metronome", "clicker", "stick hit", "pole", "block" }, "MPC60/Rim" },
         { { "slap", "thumb", "basthum" }, "U110/Slap Bass" }, { { "synthbass", "synth bass", "bass synth", "dwgs bass", "nose bass" }, "PROTEUS/Synth Bass" }, { { "a.bass", "ac.bass", "fretless", "fless", "acoustic bass", "round bass" }, "PROTEUS/Acoustic Bass" }, { { "bass", "stick" }, "U110/Slap Bass" },
         { { "e.piano", "e.p", "elec p", "electric piano", "hard e", "soft e" }, "MODELO/Piano Electrico" }, { { "piano pad", "pianopad" }, "MODELO/Colchon Piano" }, { { "piano", "honk", "a.p" }, "M1/Piano 16" }, { { "clav" }, "MODELO/Clavinet" }, { { "harpsi" }, "MODELO/Clavecin" }, { { "pipe org", "pipeorg" }, "MODELO/Organo de Tubos" }, { { "org", "accordion", "harmonica" }, "M1/Organ 2" },
-        { { "mute g", "mute sw", "guitar mute", "mute tp" }, "U110/Mute Guitar" }, { { "distort", "dist " }, "MODELO/Guitarra Distorsion" }, { { "sitar", "koto", "banjo", "shamisen", "mandolin" }, "MODELO/Koto" }, { { "harp" }, "MODELO/Arpa" }, { { "guit", " a.g", "a.g", " eg", "12str" }, "U110/Clean Guitar" }, { { "harmonics" }, "MODELO/Arpa" },
+        { { "mute tp" }, "MODELO/Trompeta" }, { { "mute g", "mute sw", "guitar mute" }, "U110/Mute Guitar" }, { { "distort", "dist " }, "MODELO/Guitarra Distorsion" }, { { "sitar", "koto", "banjo", "shamisen", "mandolin" }, "MODELO/Koto" }, { { "harp" }, "MODELO/Arpa" }, { { "guit", " a.g", "a.g", " eg", "12str" }, "U110/Clean Guitar" }, { { "harmonics" }, "MODELO/Arpa" },
         { { "vib" }, "MODELO/Vibrafono" }, { { "marimba", "mallet", "bamboo" }, "MODELO/Marimba" }, { { "karimba", "kalimba", "music box", "toy p" }, "MODELO/Kalimba" }, { { "tubular", "bell", "gamelan", "wind", "ring" }, "MODELO/Campana" }, { { "steel" }, "MODELO/Tambor de Acero" }, { { "metal", "flexa", "wire", "hammer", "pot cover", "clang", "waterphone" }, "MODELO/Metal" },
         { { "pan flute", "shakuhachi", "bottle", "breath" }, "MODELO/Flauta de Pan" }, { { "flute" }, "MODELO/Flauta" }, { { "clarin" }, "MODELO/Clarinete" }, { { "reed", "oboe", "bassoon" }, "MODELO/Oboe" }, { { "sax" }, "MODELO/Saxo" }, { { "french", "horn", "tuba", "flugel" }, "MODELO/Trompa" }, { { "trombone", "trb" }, "MODELO/Trombon" }, { { "trump", "tp" }, "MODELO/Trompeta" }, { { "brass", "brs" }, "M1/Brass 1" },
         { { "choir", "chr", "voice", "vocoder", "vox", "choriana" }, "REAL/Coro Humano" }, { { "solostring", "cello", "violin", "viola" }, "MODELO/Cello" }, { { "string", "str", "orch" }, "PROTEUS/Strings" }, { { "timpani" }, "MODELO/Timbal" }, { { "fantas" }, "D50/Fantasia" }, { { "lore", "rhythm", "wavesweep", "wvsweep", "zawinul", "spect", "spct", "pad", "analog" }, "MODELO/Colchon" },
@@ -238,6 +238,92 @@ namespace
             for (auto& v : x) v *= 0.95f / pk; const std::string full = std::string ("DMX/") + c.name; addZone (bank, full, std::move (x), 27000); auto p = drumPatch (c.name, full, Color::Clean); out.push_back ({ c.group, p });
         }
     }
+}
+
+//---- Korg M1: programas de fabrica
+namespace
+{
+    struct M1Names { std::vector<std::string> waves, drums; };
+    // tablas de nombres de su sistema: 14 bytes por onda y 11 por sonido de bateria
+    std::vector<M1Names> m1Names (const std::vector<RomFile>& files)
+    {
+        std::vector<M1Names> all; std::vector<const RomFile*> half; for (auto& f : files) if (f.data.size() == 65536) half.push_back (&f); if (half.size() > 24) return all;
+        for (auto* a : half) for (auto* b : half)
+        {
+            if (a == b) continue; const auto d = weave (a->data, b->data); size_t at = 0; while ((at = find (d, "Piano     ", at)) != std::string::npos && text (d, at + 14, 10) != "E.Piano 1") ++at; if (at == std::string::npos) continue;
+            M1Names n; for (size_t i = 0; i < 190; ++i) { const auto t = text (d, at + i * 14, 10); if (t.empty() || lower (t).find ("kick") != std::string::npos) break; n.waves.push_back (t); }
+            const size_t k = find (d, "Kick 1    "); if (k != std::string::npos) for (size_t i = 0; i < 44; ++i) n.drums.push_back (text (d, k + i * 11, 10)); all.push_back (std::move (n));
+        }
+        std::sort (all.begin(), all.end(), [] (auto& a, auto& b) { return a.waves.size() < b.waves.size(); }); return all;
+    }
+    // la grabacion real que mas se le parece, si la hay; si no, el modelo
+    std::string m1Wave (const std::string& name)
+    {
+        struct R { std::initializer_list<const char*> w; const char* to; };
+        static const R real[] = { { { "e.piano", "e.p", "clav" }, "" }, { { "mute tp" }, "REAL/Trompeta con Sordina" }, { { "trumpet" }, "REAL/Trompeta" }, { { "trombone" }, "REAL/Trombon" }, { { "alto sax" }, "REAL/Saxo Alto" }, { { "sax" }, "REAL/Saxo Tenor" }, { { "pan flute" }, "" }, { { "flute" }, "REAL/Flauta" }, { { "clarinet" }, "REAL/Clarinete" },
+            { { "voices" }, "REAL/Voz Aah" }, { { "choir" }, "REAL/Coro Humano" }, { { "solostring" }, "" }, { { "strings" }, "REAL/Cuerdas" }, { { "a.bass" }, "REAL/Contrabajo" }, { { "brass" }, "REAL/Metales Largos" } };
+        const auto l = lower (name); for (auto& r : real) if (has (l, r.w)) { if (*r.to) return r.to; break; } return modelFor (name);
+    }
+    std::shared_ptr<const Sample> m1Sound (const std::string& n, const SampleBank& bank) { if (auto s = bank.find (n)) return s; return modeledBank().find (n); }
+}
+int readM1Programs (const std::vector<uint8_t>& syx, const std::vector<RomFile>& files, SampleBank& bank, std::vector<RomPreset>& out)
+{
+    // F0 42 3n 19 funcion ... F7; cada 8 bytes llevan 7 de datos y sus bits altos
+    std::map<int, Bytes> part;
+    for (size_t i = 0; i + 6 < syx.size(); ++i)
+    {
+        if (syx[i] != 0xf0 || syx[i + 1] != 0x42 || (syx[i + 2] & 0xf0) != 0x30 || syx[i + 3] != 0x19) continue; size_t e = i + 5; while (e < syx.size() && syx[e] != 0xf7) ++e; if (e >= syx.size()) break;
+        Bytes d; for (size_t k = i + 6; k < e; k += 8) for (size_t j = 1; j < 8 && k + j < e; ++j) d.push_back (uint8_t (syx[k + j] | (syx[k] >> (j - 1) & 1) << 7)); part[syx[i + 4]] = std::move (d); i = e;
+    }
+    const auto prog = part.find (0x4c); if (prog == part.end() || prog->second.size() < 143 * 50) return 0; const auto& d = prog->second; const size_t count = std::min<size_t> (100, d.size() / 143);
+    bool ex = false; for (size_t i = 0; i < count; ++i) ex = ex || (d[i * 143 + 10] != 2 && d[i * 143 + 11] & 0x30 && ! (d[i * 143 + 11] & 0xc0) && d[i * 143 + 11] & 0x10);
+    const auto names = m1Names (files); if (names.empty()) return 0; const auto& N = ex ? names.back() : names.front(); if (ex && N.waves.size() < 150) return 0;
+    const std::string group = ex ? "KORG M1EX (programas de fabrica)" : "KORG M1 (programas de fabrica)", tag = ex ? "M1EX/" : "M1/";
+    for (auto& o : out) if (o.machine == group) return 0;      // el mismo banco dos veces (suelto y en su .zip)
+    //--- kits: 30 teclas de 7 bytes: sonido, tecla, panorama, afinacion (decimas de semitono), nivel, caida
+    std::array<bool, 4> kit {};
+    if (const auto g = part.find (0x51); g != part.end() && g->second.size() >= 21 + 840) for (size_t k = 0; k < 4; ++k)
+    {
+        Sample s; int used = 0;
+        for (size_t e = 0; e < 30; ++e)
+        {
+            const auto* q = &g->second[21 + k * 210 + e * 7]; if (q[0] < 1 || q[0] > N.drums.size() || N.drums[q[0] - 1u].empty()) continue; auto src = modelFor (N.drums[q[0] - 1u]);
+            if (src.rfind ("MPC60/", 0) == 0 && bank.find ("HR16/" + src.substr (6))) src = "HR16/" + src.substr (6);      // muestras de verdad de la epoca, si estan
+            const auto from = m1Sound (src, bank); if (! from || from->zones.empty()) continue; const Zone* z = &from->zones[0]; for (auto& x : from->zones) if (std::abs (x.root - 60) < std::abs (z->root - 60)) z = &x;
+            Zone c = *z; const bool pitched = from->zones.size() > 1; c.key = (float) q[1]; c.root = (float) q[1] + (pitched ? c.root - 60 : 0) - (float) (int8_t) q[3] / 10; c.keyLo = -1; c.keyHi = 127; c.velLo = 0; c.velHi = 127; c.fixed = false; c.loop = false;
+            if (c.data.size() > (size_t) (c.rate * 3)) c.data.resize ((size_t) (c.rate * 3)); const float gain = std::clamp (1 + (float) (int8_t) q[4] / 99, 0.0f, 1.4f); for (auto& v : c.data) v *= gain; for (auto& v : c.side) v *= gain; if (c.side.size() > c.data.size()) c.side.resize (c.data.size()); s.zones.push_back (std::move (c)); ++used;
+        }
+        if (used >= 12) { kit[k] = true; bank.add (tag + "Kit " + std::to_string (k + 1), std::move (s)); }
+    }
+    //--- programas
+    auto time = [] (int t) { return t <= 0 ? 0.0f : std::clamp (std::cbrt (0.004f * std::pow (1.079f, (float) t) / 6), 0.0f, 0.95f); }; int added = 0; std::vector<RomPreset> list;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto* q = &d[i * 143]; std::string name; for (size_t k = 0; k < 10; ++k) name += q[k] >= 32 && q[k] < 127 ? (char) q[k] : ' '; while (! name.empty() && name.back() == ' ') name.pop_back(); if (name.empty()) continue; auto sg = [q] (size_t k) { return (int) (int8_t) q[k]; };
+        Patch p; p.name = (i < 10 ? "0" : "") + std::to_string (i) + " " + name; p.mono = q[11] & 1; const int mode = q[10]; auto wave = [&] (size_t k, int bit) { const size_t w = q[k] + (q[11] & bit ? 100u : 0u); return w < N.waves.size() ? m1Wave (N.waves[w]) : std::string(); };
+        if (mode == 2) { const size_t k = q[12]; if (k > 3 || ! kit[k]) continue; p.source = tag + "Kit " + std::to_string (k + 1); p.oneShot = true; p.k[kSustain] = 1; p.k[kRelease] = 0.3f; p.volume = 0.62f; p.padNote = 36; }
+        else
+        {
+            p.source = wave (12, ex ? 0x10 : 0); if (p.source.empty()) continue; const int oct = std::clamp (sg (13), -1, 1); p.k[kTune] = 0.5f + (float) (oct * 12) / 48; const int lev = std::max (1, (int) q[86]);
+            if (mode == 1) if (const auto b = wave (14, ex ? 0x20 : 0); ! b.empty() && q[126] > 0) { p.source2 = b; p.k[kX1] = std::clamp (0.5f + ((float) ((std::clamp (sg (15), -1, 1) - oct) * 12 + sg (16)) + (float) sg (17) / 100) / 24, 0.0f, 1.0f); p.k[kX2] = std::min (1.0f, (float) q[126] / (float) lev); }
+            // amplificador: ataque, nivel, caida, punto medio, pendiente, sostenido y soltar
+            const float top = (float) std::max (1, (int) q[93]); p.k[kAttack] = time (q[92]); p.k[kSustain] = std::min (1.0f, (float) q[97] / top); p.k[kDecay] = time (q[95] < 8 || q[97] >= q[95] ? q[94] : std::min (99, std::max (q[94], q[96]) + 4)); p.k[kRelease] = std::max (0.06f, time (q[98])); if (p.k[kSustain] > 0.97f && q[95] > 95) p.k[kSustain] = 1;
+            p.k[kVelocity] = std::clamp ((float) std::abs (sg (89)) / 99, 0.0f, 1.0f); p.volume = 0.46f + 0.20f * std::min (1.0f, (float) lev / 80);
+            // filtro: corte e intensidad de su envolvente; en el M1 no resuena. La Kingston abre 7 octavas con la envolvente a tope
+            p.k[kCutoff] = std::clamp (0.47f + 0.55f * (float) q[71] / 99, 0.0f, 1.0f); const float peak = (float) std::max (sg (79), std::max (sg (81), sg (83))) / 99, hold = (float) sg (83) / 99; p.k[kEnvAmt] = std::clamp ((float) q[74] / 99 * std::max (0.0f, peak) * (1.02f - p.k[kCutoff]) * 1.45f, 0.0f, 1.0f);
+            p.k[kFAttack] = time (q[78]); p.k[kFDecay] = time (sg (81) < 8 ? q[80] : std::max (q[80], q[82])); p.k[kFSustain] = peak > 0 ? std::clamp (hold / peak, 0.0f, 1.0f) : 0; p.k[kFRelease] = time (q[84]); p.touch = std::clamp ((float) sg (77) / 200, 0.0f, 0.5f);
+            if (q[22] > 0) { p.k[kLfoRate] = std::clamp (std::log (std::max (0.1f, 0.12f * std::pow (1.05f, (float) q[20])) / 0.05f) / std::log (500.0f), 0.0f, 1.0f); p.k[kLfoPitch] = std::min (0.5f, std::sqrt ((float) q[22] / 99) * 0.35f); }
+        }
+        //--- sus dos efectos: reverb y eco van a los de la Kingston; coro, flanger, phaser y tremolo, a la insercion del canal
+        for (size_t k = 0; k < 2; ++k)
+        {
+            const int fx = q[38 + k] + 1; const float wet = std::min (1.0f, (float) (q[40 + k * 2] + q[41 + k * 2]) / 200); auto ins = [&] (int t) { if (p.insert == 0) { p.insert = t; p.insDepth = 0.5f; p.insMix = std::clamp (wet, 0.2f, 0.7f); } };
+            if ((fx >= 1 && fx <= 9) || (fx >= 26 && fx <= 28)) p.reverbSend = std::max (p.reverbSend, wet * 0.8f); if (fx == 10 || fx == 11 || (fx >= 26 && fx <= 33)) p.delaySend = std::max (p.delaySend, wet * 0.6f);
+            if (fx == 12 || fx == 13 || fx == 24 || fx == 30) ins (1); if (fx == 14 || fx == 15 || fx == 31) ins (2); if (fx == 16 || fx == 17 || fx == 32) ins (3); if (fx == 18 || fx == 19 || fx == 25 || fx == 33) ins (4); if (fx == 21 || fx == 22) p.k[kDrive] = 0.3f + 0.4f * wet;
+        }
+        list.push_back ({ group, p }); ++added;
+    }
+    auto at = out.begin(); if (ex) while (at != out.end() && at->machine == "KORG M1 (programas de fabrica)") ++at; out.insert (at, list.begin(), list.end()); return added;
 }
 
 bool isMachineRom (const RomFile& f)

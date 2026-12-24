@@ -668,7 +668,7 @@ File Asr10Host::findRomFolder()
     Array<File> direct { exeDir.getChildFile ("ROM"), exeDir.getChildFile ("ROMs"), exeDir.getParentDirectory().getChildFile ("ROM"),
                          File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("ASR10-Studio").getChildFile ("ROM") };
     for (auto& d : direct) if (ok (d)) return d;
-    // busqueda corta (2 niveles) de una EPROM alta del ASR-10 en las carpetas habituales del usuario
+    // busqueda corta (3 niveles) de una EPROM alta del ASR-10 en las carpetas habituales del usuario
     Array<File> roots { File::getSpecialLocation (File::userDesktopDirectory), File::getSpecialLocation (File::userDocumentsDirectory),
                         home.getChildFile ("Downloads"), File::getSpecialLocation (File::userMusicDirectory),
                         home.getChildFile ("OneDrive").getChildFile ("Desktop"), home.getChildFile ("OneDrive").getChildFile ("Documents"),
@@ -681,7 +681,7 @@ File Asr10Host::findRomFolder()
             const auto n = f.getFileName().toLowerCase();
             if (n.startsWith ("asr") && n.contains ("hi") && f.getSize() == 131072 && ok (dir)) return dir;
         }
-        if (depth >= 2) return {};
+        if (depth >= 3) return {};
         for (auto& sub : dir.findChildFiles (File::findDirectories, false))
             if (! sub.getFileName().startsWithChar ('.'))
                 if (auto r = walk (sub, depth + 1); r != File()) return r;

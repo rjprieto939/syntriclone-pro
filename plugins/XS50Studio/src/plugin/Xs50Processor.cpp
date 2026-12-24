@@ -64,7 +64,8 @@ Xs50Processor::Xs50Processor()
         }
         // sin banco del usuario (o con el que trae el programa): los 64 patches originales, si estan en su carpeta
         const auto own = factoryBank(); bool untouched = memory.size() == own.size(); for (size_t i = 0; untouched && i < own.size(); ++i) untouched = std::string (memory[i].name()) == std::string (own[i].name());
-        if (std::vector<uint8_t> d; untouched && ! privateFolder().getChildFile ("banco-propio").existsAsFile() && xstudio::MachineFiles::rom (0x8aa59cc1, { "d50", "d-50" }, d)) { std::string inf; auto pats = parseSysex (d, inf); if (pats.size() == 64) memory = pats; }
+if (memory.size() == 64 && std::string (memory[0].name()).rfind ("D-Anapad", 0) == 0) untouched = true;      // el banco analogico que venia como "FactoryPatches" tampoco es el de fabrica
+        if (std::vector<uint8_t> d; untouched && ! privateFolder().getChildFile ("banco-propio").existsAsFile() && (xstudio::MachineFiles::d50Factory (d) || xstudio::MachineFiles::rom (0x8aa59cc1, { "d50", "d-50" }, d))) { std::string inf; auto pats = parseSysex (d, inf); if (pats.size() == 64) memory = pats; }
     }
     if (auto xml = juce::XmlDocument::parse (settingsFile()))
         folderSetting = juce::File (xml->getStringAttribute ("carpeta"));
