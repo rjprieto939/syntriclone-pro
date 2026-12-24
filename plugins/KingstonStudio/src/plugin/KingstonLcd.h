@@ -166,6 +166,8 @@ private:
                 else if (c.engine == Engine::FM) { choice ("PROGRAMA", c.fm.name, 0, 1, [] (Project&, int) {}, [this] { ed.showBrowser (3); }, 2); patchNumber ("TRANSPORTE", String (c.fm.transpose), c.fm.transpose, -24, 24, [] (Patch& d, int x) { d.fm.transpose = x; }); }
                 else { choice ("PRESET", c.name, 0, 1, [] (Project&, int) {}, [this] { ed.showBrowser (1); }, 3); }
                 for (int k : { (int) kX1, (int) kX2, (int) kX3, (int) kNoise, (int) kTune, (int) kFine, (int) kGlide, (int) kVelocity, (int) kDrive }) par ("k" + String (k));
+                patchNumber ("DINAMICA", String (juce::roundToInt (c.touch * 100)), juce::roundToInt (c.touch * 100), 0, 100, [] (Patch& d, int x) { d.touch = (float) x / 100; });
+                patchNumber ("EXPRESION", String (juce::roundToInt (c.human * 100)), juce::roundToInt (c.human * 100), 0, 100, [] (Patch& d, int x) { d.human = (float) x / 100; });
                 choice ("VOCES", c.mono ? "MONO" : "POLI 8", c.mono, 2, [ch] (Project& q, int x) { q.ch[(size_t) ch].mono = x != 0; });
                 choice ("SAMPLER COLOR", kColorNames[(int) c.color], (int) c.color, kNumColors, [ch] (Project& q, int x) { q.ch[(size_t) ch].color = (Color) x; }); par ("clock");
                 par ("volume"); par ("pan"); choice ("NOMBRE", c.name, 0, 1, [] (Project&, int) {}, [this, ch] { rename ("Nombre del canal", p.patch().name, [ch] (Project& q, const std::string& s) { q.ch[(size_t) ch].name = s; }); }, 2);

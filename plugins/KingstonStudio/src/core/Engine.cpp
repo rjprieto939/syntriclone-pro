@@ -101,6 +101,7 @@ namespace
         const Sample *sA = nullptr, *sB = nullptr; const Zone *zA = nullptr, *zB = nullptr;
         FmState fm, fm2;
         float lad[4] {}, ic1 = 0, ic2 = 0, vca = 0;
+        float hTime = 0, hScoop = 0, hTune = 0, hRate = 5, hPh = 0, hBody = 0, hLp = 0;      // expresion
     };
 
     struct OnePole { float z = 0; float lp (float x, float c) { z += (x - z) * c; return z; } };
@@ -316,6 +317,7 @@ struct Workstation::Impl
         x.lastPitch = v->target;
         if (legato) return;
         v->vel = (float) vel / 127.0f;
+        v->hLp = 0; if (p.human > 0) { v->hTime = 0; v->hPh = 0; v->hScoop = -(0.18f + 0.22f * (rng() * 0.5f + 0.5f)) * (1.3f - v->vel); v->hTune = rng() * 0.045f; v->hRate = 4.9f + rng() * 0.45f; v->hBody = 0.92f + rng() * 0.08f; v->hLp = 0; }
         v->amp.on(); v->fil.on();
         if (p.engine == Engine::Rompler)
         {
@@ -396,14 +398,16 @@ struct Workstation::Impl
         }
     }
 
-    float readZone (const Zone& z, double& pos, double inc, bool& end)
+    std::array<float, 512> side {}, tmpSide {};
+    float readZone (const Zone& z, double& pos, double inc, bool& end) { return readZone (z, z.data, pos, inc, end); }
+    float readZone (const Zone& z, const std::vector<float>& D, double& pos, double inc, bool& end)
     {
         const double n = (double) z.data.size();
         if (z.loop && pos >= n) pos = z.loopStart + std::fmod (pos - z.loopStart, n - z.loopStart);
         if (pos >= n - 1) { if (! z.loop) { end = true; return 0; } }
         const size_t i = (size_t) pos, size = z.data.size(); const float f = (float) (pos - (double) i);
-        auto at = [&] (size_t k) { return k < size ? z.data[k] : z.loop ? z.data[(size_t) z.loopStart + (k - size) % (size - (size_t) z.loopStart)] : 0.0f; };
-        const float a = i > 0 ? z.data[i - 1] : z.data[0], b = z.data[i], cc = at (i + 1), d = at (i + 2);
+        auto at = [&] (size_t k) { return k < size ? D[k] : z.loop ? D[(size_t) z.loopStart + (k - size) % (size - (size_t) z.loopStart)] : 0.0f; };
+        const float a = i > 0 ? D[i - 1] : D[0], b = D[i], cc = at (i + 1), d = at (i + 2);
         pos += inc;
         // interpolacion cubica (Hermite)
         const float c1 = 0.5f * (cc - a), c2 = a - 2.5f * b + 2 * cc - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - cc);
@@ -413,7 +417,7 @@ struct Workstation::Impl
     void renderChannel (int i, int n)
     {
         auto& x = ch[(size_t) i]; const auto& p = c->p.ch[(size_t) i]; const auto& K = p.k;
-        std::fill (x.out.begin(), x.out.end(), 0.0f);
+        std::fill (x.out.begin(), x.out.end(), 0.0f); bool wide = false; std::fill (side.begin(), side.end(), 0.0f);
         // LFO del canal
         x.lfoPh += lfoHz (K[kLfoRate]) * (float) n / (float) sr;
         if (x.lfoPh >= 1) { x.lfoPh -= std::floor (x.lfoPh); x.lfoRnd = rng(); }
@@ -442,8 +446,17 @@ struct Workstation::Impl
                 if (! v.on) continue;
                 float tmp[kCtl] {};
                 v.pitch += (v.target - v.pitch) * gl;
-                const float semis = v.pitch + (K[kTune] - 0.5f) * 48 + (K[kFine] - 0.5f) * 2 + x.bend + x.lfo * (K[kLfoPitch] * K[kLfoPitch] * 12 + x.mod * 0.6f);
-                bool end = false;
+                float semisLive = 0; float semis = v.pitch + (K[kTune] - 0.5f) * 48 + (K[kFine] - 0.5f) * 2 + x.bend + x.lfo * (K[kLfoPitch] * K[kLfoPitch] * 12 + x.mod * 0.6f);
+                float body = 1, bright = 0.3f + 0.72f * v.vel;
+                if (p.human > 0)      // como un musico: entra un poco bajo y sube, el vibrato aparece en las notas largas, el aire empuja y el brillo sigue a la fuerza
+                {
+                    v.hTime += (float) n / (float) sr; v.hPh += v.hRate * (float) n / (float) sr; v.hPh -= std::floor (v.hPh);
+                    const float late = std::clamp ((v.hTime - 0.24f) / 0.45f, 0.0f, 1.0f), wave = std::sin (kTau * v.hPh);
+                    semisLive = v.hTune + v.hScoop * std::exp (-v.hTime / 0.045f) + wave * late * 0.13f * p.human;
+                    body = v.hBody * (1 - 0.16f * std::exp (-v.hTime / 0.05f) - 0.13f * std::clamp ((v.hTime - 0.07f) / 0.2f, 0.0f, 1.0f) + 0.16f * late) * (1 + wave * late * 0.05f);
+                    bright = 0.35f + 0.65f * v.vel * (0.75f + 0.25f * late);
+                }
+                semis += semisLive; bool end = false, stereo = false;
                 if (p.engine == Engine::FM)
                 {
                     const float two = K[kX3] * 0.25f;
@@ -473,6 +486,7 @@ struct Workstation::Impl
                     bool eA = v.zA == nullptr, eB = v.zB == nullptr;
                     const double iA = v.zA ? std::exp2 (((v.zA->fixed ? semis - (float) v.note + 60 : semis) + clock - v.zA->root) / 12.0) * v.zA->rate / sr : 0;
                     const double iB = v.zB ? std::exp2 ((semis + clock + (K[kX1] - 0.5f) * 24 - (v.zB->fixed ? (float) v.note - 60 : 0.0f) - v.zB->root) / 12.0) * v.zB->rate / sr : 0;
+                    if (v.zA && ! v.zA->side.empty() && ! eA) { stereo = wide = true; double at = v.posA; bool e = false; for (int s = 0; s < n; ++s) tmpSide[(size_t) s] = e ? 0.0f : readZone (*v.zA, v.zA->side, at, iA, e) * 0.9f; }
                     for (int s = 0; s < n; ++s)
                     {
                         float o = 0;
@@ -482,6 +496,7 @@ struct Workstation::Impl
                     }
                     end = eA && eB;
                 }
+                const float tone = std::max (p.human, p.touch); if (tone > 0) { const float c = coef (std::min (15000.0f, 1500 + 11500 * bright * bright * std::exp2 (((float) v.note - 60) / 24))); for (int k = 0; k < n; ++k) { v.hLp += (tmp[k] - v.hLp) * c; tmp[k] = (tmp[k] + (v.hLp - tmp[k]) * 0.85f * tone) * (1 + (body - 1) * p.human); } }
                 // filtro y VCA
                 const float velG = 1 - K[kVelocity] * (1 - v.vel);
                 const float envF = v.fil.v;
@@ -513,7 +528,7 @@ struct Workstation::Impl
                     }
                     const float to = e * velG * trem * v.chokeGain;
                     if (v.snap) { v.vca = to; v.snap = false; } else v.vca += (to - v.vca) * ck;
-                    x.out[(size_t) s] += o * v.vca;
+                    x.out[(size_t) s] += o * v.vca; if (stereo) side[(size_t) s] += tmpSide[(size_t) s] * v.vca;
                 }
                 const bool fmDone = p.engine == Engine::FM && ! v.gate && *std::max_element (v.fm.amp, v.fm.amp + 6) < 1e-4f;
                 if (end || fmDone || (v.amp.stage == 0 && v.vca < 1e-4f) || v.chokeGain < 1e-3f) { v.on = false; }
@@ -521,6 +536,7 @@ struct Workstation::Impl
         }
         if (p.color != Color::Clean) colour (x, p, n);
         inserts (x, p, n);
+        if (wide) for (int s = 0; s < n; ++s) { x.out[(size_t) s] += side[(size_t) s]; x.outR[(size_t) s] -= side[(size_t) s]; }
     }
 
     // EQ de tres bandas y efecto de modulacion; deja el canal en estereo

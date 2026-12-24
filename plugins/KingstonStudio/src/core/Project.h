@@ -66,6 +66,8 @@ struct Patch
     int padNote = 60;                 // nota que toca su pad
     Color color = Color::Clean;
     float clock = 0.5f;               // reloj de muestreo / afinacion del sampler (0,5 = nominal)
+    float touch = 0;                  // dinamica: tocar flojo suena mas oscuro, tocar fuerte abre el sonido
+    float human = 0;                  // expresion: entrada desde abajo, vibrato tardio, brillo segun la fuerza y afinacion viva, nota a nota
     int shift = 0;                    // Shift Timing: -11..+11 ticks
     // efectos de insercion del canal
     int insert = 0;                   // 0 nada, 1 chorus, 2 flanger, 3 phaser, 4 tremolo, 5 autopan, 6 dimension

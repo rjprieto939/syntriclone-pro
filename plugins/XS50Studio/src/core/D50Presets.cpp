@@ -274,6 +274,29 @@ namespace
     }
 }
 
+// campanas y metales de la Kingston: como se hacian en un sintetizador lineal, con los cuatro parciales. Arriba, el golpe grabado (PCM)
+// modulado en anillo por un parcial sintetizado; abajo, dos parciales en anillo a un intervalo inarmonico que dejan la cola; chorus y sala
+struct Bell { const char* name; int wave, waveAt, body, ringA, ringB, decay, tail, bright, lower; bool ring; };
+Patch bellLA (const Bell& b)
+{
+    auto p = initPatch (b.name); structure (p, UCOM, b.ring ? 4 : 3);
+    pcm (p, UP1, b.wave, b.waveAt); tva (p, UP1, { 0, 34, 52, b.decay, 55, 100, 72, 34, 0 }); p.at (UP1, pp::tvaVelo) = 88;
+    synth (p, UP2, false, 0, b.body, 53); tvf (p, UP2, b.bright, 2, 34, { 0, 34, 58, b.decay, 60, 100, 52, 26, 12 }); tva (p, UP2, { 0, 44, b.decay, b.decay + 6, 62, 100, 62, 26, 0 });
+    p.at (UP2, pp::tvfEnvVelo) = 62; p.at (UP2, pp::tvaVelo) = 78; p.at (UCOM, tc::partialBalance) = 56; p.at (UCOM, tc::eqHighGain) = 16; chorus (p, UCOM, 2, 34, 46, 46);
+    Patch lo = initPatch (b.name); structure (lo, UCOM, 2);
+    synth (lo, UP1, false, 0, b.ringA, 47); tvf (lo, UP1, 78, 0, 20, { 0, 40, 60, b.tail, 62, 100, 60, 36, 20 }); tva (lo, UP1, { 1, 48, b.tail, b.tail + 8, 66, 92, 60, 28, 0 });
+    synth (lo, UP2, false, 0, b.ringB, 55); tvf (lo, UP2, 82, 0, 20, { 0, 40, 60, b.tail, 62, 100, 60, 36, 20 }); tva (lo, UP2, { 0, 46, b.tail - 4, b.tail + 4, 64, 96, 58, 24, 0 });
+    lo.at (UCOM, tc::pitchLfoDepth) = 3; chorus (lo, UCOM, 8, 28, 56, 58);
+    auto d = dual (b.name, p, lo, 1); d.at (PATCH, pc::toneBalance) = (uint8_t) b.lower; reverb (d, 3, 40); return d;
+}
+std::vector<Patch> kingstonBells()
+{
+    std::vector<Patch> v;
+    for (const Bell& b : { Bell { "Campana de Cristal", 13, 36, 48, 36, 57, 66, 72, 84, 54, true }, Bell { "Arpa Metalica", 12, 36, 36, 36, 55, 56, 64, 80, 58, false }, Bell { "Agogo LA", 11, 36, 55, 48, 66, 44, 46, 86, 68, true },
+                           Bell { "Marimba LA", 1, 36, 36, 36, 64, 44, 46, 62, 66, false }, Bell { "Vibrafono Vidrio", 2, 36, 48, 36, 60, 62, 70, 74, 60, false }, Bell { "Muelle Metalico", 10, 36, 43, 36, 53, 48, 56, 88, 50, true } }) v.push_back (bellLA (b));
+    return v;
+}
+
 std::vector<Patch> factoryBank()
 {
     std::vector<Patch> b;

@@ -6,6 +6,7 @@
 #include "KingstonReal.h"
 #include "core/RealSounds.h"
 #include "core/AkaiDisk.h"
+#include "core/FromRecord.h"
 
 #include <cmath>
 #include <set>
@@ -360,7 +361,7 @@ void KingstonProcessor::addD50Patches()
     {
         Patch q; q.name = n.substr (0, 24); q.source = "D50P/" + n; q.k[kSustain] = 1; q.k[kRelease] = 0.38f; q.volume = 0.62f;
         const auto l = juce::String (n).toLowerCase(); if (l.contains ("bass") || l.contains ("bajo") || l.contains ("lead") || l.contains ("solo")) q.mono = true;
-        romPresets.push_back ({ ++i > 64 ? "ROLAND D-50 (tu banco .syx)" : "ROLAND D-50", q });
+        romPresets.push_back ({ ++i > D50Patches::ownCount() ? "ROLAND D-50 (tu banco .syx)" : "ROLAND D-50", q });
     }
 }
 bool KingstonProcessor::resolveD50 (Project& p)
@@ -555,7 +556,7 @@ void KingstonProcessor::machineSounds()      // cambia el sonido de cada canal p
         else
         {
             const Patch* to = nullptr; for (auto& s : swaps()) if (c.name == s.from) for (auto* t : s.to) if (const auto f = by.find (t); f != by.end()) { to = f->second; break; }
-            if (to == nullptr) continue; q = *to; q.pan = old.pan; q.delaySend = old.delaySend; q.reverbSend = old.reverbSend; q.mute = old.mute; q.solo = old.solo; q.shift = old.shift; q.choke = old.choke; q.padNote = old.padNote; q.oneShot = false; if (old.mono) q.mono = true;
+            if (to == nullptr) continue; q = *to; q.pan = old.pan; q.delaySend = old.delaySend; q.reverbSend = old.reverbSend; q.mute = old.mute; q.solo = old.solo; q.shift = old.shift; q.choke = old.choke; q.padNote = old.padNote; q.oneShot = false; q.touch = old.touch; if (q.insert == 0) { q.insert = old.insert; q.insRate = old.insRate; q.insDepth = old.insDepth; q.insMix = old.insMix; } if (old.mono) q.mono = true;
         }
         // la nota que mas toca
         std::map<int, int> count; int note = c.padNote, top = 0; for (auto& p : proj.pats) for (auto& n : p.notes[i]) if (++count[n.note] > top) { top = count[n.note]; note = n.note; }
@@ -1115,6 +1116,53 @@ void KingstonProcessor::chopTake (int slices, juce::String& msg)
     edit ([&] (Project& p) { auto& q = p.ch[(size_t) c]; const auto old = q; q = Patch(); q.name = (take.name.substring (0, 16) + " trozos").toStdString(); q.source = name.toStdString(); q.oneShot = true; q.mono = true; q.padNote = 60; q.volume = old.volume; q.pan = old.pan; q.color = old.color; });
     levels = Levels::Pitch;
     msg = juce::String (count) + " trozos: los pads 1-" + juce::String (count) + " (16 LEVELS) y las teclas desde Do central tocan cada uno";
+}
+juce::Array<juce::File> KingstonProcessor::recordFolders()
+{
+    juce::Array<juce::File> out;
+   #if JUCE_WINDOWS
+    const auto local = juce::File::getSpecialLocation (juce::File::windowsLocalAppData);
+   #else
+    const auto local = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+   #endif
+    auto jobs = local.getChildFile ("Retracker").getChildFile ("jobs").findChildFiles (juce::File::findDirectories, false); jobs.sort();
+    for (int i = jobs.size(); --i >= 0;) { const auto o = jobs[i].getChildFile ("out"); if (o.getNumberOfChildFiles (juce::File::findFiles, "*_drums.wav") > 0) out.add (o); }
+    return out;
+}
+bool KingstonProcessor::loadRecord (const juce::File& dir, juce::String& msg)
+{
+    RecordStems st; juce::Array<juce::File> f; dir.findChildFiles (f, juce::File::findFiles, false, "*.wav;*.mp3;*.flac;*.aif"); f.sort(); juce::String title; double rate = 0;
+    auto tag = [] (const juce::File& x) { return x.getFileNameWithoutExtension().fromLastOccurrenceOf ("_", false, false).toLowerCase(); };
+    bool parts = false; for (auto& x : f) { const auto t = tag (x); parts = parts || t.contains ("guit") || t.contains ("piano") || t.contains ("key") || t.contains ("synth") || t.contains ("wind") || t.contains ("string"); }
+    for (auto& x : f)
+    {
+        const auto t = tag (x); if (t.contains ("vocal") || t.contains ("voz") || t.contains ("original") || t.contains ("mix")) continue;
+        const bool drums = t.contains ("drum") || t.contains ("bater"), bass = t.contains ("bass") || t.contains ("bajo"); if (! drums && ! bass && parts && t.contains ("other") && f.size() > 6) continue;
+        std::vector<float> d; double r = 0; if (! readAudio (x, d, r, 600)) continue; if (rate == 0) rate = r;
+        if (std::abs (r - rate) > 1) { std::vector<float> o ((size_t) ((double) d.size() * rate / r)); for (size_t i = 0; i < o.size(); ++i) { const double p = (double) i * r / rate; const auto k = (size_t) p; o[i] = k + 1 < d.size() ? d[k] + (d[k + 1] - d[k]) * (float) (p - (double) k) : 0; } d = std::move (o); }
+        auto& to = drums ? st.drums : bass ? st.bass : st.other; if (to.size() < d.size()) to.resize (d.size()); for (size_t i = 0; i < d.size(); ++i) to[i] += d[i];
+        if (drums) title = x.getFileNameWithoutExtension().upToLastOccurrenceOf ("_", false, false);
+    }
+    if (st.drums.empty()) { msg = "En " + dir.getFileName() + " no hay una pista de bateria (..._drums.wav). Separa antes la cancion en Retracker"; return false; }
+    st.rate = rate; auto r = riddimFromRecord (st); if (! r.error.empty() || r.parts.empty()) { msg = r.error.empty() ? juce::String ("No encontre ocho compases limpios de bateria") : juce::String (r.error); return false; }
+    if (title.isEmpty()) title = dir.getFileName(); title = title.substring (0, 32); static const char* const names[4] = { "Bombo", "Caja", "Tom y percusion", "Charles" }; static constexpr int chan[4] = { 0, 1, 5, 3 };
+    std::string src[6]; for (int k = 0; k < 4; ++k) if (! r.drums[k].zones.empty()) src[k] = addUserSample (title + " " + names[k], std::move (r.drums[k])).toStdString();
+    if (! r.bass.zones.empty()) src[4] = addUserSample (title + " Bajo", std::move (r.bass)).toStdString(); if (! r.other.zones.empty()) src[5] = addUserSample (title + " Instrumentos", std::move (r.other)).toStdString();
+    int hits = 0;
+    stop(); edit ([&] (Project& p)
+    {
+        p.name = title.toStdString(); p.style = "Desde tu grabacion"; p.bpm = juce::jlimit (30.0, 300.0, r.bpm); p.swing = 50; p.clock = 0; p.fx.drive = 0; for (auto& c : p.ch) c.mute = c.solo = false;
+        auto put = [&] (int c, const std::string& s, const char* name, int note) { if (s.empty()) return; auto& q = p.ch[(size_t) c]; q = Patch(); q.name = name; q.source = s; q.oneShot = true; q.color = Color::Clean; q.padNote = note; q.volume = 0.7f; };
+        for (int k = 0; k < 4; ++k) put (chan[k], src[k], names[k], 24); put (8, src[4], "Bajo de la grabacion", 60); put (10, src[5], "Instrumentos", 60);
+        p.pats.clear(); auto pattern = [&] (const char* name, size_t part, bool bass, bool other)
+        {
+            Pattern q; q.name = name; q.bars = 8; const auto& a = r.parts[juce::jmin (part, r.parts.size() - 1)]; const int key = 60 + (int) juce::jmin (part, r.parts.size() - 1);
+            for (auto& h : a.hits) if (! src[h.kind].empty()) { q.notes[(size_t) chan[h.kind]].push_back ({ h.step * 24, 22, 24 + h.zone, 127 }); ++hits; }
+            if (bass && ! src[4].empty()) q.notes[8].push_back ({ 0, 8 * kTicksBar - 2, key, 127 }); if (other && ! src[5].empty()) q.notes[10].push_back ({ 0, 8 * kTicksBar - 2, key, 127 }); p.pats.push_back (std::move (q));
+        };
+        pattern ("Completo A", 0, true, true); pattern ("Completo B", 1, true, true); pattern ("Bajo y bateria", 0, true, false); pattern ("Solo bateria", 0, false, false); p.song = { { 3, 1 }, { 2, 1 }, { 0, 2 }, { 1, 2 }, { 2, 1 }, { 0, 1 } };
+    }); send ({ Cmd::Pattern, 0 }); uiPattern = 0; setSongMode (false); currentRiddim = -1;
+    msg = title + ": " + juce::String (r.bpm, 1) + " BPM, patron de bateria con " + juce::String (hits / 4) + " golpes por vuelta, bajo e instrumentos. PLAY lo toca; cambia el sonido de un canal y se queda el patron"; return true;
 }
 bool KingstonProcessor::loadSong (const juce::File& dir, bool audio, juce::String& msg)
 {

@@ -851,7 +851,11 @@ juce::AudioProcessorEditor* makeKingstonEditor (KingstonProcessor& proc)
     bar.statusText = [p]() -> String { if (! p->powered()) return "Apagada: pulsa el boton de encendido"; return String (p->project().name) + (p->project().style.empty() ? String() : "  -  " + String (p->project().style)) + "  -  " + p->romStatus(); };
     bar.add ({ "Cargar...", "WAV, MP3, AIFF, FLAC, .SND de MPC, .syx, .mid o un proyecto .json (tambien arrastrando el archivo a un pad)", [panel, p] (juce::Component& c)
     {
-        juce::PopupMenu m; m.addItem ("Un archivo...", [panel] { panel->loadDialog(); }); m.addSeparator(); m.addSectionHeader ("Cancion separada en pistas (carpeta de Retracker u otra)");
+        juce::PopupMenu m; m.addItem ("Un archivo...", [panel] { panel->loadDialog(); }); m.addSeparator(); m.addSectionHeader ("Hacer un riddim desde una grabacion tuya");
+        const auto songs = KingstonProcessor::recordFolders(); int shown = 0;
+        for (auto& f : songs) { if (++shown > 14) break; const auto w = f.findChildFiles (juce::File::findFiles, false, "*_drums.wav"); m.addItem (w[0].getFileNameWithoutExtension().upToLastOccurrenceOf ("_", false, false), [panel, p, f] { juce::String s; p->loadRecord (f, s); panel->say (s); }); }
+        m.addItem (songs.isEmpty() ? "Carpeta con las pistas (_drums, _bass, _other)..." : "Otra carpeta con las pistas...", [panel, p] { xstudio::chooseFile ("Carpeta con las pistas", juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [panel, p] (const juce::File& f) { juce::String s; const auto out = f.getChildFile ("out"); p->loadRecord (out.isDirectory() ? out : f, s); panel->say (s); }); });
+        m.addSeparator(); m.addSectionHeader ("Cancion separada en pistas (carpeta de Retracker u otra)");
        #if JUCE_WINDOWS
         const auto local = juce::File::getSpecialLocation (juce::File::windowsLocalAppData);
        #else

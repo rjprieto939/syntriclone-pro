@@ -124,4 +124,5 @@ private:
 
 // Banco propio de 64 patches (disenos originales del XS-50; los de fabrica se cargan con un .syx)
 std::vector<Patch> factoryBank();
+std::vector<Patch> kingstonBells();      // campanas y metales de cuatro parciales
 } // namespace xs50

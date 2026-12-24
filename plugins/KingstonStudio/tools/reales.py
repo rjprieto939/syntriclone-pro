@@ -30,6 +30,17 @@ def f0(x, guess):
         k = lo + int(np.argmax(ac[lo:hi])); d = ac[k - 1] - 2 * ac[k] + ac[k + 1]; kk = k + (.5 * (ac[k - 1] - ac[k + 1]) / d if d else 0)
         if best is None or ac[k] > best[0] + .04 or (ac[k] > best[0] - .04 and kk < best[1]): best = (ac[k], kk)
     return 69 + 12 * np.log2(SR / best[1] / 440), best[0]
+def fino(x, root):
+    # segunda medida, en centesimas: mediana pesada de los ocho primeros armonicos
+    s = x[int(.12 * SR):int(.47 * SR)]
+    if len(s) < 4000: s = x[int(.04 * SR):int(.04 * SR) + max(4000, int(.2 * SR))]
+    if len(s) < 3000: return root
+    N = 1 << 18; S = np.abs(np.fft.rfft(s * np.hanning(len(s)), N)); f0_ = 440 * 2 ** ((root - 69) / 12); o = []
+    for k in range(1, 9):
+        f = f0_ * k
+        if f > 12000: break
+        i = int(f * .96 * N / SR); i += int(np.argmax(S[i:int(f * 1.04 * N / SR)])); o.append((12 * np.log2(i * SR / N / f), S[i]))
+    o = np.array(sorted(o)); c = np.cumsum(o[:, 1]); return root + o[np.searchsorted(c, c[-1] / 2), 0]
 def trim(x, sec, fade=.12, pre=.002):
     pk = np.abs(x).max() + 1e-9; a = max(0, int(np.argmax(np.abs(x) > pk * .02)) - int(pre * SR)); x = x[a:a + int(sec * SR)].copy()
     n = min(len(x), int(fade * SR)); x[-n:] *= np.linspace(1, 0, n) ** 1.5; m = int(pre * SR); x[:m] *= np.linspace(0, 1, m); e = len(x)
@@ -58,6 +69,7 @@ def melodic(name, repo, layers, sec, note=lambda f: re.search(r'([A-Ga-g][#b]?-?
         off.append(o); z.append([g + o + max(-.6, min(.6, r - g - o)), lo, hi, x, -1, g])
     o = max(set(off), key=off.count)       # la octava buena es la de la mayoria
     for t in z: c = (t[0] - t[5] + 6) % 12 - 6; t[0] = t[5] + o + (c if abs(c) < .6 else 0)
+    for t in z: t[0] = fino(t[3], t[0])
     print('   octava', o, 'discrepan', sum(a != o for a in off), 'desafinacion max', round(max(abs((t[0] - t[5] + 6) % 12 - 6) for t in z), 2)); save(name, sorted((tuple(t[:5]) for t in z), key=lambda t: t[:2]))
 K = 'sfzinstruments_'; V = 'sgossner_VSCO-2-CE'; C = 'sgossner_VCSL'; D = K + 'virtuosity_drums'
 def pick(*notes): s = {midi(n) for n in notes}; return lambda n: n in s
@@ -89,19 +101,29 @@ def section(name, trumpets, bones, saxes, notes, sec, layers):
         for f in fs:
             g = midi(re.search(r'_([A-G]#?\d)_', f)[1]); v = int(re.search(r'_vl?(\d)', f)[1]); x = trim(load(R, f), sec + .3, pre=.004); r, q = f0(x, g); L.append([g, v, x / (np.sqrt((x[:SR // 2] ** 2).mean()) + 1e-9), r])
         o = [round((a[3] - a[0]) / 12) * 12 for a in L]; o = max(set(o), key=o.count)
-        for a in L: c = (a[3] - a[0] + 6) % 12 - 6; a[3] = a[0] + o + (c if abs(c) < .6 else 0)
+        for a in L: c = (a[3] - a[0] + 6) % 12 - 6; a[3] = fino(a[2], a[0] + o + (c if abs(c) < .6 else 0))
         src[key] = L; print('   octava', key, o, 'registro', min(a[3] for a in L), max(a[3] for a in L))
     rng = np.random.default_rng(3); z = []
     for n in notes:
         for lo, hi, vt, vb, vs in layers:
             y = np.zeros(int((sec + .4) * SR))
-            for key, v, d, det, g in (('t', vt, 0, 5, 1), ('t', vt, 0, -7, .85), ('b', vb, -12, 3, .9), ('b', vb, 0, -4, .5), ('s', vs, 0, 6, .75), ('s', vs, -12, -5, .45)):
+            for key, v, d, det, g in (('t', vt, 0, 2, 1), ('b', vb, -12, -2, .9), ('s', vs, 0, -3, .7)):
                 c = [a for a in src[key] if a[1] == v]; m = min(abs(a[3] - n - d) for a in c); c = [a for a in c if abs(a[3] - n - d) < m + .3]; a = c[rng.integers(len(c))]
                 x = shift(a[2], n + d + det / 100 - a[3]); s = int(rng.uniform(0, .011) * SR); e = min(len(y) - s, len(x)); y[s:s + e] += x[:e] * g
             z.append((n, lo, hi, trim(y, sec), -1))
     save(name, z)
 section('Metales Cortos', r'Trumpet/stac/.*_v[23]_', r'Tenor Trombone/stac/.*_v[34]_', r'Tenor Saxophone/Staccato/.*vl[12]', range(46, 83, 3), .75, [(0, 98, 2, 3, 1), (99, 127, 3, 4, 2)])
 section('Metales Largos', r'Trumpet/sus/.*_v3_', r'Tenor Trombone/sus/.*_v[23]_', r'Tenor Saxophone/Non-Vib.*vl3', range(46, 83, 3), 2.2, [(0, 127, 3, 2, 3)])
+if want('Trio de Vientos'):      # un musico por nota: trombon abajo, saxo tenor en medio, trompeta arriba
+    z = []
+    for R_, rx, lo, hi, amp in ((V, r'Tenor Trombone/sus/.*_v3_', 40, 57, .95), (C, r'Tenor Saxophone/Non-Vib.*vl3_rr1', 58, 66, .85), (V, r'Trumpet/sus/.*_v3_', 67, 84, 1)):
+        fs = files(R_, rx); fetch(R_, fs); M = []
+        for f in fs: g = midi(N(f)); x = trim(load(R_, f), 2.0, pre=.003); r, q = f0(x, g); M.append([g, x, r])
+        o = [round((a[2] - a[0]) / 12) * 12 for a in M]; o = max(set(o), key=o.count)
+        for a in M: c = (a[2] - a[0] + 6) % 12 - 6; a[2] = fino(a[1], a[0] + o + (c if abs(c) < .6 else 0))
+        for n in range(lo, hi + 1, 2):      # cada dos semitonos, desde la toma mas cercana
+            a = min(M, key=lambda a: abs(a[2] - n)); x = shift(a[1], n - a[2]); z.append((n, 0, 127, x / np.sqrt((x[:SR // 2] ** 2).mean()) * amp, -1))
+    save('Trio de Vientos', z, .2)
 if want('Cuerdas'):
     L = []
     for d in ('Violin', 'Viola', 'Cello'):
@@ -112,7 +134,7 @@ if want('Cuerdas'):
         o = [round((a[2] - a[0]) / 12) * 12 for a in M]
         if not M: print('   sin', d); continue
         o = max(set(o), key=o.count); print('   octava', d, o, len(M))
-        for a in M: c = (a[2] - a[0] + 6) % 12 - 6; a[2] = a[0] + o + (c if abs(c) < .6 else 0)
+        for a in M: c = (a[2] - a[0] + 6) % 12 - 6; a[2] = fino(a[1], a[0] + o + (c if abs(c) < .6 else 0))
         L.append(M)
     z = []
     for n in range(45, 88, 4):

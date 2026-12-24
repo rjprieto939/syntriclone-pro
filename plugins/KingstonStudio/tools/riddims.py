@@ -13,17 +13,21 @@ def chord(t, low=55):
     m = re.fullmatch(r'([A-G])([#b]?)(.*)', t); r = NAMES[m[1].lower()] + {'#': 1, 'b': -1, '': 0}[m[2]]
     # voces juntas alrededor de Do central: suena a skank, no a acorde de libro
     return sorted({low + (r + i - low) % 12 for i in QUAL[m[3]]})
-def line(bars, total, vel=100, low=55):
+def horns(t):
+    m = re.fullmatch(r'([A-G])([#b]?)(.*)', t); r = NAMES[m[1].lower()] + {'#': 1, 'b': -1, '': 0}[m[2]]; q = QUAL[m[3]]
+    near = lambda pc, at: min((n for n in range(36, 96) if n % 12 == (r + pc) % 12), key=lambda n: abs(n - at))
+    return [near(q[0], 52), near(q[1], 62), near(q[2], 70)]
+def line(bars, total, vel=100, low=55, brass=False):
     """'0a2/3 6{Am}/2' = semicorchea, nota o acorde, duracion en semicorcheas; '!' acento, ',' suave"""
     out = []
     for b in range(total):
         for t in bars[b % len(bars)].split():
             m = re.fullmatch(r'(\d+(?:\.\d+)?)(\{[^}]+\}|[a-g][#b]?-?\d)/(\d*\.?\d+)([!,]?)', t); assert m, t
             v = vel + {'!': 16, ',': -28, '': 0}[m[4]]
-            for n in (chord(m[2][1:-1], low) if m[2][0] == '{' else [note(m[2])]):
+            for n in ((horns(m[2][1:-1]) if brass else chord(m[2][1:-1], low)) if m[2][0] == '{' else [note(m[2])]):
                 out.append([b * 384 + round(float(m[1]) * 24), max(4, round(float(m[3]) * 24) - 2), n, max(1, min(127, v))])
     return sorted(out)
-VEL = {'X': 122, 'x': 100, 'o': 72, '.': 0, 'r': -1}
+VEL = {'X': 122, 'x': 100, 'o': 72, '.': 0, 'r': -1, **{str(i): 14 + 12 * i for i in range(1, 10)}}      # 1-9: acentos medidos
 def beat(bars, total, n=60):
     out = []
     for b in range(total):
@@ -45,7 +49,7 @@ an(B, 'Bajo CS Resonante', mono=True, knobs=dict(x1=SAW, cutoff=.34, reso=.5, en
 an(B, 'Bajo Yard Gordo', mono=True, knobs=dict(x1=PWM, lfoRate=.3, cutoff=.38, reso=.22, envAmt=.28, fDecay=.42, fSustain=.2, sustain=.85, release=.14, x3=.6, drive=.35, glide=.12))
 an(B, 'Sub Seno', mono=True, knobs=dict(x1=TRI, cutoff=.42, x3=.8, sustain=.95, release=.16, drive=.1))
 an(B, 'Sub Pulso', mono=True, knobs=dict(x1=PUL, x2=.6, cutoff=.33, reso=.12, envAmt=.2, fDecay=.3, fSustain=.1, x3=.7, sustain=.8, release=.12))
-an(B, 'Bajo Yard Seno', mono=True, knobs=dict(x1=TRI, cutoff=.5, reso=.05, envAmt=.1, fDecay=.3, fSustain=0, decay=.7, sustain=.82, release=.1, drive=.3, glide=.05))
+an(B, 'Bajo Yard Seno', mono=True, knobs=dict(x1=TRI, cutoff=.44, reso=0, envAmt=0, attack=.133, decay=.7, sustain=1, release=.19, drive=0, glide=.04))
 fm(B, 'Lately Bass', 'Lately Bass', mono=True, knobs=dict(release=.12))
 fm(B, 'Solid Bass', 'Solid Bass', mono=True, knobs=dict(release=.12))
 fm(B, 'Bajo de Goma', 'Bajo de Goma', mono=True, knobs=dict(release=.14, glide=.14))
@@ -88,6 +92,10 @@ fm(C, 'FM Tubular Bell', 'FM Tubular Bell', knobs=dict(release=.45))
 fm(C, 'Metallic Spring', 'Metallic Spring', knobs=dict(release=.3))
 fm(C, 'Agogo FM', 'Agogo FM', knobs=dict(release=.25))
 fm(C, 'FM Marimba', 'FM Marimba', knobs=dict(release=.3))
+# el D-50 de verdad: cuatro parciales, golpe grabado, anillo, chorus y sala, en estereo (y con tus ROM, sus ondas)
+D5 = 'Campanas del D-50'
+for n, w, rel, ks in (('Campana D-50', 'Campana de Cristal', .5, 0), ('Arpa Metalica D-50', 'Arpa Metalica', .45, 0), ('Agogo D-50', 'Agogo LA', .34, 0), ('Marimba D-50', 'Marimba LA', .34, 0), ('Vibrafono D-50', 'Vibrafono Vidrio', .5, 0), ('Muelle D-50', 'Muelle Metalico', .4, 0)):
+    ro(D5, n, 'D50P/' + w, knobs=dict(sustain=1, release=rel, velocity=.6), eqLow=.3, eqHigh=.55)
 A = 'Pads y atmosferas'
 ro(A, 'D-50 Fantasia', 'D50/Fantasia', knobs=dict(sustain=.9, release=.42), insert=1, insDepth=.35, insMix=.35)
 ro(A, 'D-50 Native Dance', 'D50/Native Dance', knobs=dict(sustain=.9, release=.4))
@@ -113,21 +121,22 @@ ro(T, 'Bajo Electrico Redondo', 'REAL/Bajo Electrico', mono=True, knobs=dict(sus
 ro(T, 'Bajo Slap Real', 'REAL/Bajo Electrico Corto', mono=True, knobs=dict(sustain=1, release=.1, drive=.2), eqLow=.58, eqHigh=.64, color='mpc60')
 ro(T, 'Contrabajo Real', 'REAL/Contrabajo', mono=True, knobs=dict(sustain=1, release=.16, drive=.2), eqLow=.56, color='mpc60')
 T = 'Metales reales'
-ro(T, 'Metales Cortos Reales', 'REAL/Metales Cortos', knobs=dict(sustain=1, release=.16, drive=.12), color='asr10', eqHigh=.56)
-ro(T, 'Metales Largos Reales', 'REAL/Metales Largos', source2='REAL/Metales Cortos', knobs=dict(sustain=1, release=.2, x2=.5, drive=.1), color='asr10')
-ro(T, 'Trompeta Real', 'REAL/Trompeta', mono=True, knobs=dict(sustain=1, release=.18), color='asr10')
-ro(T, 'Trompeta con Sordina', 'REAL/Trompeta con Sordina', mono=True, knobs=dict(sustain=1, release=.18))
-ro(T, 'Trombon Real', 'REAL/Trombon', mono=True, knobs=dict(sustain=1, release=.2, glide=.1), color='asr10')
+ro(T, 'Metales Cortos Reales', 'REAL/Trio de Vientos', human=.8, knobs=dict(sustain=1, release=.17, velocity=.7))
+ro(T, 'Metales Largos Reales', 'REAL/Trio de Vientos', human=1.0, knobs=dict(sustain=1, release=.22, velocity=.7))
+ro(T, 'Seccion de Metales', 'REAL/Metales Largos', human=.6, knobs=dict(sustain=1, release=.2))
+ro(T, 'Trompeta Real', 'REAL/Trompeta', mono=True, human=1, knobs=dict(velocity=.65, sustain=1, glide=.1, release=.18))
+ro(T, 'Trompeta con Sordina', 'REAL/Trompeta con Sordina', mono=True, human=0.9, knobs=dict(velocity=.65, sustain=1, glide=.1, release=.18))
+ro(T, 'Trombon Real', 'REAL/Trombon', mono=True, human=1, knobs=dict(velocity=.65, sustain=1, release=.2, glide=.1))
 ro(T, 'Trombon con Caida', 'REAL/Trombon Caida', knobs=dict(sustain=1, release=.3))
 ro(T, 'Golpe de Orquesta Real', 'REAL/Metales Cortos', source2='REAL/Cuerdas', knobs=dict(decay=.5, sustain=.1, release=.24, x2=.6, drive=.25), color='sp1200', eqLow=.62)
 T = 'Vientos reales'
-ro(T, 'Saxo Alto Real', 'REAL/Saxo Alto', mono=True, knobs=dict(sustain=1, release=.18, lfoRate=.7, lfoPitch=.05), color='asr10')
-ro(T, 'Saxo Tenor Real', 'REAL/Saxo Tenor', mono=True, knobs=dict(sustain=1, release=.18, lfoRate=.68, lfoPitch=.05), color='asr10')
-ro(T, 'Saxo Tenor Vibrato', 'REAL/Saxo Tenor Vibrato', mono=True, knobs=dict(sustain=1, release=.2))
-ro(T, 'Dos Saxos', 'REAL/Saxo Alto', source2='REAL/Saxo Tenor', knobs=dict(sustain=1, release=.18, x1=0, x2=.8), color='asr10')
-ro(T, 'Flauta Real', 'REAL/Flauta', mono=True, knobs=dict(sustain=1, release=.2))
-ro(T, 'Clarinete Real', 'REAL/Clarinete', mono=True, knobs=dict(sustain=1, release=.2, lfoRate=.68, lfoPitch=.05))
-ro(T, 'Armonica Real', 'REAL/Armonica', knobs=dict(sustain=1, release=.18))
+ro(T, 'Saxo Alto Real', 'REAL/Saxo Alto', mono=True, human=1, knobs=dict(velocity=.65, sustain=1, release=.18, glide=.1))
+ro(T, 'Saxo Tenor Real', 'REAL/Saxo Tenor', mono=True, human=1, knobs=dict(velocity=.65, sustain=1, release=.18, glide=.1))
+ro(T, 'Saxo Tenor Vibrato', 'REAL/Saxo Tenor Vibrato', mono=True, human=0.5, knobs=dict(velocity=.65, sustain=1, glide=.1, release=.2))
+ro(T, 'Dos Saxos', 'REAL/Saxo Alto', source2='REAL/Saxo Tenor', human=.9, knobs=dict(velocity=.65, sustain=1, release=.18, x1=0, x2=.75))
+ro(T, 'Flauta Real', 'REAL/Flauta', mono=True, human=0.8, knobs=dict(velocity=.65, sustain=1, glide=.1, release=.2))
+ro(T, 'Clarinete Real', 'REAL/Clarinete', mono=True, human=0.8, knobs=dict(velocity=.65, sustain=1, release=.2, glide=.1))
+ro(T, 'Armonica Real', 'REAL/Armonica', human=0.4, knobs=dict(velocity=.65, sustain=1, glide=.1, release=.18))
 T = 'Cuerdas reales'
 ro(T, 'Cuerdas Reales', 'REAL/Cuerdas', knobs=dict(attack=.2, sustain=1, release=.42), insert=6, insDepth=.4, insMix=.5)
 ro(T, 'Cuerdas Cortas Reales', 'REAL/Cuerdas', source2='REAL/Pizzicato', knobs=dict(decay=.4, sustain=.2, release=.2, x2=.6), insert=6, insDepth=.4, insMix=.4)
@@ -201,6 +210,8 @@ def bub(*c): return [' '.join(f'{s}{{{x}}}/1' + ('' if s % 4 == 2 else ',') for 
 def up(*c): return [' '.join(f'{s}{{{x}}}/1.2' for s in (2, 6, 10, 14)) for x in c]
 def hold(*c): return [f'0{{{x}}}/15.5' for x in c]
 
+# bateria de 1992 medida en un disco: bombo en los cuatro tiempos, caja en 2 y 4, tom en el contratiempo y charles con sus acentos
+T92K = ['X...X...X...X...', 'X...X...X...X...', 'X...X...X...X...', 'X...X...X...X.6.']; T92S = ['....X.......X...', '....X.......X...', '....X.......X...', '....X.......X..5']; T92H = ['9.3.859698967596'.replace('698967596', '69.9.7596')]; T92T = ['..X....X..X....X', '..X....X..X....X', '..X....X..X....X', '..X....X..X..5.X']
 riddim('Patio Digital', 'Estilo Sleng Teng (digital 1985)', 90, 50, 'DMX', ['X.....x.X.......', 'X.....x.X.....x.'], ['....X.......X...'], EIGHT,
     ('Bajo Casio 85', ['0d2/2 2d2/2, 4a2/2 6d2/2 8f2/2 10f2/2, 12g2/2 14a2/2', '0c2/2 2c2/2, 4g2/2 6c2/2 8e2/2 10e2/2, 12g2/1 13g2/1, 14c3/2', '0d2/2 2d2/2, 4a2/2 6d2/2 8f2/2 10f2/2, 12g2/2 14a2/2', '0bb1/2 2bb1/2, 4f2/2 6bb1/2 8c2/2 10c2/2, 12e2/2 14c2/2']),
     ('Clavi Skank', off('Dm', 'C', 'Dm', 'C')), clock=2, clap=['............x..o'], perc=('Cencerro', ['..........o...o.', EMPTY]), perc2=('Tom Bajo', [EMPTY, EMPTY, EMPTY, '..........x.xx..']),
@@ -224,9 +235,9 @@ riddim('Accion Directa', 'Estilo Action (1993)', 100, 56, 'MPC60', ['X..X..X....
 riddim('Pega Pega', 'Estilo Stick It Up (1991)', 98, 54, 'SP1200', ['X...X...X...X...', 'X...X...X...X.x.'], ['...X..X....X..X.'], ['x.x.x.x.x.x.x.x.'],
     ('Bajo de Goma', ['0c2/2! 2c2/1 3eb2/2 6c2/1 8g1/2! 10bb1/2 12c2/2', '0c2/2! 2c2/1 3eb2/2 6f2/2 8g2/1 10f2/1 11eb2/2 14bb1/2']), ('Piano Skank', up('Cm', 'Bb')), clock=1, clap=['......x.......x.'],
     perc=('Pandereta', ['....x.......x...']), perc2=('Tom Bajo', [EMPTY, EMPTY, EMPTY, '........x..x..x.']), organ=('Organ Bubble', bub('Cm', 'Bb')), brass=('M1 Brass 1', ['', '', '', '8{Bb}/1 11{Bb}/1 14{Cm}/2!']), bell=('FM Marimba', ['0g4/1 3c5/1 6eb5/1 8d5/1 11bb4/1', '', '0g4/1 3c5/1 6f5/1 8eb5/1 11c5/1', '']))
-riddim('Rueda Fuera', 'Estilo Rod Out (1992)', 97, 54, 'MPC60', ['X...X...X...X...', 'X...X...X...X..x'], ['....X.......X...', '....X.......X.xx'], ['x.xox.xox.xox.xo'],
+riddim('Rueda Fuera', 'Estilo Rod Out (1992)', 97, 50, 'MPC60', T92K, T92S, T92H,
     ('Sub Pulso', ['0a1/2! 3a1/2 6a1/2 10c2/2 12d2/2', '0f1/2! 3f1/2 6g1/2 10g1/2 14g1/1']), ('M1 Piano 16', ['0{Am}/2! 3{Am}/1 6{Am}/1 8{Am}/1 11{Am}/2', '0{F}/2! 3{F}/1 6{G}/1 8{G}/1 11{G}/2']),
-    sub=('Sub Seno', ['0a1/6 8a1/6', '0f1/5 6g1/8']), clap=['....x.......x...'], perc=('Conga', ['..x....x..x....x', '..x....x..x.x..x']), perc2=('Shaker', SIX), lead=('M1 Piano 16', ['0e5/1 2e5/1 3c5/2 6a4/1 8c5/2', '0c5/1 2c5/1 3a4/2 6b4/1 8d5/2', '0e5/1 2e5/1 3g5/2 6e5/1 8c5/2', '4a4/1 6b4/1 8c5/1 10b4/1 12g4/3']), brass=('Orch Hit', ['0a3/2!', '', '', '']))
+    sub=('Sub Seno', ['0a1/6 8a1/6', '0f1/5 6g1/8']), clap=['....x.......x...'], perc=('Tom de Yard', T92T), perc2=None, lead=('M1 Piano 16', ['0e5/1 2e5/1 3c5/2 6a4/1 8c5/2', '0c5/1 2c5/1 3a4/2 6b4/1 8d5/2', '0e5/1 2e5/1 3g5/2 6e5/1 8c5/2', '4a4/1 6b4/1 8c5/1 10b4/1 12g4/3']), brass=('Orch Hit', ['0a3/2!', '', '', '']))
 riddim('Noche de Fuego', 'Estilo Night Nurse / Enfermo de Amor (1990)', 88, 58, 'HR16', ['......x.X.......', '......x.X.....x.'], ['........X.......', '........X...x...'], ['x.o.x.o.x.o.x.o.'],
     ('Solid Bass', ['0d2/3! 4f2/2 6g2/2 8a2/4', '0bb1/3! 4d2/2 6f2/2 8c2/3 12e2/2', '0d2/3! 4f2/2 6a2/2 8g2/4', '0g1/3! 4bb1/2 6d2/2 8a1/3 12c#2/2']), ('Piano Skank', off('Dm', 'Bb', 'Dm') + ['4{Gm}/1.5 12{A}/1.5']),
     organ=('M1 Organ 2', bub('Dm', 'Bb', 'Dm') + ['2{Gm}/1 3{Gm}/1, 6{Gm}/1 7{Gm}/1, 10{A}/1 11{A}/1, 14{A}/1 15{A}/1,']), clap=['............o...'], perc=('Rim', ['....x.......x...', '....x.......x.x.']), perc2=('Tom Alto', [EMPTY, EMPTY, EMPTY, '..........x.x.x.']),
@@ -320,7 +331,7 @@ riddim('Vecina de Arriba', 'Estilo Mi Vecina (reggae en espanol)', 96, 56, 'TR70
     bell=('Trompeta Real', ['0c5/3! 4e5/2 6a5/2 8g5/2 11e5/3', '0f5/2 3e5/1 4c5/3 8d5/6', '0c5/3! 4e5/2 6a5/2 8b5/2 11a5/3', '0a5/2 3f5/1 4c5/3 8b4/3 12e5/3'], '00001111'), pad=('Cuerdas Reales', ['0{Am}/15.5', '0{F}/7.5 8{G}/7.5', '0{Am}/15.5', '0{F}/7.5 8{G}/3.5 12{E}/3.8']), sfx='Air Horn')
 
 #=============================================================================== orquestacion con instrumentos reales
-REAL = {'Sub U-110': 'Bajo Yard Seno', 'Bajo Yard Gordo': 'Bajo Yard Seno', 'Sub Pulso': 'Bajo Yard Seno', 'Bajo Synth Proteus': 'Lately Bass', 'M1 Piano 16': 'Piano House Real', 'M1 Piano Seco': 'Piano Seco Real', 'Piano Skank': 'Piano Skank Real', 'Piano y Cuerdas': 'Piano y Cuerdas Reales', 'Slap 90': 'Bajo Slap Real', 'Bajo Acustico': 'Contrabajo Real',
+REAL = {'FM Tubular Bell': 'Campana D-50', 'Metallic Spring': 'Muelle D-50', 'Agogo FM': 'Agogo D-50', 'FM Marimba': 'Marimba D-50', 'Sub U-110': 'Bajo Yard Seno', 'Bajo Yard Gordo': 'Bajo Yard Seno', 'Sub Pulso': 'Bajo Yard Seno', 'Bajo Synth Proteus': 'Lately Bass', 'M1 Piano 16': 'Piano House Real', 'M1 Piano Seco': 'Piano Seco Real', 'Piano Skank': 'Piano Skank Real', 'Piano y Cuerdas': 'Piano y Cuerdas Reales', 'Slap 90': 'Bajo Slap Real', 'Bajo Acustico': 'Contrabajo Real',
         'M1 Brass 1': 'Metales Cortos Reales', 'Brass Staccato': 'Metales Cortos Reales', 'Proteus Brass Section': 'Metales Largos Reales', 'Metales FM': 'Metales Cortos Reales', 'Orch Hit': 'Golpe de Orquesta Real', 'U-110 Mute Guitar': 'Guitarra Tapada Real', 'U-110 Clean Guitar': 'Guitarra Limpia Real', 'Guitarra Picada': 'Guitarra Picada Real', 'Cuerdas Proteus': 'Cuerdas Reales'}
 LEAD = '11110000'; WIND = '00001111'      # la melodia canta los cuatro primeros compases y los vientos contestan los otros cuatro
 def mas(name, **k):
@@ -358,6 +369,28 @@ mas('Mango Verde', sub=('Sub Seno', ['0a1/7 8e2/6', '0d2/7 8g1/6', '0a1/7 8e2/6'
 #=============================================================================== montaje
 SENDS = {'skank': dict(reverbSend=.4, delaySend=.2, pan=.44), 'organ': dict(reverbSend=.3, pan=.24), 'brass': dict(reverbSend=.5, delaySend=.26, pan=.6), 'lead': dict(reverbSend=.44, delaySend=.36, pan=.54),
          'bell': dict(reverbSend=.44, delaySend=.28, pan=.28), 'pad': dict(reverbSend=.44, pan=.74), 'bass': {}, 'sub': {}}
+# cada instrumento con sus efectos: el chorus de las guitarras y los pianos de la epoca, el Leslie del organo, la sala de los vientos, el eco de las campanas
+EFECTO = [('Guitarra Tapada', dict(insert=1, insRate=.3, insDepth=.3, insMix=.3, delaySend=.3, reverbSend=.26, touch=.6)), ('Guitarra Picada', dict(insert=1, insRate=.26, insDepth=.42, insMix=.4, delaySend=.34, reverbSend=.34, touch=.6)),
+          ('Guitarra Skank', dict(insert=3, insRate=.16, insDepth=.35, insMix=.26, reverbSend=.36, delaySend=.16, eqLow=.32, touch=.7)), ('Guitarra Limpia', dict(insert=1, insRate=.28, insDepth=.5, insMix=.46, delaySend=.32, reverbSend=.42, touch=.6)),
+          ('Piano Electrico', dict(insert=5, insRate=.42, insDepth=.45, insMix=1, reverbSend=.34, delaySend=.12, touch=.6)), ('Piano CP80', dict(insert=1, insRate=.3, insDepth=.42, insMix=.42, reverbSend=.34, touch=.6)),
+          ('Piano', dict(insert=6, insRate=.25, insDepth=.3, insMix=.22, reverbSend=.32, delaySend=.08, eqLow=.38, touch=.7)), ('Organ', dict(insert=5, insRate=.62, insDepth=.3, insMix=1, reverbSend=.3, touch=.3)),
+          ('Trompeta con Sordina', dict(reverbSend=.46, delaySend=.4)), ('Trompeta', dict(reverbSend=.44, delaySend=.24)), ('Trombon', dict(reverbSend=.42, delaySend=.18)), ('Dos Saxos', dict(reverbSend=.44, delaySend=.2, insert=6, insRate=.22, insDepth=.3, insMix=.24)),
+          ('Saxo', dict(reverbSend=.46, delaySend=.3)), ('Flauta', dict(reverbSend=.5, delaySend=.42)), ('Clarinete', dict(reverbSend=.46, delaySend=.26)), ('Metales', dict(reverbSend=.4, delaySend=.14, insert=6, insRate=.2, insDepth=.24, insMix=.2)),
+          ('Cuerdas', dict(insert=6, insRate=.32, insDepth=.5, insMix=.5, reverbSend=.5, touch=.5)), ('D-50', dict(reverbSend=.44, delaySend=.44, touch=.5)), ('Lead', dict(insert=2, insRate=.14, insDepth=.4, insMix=.24, reverbSend=.36, delaySend=.46)),
+          ('Quack', dict(reverbSend=.24, delaySend=.34)), ('Stab', dict(insert=1, insRate=.24, insDepth=.4, insMix=.36, reverbSend=.4, delaySend=.34)), ('Pad', dict(insert=6, insRate=.3, insDepth=.5, insMix=.5, reverbSend=.5)), ('Clavi', dict(insert=3, insRate=.2, insDepth=.5, insMix=.4, delaySend=.22, reverbSend=.22, touch=.5))]
+def efecto(c, bajo):
+    if bajo: c['touch'] = .25; return
+    for k, d in EFECTO:
+        if k in c['name']: c.update(d); return
+# movimiento: la frase crece y se recoge, lo agudo se toca mas fuerte y el final se suelta
+def dinamica(q, rng):
+    for c in range(10, 17):
+        v = q.get(c) or []
+        if not v: continue
+        v.sort(key=lambda x: x[0]); mid = sum(x[2] for x in v) / len(v)
+        for i, x in enumerate(v):
+            b = x[0] / 384; arc = -9 + 13 * (b % 4) / 4 + (4 if b % 8 >= 4 else 0); end = i + 1 == len(v) or v[i + 1][0] - x[0] - x[1] > 60
+            x[3] = max(34, min(126, round(x[3] + arc + max(-8, min(8, (x[2] - mid) * .7)) - (7 if end and x[0] % 96 else 0))))
 SPARE = {'sub': 'Sub Seno', 'organ': 'Organ Bubble', 'brass': 'Metales Cortos Reales', 'lead': 'Saxo Alto Real', 'bell': 'Guitarra Limpia Real', 'pad': 'Cuerdas Reales'}
 # baterias: el golpe que trae la Kingston y, si estan tus discos de Akai, el mas parecido a los de la epoca (elegido midiendo una grabacion de 1992)
 AK = 'AKAI/'
@@ -371,8 +404,7 @@ JUEGO = {'Poco Yard': 'yard91', 'Poco de Medianoche': 'yard91', 'Accion Directa'
 # instrumentos: el programa de tus discos de Akai que toma el sitio del grabado
 DISCO = {'Piano House Real': '3106 POP PF/POPLT-PIANO1', 'Piano Seco Real': '3059 PIANOS/PIANO CLEAR', 'Piano Skank Real': '3059 PIANOS/PIANO ROOM', 'Piano CP80 Real': '3097 E.PF 3/ELEC GRAND', 'Piano de Cola Real': '3059 PIANOS/PIANO CLEAR',
          'Guitarra Tapada Real': 'WS3001 FUNK/FUNK MUTE GT', 'Guitarra Skank Real': '3076 2-EL GT/E.GUITAR STT', 'Guitarra Limpia Real': '1040 EL.G #1/CHORUSTRAT 2', 'Guitarra Picada Real': '3076 2-EL GT/E.GUITAR TLC',
-         'Metales Cortos Reales': '1061 TP+SAX2/TR+SAX 1', 'Metales Largos Reales': '3113 BRASS#2/LA BRASS', 'Golpe de Orquesta Real': 'WS#5 DANCE/DANCE ORCH', 'Trompeta Real': '1061 TP+SAX2/SOLO TRUMPET', 'Trompeta con Sordina': '1061 TP+SAX2/MUTE TRUMPET', 'Trombon Real': '1095 TROMBON/TROMBONES',
-         'Saxo Tenor Real': '1061 TP+SAX2/TENOR SAX', 'Saxo Alto Real': '3114 VALIOUS/ALTO  SAX CS', 'Dos Saxos': '1061 TP+SAX2/TENOR SAXES1', 'Cuerdas Reales': '3104 POP STR/ARCOSTRINGS-', 'Pizzicato Real': '3009STR SCT1/PIZZ SECT',
+         'Golpe de Orquesta Real': 'WS#5 DANCE/DANCE ORCH',          'Cuerdas Reales': '3104 POP STR/ARCOSTRINGS-', 'Pizzicato Real': '3009STR SCT1/PIZZ SECT',
          'Organ Bubble': '3002 ORGAN 1/B3 ORGAN-1', 'M1 Organ 2': '1059 ORGAN#2/LESLIE B3', 'Bajo Electrico Real': '3024 BASS #1/ELE BASS 1', 'Stab Analogico': '3034 ANA BRS/OBX-ANA BRAS'}
 def bateria(r):
     if r['name'] not in JUEGO: return [drum('DMX', d, **k) for d, k in (('Kick', {}), ('Snare', dict(reverbSend=.34)), ('Clap', dict(reverbSend=.4)), ('Hat Cerrado', {}), ('Hat Abierto', {}))]
@@ -390,6 +422,7 @@ def percussion(part, n, out6, out7):
         s = t // 24 % 16
         if kind == 'Conga': out6.append([t, 20, CONGA[s], v - (22 if CONGA[s] == 62 else 0)])
         elif kind in ('Shaker', 'Pandereta', 'Cencerro'): out6.append([t, 20, dict(Shaker=70, Pandereta=54, Cencerro=56)[kind], v - (14 if kind == 'Shaker' else 6)])
+        elif kind == 'Tom de Yard': out7.append([t, 20, 47, min(127, v)]); out6.append([t, 20, 63 if s in (2, 10) else 64, v - 30])
         elif kind == 'Rim': out7.append([t, 20, 37, v])
         else: out7.append([t, 20, ((50, 48, 47) if kind == 'Tom Alto' else (45, 43, 41))[k % 3], v]); k += 1
 # redobles: (ticks desde el tercer tiempo del compas, nota del Kit Bateria o 'S' = caja, fuerza)
@@ -408,17 +441,63 @@ def fill(full, bar, f):
     for t, n, v in f:
         if n == 'S': full[2].append([base + t, 11, 60, v])
         else: full.setdefault(7, []).append([base + t, 20, n, v])
+        if v > 105 and t % 24 == 0: full[2 if n == 'S' else 7].append([base + t - 4, 4, 60 if n == 'S' else n, v - 50])      # flam
+# la mano del percusionista: repiques cortos al final de cada dos y cada cuatro compases, distintos cada vez, con su apoyatura
+REPIQUES = [[(12, 63, 92), (13, 62, 58), (14, 64, 98), (15, 64, 86)], [(10, 64, 84), (12, 63, 96), (12.67, 63, 70), (13.33, 63, 82), (14, 64, 102)], [(13, 60, 78), (13.5, 60, 64), (14, 61, 96), (15, 61, 88)],
+            [(11, 62, 56), (12, 64, 94), (13, 64, 76), (14, 63, 100), (15, 62, 58), (15.5, 63, 84)], [(14, 63, 88), (14.5, 63, 66), (15, 64, 100), (15.5, 64, 82)], [(9, 56, 74), (12, 65, 90), (13, 66, 78), (15, 65, 98)]]
+def repiques(q, rng, n, muchos):
+    bag = REPIQUES[:]; rng.shuffle(bag)
+    for b in range(1, n, 2):
+        if b == n - 1: continue                       # ahi va el redoble grande
+        run = bag[b // 2 % len(bag)]; run = run if b % 4 == 3 or muchos else run[-2:]; a = b * 384; first = int(run[0][0] * 24)
+        q[6] = [x for x in q.get(6, []) if x[2] in (70, 54) or not a + first <= x[0] < a + 384]
+        for s, note, v in run:
+            c = 7 if note >= 65 else 6; t = a + round(s * 24); q.setdefault(c, []).append([t, 12, note, v])
+            if v > 94: q[c].append([max(0, t - 3), 3, note, v - 44])                            # apoyatura
+# cortes: el grupo entero se calla de golpe y vuelve en el uno; 'q' son los canales que callan
+def corte(p, bar, de, a, q):
+    s, e = bar * 384 + de * 24, bar * 384 + a * 24
+    for c in q:
+        if c not in p: continue
+        p[c] = [[x[0], min(x[1], max(3, s - x[0])) if x[0] < s < x[0] + x[1] else x[1], *x[2:]] for x in p[c] if not s <= x[0] < e]
+BANDA = tuple(range(9, 17))
 # toque humano: cada papel tiene su holgura (ticks) y su variacion de fuerza; los acordes de guitarra y piano no caen a la vez
-FEEL = {1: (0, 0, 2), 2: (0, 0, 3), 3: (0, 0, 4), 4: (0, 0, 6), 5: (0, 0, 4), 6: (0, 1, 8), 7: (0, 0, 5), 8: (0, 0, 0), 9: (0, 0, 4), 10: (0, 0, 4), 11: (0, 1, 7), 12: (0, 1, 7), 13: (0, 2, 7), 14: (0, 2, 7), 15: (0, 2, 7), 16: (0, 2, 5)}
+FEEL = {1: (0, 0, 2), 2: (0, 0, 3), 3: (0, 0, 4), 4: (0, 1, 5), 5: (0, 0, 4), 6: (0, 1, 8), 7: (0, 0, 5), 8: (0, 0, 0), 9: (0, 1, 5), 10: (0, 1, 5), 11: (0, 2, 8), 12: (0, 2, 8), 13: (0, 2, 7), 14: (0, 2, 7), 15: (0, 2, 7), 16: (0, 2, 5)}
+# el patron de bateria es sagrado: aqui no se anade ni se quita un golpe, solo se da a cada uno su fuerza dentro del pulso
+ACENTO = (0, -26, -9, -20, 3, -28, -5, -22, -1, -24, -11, -17, 5, -27, -7, -13)
+def viva(q, rng, n, medido):
+    for b in range(n):
+        lift = (0, -3, 1, -2)[b % 4] + (3 if b >= n // 2 else 0)
+        for c in (1, 2, 3, 4, 6, 7):
+            for x in q.get(c, []):
+                if x[0] // 384 != b or x[0] % 24: continue
+                s = x[0] % 384 // 24
+                if c == 4 and not medido: x[3] = x[3] + ACENTO[s] // (1 if x[3] < 118 else 2)
+                elif c == 6: x[3] = x[3] + ACENTO[s] // 2
+                elif c == 2 and s not in (4, 12) and x[3] > 110: x[3] -= rng.choice((0, 4, 8))
+                x[3] = max(12, min(127, x[3] + lift))
 def human(notes, c, preset, rng, total):
     a, b, dv = FEEL[c]; out = []; groups = {}
+    walk = 0.0; last = -1      # el musico no tiembla nota a nota: se atrasa y se adelanta poco a poco, y vuelve al sitio en el uno
     for x in sorted(notes): groups.setdefault(x[0], []).append(x)
     for t, g in groups.items():
-        late = rng.randint(a, b); g = sorted(g, key=lambda x: x[2]); up = t // 48 % 2 == 1
+        if c >= 9 and t // 192 != last: last = t // 192; walk = .55 * walk + rng.uniform(-1.1, 1.3)
+        late = max(0, rng.randint(a, b) + (round(walk) if c >= 9 and t % 384 else 0)); g = sorted(g, key=lambda x: x[2]); up = t // 48 % 2 == 1
         if 'Guitarra' in preset and len(g) > 1 and up: g = g[::-1]
         for i, (_, l, n, v) in enumerate(g):
             q = i if 'Guitarra' in preset and len(g) > 1 else i // 2 if 'Piano' in preset else 0
             t2 = max(0, min(total - 2, t + late + q)); out.append([t2, max(4, l - q), n, max(1, min(127, v + rng.randint(-dv, dv)))])
+    if any(w in preset for w in ('Saxo', 'Trompeta', 'Trombon', 'Flauta', 'Clarinete')):
+        out.sort(); more = []
+        for i, x in enumerate(out):
+            nx = out[i + 1] if i + 1 < len(out) else None
+            if nx and abs(nx[2] - x[2]) <= 3 and nx[2] != x[2] and nx[0] - (x[0] + x[1]) < 16 and rng.random() < .55: x[1] = nx[0] - x[0] + 3      # ligadas
+            else: x[1] = max(6, int(x[1] * rng.uniform(.8, .97)))
+            x[3] = max(60, min(124, x[3] + (8 if x[1] > 90 else -6) + (6 if x[0] % 96 < 4 else -4)))
+            if x[1] > 80 and x[0] > 14 and rng.random() < .4 and not any(0 <= x[0] - y[0] < 16 for y in out[max(0, i - 2):i]): more.append([x[0] - 9, 11, x[2] - rng.choice((1, 2)), x[3] - 26])      # apoyatura
+        out += more
+    elif c in (9, 11, 12):      # acentos de mano: fuerte en el tiempo, suave en el contratiempo
+        for x in out: x[3] = max(30, min(127, x[3] + (5 if x[0] % 96 < 5 else -5 if x[0] % 48 < 5 else -11)))
     # la misma nota no puede pisarse a si misma
     seen = {}; clean = []
     for x in sorted(out):
@@ -442,8 +521,9 @@ def build(r, vol, index):
     for k in ROLES: ch.append(inst(parts[k][0] if parts[k] else SPARE[k], **SENDS[k]))
     if extra: ch[9].update(reverbSend=.34, delaySend=.16, pan=.8)
     names = [c['name'] for c in ch]
-    for i in (10, 12, 15):
-        if not ch[i].get('insert'): ch[i].update(insert=6, insRate=.35, insDepth=.45, insMix=.55)
+    for i in range(8, 16): efecto(ch[i], i == 8 or (i == 9 and bool(extra) and grave(extra)))
+    eco = not extra      # canal 10 libre: el mismo skank con todo el envio al eco, para lanzar el ultimo golpe antes de cada corte
+    if eco: ch[9] = json.loads(json.dumps(ch[10])); ch[9].update(delaySend=1.0, reverbSend=.6, pan=.62); names[9] = ch[9]['name']
     for i, c in enumerate(ch):
         if i >= 8 and names[i] in DISCO: c['rom'] = AK + DISCO[names[i]]
         c['volume'] = vol.get(str(i + 1), round(PV.get(names[i], .6) * .6, 3))
@@ -454,17 +534,18 @@ def build(r, vol, index):
     full[4] = [x for x in full[4] if not any(0 <= x[0] - y[0] < 24 for y in full[5])]
     percussion(r['perc'], n, full[6], full[7]); percussion(r['perc2'], n, full[6], full[7])
     kinds = [q[0] for q in (r['perc'], r['perc2']) if q]
-    if 'Shaker' not in kinds and index % 2: full[6] += [[b * 384 + s * 24, 20, 70, 58 if s % 4 == 2 else 40] for b in range(n) for s in range(0, 16, 2)]
-    if 'Conga' not in kinds and index % 3 == 0: full[6] += [[t, 20, CONGA[t // 24 % 16], v - 24] for t, _, _, v in beat(['..x....x..x....x'], n)]
+    if 'Shaker' not in kinds and 'Tom de Yard' not in kinds and index % 2: full[6] += [[b * 384 + s * 24, 20, 70, 58 if s % 4 == 2 else 40] for b in range(n) for s in range(0, 16, 2)]
+    if 'Conga' not in kinds and 'Tom de Yard' not in kinds and index % 3 == 0: full[6] += [[t, 20, CONGA[t // 24 % 16], v - 24] for t, _, _, v in beat(['..x....x..x....x'], n)]
     for i, k in enumerate(ROLES):
         q = parts[k]
         if not q: continue
         mask = q[2] if len(q) > 2 else '1' * 8; v = 104 if k == 'bass' else 98 if k == 'skank' else 94
-        full[9 + i] = [x for x in line(q[1], n, v, 52 if 'Guitarra' in q[0] else 55) if mask[x[0] // 384] == '1']
+        full[9 + i] = [x for x in line(q[1], n, v, 52 if 'Guitarra' in q[0] else 55, 'Metales' in q[0]) if mask[x[0] // 384] == '1']
     full[9] = [[t, l, a + up, v] for t, l, a, v in full[9]]
     small, big = r['fill'] or (index % len(SMALL), index % len(FILLS)); base = {k: [list(x) for x in v] for k, v in full.items()}
     keep = lambda src, *c: {k: [list(x) for x in v] for k, v in src.items() if k in c}
     bars = lambda v, *b: [list(x) for x in v if x[0] // 384 in b]
+    repiques(base, rng, n, r['name'] not in ('Rueda Fuera',)); viva(base, rng, n, r['hat'] is T92H); dinamica(base, rng)
     # el riddim: bateria y bajo delante, el skank siempre, y una sola voz mas cada vez. Primero la melodia; luego contestan los vientos o la guitarra
     full = keep(base, 1, 2, 3, 4, 5, 6, 7, 9, 11); wind = [9 + i for i, k in enumerate(ROLES) if parts[k] and len(parts[k]) > 2 and parts[k][2] == WIND and k != 'sub']
     hook = [c for c in (14, 15, 13) if c in base and c not in wind][:1]
@@ -477,8 +558,15 @@ def build(r, vol, index):
     fill(full, 3, SMALL[small])
     for c in (2, 3, 4, 7): full[c] = [x for x in full.get(c, []) if x[0] < 7 * 384 + 192]
     fill(full, 7, FILLS[big][0]); full[7].append([0, 40, 49, 80])
+    # 'Riddim' es la esencia: su bateria, su bajo y su skank, siempre enteros. Los mutes, los cortes y los quiebres van en las otras secuencias
+    def lanza(p, *donde):
+        if not eco or 11 not in base: return
+        for b, s in donde:
+            prev = [x for x in base[11] if x[0] < b * 384 + s * 24]
+            if prev: t = max(x[0] for x in prev); p.setdefault(10, []).extend([[x[0], 14, x[2], 112] for x in prev if x[0] >= t - 3])
     voz = keep(clean, 1, 2, 3, 4, 5, 6, 9, 11); fill(voz, 7, SMALL[(small + 1) % len(SMALL)])
     if 12 in clean: voz[12] = bars(clean[12], 4, 5, 6, 7)
+    corte(voz, 4, 0, 16, (9,)); lanza(voz, (4, 0), (7, 8)); corte(voz, 3, 12, 16, (9,)); corte(voz, 7, 8 if index % 2 else 12, 16, BANDA)
     dub = keep(base, 1, 2, 3, 6, 9); dub[11] = bars(base[11], 0, 3, 4); dub[8] = [[0, 96, 60, 104], [4 * 384 + 192, 48, 60, 90]]
     if 13 in base: dub[13] = bars(base[13], 1, 5)[:6]
     for c in (1, 2): dub[c] = [x for x in dub[c] if not 6 * 384 + 192 <= x[0] < 7 * 384]
@@ -490,14 +578,30 @@ def build(r, vol, index):
     puente = four(keep(base, 3, 6, 9, 11, 12, 15, 16), 4); puente[1] = [[b * 384, 20, 60, 116] for b in range(3)]; puente[2] = []
     for c in wind[:1]: puente[c] = [[x[0] - 1536, *x[1:]] for x in bars(base[c], 4, 5, 6, 7)]
     fill(puente, 3, FILLS[(big + 3) % len(FILLS)][0])
+    lanza(dub, (1, 0), (2, 8), (4, 0), (6, 8))
+    # bateria sola antes de que entre el bajo; el quiebre (bombo y caja, y todo vuelve por escalones); y el solo
+    sola = four(keep(clean, 1, 2, 3, 4, 5, 6, 7, 11)); corte(sola, 3, 8, 16, (1, 4, 11)); fill(sola, 3, FILLS[(big + 5) % len(FILLS)][0])
+    quiebre = keep(clean, 1, 2, 3, 9, 11); corte(quiebre, 0, 0, 16, (9,)); lanza(quiebre, (1, 0), (4, 0))
+    for c, frm in ((7, 4), (6, 5), (4, 6), (5, 6)): quiebre[c] = [list(x) for x in clean.get(c, base.get(c, [])) if x[0] >= frm * 384]
+    for c in hook[:1]: quiebre[c] = bars(base[c], 2, 3, 6, 7)
+    quiebre[2] = [x for x in quiebre[2] if x[0] < 7 * 384 + 192]; fill(quiebre, 7, FILLS[(big + 6) % len(FILLS)][0])
+    solo = keep(clean, 1, 2, 3, 4, 5, 6, 7, 9, 11); who = wind[0] if wind else hook[0] if hook else 11; k = ROLES[who - 9]
+    if who != 11: b2 = {who: line(parts[k][1], n, 100, 55, 'Metales' in parts[k][0])}; dinamica(b2, rng); solo[who] = b2[who]
+    corte(solo, 3, 12, 16, (9,)); fill(solo, 3, SMALL[(small + 2) % len(SMALL)]); fill(solo, 7, SMALL[(small + 3) % len(SMALL)]); lanza(solo, (3, 12))
     end = four(full, 4)
+    # el corte: golpe de todos en el uno, silencio con el eco, contestan la caja y los timbales, y otra vez arriba
+    stop = {c: [x for x in v if x[0] == 0] for c, v in clean.items()}; stop = {c: [[0, 36, *x[2:3], min(127, x[3] + 8)] for x in v] for c, v in stop.items() if v}
+    stop.update({1: [[0, 20, 60, 122], [240, 20, 60, 104], [288, 20, 60, 116]], 2: [[0, 11, 60, 120], [264, 11, 60, 98], [312, 11, 60, 116]], 7: [[0, 40, 49, 92]], 8: [[96, 96, 60, 96]]})
+    for c in (11, 9): stop[c] = stop.get(c) or [[0, 30, *base[c][0][2:]]] if base.get(c) else []
+    for t, note, v in ((144, 65, 88), (168, 66, 108)): stop[7].append([t, 14, note, v])
+    fill(stop, 1, FILLS[(big + 4) % len(FILLS)][0]); stop[1].append([384, 20, 60, 120]); stop[9] = stop.get(9, []) + [[384 + x[0], x[1], *x[2:]] for x in clean.get(9, []) if x[0] < 150]
     fx = dict(delayDiv=3, delayFeedback=.42, delayMix=.75, reverb=0 if r['name'] not in JUEGO else 2, springDecay=.42, springTone=.62, springMix=.6, consoleHp=.16, drive=.2, limiter=.44, master=.8); fx.update(r['fx'])
-    pats = [('Riddim', 8, full), ('Voz', 8, voz), ('Dub', 8, dub), ('Entrada', 4, intro), ('Remate', 4, end), ('Puente', 4, puente)]
+    pats = [('Riddim', 8, full), ('Voz', 8, voz), ('Dub', 8, dub), ('Entrada', 4, intro), ('Remate', 4, end), ('Puente', 4, puente), ('Corte', 2, stop), ('Bateria sola', 4, sola), ('Quiebre', 8, quiebre), ('Solo', 8, solo)]
     for a, m, b in pats:
         for c in list(b): b[c] = human(b[c], c, names[c - 1] or '', rng, m * 384)
     for c in ch: c.pop('cat', None)
     return dict(format='kingston-1', name=r['name'], style=r['style'], bpm=r['bpm'], clock=r['clock'], swing=r['swing'], swing8=False, effects=fx, channels=ch,
-                patterns=[dict(name=a, bars=m, notes={str(k): v for k, v in sorted(b.items()) if v}) for a, m, b in pats], song=[[3, 1], [0, 1], [1, 2], [0, 1], [5, 1], [1, 2], [2, 1], [0, 2], [4, 1]])
+                patterns=[dict(name=a, bars=m, notes={str(k): v for k, v in sorted(b.items()) if v}) for a, m, b in pats], song=[[3, 1], [7, 1], [0, 1], [1, 1], [6, 1], [0, 1], [9, 1], [8, 1], [1, 2], [5, 1], [0, 1], [2, 1], [1, 1], [4, 1]])
 def slug(s): return re.sub(r'[^a-z0-9]+', '_', s.lower()).strip('_')
 if __name__ == '__main__':
     vols = json.load(open(sys.argv[1])) if len(sys.argv) > 1 else {}

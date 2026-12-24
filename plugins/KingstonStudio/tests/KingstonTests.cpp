@@ -1,5 +1,7 @@
 // Pruebas de la Kingston 90s Workstation (motor, secuenciador, sonidos, .syx)
 #include "core/Engine.h"
+#include "core/D50Patches.h"
+#include "core/FromRecord.h"
 #include "core/RealSounds.h"
 #include "core/Json.h"
 #include <filesystem>
@@ -219,17 +221,37 @@ int main()
         std::stringstream ss; ss << std::ifstream (std::string (KINGSTON_RIDDIMS) + "/presets.json").rdbuf(); Json all; std::string e2; Json::parse (ss.str(), all, e2); int good = 0, off = 0;
         for (auto& e : all.a)
         {
-            const auto cat = e.str ("cat"); if (cat.rfind ("Bater", 0) == 0 || cat == "Efectos") continue; Project p; p.ch[0] = patchFromJson (*e.get ("patch")); auto& c = p.ch[0]; const auto n0 = c.name; if (c.k[kNoise] > 0.5f || n0.find ("Quack") != std::string::npos || n0.find ("Sirena") != std::string::npos || n0.find ("Bell") != std::string::npos || n0.find ("Metallic") != std::string::npos || n0.find ("Agogo") != std::string::npos || n0.find ("Orch") != std::string::npos || n0.find ("Orquesta") != std::string::npos || n0.find ("Caida") != std::string::npos) continue;
+            const auto cat = e.str ("cat"); if (cat.rfind ("Bater", 0) == 0 || cat == "Efectos") continue; Project p; p.ch[0] = patchFromJson (*e.get ("patch")); auto& c = p.ch[0]; const auto n0 = c.name; if (c.k[kNoise] > 0.5f || n0.find ("Quack") != std::string::npos || n0.find ("Sirena") != std::string::npos || n0.find ("Bell") != std::string::npos || n0.find ("Campana") != std::string::npos || n0.find ("Metallic") != std::string::npos || n0.find ("Agogo") != std::string::npos || n0.find ("Orch") != std::string::npos || n0.find ("Orquesta") != std::string::npos || n0.find ("Caida") != std::string::npos) continue;
             c.insert = 0; c.color = Color::Clean; c.k[kLfoPitch] = 0; c.k[kLfoFilter] = 0; c.k[kGlide] = 0; bool ok1 = true; double worst = 0;
             for (int note : cat.find ("Bajo") != std::string::npos ? std::vector<int> { 36, 43 } : std::vector<int> { 57, 64 })
             {
-                auto k = compile (p, nullptr); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (26000), r (26000); w.noteOn (0, note, 100); w.render (l.data(), r.data(), 26000); const double hz = 440 * std::exp2 ((note - 69) / 12.0), oct = std::exp2 (std::round ((c.k[kTune] - 0.5) * 4));
+                auto k = compile (p, bankWithD50 (p)); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (26000), r (26000); w.noteOn (0, note, 100); w.render (l.data(), r.data(), 26000); const double hz = 440 * std::exp2 ((note - 69) / 12.0), oct = std::exp2 (std::round ((c.k[kTune] - 0.5) * 4));
                 double best = -1, at = 0; for (double m : { 1.0, 2.0, 0.5, 4.0, 0.25 }) { const double lag = 44100 / (hz * oct) * m; if (lag > 3000 || lag < 20) continue; double mine = -1, where = 0; for (double t = lag * 0.965; t < lag * 1.035; t += lag * 0.0015) { double x = 0, y = 1e-12, q = 1e-12; const int i0 = (int) t; const float f = (float) (t - i0); for (int i = 5000; i < 11000; i += 2) { const float a = l[(size_t) i], b = l[(size_t) (i + i0)] * (1 - f) + l[(size_t) (i + i0 + 1)] * f; x += a * b; y += a * a; q += b * b; } const double v = x / std::sqrt (y * q); if (v > mine) { mine = v; where = -1200 * std::log2 (t / lag); } } if (mine > best + 0.02) { best = mine; at = where; } }
                 if (best > 0.5 && std::abs (at) > 40) ok1 = false; if (std::abs (at) > std::abs (worst)) worst = at;
             }
             if (! ok1) { std::printf ("  %s / %s: %.0f centesimas\n", cat.c_str(), c.name.c_str(), worst); ++off; } else ++good;
         }
         std::printf ("  %d presets afinados, %d fuera\n", good, off); check (off == 0 && good > 60, "los sintes y los instrumentos de fabrica, afinados");
+    }
+    //------------------------------------------------------------------ campanas del D-50 en estereo
+    {
+        Project p; p.fx.delayMix = p.fx.springMix = 0; p.ch[0].source = "D50P/Campana de Cristal"; auto k = compile (p, bankWithD50 (p)); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (44100), r (44100); w.noteOn (0, 72, 110); w.render (l.data(), r.data(), 44100);
+        double m = 0, d = 0; for (size_t i = 0; i < l.size(); ++i) { m += (l[i] + r[i]) * (l[i] + r[i]); d += (l[i] - r[i]) * (l[i] - r[i]); } check (m > 1 && d > m * 0.01, "las campanas del D-50 conservan el chorus en estereo");
+    }
+    //------------------------------------------------------------------ expresion: la nota entra algo baja, sube y vibra al final
+    {
+        auto play = [] (float human) { Project p; auto& c = p.ch[0]; c.engine = Engine::Analog; c.k[kX1] = 0; c.k[kSustain] = 1; c.human = human; auto k = compile (p, nullptr); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (66150), r (66150); w.noteOn (0, 69, 100); w.render (l.data(), r.data(), 66150); return l; };
+        auto same = [] (const std::vector<float>& a, const std::vector<float>& b) { double d = 0; for (size_t i = 0; i < a.size(); ++i) d += std::abs (a[i] - b[i]); return d < 1e-3; }; check (! same (play (0), play (1)) && same (play (0), play (0)), "expresion: cambia la nota viva y no toca los sonidos que no la usan");
+    }
+    //------------------------------------------------------------------ una grabacion se convierte en riddim: tempo y patron
+    {
+        const double bpm = 97.3; const int R = 44100, bars = 20; const double st = R * 60 / bpm / 4; RecordStems s; s.rate = R; s.drums.assign ((size_t) (st * 16 * bars) + R, 0); s.bass = s.other = s.drums; uint32_t z = 7;
+        auto kick = [&] (size_t a) { double ph = 0; for (size_t i = 0; i < 6000; ++i) { ph += 2 * 3.14159265 * (55 + 90 * std::exp (-(double) i / 700)) / R; s.drums[a + i] += (float) (0.9 * std::sin (ph) * std::exp (-(double) i / 1500)); } };
+        auto snare = [&] (size_t a) { for (size_t i = 0; i < 6000; ++i) { z = z * 1664525u + 1013904223u; s.drums[a + i] += (float) (((double) z / 4294967296.0 - 0.5) * 1.1 * std::exp (-(double) i / 1300) + 0.4 * std::sin (2 * 3.14159265 * 330 * (double) i / R) * std::exp (-(double) i / 700)); } };
+        for (int b = 0; b < bars; ++b) for (int q : { 0, 4, 8, 12 }) { const auto a = (size_t) (R * 0.31 + st * (b * 16 + q)); if (a + 6000 < s.drums.size()) (q % 8 == 0 ? kick (a) : snare (a)); }
+        for (size_t i = 0; i < s.bass.size(); ++i) s.bass[i] = 0.4f * (float) std::sin (2 * 3.14159265 * 65 * (double) i / R);
+        const auto r = riddimFromRecord (s); bool good = r.error.empty() && ! r.parts.empty(); int right = 0, wrong = 0; if (good) for (auto& h : r.parts[0].hits) if (h.kind < 2) (h.step % 8 == (h.kind == 0 ? 0 : 4) ? right : wrong)++;
+        std::printf ("  tempo %.2f (es 97.30), %d golpes en su sitio, %d fuera%s\n", r.bpm, right, wrong, r.error.c_str()); check (good && std::abs (r.bpm - bpm) < 0.15 && right >= 28 && wrong <= 2 && ! r.bass.zones.empty(), "grabacion -> riddim: tempo y patron de bateria");
     }
     //------------------------------------------------------------------ riddims de fabrica
     {
@@ -239,7 +261,7 @@ int main()
             if (f.path().filename() == "presets.json") continue;
             std::stringstream ss; ss << std::ifstream (f.path()).rdbuf(); Json j, j2; std::string err; Project p, q;
             const bool good = Json::parse (ss.str(), j, err) && projectFromJson (j, p, err) && Json::parse (projectToJson (p).dump(), j2, err) && projectFromJson (j2, q, err) && projectToJson (q).dump() == projectToJson (p).dump();
-            auto k = compile (p, nullptr); bool sounds = true; for (size_t c = 0; c < kChannels; ++c) sounds = sounds && (p.ch[c].engine != Engine::Rompler || k->s1[c]);
+            auto k = compile (p, bankWithD50 (p)); bool sounds = true; for (size_t c = 0; c < kChannels; ++c) sounds = sounds && (p.ch[c].engine != Engine::Rompler || k->s1[c]);
             if (! good || ! sounds || p.pats.size() < 5 || p.song.empty()) { std::printf ("  %s %s\n", f.path().filename().string().c_str(), err.c_str()); ok = false; } ++n;
         }
         check (ok && n >= 28, "riddims .json: se leen, todos sus sonidos existen y se guardan igual");

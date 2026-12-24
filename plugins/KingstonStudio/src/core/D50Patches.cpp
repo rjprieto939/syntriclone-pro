@@ -2,6 +2,9 @@
 #include "../../../XS50Studio/src/core/D50Synth.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <thread>
 #include <cmath>
 
 namespace kingston
@@ -12,7 +15,8 @@ namespace
 {
     std::string clean (std::string s) { while (! s.empty() && s.back() == ' ') s.pop_back(); for (auto& c : s) if (c == '/') c = '-'; return s; }
 }
-D50Patches::D50Patches() : d (std::make_shared<Impl>()) { for (auto& p : xs50::factoryBank()) { d->names.push_back (clean (p.name())); d->list.push_back (p); } }
+D50Patches::D50Patches() : d (std::make_shared<Impl>()) { for (auto& v : { xs50::factoryBank(), xs50::kingstonBells() }) for (auto& p : v) { d->names.push_back (clean (p.name())); d->list.push_back (p); } }
+int D50Patches::ownCount() { static const int n = (int) (xs50::factoryBank().size() + xs50::kingstonBells().size()); return n; }
 std::vector<std::string> D50Patches::names() const { return d->names; }
 int D50Patches::addSysex (const std::vector<uint8_t>& syx)
 {
@@ -46,22 +50,32 @@ bool D50Patches::render (const std::string& source, Sample& out) const
     const auto k = SampleBank::key (source.substr (5)); size_t at = d->names.size();
     for (size_t i = 0; i < d->names.size(); ++i) if (SampleBank::key (d->names[i]) == k) { at = i; break; }
     if (at == d->names.size()) return false;
-    constexpr int R = 44100; out = Sample(); out.user = true;
-    for (int note : { 40, 52, 64, 76 })
+    constexpr int R = 44100, kNotes = 11; constexpr size_t len0 = (size_t) (R * 4.2); out = Sample(); out.user = true; out.zones.resize (kNotes); std::array<float, kNotes> peak {};
+    // cada tres tonos, en estereo: el chorus y la sala del D-50 viven en la diferencia entre los dos lados y al sumarlos se apagaban
+    auto one = [&] (int k)
     {
         auto s = std::make_unique<xs50::Synth>(); if (d->haveRom) s->setRom (&d->rom); s->prepare (R); s->setPatch (d->list[at]);
-        std::vector<float> l ((size_t) (R * 3.6)), r (l.size()); s->noteOn (0, note, 105);
-        for (size_t i = 0; i < l.size(); i += 256) s->render (&l[i], &r[i], (int) std::min<size_t> (256, l.size() - i));
-        Zone z; z.rate = R; z.root = (float) note; z.data.resize (l.size()); float m = 0; for (size_t i = 0; i < l.size(); ++i) { z.data[i] = (l[i] + r[i]) * 0.5f; m = std::max (m, std::abs (z.data[i])); }
-        if (m < 1e-5f) return false; for (auto& v : z.data) v *= 0.9f / m;
-        double tail = 0; for (size_t i = l.size() - 9000; i < l.size(); ++i) tail += z.data[i] * z.data[i];
+        const int note = 36 + k * 6; std::vector<float> l (len0), r (len0); s->noteOn (0, note, 105);
+        for (size_t i = 0; i < len0; i += 256) s->render (&l[i], &r[i], (int) std::min<size_t> (256, len0 - i));
+        Zone z; z.rate = R; z.root = (float) note; z.data.resize (len0); z.side.resize (len0); float m = 0; for (size_t i = 0; i < len0; ++i) { z.data[i] = (l[i] + r[i]) * 0.5f; z.side[i] = (l[i] - r[i]) * 0.5f; m = std::max ({ m, std::abs (l[i]), std::abs (r[i]) }); }
+        peak[(size_t) k] = m; if (m < 1e-5f) return; for (auto* v : { &z.data, &z.side }) for (auto& x : *v) x *= 0.9f / m;
+        double tail = 0; for (size_t i = len0 - 9000; i < len0; ++i) tail += z.data[i] * z.data[i];
         if (std::sqrt (tail / 9000) > 0.01)      // sigue sonando: bucle con fundido cruzado
         {
-            const int n = (int) z.data.size(), len = (int) (1.4 * R), fade = len / 2; z.loopStart = n - len; z.loop = true;
-            for (int i = 0; i < fade; ++i) { const float t = (float) i / (float) fade; auto& v = z.data[(size_t) (n - fade + i)]; v = v * std::sqrt (1 - t) + z.data[(size_t) (z.loopStart - fade + i)] * std::sqrt (t); }
+            const int n = (int) len0, len = (int) (1.8 * R), fade = len / 2; z.loopStart = n - len; z.loop = true;
+            for (int i = 0; i < fade; ++i) { const float t = (float) i / (float) fade; for (auto* q : { &z.data, &z.side }) { auto& v = (*q)[(size_t) (n - fade + i)]; v = v * std::sqrt (1 - t) + (*q)[(size_t) (z.loopStart - fade + i)] * std::sqrt (t); } }
         }
-        out.zones.push_back (std::move (z));
-    }
+        else for (auto* q : { &z.data, &z.side }) for (size_t i = 0; i < 4000; ++i) (*q)[len0 - 1 - i] *= (float) i / 4000;
+        out.zones[(size_t) k] = std::move (z);
+    };
+    std::vector<std::thread> pool; std::atomic<int> next { 0 }; for (unsigned t = 0; t < std::clamp (std::thread::hardware_concurrency(), 1u, 8u); ++t) pool.emplace_back ([&] { for (int k; (k = next++) < kNotes;) one (k); }); for (auto& t : pool) t.join();
+    if (*std::min_element (peak.begin(), peak.end()) < 1e-5f) { out = Sample(); return false; }
     return true;
+}
+std::shared_ptr<const SampleBank> bankWithD50 (const Project& p)
+{
+    static const auto bank = std::make_shared<SampleBank> (modeledBank()); static const D50Patches d;
+    for (auto& c : p.ch) if (D50Patches::isPatch (c.source) && ! bank->find (c.source)) { Sample s; if (d.render (c.source, s)) bank->add (c.source, std::move (s)); }
+    return bank;
 }
 }

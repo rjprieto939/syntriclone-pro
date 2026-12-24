@@ -7,7 +7,8 @@ namespace kingston
 class D50Patches
 {
 public:
-    D50Patches();                                                    // los 64 disenados para el XS-50
+    D50Patches();                                                    // los 64 disenados para el XS-50 y las campanas de la Kingston
+    static int ownCount();
     bool setRoms (const std::vector<std::vector<uint8_t>>& files);   // sistema + dos PCM
     int addSysex (const std::vector<uint8_t>& syx);                  // bancos .syx de una D-50: los de fabrica u otros
     std::vector<std::string> names() const;
@@ -16,4 +17,6 @@ public:
 private:
     struct Impl; std::shared_ptr<Impl> d;
 };
+// el banco de siempre mas los sonidos "D50P/" que pide el proyecto (para herramientas y pruebas)
+std::shared_ptr<const SampleBank> bankWithD50 (const Project& p);
 }

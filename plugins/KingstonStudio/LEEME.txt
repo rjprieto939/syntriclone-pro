@@ -16,6 +16,8 @@ EMPEZAR
 8. TUS LIBRERIAS AKAI: deja los CD-ROM en .iso en una carpeta del escritorio que se llame "samples iso", "akai..." o parecido.
    Los riddims toman de ahi la bateria, los metales, los pianos y las guitarras, y todos sus programas salen en MAQUINAS.
 9. CARGAR > cancion separada en pistas: una carpeta de Retracker, con sus .mid o con su audio.
+   CARGAR > Hacer un riddim desde una grabacion tuya: de una cancion ya separada en Retracker saca tempo, patron de bateria,
+   sus golpes, su bajo y sus instrumentos, y lo monta listo para tocar.
 10. EXPORTAR > Pasar los 16 sonidos a...: ASR-10, SP-12 / SP-1200 o MPC.
 11. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
 El manual completo es Manual_Kingston.pdf.

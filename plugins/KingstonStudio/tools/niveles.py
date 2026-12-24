@@ -3,8 +3,8 @@
 import json, math, os, sys
 RID = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'riddims')
 m = json.load(open(sys.argv[1])); out = {}
-PK = {1: -6, 2: -5, 3: -15, 4: -13.5, 5: -15, 6: -14, 7: -10, 8: -15}      # la bateria y el bajo mandan: en los discos el resto va de 8 a 14 dB por debajo
-RM = {9: -17, 10: -24, 11: -21, 12: -26, 13: -21, 14: -20.5, 15: -22, 16: -29}
+PK = {1: -6, 2: -5, 3: -15, 4: -11.5, 5: -15, 6: -12.5, 7: -8.5, 8: -15}      # la bateria y el bajo mandan: en los discos el resto va de 8 a 14 dB por debajo
+RM = {9: -17, 10: -24, 11: -19.5, 12: -25, 13: -19.5, 14: -19, 15: -20.5, 16: -28}
 def vol(level, db): return round(min(.98, max(.12, .7 * math.sqrt(10 ** (db / 20) / level))), 3) if level > 1e-5 else .7
 for f, ch in m.items():
     if f == 'presets': out[f] = {n: vol(v[1], -17) for n, v in ch.items()}
@@ -13,9 +13,9 @@ for f, ch in m.items():
         names = [c['name'] for c in json.load(open(os.path.join(RID, f)))['channels']]; rm = dict(RM)
         for i in range(9, 16):
             n = names[i]
-            if any(w in n for w in ('Saxo', 'Trompeta', 'Trombon', 'Flauta', 'Clarinete')): rm[i + 1] = -20
-            elif 'Guitarra' in n: rm[i + 1] = -23 if i != 10 else -21
-            elif 'Piano' in n: rm[i + 1] = -23 if i != 10 else -21
+            if any(w in n for w in ('Saxo', 'Trompeta', 'Trombon', 'Flauta', 'Clarinete')): rm[i + 1] = -18.5
+            elif 'Guitarra' in n: rm[i + 1] = -21.5 if i != 10 else -19.5
+            elif 'Piano' in n: rm[i + 1] = -21.5 if i != 10 else -19.5
             elif 'Cuerdas Reales' == n: rm[i + 1] = -29
             elif i == 9: rm[10] = -25
         out[f] = {c: vol(v[0], PK[int(c)]) if int(c) <= 8 else vol(v[1], rm[int(c)]) for c, v in ch.items() if v[1] > 1e-5}

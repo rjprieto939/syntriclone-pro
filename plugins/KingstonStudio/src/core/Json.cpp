@@ -176,6 +176,8 @@ Json patchToJson (const Patch& p)
     if (! p.source.empty()) j.set ("source", p.source);
     if (! p.source2.empty()) j.set ("source2", p.source2);
     if (! p.rom.empty()) j.set ("rom", p.rom);
+    if (p.touch > 0) j.set ("touch", (double) p.touch);
+    if (p.human > 0) j.set ("human", (double) p.human);
     if (p.engine == Engine::FM)
     {
         auto f = Json::object();
@@ -216,7 +218,7 @@ Patch patchFromJson (const Json& j)
     p.name = j.str ("name", p.name).substr (0, 40);
     p.engine = (Engine) index (kEngines, j.str ("engine"), 2);
     p.engineDefaults();
-    p.source = j.str ("source"); p.source2 = j.str ("source2"); p.rom = j.str ("rom");
+    p.source = j.str ("source"); p.source2 = j.str ("source2"); p.rom = j.str ("rom"); p.touch = (float) std::clamp (j.num ("touch", 0), 0.0, 1.0); p.human = (float) std::clamp (j.num ("human", 0), 0.0, 1.0);
     if (auto* f = j.get ("fm"))
     {
         if (f->type == Json::String) { if (auto* v = findFm (f->s)) p.fm = *v; }
