@@ -56,6 +56,7 @@ jobs:
           A=build/KingstonStudio_artefacts/Release
           cp plugins/KingstonStudio/LEEME.txt docs/manuales/Manual_Kingston.pdf paquete/
           cp plugins/KingstonStudio/reales/CREDITOS.txt paquete/CREDITOS_SONIDOS.txt
+          cp plugins/RomStudio/LICENSE-MAME-BSD.txt paquete/
           if [ "$RUNNER_OS" = "macOS" ]; then
             codesign --force --deep -s - "$A/VST3/Kingston 90s Workstation.vst3" "$A/Standalone/Kingston 90s Workstation.app"
             cp -R "$A/VST3/Kingston 90s Workstation.vst3" "$A/Standalone/Kingston 90s Workstation.app" paquete/
