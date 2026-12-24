@@ -1,0 +1,22 @@
+INSTRUMENTOS REALES DE LA KINGSTON 90s WORKSTATION
+Grabaciones de bibliotecas libres, recortadas, afinadas, igualadas y comprimidas con tools/reales.py. Las secciones de metales y de cuerdas estan
+montadas aqui con varias tomas sueltas.
+
+CC0 1.0 (dominio publico)
+  VSCO 2 Community Edition, Versilian Studios / Sam Gossner - trompeta, trompeta con sordina, trombon, clarinete, flauta, violines, violas, chelos, pizzicato
+     https://github.com/sgossner/VSCO-2-CE
+  VCSL, Versilian Community Sample Library - saxo tenor (Brett), armonica
+     https://github.com/sgossner/VCSL
+  Karoryfer Samples - Growlybass (bajo electrico), Meatbass (contrabajo), Emilyguitar (guitarra limpia), Black and Green Guitars (guitarra tapada),
+     Weresax (saxo alto)          https://github.com/sfzinstruments
+  Virtuosity Drums, Versilian Studios y Karoryfer Samples - bateria y percusion
+     https://github.com/sfzinstruments/virtuosity_drums
+
+DOMINIO PUBLICO
+  Splendid Grand Piano, AKAI - piano de cola      https://github.com/sfzinstruments/SplendidGrandPiano
+
+CC BY 3.0  (https://creativecommons.org/licenses/by/3.0/)
+  E-Pianos, Greg Sullivan - Yamaha CP-80 y Wurlitzer EP200, modificados (recorte, volumen y ritmo de muestreo)
+     https://github.com/sfzinstruments/GregSullivan.E-Pianos
+
+Descompresor OGG Vorbis: stb_vorbis, Sean Barrett (dominio publico / MIT).

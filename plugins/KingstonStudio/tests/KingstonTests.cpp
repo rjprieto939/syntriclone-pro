@@ -1,5 +1,6 @@
 // Pruebas de la Kingston 90s Workstation (motor, secuenciador, sonidos, .syx)
 #include "core/Engine.h"
+#include "core/RealSounds.h"
 #include "core/Json.h"
 #include <filesystem>
 #include <fstream>
@@ -193,6 +194,28 @@ int main()
         std::vector<uint8_t> bad { 'R','I','F','F',0,0,0,0,'W','A','V','E' }; bad.resize (60, 0xff); addRomFile (b, "M1", "z.wav", bad, note); check (true, "WAV roto no rompe nada");
     }
    #ifdef KINGSTON_RIDDIMS
+    //------------------------------------------------------------------ instrumentos reales
+    {
+        setRealSource (realFolder (KINGSTON_REALES)); int n = 0; bool ok = true, layers = true, tuned = true;
+        for (auto& name : realNames())
+        {
+            auto s = realSound (name); ++n; if (! s) { std::printf ("  %s no se abre\n", name.c_str()); ok = false; continue; }
+            for (auto& z : s->zones) { float pk = 0; bool fin = true; for (float x : z.data) { pk = std::max (pk, std::abs (x)); fin = fin && std::isfinite (x); } if (pk < 0.05f || pk > 1.2f || ! fin) { std::printf ("  %s raiz %.1f pico %.2f\n", name.c_str(), z.root, pk); ok = false; } }
+            for (int v : { 1, 64, 100, 127 }) { bool any = false; for (auto& z : s->zones) any = any || (v >= z.velLo && v <= z.velHi); layers = layers && any; }
+        }
+        check (n >= 50 && ok, "instrumentos reales: se abren todos"); check (layers, "y cubren todas las fuerzas");
+        for (const char* name : { "REAL/Piano de Cola", "REAL/Bajo Electrico", "REAL/Guitarra Limpia", "REAL/Metales Largos", "REAL/Saxo Alto", "REAL/Saxo Tenor", "REAL/Trompeta", "REAL/Trombon", "REAL/Flauta", "REAL/Clarinete", "REAL/Cuerdas", "REAL/Piano Electrico CP80", "REAL/Wurlitzer", "REAL/Contrabajo", "REAL/Pizzicato", "REAL/Guitarra Tapada", "REAL/Armonica", "REAL/Metales Cortos", "REAL/Trompeta con Sordina" })
+            for (int note : std::string (name).find ("Bajo") != std::string::npos || std::string (name).find ("Contra") != std::string::npos ? std::vector<int> { 33, 38, 43 } : std::string (name).find ("Trombon") != std::string::npos ? std::vector<int> { 48, 55, 60 } : std::vector<int> { 60, 65, 70 })
+            {
+                Project p; auto& c = p.ch[0]; c.source = name; c.k[kSustain] = 1; c.k[kTune] = 0.5f; auto k = compile (p, nullptr); Workstation w; w.prepare (44100); w.setProject (k.get()); std::vector<float> l (22050), r (22050); w.noteOn (0, note, 100); w.render (l.data(), r.data(), 22050);
+                // la autocorrelacion en el periodo de la nota tiene que ser casi la mejor
+                const double lag = 44100 / (440 * std::exp2 ((note - 69) / 12.0)); auto ac = [&] (double t) { double x = 0, y = 1e-12, q = 1e-12; const int i0 = (int) t; const float f = (float) (t - i0); for (int i = 4000; i < 12000; ++i) { const float a = l[(size_t) i], b = l[(size_t) (i + i0)] * (1 - f) + l[(size_t) (i + i0 + 1)] * f; x += a * b; y += a * a; q += b * b; } return x / std::sqrt (y * q); };
+                double best = -1, at = 0; for (double t = lag * 0.94; t < lag * 1.06; t += 0.05) if (const double v = ac (t); v > best) { best = v; at = t; }
+                const double cents = -1200 * std::log2 (at / lag), low = std::max (ac (lag / 2), ac (lag / 3));
+                if (best < 0.35 || std::abs (cents) > 35 || low > best + 0.02) { std::printf ("  %s nota %d: %.0f centesimas, %.2f (armonicos %.2f)\n", name, note, cents, best, low); tuned = false; }
+            }
+        check (tuned, "y afinados");
+    }
     //------------------------------------------------------------------ riddims de fabrica
     {
         int n = 0; bool ok = true;
@@ -204,7 +227,7 @@ int main()
             auto k = compile (p, nullptr); bool sounds = true; for (size_t c = 0; c < kChannels; ++c) sounds = sounds && (p.ch[c].engine != Engine::Rompler || k->s1[c]);
             if (! good || ! sounds || p.pats.size() < 5 || p.song.empty()) { std::printf ("  %s %s\n", f.path().filename().string().c_str(), err.c_str()); ok = false; } ++n;
         }
-        check (ok && n >= 22, "riddims .json: se leen, todos sus sonidos existen y se guardan igual");
+        check (ok && n >= 28, "riddims .json: se leen, todos sus sonidos existen y se guardan igual");
     }
    #endif
     std::printf ("%s\n", failures ? "HAY FALLOS" : "TODO BIEN");

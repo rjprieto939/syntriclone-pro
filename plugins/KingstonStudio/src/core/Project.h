@@ -77,7 +77,7 @@ struct Patch
     void engineDefaults();            // X1-X3 en su posicion neutra para el motor elegido
 };
 
-struct Note { int tick = 0, length = kTicks16, note = 60, vel = 100; };
+struct Note { int tick = 0, length = kTicks16, note = 60, vel = 100, raw = -1; };      // raw: el sitio que tenia antes de la correccion (-1 = no se ha corregido); no se guarda
 
 struct Effects
 {

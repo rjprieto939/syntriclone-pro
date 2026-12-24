@@ -42,7 +42,7 @@ const std::vector<Clock>& clocks()
             // de su manual: 1/4 ... 1/64 y OFF; el swing va en pasos de un pulso (de 24 a 32 de cada 48 en semicorcheas)
             { "ALESIS HR-16", 96, { 50, 52, 54, 56, 58, 60, 63, 65, 67 }, with ({ 9, 0 }), "96 por negra, swing 50-67 % en 8 pasos" },
             { "ROLAND TR-707", 24, { 50, 58, 67, 75 }, { 2, 3, 4, 5 }, "24 por negra, 4 escalas y shuffle de 3 niveles" },
-            { "KORG M1", 48, { 50 }, with ({ 0 }), "48 por negra, sin swing" } };
+            { "KORG M1", 48, { 50, 54, 58, 63, 67, 71 }, with ({ 0 }), "48 por negra; el swing es prestado, no traia" } };
         for (int i = 50; i <= 75; ++i) { v[0].swings.push_back (i); v[3].swings.push_back (i); }
         return v;
     }();

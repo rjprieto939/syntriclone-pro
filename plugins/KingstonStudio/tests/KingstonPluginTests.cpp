@@ -1,5 +1,6 @@
 // Pruebas del procesador completo de la Kingston, como lo usa una persona: tocar, grabar, borrar, samplear, exportar
 #include "plugin/KingstonProcessor.h"
+#include "plugin/KingstonEditor.h"
 #include <cstdio>
 
 using namespace kingston;
@@ -14,6 +15,35 @@ struct Rig
     void note (const juce::MidiMessage& m) { midi.addEvent (m, 0); }
     const std::vector<Note>& notes (int c) { return p.project().pats[(size_t) p.editPattern()].notes[(size_t) c]; }
 };
+
+// un MIDI de cancion entera (con programas y bateria) se monta con los sonidos de la Kingston y las notas exactas
+static void midiCover (Rig& r, const juce::File& dir)
+{
+    auto& p = r.p; juce::MidiFile mf; mf.setTicksPerQuarterNote (480); juce::MidiMessageSequence meta; meta.addEvent (juce::MidiMessage::tempoMetaEvent (600000), 0); mf.addTrack (meta);
+    auto part = [&] (int ch, int prog, std::vector<int> notes, int step, int len) { juce::MidiMessageSequence s; if (prog >= 0) s.addEvent (juce::MidiMessage::programChange (ch, prog), 0); for (int i = 0; i < 20 * 1920 / step; ++i) { const int t = 1920 + i * step, n = notes[(size_t) i % notes.size()]; s.addEvent (juce::MidiMessage::noteOn (ch, n, (juce::uint8) 90), t); s.addEvent (juce::MidiMessage::noteOff (ch, n), t + len); } s.updateMatchedPairs(); mf.addTrack (s); };
+    part (2, 33, { 33, 40, 36, 43 }, 480, 400); part (3, 0, { 60, 64, 67 }, 240, 200); part (4, 61, { 65, 69 }, 960, 200); part (5, 65, { 72, 74, 76, 79 }, 480, 440); part (6, 28, { 52, 55 }, 240, 100); part (10, -1, { 36, 42, 38, 42, 45, 65, 63, 49 }, 240, 60);
+    const auto f = dir.getChildFile ("Mi Cancion.mid"); { f.deleteFile(); juce::FileOutputStream o (f); mf.writeTo (o); } juce::String msg; check (p.importMidi (f, msg), "importar una cancion MIDI"); std::printf ("  %s\n", msg.toRawUTF8()); const auto& P = p.project();
+    std::map<std::string, std::vector<int>> line; int bars = 0; for (auto& s : P.song) for (int k = 0; k < s.repeats; ++k) { for (size_t c = 7; c < 16; ++c) for (auto& n : P.pats[(size_t) s.pattern].notes[c]) { auto& v = line[P.ch[c].source]; v.push_back (bars * 384 + n.tick); v.push_back (n.note); } bars += P.pats[(size_t) s.pattern].bars; }
+    const auto& sax = line["REAL/Saxo Alto"]; const auto& bass = line["REAL/Bajo Electrico"]; bool ok = bars == 20 && std::abs (P.bpm - 100) < 0.01 && sax.size() == 160 && bass.size() == 160 && line["REAL/Piano de Cola"].size() == 320 && ! line["REAL/Guitarra Tapada"].empty() && ! line["REAL/Metales Cortos"].empty();
+    for (size_t i = 0; ok && i < 80; ++i) ok = sax[i * 2] == (int) i * 96 && sax[i * 2 + 1] == std::array { 72, 74, 76, 79 }[i % 4] && bass[i * 2 + 1] == std::array { 33, 40, 36, 43 }[i % 4]; check (ok, "cada parte con su instrumento, sus notas y sus tiempos exactos");
+    check (P.pats.size() < 4 && p.songMode() && ! P.pats[0].notes[0].empty() && ! P.pats[0].notes[1].empty() && ! P.pats[0].notes[3].empty() && ! P.pats[0].notes[5].empty() && ! P.pats[0].notes[6].empty(), "bateria, percusion y redobles en su sitio, partes repetidas una sola vez y modo cancion");
+    p.play(); r.peak = 0; r.run (4); check (r.peak > 0.2f && r.peak < 1.0f, "y suena"); p.stop(); r.run (0.05); p.setSongMode (false);
+}
+// los mandos de la pantalla con el raton de verdad: rueda, arrastre y clic
+static void screen (Rig& r)
+{
+    auto& p = r.p; p.loadRiddim (1); p.edit ([] (Project& q) { q.clock = 0; q.swing = 50; }); std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor()); r.run (0.1);
+    std::function<juce::Component* (juce::Component&, const char*)> find = [&] (juce::Component& c, const char* n) -> juce::Component* { if (juce::String (typeid (c).name()).contains (n)) return &c; for (auto* k : c.getChildren()) if (auto* q = find (*k, n)) return q; return nullptr; };
+    auto src = juce::Desktop::getInstance().getMainMouseSource(); auto ev = [&] (juce::Component& c, juce::Point<float> at, juce::Point<float> down) { const auto now = juce::Time::getCurrentTime(); return juce::MouseEvent (src, at, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, &c, &c, now, down, now, 1, at != down); };
+    juce::MouseWheelDetails up {}; up.deltaY = 1; auto* lcd = find (*ed, "Lcd"); auto* glass = find (*ed, "Glass"); auto* grid = find (*ed, "Grid"); check (lcd && glass && grid, "pantalla, cristal y rejilla"); if (! lcd || ! glass || ! grid) return;
+    const float z = (float) lcd->getWidth() / 460; const auto cell = [&] (int i) { return juce::Point<float> ((13 + (float) (i % 4) * 108.5f + 40) * z, (92 + (float) (i / 4) * 35) * z); };      // celda i de la pagina RIDDIM
+    const double bpm = p.project().bpm; lcd->mouseWheelMove (ev (*lcd, cell (0), cell (0)), up); check (p.project().bpm > bpm, "rueda sobre TEMPO"); lcd->mouseWheelMove (ev (*lcd, cell (1), cell (1)), up); check (p.project().swing == 51, "rueda sobre SWING");
+    const auto a = cell (1), b = a - juce::Point<float> (0, 41 * z); lcd->mouseDown (ev (*lcd, a, a)); lcd->mouseDrag (ev (*lcd, b, a)); lcd->mouseUp (ev (*lcd, b, a)); check (p.project().swing > 55, "arrastrar SWING"); std::printf ("  swing %.0f\n", (double) p.project().swing);
+    glass->mouseWheelMove (ev (*glass, { 30, 12 + 2 * 13.3f }, { 30, 12 + 2 * 13.3f }), up); check (p.project().swing > 56, "rueda sobre SWING en el cristal");
+    p.edit ([] (Project& q) { q.pats[0].notes[3].assign (1, { 31, 12, 60, 100 }); }); p.setTimingStep (1); lcd->mouseWheelMove (ev (*lcd, cell (6), cell (6)), up); const int moved = p.project().pats[0].notes[3][0].tick; std::printf ("  correccion %d, golpe en %d\n", p.timingStep(), moved); check (moved != 31 && moved % 8 == 0, "rueda sobre CORRECCION mueve las notas del riddim");
+    KingstonEditor* e = nullptr; for (juce::Component* c = grid; c != nullptr && e == nullptr; c = c->getParentComponent()) e = dynamic_cast<KingstonEditor*> (c); check (e != nullptr, "editor"); if (e == nullptr) return; e->setView (1); p.edit ([] (Project& q) { q.pats[0].notes[3].assign (1, { 95, 12, 60, 100 }); }); const float sw = ((float) grid->getWidth() - 150) / 16, rh = (float) grid->getHeight() / 16; const juce::Point<float> four (150 + 4.5f * sw, 3.5f * rh), five (150 + 5.5f * sw, 3.5f * rh);
+    grid->mouseDown (ev (*grid, five, five)); grid->mouseUp (ev (*grid, five, five)); check (p.project().pats[0].notes[3].size() == 2, "clic en un paso pone un golpe"); grid->mouseDown (ev (*grid, four, four)); grid->mouseUp (ev (*grid, four, four)); check (p.project().pats[0].notes[3].size() == 1, "y sobre un golpe algo adelantado lo quita");
+}
 
 // KingstonPluginTests maquinas: con las ROM del usuario en el escritorio de HOME; no forma parte de las pruebas automaticas
 static int machinesTest()
@@ -79,6 +109,17 @@ int main (int argc, char** argv)
     p.learn ("pan:3"); r.note (juce::MidiMessage::controllerEvent (1, 20, 10)); r.run (0.05); r.note (juce::MidiMessage::controllerEvent (1, 20, 127)); r.run (0.05); check (p.get ("pan:3") > 0.99f && p.learning().isEmpty(), "aprender MIDI"); p.resetCcMap();
     //---- 16 levels
     p.select (9); p.levels = KingstonProcessor::Levels::Pitch; r.run (0.03); const int g = p.hits[9].load(); p.padDown (7, 1); r.run (0.05); p.padUp (7); r.run (0.03); check (p.hits[9].load() == g + 1 && p.selected() == 9, "16 LEVELS toca el canal elegido"); p.levels = KingstonProcessor::Levels::Off;
+    //---- cambios sobre un riddim que esta sonando: se oyen al momento
+    {
+        r.p.levels = KingstonProcessor::Levels::Off; p.loadRiddim (6); p.edit ([] (Project& q) { q.bpm = 100; q.clock = 0; q.swing = 50; for (auto& t : q.pats) { t.notes[1].clear(); for (int b = 0; b < t.bars * 4; ++b) { t.notes[1].push_back ({ b * 96, 12, 60, 100 }); t.notes[1].push_back ({ b * 96 + 29, 12, 60, 100 }); } } });
+        juce::AudioBuffer<float> small (2, 48); juce::MidiBuffer none; double tick = 0; int was = p.hits[1].load();
+        auto second = [&] { p.tick60(); double at = -1; for (int i = 0; i < 1250; ++i) { p.processBlock (small, none); const int h = p.hits[1].load(); if (h != was) { was = h; tick = std::fmod (p.tick(), 96.0); if (tick > 6 && tick < 90) at = tick; } } return at; };      // donde cae el segundo golpe de cada negra
+        p.play(); second(); const double a = second(); p.correctRiddim (3); second(); const double b = second(); p.setSwing (12); second(); const double c = second(); p.correctRiddim (0); p.edit ([] (Project& q) { q.swing = 50; }); second(); const double d = second(); p.insertNote (1, { 0, 12, 60, 100 });
+        p.edit ([&] (Project& q) { for (auto& n : q.pats[(size_t) p.editPattern()].notes[1]) if (n.tick % 96) { n.tick += 24; n.raw = -1; } }); second(); const double e = second();
+        std::printf ("  segundo golpe: suelto %.1f, corregido %.1f, swing 62 %% %.1f, otra vez suelto %.1f, movido en pantalla %.1f\n", a, b, c, d, e);
+        check (std::abs (a - 29) < 1 && std::abs (b - 24) < 1 && std::abs (c - 30) < 1 && std::abs (d - 29) < 1 && std::abs (e - 53) < 1, "correccion, swing y notas cambian un riddim que esta sonando");
+        const int n0 = p.project().pats[0].notes[8][0].note, pn = p.project().ch[8].padNote; p.setPadNote (8, pn + 2); check (p.project().pats[0].notes[8][0].note == n0 + 2, "NOTA DEL PAD mueve la linea del canal"); p.stop(); r.run (0.05);
+    }
     //---- mute y solo
     p.loadRiddim (2); r.run (8); auto level = [&] { p.play(); r.run (0.3); r.peak = 0; r.run (2); p.stop(); const float x = r.peak; r.run (6); return x; };
     p.edit ([] (Project& q) { for (auto& c : q.ch) c.mute = true; }); r.run (0.1); check (level() < 0.001f, "con todo en mute no suena nada"); p.edit ([] (Project& q) { for (auto& c : q.ch) c.mute = false; q.ch[4].solo = true; for (auto& t : q.pats) t.notes[4].clear(); }); r.run (0.1); check (level() < 0.001f, "solo deja sonar un unico canal"); p.edit ([] (Project& q) { q.ch[4].solo = false; });
@@ -92,7 +133,8 @@ int main (int argc, char** argv)
     { juce::String e; const auto was = p.project().name; check (! p.readJson ("{\"channels\": [", e) && p.project().name == was && e.isNotEmpty(), "un archivo roto no toca el proyecto"); }
     //---- MIDI de archivo
     p.loadRiddim (3); p.setSongMode (false); r.run (0.05); const auto mid = dir.getChildFile ("riddim.mid"); size_t total = 0; for (auto& n : p.project().pats[0].notes) total += n.size(); check (p.exportMidi (mid, msg), "exportar MIDI"); std::printf ("  %s\n", msg.toRawUTF8());
-    check (p.importMidi (mid, msg), "importar MIDI"); { size_t t2 = 0; for (auto& n : p.project().pats.back().notes) t2 += n.size(); std::printf ("  %s (%d de %d notas)\n", msg.toRawUTF8(), (int) t2, (int) total); check (t2 == total && p.project().pats.back().bars == 4, "con sus notas y compases"); }
+    check (p.importMidi (mid, msg), "importar MIDI"); { size_t t2 = 0; for (auto& n : p.project().pats.back().notes) t2 += n.size(); std::printf ("  %s (%d de %d notas)\n", msg.toRawUTF8(), (int) t2, (int) total); check (t2 == total && p.project().pats.back().bars == p.project().pats[0].bars, "con sus notas y compases"); bool same = true; for (size_t c = 0; c < 16; ++c) same = same && p.project().pats.back().notes[c].size() == p.project().pats[0].notes[c].size(); check (same, "y cada una en su canal"); }
+    midiCover (r, dir); screen (r);
     //---- pistas WAV
     p.loadRiddim (0); r.run (0.05);
     for (auto [bits, sr] : { std::pair (24, 48000.0), { 16, 44100.0 } })

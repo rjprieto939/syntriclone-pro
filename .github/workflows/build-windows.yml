@@ -181,6 +181,7 @@ jobs:
           Copy-Item -Recurse "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/VST3/Kingston 90s Workstation.vst3" "dist/Plugins/Kingston 90s Workstation.vst3"
           Copy-Item "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/Standalone/Kingston 90s Workstation.exe" "dist/Plugins/"
           Copy-Item "plugins/KingstonStudio/LEEME.txt" "dist/Plugins/Kingston LEEME.txt"
+          Copy-Item "plugins/KingstonStudio/reales/CREDITOS.txt" "dist/Plugins/CREDITOS_SONIDOS.txt"
           if (Test-Path "mpc3000/MPC3000 Studio.exe") { Copy-Item -Recurse mpc3000 "dist/Plugins/MPC3000 Studio"; "MPC3000 Studio incluida" } else { Write-Warning "MPC3000 Studio no se pudo bajar: el paquete sale sin ella" }
           New-Item -ItemType Directory -Force -Path dist/Manuales | Out-Null
           Copy-Item docs/manuales/*.pdf dist/Manuales/

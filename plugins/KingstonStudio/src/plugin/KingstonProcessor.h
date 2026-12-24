@@ -79,7 +79,11 @@ public:
     bool songMode() const { return songOn; }
     void setSongMode (bool);
     int timingStep() const { return stepIndex; }                // indice en kTimingSteps
-    void setTimingStep (int index);
+    void setTimingStep (int index);                       // valor con el que se graba y se repite
+    void correctRiddim (int index);                       // lo mismo desde la pantalla: ademas ajusta lo que ya suena (OFF lo devuelve a su sitio)
+    void setSwing (int steps);                            // sube o baja al siguiente valor que tiene ese secuenciador
+    void setPadNote (int channel, int note);              // la nota del pad y las del riddim en ese canal
+    bool hostDriven() const { return hostDrives.load(); } std::atomic<bool> hostDrives { false };
     bool noteRepeat() const { return repeatOn; }
     void setNoteRepeat (bool);
     bool erasing() const { return eraseOn; }

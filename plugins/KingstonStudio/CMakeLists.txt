@@ -38,7 +38,7 @@ foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor S
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
-add_library(kingstoncore STATIC src/core/AsrDisk.cpp src/core/Engine.cpp src/core/Fm.cpp src/core/D50Patches.cpp src/core/Json.cpp src/core/RomPresets.cpp src/core/Samples.cpp)
+add_library(kingstoncore STATIC src/core/AsrDisk.cpp src/core/Engine.cpp src/core/Fm.cpp src/core/D50Patches.cpp src/core/Json.cpp src/core/RealSounds.cpp src/core/RomPresets.cpp src/core/Samples.cpp)
 if(TARGET xs50core)
     target_link_libraries(kingstoncore PUBLIC xs50core)
 else()
@@ -56,9 +56,14 @@ juce_add_binary_data(KingstonData HEADER_NAME "KingstonData.h" NAMESPACE Kingsto
     skin/kingston_panel.jpg skin/kingston_piezas.png skin/RobotoCondensed-SemiBold.ttf skin/ShareTechMono-Regular.ttf)
 set_target_properties(KingstonData PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# instrumentos reales grabados (los prepara tools/reales.py; licencias en reales/CREDITOS.txt)
+file(GLOB KINGSTON_REALES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/reales/*.k9r")
+juce_add_binary_data(KingstonReal HEADER_NAME "KingstonReal.h" NAMESPACE KingstonReal SOURCES ${KINGSTON_REALES})
+set_target_properties(KingstonReal PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 add_executable(KingstonTests tests/KingstonTests.cpp)
 target_link_libraries(KingstonTests PRIVATE kingstoncore)
-target_compile_definitions(KingstonTests PRIVATE KINGSTON_RIDDIMS="${CMAKE_CURRENT_SOURCE_DIR}/riddims")
+target_compile_definitions(KingstonTests PRIVATE KINGSTON_RIDDIMS="${CMAKE_CURRENT_SOURCE_DIR}/riddims" KINGSTON_REALES="${CMAKE_CURRENT_SOURCE_DIR}/reales")
 
 juce_add_plugin(KingstonStudio
     PRODUCT_NAME "Kingston 90s Workstation"
@@ -79,7 +84,7 @@ juce_generate_juce_header(KingstonStudio)
 target_sources(KingstonStudio PRIVATE src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${LIVE_MACHINE_SOURCES})
 target_include_directories(KingstonStudio PRIVATE src)
 target_compile_definitions(KingstonStudio PUBLIC XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
-target_link_libraries(KingstonStudio PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+target_link_libraries(KingstonStudio PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
 # pruebas del procesador entero (grabar, borrar, note repeat, sampler, MIDI, proyectos, pistas WAV)
 juce_add_console_app(KingstonPluginTests PRODUCT_NAME "KingstonPluginTests")
@@ -87,4 +92,4 @@ juce_generate_juce_header(KingstonPluginTests)
 target_sources(KingstonPluginTests PRIVATE tests/KingstonPluginTests.cpp src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${LIVE_MACHINE_SOURCES})
 target_include_directories(KingstonPluginTests PRIVATE src)
 target_compile_definitions(KingstonPluginTests PRIVATE KINGSTON_EMBEDDED=1 XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
-target_link_libraries(KingstonPluginTests PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData juce::juce_audio_utils juce::juce_recommended_config_flags)
+target_link_libraries(KingstonPluginTests PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils juce::juce_recommended_config_flags)

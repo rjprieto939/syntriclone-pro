@@ -149,14 +149,14 @@ private:
         switch (ed.page)
         {
             case 0:
-                cells.push_back ({ "TEMPO", String (P.bpm, 1) + " BPM", [this] (int n) { p.edit ([n] (Project& q) { q.bpm = juce::jlimit (40.0, 250.0, std::round (q.bpm * 10 + n * 5) / 10); }, "bpm"); }, [this] (double x) { p.edit ([x] (Project& q) { q.bpm = juce::jlimit (40.0, 250.0, x); }); }, {}, 1, false, {} });
-                cells.push_back ({ "SWING", String (juce::roundToInt (nearestSwing (P.clock, P.swing))) + " %", [this] (int n) { p.edit ([n] (Project& q) { const auto& s = clocks()[(size_t) q.clock].swings; const float now = nearestSwing (q.clock, q.swing); int i = 0; while (i + 1 < (int) s.size() && (float) s[(size_t) i] < now) ++i; q.swing = (float) s[(size_t) juce::jlimit (0, (int) s.size() - 1, i + n)]; }, "swing"); },
+                cells.push_back ({ p.hostDriven() ? "TEMPO (LO LLEVA EL DAW)" : "TEMPO", String (P.bpm, 1) + " BPM", [this] (int n) { p.edit ([n] (Project& q) { q.bpm = juce::jlimit (40.0, 250.0, std::round (q.bpm * 10 + n * 5) / 10); }, "bpm"); }, [this] (double x) { p.edit ([x] (Project& q) { q.bpm = juce::jlimit (40.0, 250.0, x); }); }, {}, 1, false, {} });
+                cells.push_back ({ "SWING", String (juce::roundToInt (nearestSwing (P.clock, P.swing))) + " %", [this] (int n) { p.setSwing (n); },
                     [this] (double x) { p.edit ([x] (Project& q) { q.swing = juce::jlimit (50.0f, 75.0f, (float) x); }); }, {}, 1, false, {} });
                 choice ("SWING EN", P.swing8 ? "1/8" : "1/16", P.swing8, 2, [] (Project& q, int x) { q.swing8 = x != 0; });
                 choice ("SECUENCIADOR", clocks()[(size_t) P.clock].name, P.clock, (int) clocks().size(), [] (Project& q, int x) { q.clock = x; });
                 number ("SECUENCIA", String (pt + 1) + " " + String (P.pats[(size_t) pt].name), pt, 0, (int) P.pats.size() - 1, [this] (int x) { p.choosePattern (x); }, [this] { patternMenu (*this); });
                 number ("COMPASES", String (P.pats[(size_t) pt].bars), P.pats[(size_t) pt].bars, 1, 64, [this, pt] (int x) { setBars (pt, x); });
-                { const auto& v = clocks()[(size_t) P.clock].steps; const int at = (int) (std::find (v.begin(), v.end(), p.timingStep()) - v.begin()); number ("CORRECCION", kSteps[p.timingStep()], at, 0, (int) v.size() - 1, [this, v] (int x) { p.setTimingStep (v[(size_t) juce::jlimit (0, (int) v.size() - 1, x)]); }); }
+                { const auto& v = clocks()[(size_t) P.clock].steps; const int at = (int) (std::find (v.begin(), v.end(), p.timingStep()) - v.begin()); number ("CORRECCION", kSteps[p.timingStep()], at, 0, (int) v.size() - 1, [this, v] (int x) { p.correctRiddim (v[(size_t) juce::jlimit (0, (int) v.size() - 1, x)]); }); }
                 number ("CANAL", String (ch + 1), ch + 1, 1, 16, [this] (int x) { p.select (x - 1); });
                 action ("NUEVO", [this] { p.newProject(); }); action ("< RIDDIM", [this] { p.loadRiddim ((p.riddimIndex() + (int) p.riddims.size() - 1) % (int) p.riddims.size()); }); action ("RIDDIM >", [this] { p.loadRiddim ((p.riddimIndex() + 1) % (int) p.riddims.size()); }); action ("CUANTIZAR CANAL", [this] { p.quantiseChannel(); });
                 place (76, 32); break;
@@ -184,7 +184,7 @@ private:
                 place (50, 33); break;
             case 4:
                 choice ("MODO DEL PAD", c.oneShot ? "ONE SHOT" : "NOTE ON", c.oneShot, 2, [ch] (Project& q, int x) { q.ch[(size_t) ch].oneShot = x != 0; }, {}, 2);
-                patchNumber ("NOTA DEL PAD", noteName (c.padNote), c.padNote, 0, 127, [] (Patch& d, int x) { d.padNote = x; }); patchNumber ("GRUPO CHOKE", c.choke ? String (c.choke) : String ("-"), c.choke, 0, 8, [] (Patch& d, int x) { d.choke = x; });
+                number ("NOTA DEL PAD", noteName (c.padNote), c.padNote, 0, 127, [this, ch] (int x) { p.setPadNote (ch, x); }); patchNumber ("GRUPO CHOKE", c.choke ? String (c.choke) : String ("-"), c.choke, 0, 8, [] (Patch& d, int x) { d.choke = x; });
                 patchNumber ("SHIFT TIMING", c.shift == 0 ? String ("0") : c.shift < 0 ? "EARLIER " + String (-c.shift) : "LATER " + String (c.shift), c.shift, -11, 11, [] (Patch& d, int x) { d.shift = x; }); par ("k14"); par ("k11"); par ("clock");
                 action ("16 LEVELS: FUERZA", [this] { p.levels = p.levels == KingstonProcessor::Levels::Velocity ? KingstonProcessor::Levels::Off : KingstonProcessor::Levels::Velocity; }, p.levels == KingstonProcessor::Levels::Velocity, 2);
                 action ("16 LEVELS: TONO", [this] { p.levels = p.levels == KingstonProcessor::Levels::Pitch ? KingstonProcessor::Levels::Off : KingstonProcessor::Levels::Pitch; }, p.levels == KingstonProcessor::Levels::Pitch, 2);

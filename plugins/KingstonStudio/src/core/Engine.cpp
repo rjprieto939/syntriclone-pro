@@ -1,4 +1,5 @@
 #include "core/Engine.h"
+#include "core/RealSounds.h"
 
 #include <algorithm>
 #include <cmath>
@@ -110,7 +111,7 @@ namespace
     struct Channel
     {
         std::array<Voice, kVoices> v;
-        std::vector<int> stack;
+        std::vector<int> stack; const Zone* last = nullptr;
         float lastPitch = -1, bend = 0, mod = 0;
         float lfoPh = 0, lfo = 0, lfoRnd = 0;
         ColorState col;
@@ -178,6 +179,7 @@ std::shared_ptr<const Compiled> compile (const Project& p, std::shared_ptr<const
     {
         if (n.empty() || n.rfind ("LIVE/", 0) == 0) return {};      // una maquina en vivo: el sonido viene de fuera
         if (bank) if (auto s = bank->find (n)) return s;
+        if (auto s = realSound (n)) return s;
         return modeledBank().find (n);
     };
     for (size_t i = 0; i < kChannels; ++i)
@@ -258,17 +260,26 @@ struct Workstation::Impl
     }
 
     //------------------------------------------------------------ voces
-    static const Zone* zoneFor (const Sample* s, int note)
+    // la zona mas cercana a la nota dentro de su capa de velocidad; entre varias tomas del mismo golpe, una al azar que no sea la ultima
+    const Zone* zoneFor (const Sample* s, int note, int vel, const Zone* last)
     {
         if (! s || s->zones.empty()) return nullptr;
-        const Zone* b = &s->zones[0];
-        for (auto& z : s->zones) if (std::abs (z.root - (float) note) < std::abs (b->root - (float) note)) b = &z;
-        return b;
+        auto far = [&] (const Zone& z) { return std::abs ((z.key >= 0 ? z.key : z.root) - (float) note); };
+        const Zone* b = nullptr;
+        for (auto& z : s->zones) if (vel >= z.velLo && vel <= z.velHi && (! b || far (z) < far (*b))) b = &z;
+        if (! b) { b = &s->zones[0]; for (auto& z : s->zones) if (far (z) < far (*b)) b = &z; return b; }
+        const Zone* same[8]; int n = 0;
+        for (auto& z : s->zones) if (n < 8 && vel >= z.velLo && vel <= z.velHi && z.velLo == b->velLo && (z.key >= 0 ? z.key == b->key : std::abs (z.root - b->root) < 0.5f)) same[n++] = &z;
+        if (n < 2) return b;
+        int k = std::min (n - 1, (int) ((rng() * 0.5f + 0.5f) * (float) n));
+        if (same[k] == last) k = (k + 1) % n;
+        return same[k];
     }
     void setSamples (Voice& v, int i, const Patch& p)
     {
         v.sA = c->s1[(size_t) i].get(); v.sB = p.k[kX2] > 0.001f ? c->s2[(size_t) i].get() : nullptr;
-        v.zA = zoneFor (v.sA, v.note); v.zB = zoneFor (v.sB, v.note);
+        const int vel = (int) (v.vel * 127 + 0.5f); auto& last = ch[(size_t) i].last;
+        v.zA = zoneFor (v.sA, v.note, vel, last); v.zB = zoneFor (v.sB, v.note, vel, nullptr); last = v.zA;
         v.posA = v.zA ? p.k[kX3] * 0.9 * (double) v.zA->data.size() : 0; v.posB = 0;
     }
     static void fmStart (FmState& f) { for (int o = 0; o < 6; ++o) { f.stage[o] = 0; if (f.amp[o] < 1e-3f) { f.db[o] = -60; f.ph[o] = 0; } } }

@@ -167,6 +167,7 @@ target_link_libraries(SyntriClonePro
         xs01core
         kingstoncore
         KingstonData
+        KingstonReal
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

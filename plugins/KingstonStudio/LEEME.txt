@@ -1,7 +1,7 @@
 KINGSTON 90s WORKSTATION - XStudio Suite
 ========================================
 Estacion de trabajo de reggae digital y dancehall: 16 canales, sintesis FM, analogica y PCM, sampler, secuenciador
-de 96 PPQN, efectos de dub y 23 riddims propios. Funciona como programa (.exe), como VST3 y dentro de XStudio
+de 96 PPQN, efectos de dub y 28 riddims propios con instrumentos reales grabados. Funciona como programa (.exe), como VST3 y dentro de XStudio
 (MAQUINAS DE ESTUDIO > KINGSTON 90s). Suena al abrirla: no necesita ROM.
 
 EMPEZAR
@@ -11,7 +11,9 @@ EMPEZAR
    U-110, Proteus), leidos de las ROM y discos de tu escritorio. La primera vez prepara los del ASR-10 en unos 3 minutos.
 4. EN VIVO (barra de arriba): ASR-10, SP-12, DMX, D-50, CS01 y MPC3000 enteras dentro de la Kingston, todas a la vez.
 5. CORRECCION > Secuenciador de...: MPC, SP-12, DMX, ASR-10, HR-16, TR-707 o M1, con su resolucion, swing y valores.
-6. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
+6. Cambiar CORRECCION o SWING ajusta al momento el riddim que suena. CORRECCION en OFF devuelve las notas a su sitio.
+7. COVER: arrastra el MIDI de una cancion. Se monta entera, con sus notas exactas y los sonidos de la Kingston.
+8. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
 El manual completo es Manual_Kingston.pdf.
 
 INSTALAR EL VST3: copia "Kingston 90s Workstation.vst3" en C:\Program Files\Common Files\VST3 (Windows) o en
@@ -28,5 +30,6 @@ La primera vez crea Documentos\XStudio\Kingston\ROMs con una carpeta por maquina
 Tambien encuentra sola las ROM que ya usen el XS-50 y el XS-81. Ninguna ROM viene con el programa.
 
 LOS RIDDIMS son composiciones propias escritas en el estilo que indica cada una (tipo de sonido, tempo, swing y patron
-de bateria). No son copias de las canciones. Si tienes un MIDI, cargalo con "Cargar..." y tocalo con estos sonidos.
+de bateria). No son copias de las canciones; para tocar una cancion, carga su MIDI (punto 7).
+Los instrumentos reales salen de bibliotecas libres: autores y licencias en CREDITOS_SONIDOS.txt.
 Los nombres de otras marcas solo describen el tipo de sonido; este programa no tiene relacion con ellas.

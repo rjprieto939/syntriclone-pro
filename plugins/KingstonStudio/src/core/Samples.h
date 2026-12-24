@@ -6,7 +6,8 @@
 
 namespace kingston
 {
-struct Zone { std::vector<float> data; float rate = 44100.0f; float root = 60.0f; bool loop = false; int loopStart = 0; };
+struct Zone { std::vector<float> data; float rate = 44100.0f; float root = 60.0f; bool loop = false; int loopStart = 0;
+              int velLo = 0, velHi = 127; float key = -1; };      // capas de velocidad; key: la tecla que la elige si no es su raiz (juegos de percusion)
 struct Sample { std::vector<Zone> zones; bool user = false; };
 
 class SampleBank

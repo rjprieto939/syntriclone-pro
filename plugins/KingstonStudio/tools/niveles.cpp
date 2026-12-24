@@ -2,6 +2,7 @@
 //   niveles medir riddims/*.json > medidas.json      niveles mezcla riddims/*.json
 #include "core/Engine.h"
 #include "core/Json.h"
+#include "core/RealSounds.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,7 @@
 using namespace kingston;
 int main (int argc, char** argv)
 {
+    if (const char* r = std::getenv ("KINGSTON_REALES")) setRealSource (realFolder (r));
     const bool measure = argc > 1 && ! std::strcmp (argv[1], "medir"); bool first = true;
     if (measure) std::printf ("{");
     for (int a = 2; a < argc; ++a)
@@ -47,6 +49,7 @@ int main (int argc, char** argv)
         }
         else
         {
+            if (const char* d = std::getenv ("WAV")) { std::ofstream o (std::string (d) + "/" + name + ".f32", std::ios::binary); for (size_t i = 0; i < total; ++i) { o.write ((const char*) &l[i], 4); o.write ((const char*) &r[i], 4); } }
             env (l, r, pk, rm); double e = 0, lo = 0, z = 0; for (size_t i = 0; i < total; ++i) { const double m = (l[i] + r[i]) * 0.5; e += m * m; z += (m - z) * 0.02; lo += z * z; }
             std::printf ("%-28s pico %5.1f dB  medio %5.1f dB  graves %4.1f dB bajo el total  reduccion %.1f dB\n", name.c_str(), 20 * std::log10 (pk), 10 * std::log10 (e / total), 10 * std::log10 (lo / e), 20 * std::log10 (w.gainReduction()));
         }

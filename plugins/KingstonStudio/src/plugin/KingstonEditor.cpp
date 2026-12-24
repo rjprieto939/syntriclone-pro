@@ -464,9 +464,9 @@ public:
     {
         const int c = (int) (e.position.y / ((float) getHeight() / 16)), s = (int) ((e.position.x - kNames) / (((float) getWidth() - kNames) / 16));
         if (c < 0 || c > 15 || s < 0 || s > 15 || c * 16 + s == cell) return; cell = c * 16 + s;
-        const int a = ed.bar * kTicksBar + s * kTicks16, pt = p.editPattern(); const auto& v = pat().notes[(size_t) c]; const bool has = std::any_of (v.begin(), v.end(), [=] (const Note& n) { return n.tick >= a && n.tick < a + kTicks16; });
+        const int a = ed.bar * kTicksBar + s * kTicks16, pt = p.editPattern(); const auto& v = pat().notes[(size_t) c]; const bool has = std::any_of (v.begin(), v.end(), [=] (const Note& n) { return n.tick >= a - 4 && n.tick < a + kTicks16 - 4; });
         if (mode == 0) mode = has ? 2 : 1;
-        if (mode == 2 && has) p.edit ([=] (Project& q) { auto& n = q.pats[(size_t) pt].notes[(size_t) c]; n.erase (std::remove_if (n.begin(), n.end(), [=] (const Note& x) { return x.tick >= a && x.tick < a + kTicks16; }), n.end()); }, "pasos");
+        if (mode == 2 && has) p.edit ([=] (Project& q) { auto& n = q.pats[(size_t) pt].notes[(size_t) c]; n.erase (std::remove_if (n.begin(), n.end(), [=] (const Note& x) { return x.tick >= a - 4 && x.tick < a + kTicks16 - 4; }), n.end()); }, "pasos");
         if (mode == 1 && ! has) p.edit ([=] (Project& q) { q.pats[(size_t) pt].notes[(size_t) c].push_back ({ a, kTicks16 - 4, q.ch[(size_t) c].padNote, 100 }); }, "pasos");
     }
     void mouseDown (const juce::MouseEvent& e) override
@@ -488,7 +488,7 @@ public:
         const int c = p.selected(), pt = p.editPattern(), i = index; Note n = orig; const int st = kTimingSteps[p.timingStep()];
         if (mode == 3) { n.tick = juce::jlimit (0, pat().length() - 1, snap (tickAt (e.position.x) - grabTick + st / 2)); n.note = juce::jlimit (0, 127, top - (int) (e.position.y / rowH())); }
         else if (e.mouseWasDraggedSinceMouseDown()) n.length = juce::jmax (6, juce::jmax (1, (tickAt (e.position.x) - n.tick + st - 1) / st) * st - 2);
-        const auto& now = pat().notes[(size_t) c][(size_t) i]; if (now.tick != n.tick || now.note != n.note || now.length != n.length) p.edit ([=] (Project& q) { auto& v = q.pats[(size_t) pt].notes[(size_t) c]; if (i < (int) v.size()) v[(size_t) i] = n; }, "nota");
+        n.raw = -1; const auto& now = pat().notes[(size_t) c][(size_t) i]; if (now.tick != n.tick || now.note != n.note || now.length != n.length) p.edit ([=] (Project& q) { auto& v = q.pats[(size_t) pt].notes[(size_t) c]; if (i < (int) v.size()) v[(size_t) i] = n; }, "nota");
     }
     void mouseUp (const juce::MouseEvent&) override { if (mode == 5) p.keyUp (index); mode = 0; index = cell = -1; }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
@@ -497,7 +497,7 @@ public:
         if (ed.view == 1)
         {
             c = juce::jlimit (0, 15, (int) (e.position.y / ((float) getHeight() / 16))); const int a = ed.bar * kTicksBar + (int) ((e.position.x - kNames) / (((float) getWidth() - kNames) / 16)) * kTicks16;
-            const auto& v = pat().notes[(size_t) c]; for (size_t k = 0; k < v.size(); ++k) if (v[k].tick >= a && v[k].tick < a + kTicks16) i = (int) k;
+            const auto& v = pat().notes[(size_t) c]; for (size_t k = 0; k < v.size(); ++k) if (v[k].tick >= a - 4 && v[k].tick < a + kTicks16 - 4) i = (int) k;
         }
         else i = hit (e.position);
         if (i >= 0) { p.edit ([=] (Project& q) { auto& n = q.pats[(size_t) pt].notes[(size_t) c][(size_t) i]; n.vel = juce::jlimit (1, 127, n.vel + d); }, "vel"); ed.touched ("FUERZA", String (pat().notes[(size_t) c][(size_t) i].vel)); }
@@ -581,7 +581,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
         const int d = w.deltaY > 0 ? 1 : -1, i = juce::jlimit (0, 5, (int) ((e.position.y - 5) / 13.3f));
-        if (i == 1) p.edit ([d] (Project& q) { q.bpm = juce::jlimit (40.0, 250.0, std::round (q.bpm * 2 + d) / 2); }, "bpm"); else if (i == 2) p.edit ([d] (Project& q) { q.swing = juce::jlimit (50.0f, 75.0f, q.swing + (float) d * (q.clock == 0 ? 1.0f : 4.0f)); }, "swing"); else if (i == 4) p.select ((p.selected() + 16 - d) % 16);
+        if (i == 1) p.edit ([d] (Project& q) { q.bpm = juce::jlimit (40.0, 250.0, std::round (q.bpm * 2 + d) / 2); }, "bpm"); else if (i == 2) p.setSwing (d); else if (i == 4) p.select ((p.selected() + 16 - d) % 16);
     }
 };
 
@@ -751,7 +751,7 @@ void KingstonEditor::build()
     key (y1, 82, word ("FULL LEVEL"), [&p] { return p.fullLevel; }, [&p] (KeyCap&) { p.fullLevel = ! p.fullLevel; }, "Todos los golpes a fuerza 127");
     key (y1, 112, [&p]() -> String { return p.levels == P::Levels::Velocity ? "16 LEVELS: FUERZA" : p.levels == P::Levels::Pitch ? "16 LEVELS: TONO" : "16 LEVELS"; }, [&p] { return p.levels != P::Levels::Off; }, [&p] (KeyCap&) { p.levels = p.levels == P::Levels::Off ? P::Levels::Velocity : p.levels == P::Levels::Velocity ? P::Levels::Pitch : P::Levels::Off; }, "Los 16 pads tocan el canal elegido con 16 fuerzas o 16 tonos");
     key (y1, 94, word ("NOTE REPEAT"), [&p] { return p.noteRepeat(); }, [&p] (KeyCap&) { p.setNoteRepeat (! p.noteRepeat()); }, "Mientras mantienes un pad o tecla, se repite al valor de CORRECCION, con swing"); key (y1, 70, word ("ERASE"), [&p] { return p.erasing(); }, [&p] (KeyCap&) { p.setErase (! p.erasing()); }, "Con ERASE encendido manten un pad: sonando borra lo que pasa; parada borra todo el canal"); x += 10;
-    key (y1, 126, [&p] { return "CORRECCION " + String (kSteps[p.timingStep()]); }, never, [&p] (KeyCap& b) { juce::PopupMenu m; m.addSectionHeader (String (clocks()[(size_t) p.project().clock].name) + ": " + clocks()[(size_t) p.project().clock].about); for (int i : clocks()[(size_t) p.project().clock].steps) m.addItem (kSteps[i], true, i == p.timingStep(), [&p, i] { p.setTimingStep (i); }); { juce::PopupMenu c; for (int k = 0; k < (int) clocks().size(); ++k) c.addItem (String (clocks()[(size_t) k].name) + "   " + clocks()[(size_t) k].about, true, k == p.project().clock, [&p, k] { p.edit ([k] (Project& q) { q.clock = k; }); }); m.addSubMenu ("Secuenciador de...", c); } m.addSeparator(); m.addItem ("Cuantizar ahora este canal", [&p] { p.quantiseChannel(); }); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b)); }, "Timing Correct: a que valor se ajusta lo que grabas");
+    key (y1, 126, [&p] { return "CORRECCION " + String (kSteps[p.timingStep()]); }, never, [&p] (KeyCap& b) { juce::PopupMenu m; m.addSectionHeader (String (clocks()[(size_t) p.project().clock].name) + ": " + clocks()[(size_t) p.project().clock].about); for (int i : clocks()[(size_t) p.project().clock].steps) m.addItem (kSteps[i], true, i == p.timingStep(), [&p, i] { p.correctRiddim (i); }); { juce::PopupMenu c; for (int k = 0; k < (int) clocks().size(); ++k) c.addItem (String (clocks()[(size_t) k].name) + "   " + clocks()[(size_t) k].about, true, k == p.project().clock, [&p, k] { p.edit ([k] (Project& q) { q.clock = k; }); }); m.addSubMenu ("Secuenciador de...", c); } m.addSeparator(); m.addItem ("Cuantizar ahora este canal", [&p] { p.quantiseChannel(); }); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b)); }, "Timing Correct: ajusta las notas del riddim y lo que grabes a ese valor. OFF las devuelve a su sitio");
     key (y1, 62, word ("METRO"), [&p] { return p.metronome(); }, [&p] (KeyCap&) { p.setMetronome (! p.metronome()); }, "Metronomo (grabando suena siempre)"); key (y1, 76, word ("COUNT IN"), [&p] { return p.countInEnabled; }, [&p] (KeyCap&) { p.countInEnabled = ! p.countInEnabled; }, "Un compas de cuenta antes de grabar"); x += 10;
     key (y1, 78, word ("DESHACER"), never, [&p] (KeyCap&) { p.undo(); }, "Ctrl+Z"); key (y1, 74, word ("REHACER"), never, [&p] (KeyCap&) { p.redo(); }, "Ctrl+Y");
     x = 34; static const char* const views[3] = { "TECLADO", "PASOS", "PIANO ROLL" }; for (int i = 0; i < 3; ++i) key (y2, i == 2 ? 88.0f : 78.0f, word (views[i]), [this, i] { return view == i; }, [this, i] (KeyCap&) { setView (i); }, i == 0 ? "Teclado de 5 octavas" : i == 1 ? "16 canales por 16 pasos" : "Notas del canal elegido"); x += 10;

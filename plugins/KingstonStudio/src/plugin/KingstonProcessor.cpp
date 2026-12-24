@@ -3,6 +3,8 @@
 #include "gui/Asr10Host.h"
 #include "plugin/KingstonEditor.h"
 #include "KingstonData.h"
+#include "KingstonReal.h"
+#include "core/RealSounds.h"
 
 #include <cmath>
 #include <set>
@@ -269,6 +271,13 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
     engine.setListener (heard, this);
     resetCcMap();
     // riddims y presets de fabrica
+    RealSource real; for (int i = 0; i < KingstonReal::namedResourceListSize; ++i) real.names.push_back (juce::String (juce::CharPointer_UTF8 (KingstonReal::originalFilenames[i])).upToLastOccurrenceOf (".", false, false).toStdString());
+    real.read = [] (const std::string& n)
+    {
+        for (int i = 0; i < KingstonReal::namedResourceListSize; ++i) if (n + ".k9r" == KingstonReal::originalFilenames[i]) { int size = 0; const auto* d = KingstonReal::getNamedResource (KingstonReal::namedResourceList[i], size); return std::vector<uint8_t> (d, d + size); }
+        return std::vector<uint8_t>();
+    };
+    setRealSource (std::move (real));
     for (int i = 0; i < KingstonData::namedResourceListSize; ++i)
     {
         const juce::String file (KingstonData::originalFilenames[i]);
@@ -393,6 +402,7 @@ std::vector<std::string> KingstonProcessor::soundNames() const
 {
     std::set<std::string> seen; std::vector<std::string> out;
     for (auto* b : { static_cast<const SampleBank*> (bank.get()), &modeledBank() }) for (auto& n : b->names()) if (seen.insert (SampleBank::key (n)).second) out.push_back (n);
+    for (auto& n : realNames()) out.push_back (n);
     std::sort (out.begin(), out.end());
     return out;
 }
@@ -611,6 +621,29 @@ void KingstonProcessor::choosePattern (int i)
 }
 void KingstonProcessor::setSongMode (bool on) { songOn = on && ! proj.song.empty(); send ({ Cmd::Song, songOn ? 1 : 0 }); ++rev; }
 void KingstonProcessor::setTimingStep (int i) { stepIndex = allowedStep (proj.clock, i); if (repeatOn) setNoteRepeat (true); ++rev; }
+void KingstonProcessor::correctRiddim (int i)
+{
+    setTimingStep (i); if (repeatOn || recOn) return;         // con NOTE REPEAT o grabando solo cambia el valor de lo que entra
+    const int step = kTimingSteps[stepIndex];
+    edit ([&] (Project& p) { for (auto& t : p.pats) for (auto& v : t.notes) for (auto& n : v) { if (n.raw < 0) n.raw = n.tick; n.tick = timingCorrect (n.raw, step, t.length()); } }, "correccion");
+    static const char* const names[kNumSteps] = { "OFF", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/4", "1/4T", "1/64", "1/64T" };
+    say (step <= 1 ? juce::String ("Correccion OFF: cada nota en su sitio original") : juce::String ("Riddim ajustado a ") + names[stepIndex] + " (OFF lo deja como estaba)");
+}
+void KingstonProcessor::setSwing (int d)
+{
+    edit ([d] (Project& q)
+    {
+        const auto& s = clocks()[(size_t) juce::jlimit (0, (int) clocks().size() - 1, q.clock)].swings; const float now = nearestSwing (q.clock, q.swing); int i = 0;
+        while (i + 1 < (int) s.size() && (float) s[(size_t) i] < now) ++i;
+        q.swing = (float) s[(size_t) juce::jlimit (0, (int) s.size() - 1, i + d)];
+    }, "swing");
+}
+void KingstonProcessor::setPadNote (int c, int note)
+{
+    note = juce::jlimit (0, 127, note); const int d = note - proj.ch[(size_t) c].padNote; if (d == 0) return;
+    const bool kit = proj.ch[(size_t) c].source.rfind ("REAL/Kit", 0) == 0;      // en un juego de percusion cada nota es otro instrumento: el pad elige, el riddim no se mueve
+    edit ([=] (Project& p) { p.ch[(size_t) c].padNote = note; if (! kit) for (auto& t : p.pats) for (auto& n : t.notes[(size_t) c]) n.note = juce::jlimit (0, 127, n.note + d); }, "nota del pad" + juce::String (c));
+}
 void KingstonProcessor::setNoteRepeat (bool on)
 {
     repeatOn = on;
@@ -630,7 +663,8 @@ void KingstonProcessor::tapTempo()
 void KingstonProcessor::quantiseChannel()
 {
     const int step = kTimingSteps[stepIndex], pt = editPattern(), c = selected();
-    edit ([&] (Project& p) { auto& q = p.pats[(size_t) pt]; for (auto& n : q.notes[(size_t) c]) n.tick = timingCorrect (n.tick, step, q.length()); });
+    edit ([&] (Project& p) { auto& q = p.pats[(size_t) pt]; for (auto& n : q.notes[(size_t) c]) { if (n.raw < 0) n.raw = n.tick; n.tick = timingCorrect (n.raw, step, q.length()); } });
+    say (step <= 1 ? "Canal " + juce::String (c + 1) + ": cada nota en su sitio original" : "Canal " + juce::String (c + 1) + " cuantizado");
 }
 void KingstonProcessor::clearChannel() { const int pt = editPattern(), c = selected(); edit ([&] (Project& p) { p.pats[(size_t) pt].notes[(size_t) c].clear(); }); }
 void KingstonProcessor::clearPattern() { const int pt = editPattern(); edit ([&] (Project& p) { for (auto& n : p.pats[(size_t) pt].notes) n.clear(); }); }
@@ -875,8 +909,8 @@ void KingstonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (auto* ph = getPlayHead(); ph != nullptr && ! juce::JUCEApplicationBase::isStandaloneApp())
         if (const auto pos = ph->getPosition())
         {
-            engine.setTempo (pos->getBpm().orFallback (0.0));
-            const bool on = pos->getIsPlaying(); const double ppq = pos->getPpqPosition().orFallback (0.0);
+            const bool on = pos->getIsPlaying(); hostDrives = on; engine.setTempo (on ? pos->getBpm().orFallback (0.0) : 0.0);      // parado el DAW manda el TEMPO de la Kingston
+            const double ppq = pos->getPpqPosition().orFallback (0.0);
             if (on && (! hostWasPlaying || std::abs (ppq - hostNext) > 0.03)) { if (! engine.playing()) engine.play (0); engine.allNotesOff(); engine.locateAbsolute (ppq * kPpq); }
             else if (! on && hostWasPlaying) engine.stop();
             hostWasPlaying = on; hostNext = ppq + (double) n / rate * engine.bpmNow() / 60.0;
@@ -1011,7 +1045,7 @@ void KingstonProcessor::takeToChannel (int c, juce::String& msg)
 }
 void KingstonProcessor::takeFromChannel (juce::String& msg)
 {
-    const auto& q = patch(); auto s = bank->find (q.source); if (! s) s = modeledBank().find (q.source);
+    const auto& q = patch(); auto s = bank->find (q.source); if (! s) s = realSound (q.source); if (! s) s = modeledBank().find (q.source);
     if (q.engine != Engine::Rompler || ! s || s->zones.empty()) { msg = "Este canal no toca una muestra: usa SALIDA para grabarlo"; return; }
     const Zone* z = &s->zones[0]; for (auto& x : s->zones) if (std::abs (x.root - (float) q.padNote) < std::abs (z->root - (float) q.padNote)) z = &x;
     take.data = z->data; take.rate = z->rate; take.start = 0; take.end = 1; take.name = juce::String (q.name); ++rev; msg = "Editando " + take.name;
@@ -1056,46 +1090,129 @@ bool KingstonProcessor::saveTake (const juce::File& f) const
 }
 
 //============================================================================== MIDI de archivo
+namespace
+{
+    // programa General MIDI -> preset de la Kingston
+    const char* gmPreset (int g, bool brief)
+    {
+        static const char* const piano[8] = { "Piano de Cola Real", "Piano House Real", "Piano CP80 Real", "Piano House Real", "Wurlitzer Real", "Piano Electrico FM", "Clavi Skank", "Clavi Skank" };
+        static const char* const chime[8] = { "FM Tubular Bell", "FM Tubular Bell", "FM Tubular Bell", "FM Marimba", "FM Marimba", "FM Marimba", "FM Tubular Bell", "Metallic Spring" };
+        static const char* const bass[8] = { "Contrabajo Real", "Bajo Electrico Real", "Bajo Electrico Real", "Bajo Electrico Redondo", "Bajo Slap Real", "Bajo Slap Real", "Lately Bass", "Bajo Yard Gordo" };
+        static const char* const brass[8] = { "Trompeta Real", "Trombon Real", "Trombon Real", "Trompeta con Sordina", "Metales Largos Reales", "Metales Largos Reales", "Metales Cortos Reales", "Metales Cortos Reales" };
+        static const char* const reed[8] = { "Saxo Alto Real", "Saxo Alto Real", "Saxo Tenor Real", "Saxo Tenor Real", "Clarinete Real", "Clarinete Real", "Trombon Real", "Clarinete Real" };
+        g = juce::jlimit (0, 127, g); const int k = g & 7;
+        switch (g >> 3)
+        {
+            case 0: return piano[k]; case 1: return chime[k]; case 2: return k == 5 || k == 6 || k == 7 ? "Armonica Real" : "M1 Organ 2";
+            case 3: return k == 4 ? "Guitarra Tapada Real" : k < 2 || ! brief ? "Guitarra Limpia Real" : "Guitarra Picada Real"; case 4: return bass[k];
+            case 5: return k == 5 ? "Pizzicato Real" : k == 6 ? "Guitarra Limpia Real" : k == 7 ? "FM Marimba" : brief ? "Cuerdas Cortas Reales" : "Cuerdas Reales"; case 6: return k == 7 ? "Golpe de Orquesta Real" : k >= 4 ? "Pad PWM" : brief ? "Cuerdas Cortas Reales" : "Cuerdas Reales";
+            case 7: return g >= 60 ? (brief ? "Metales Cortos Reales" : "Metales Largos Reales") : brass[k]; case 8: return reed[k]; case 9: return "Flauta Real"; case 10: return k == 0 ? "Lead Cuadrada" : k == 1 ? "Lead Sierra Filtrada" : "Lead Triangulo";
+            case 11: return k == 0 ? "D-50 Fantasia" : "Pad PWM"; case 12: return "D-50 Native Dance"; case 13: return "Guitarra Picada Real"; case 14: return "FM Marimba"; default: return "Laser";
+        }
+    }
+    // golpe General MIDI -> canal de la Kingston y su nota en los juegos de percusion (0 = la del pad)
+    std::pair<int, int> gmDrum (int d)
+    {
+        switch (d)
+        {
+            case 35: case 36: return { 0, 0 }; case 38: case 40: return { 1, 0 }; case 39: return { 2, 0 }; case 42: case 44: return { 3, 0 }; case 46: return { 4, 0 };
+            case 52: case 55: case 57: return { 6, 49 }; case 59: return { 6, 51 }; case 82: return { 5, 70 }; case 74: return { 5, 73 }; case 72: return { 5, 71 }; case 80: return { 5, 81 }; case 34: return { 6, 37 }; default: break;
+        }
+        if (d == 65 || d == 66) return { 6, d }; if (kitHas (false, d)) return { 6, d }; if (kitHas (true, d)) return { 5, d };
+        return { 5, 75 };
+    }
+}
 bool KingstonProcessor::importMidi (const juce::File& f, juce::String& msg)
 {
     juce::FileInputStream in (f); juce::MidiFile mf;
     if (! in.openedOk() || ! mf.readFrom (in) || mf.getTimeFormat() <= 0) { msg = "No pude leer " + f.getFileName(); return false; }
-    const double k = (double) kPpq / mf.getTimeFormat(); double bpm = 0, end = 0;
-    struct Part { std::vector<Note> n; double sum = 0; };
-    std::map<int, Part> parts; std::array<std::vector<Note>, kChannels> out;
+    const double k = (double) kPpq / mf.getTimeFormat(); double bpm = 0, end = 0; bool tempos = false, own = false;      // own: lo exporto una Kingston, canal por canal
+    struct Part { std::vector<Note> n; double sum = 0, len = 0; int program = -1, volume = -1, pan = -1; };
+    std::map<int, Part> parts; std::array<std::vector<Note>, kChannels> out; int hits10 = 0;
+    std::array<int, 17> program {}, volume {}, pan {}; program.fill (-1); volume.fill (-1); pan.fill (-1);
     for (int t = 0; t < mf.getNumTracks(); ++t)
     {
         juce::MidiMessageSequence s (*mf.getTrack (t)); s.updateMatchedPairs();
         for (auto* e : s)
         {
-            const auto& m = e->message;
-            if (m.isTempoMetaEvent() && bpm == 0 && m.getTempoSecondsPerQuarterNote() > 0) bpm = 60.0 / m.getTempoSecondsPerQuarterNote();
+            const auto& m = e->message; const auto mc = (size_t) m.getChannel();
+            if (m.isTempoMetaEvent() && m.getTempoSecondsPerQuarterNote() > 0) { const double b = 60.0 / m.getTempoSecondsPerQuarterNote(); if (bpm == 0) bpm = b; else if (std::abs (b / bpm - 1) > 0.03) tempos = true; }
+            if (m.isTextMetaEvent() && m.getTextFromTextMetaEvent() == "KINGSTON 90s") own = true;
+            if (m.isProgramChange()) { if (program[mc] < 0) program[mc] = m.getProgramChangeNumber(); if (auto q = parts.find (t * 17 + (int) mc); q == parts.end()) parts[t * 17 + (int) mc].program = m.getProgramChangeNumber(); }
+            if (m.isController() && m.getControllerNumber() == 7 && volume[mc] < 0 && m.getControllerValue() > 0) volume[mc] = m.getControllerValue();
+            if (m.isController() && m.getControllerNumber() == 10 && pan[mc] < 0) pan[mc] = m.getControllerValue();
             if (! m.isNoteOn()) continue;
             Note n; n.tick = (int) std::lround (m.getTimeStamp() * k); n.note = m.getNoteNumber(); n.vel = m.getVelocity();
             n.length = juce::jmax (4, e->noteOffObject ? (int) std::lround ((e->noteOffObject->message.getTimeStamp() - m.getTimeStamp()) * k) : 24);
             end = juce::jmax (end, (double) n.tick + 1);
-            if (m.getChannel() == 10)
-            {
-                const int d = n.note, c = d == 35 || d == 36 ? 0 : d == 38 || d == 40 ? 1 : d == 37 || d == 39 ? 2 : d == 42 || d == 44 ? 3 : d == 46 ? 4 : d == 49 || d == 57 ? 7 : d >= 60 ? 5 : 6;
-                n.note = proj.ch[(size_t) c].padNote; out[(size_t) c].push_back (n);
-            }
-            else { auto& p = parts[t * 16 + m.getChannel()]; p.n.push_back (n); p.sum += n.note; }
+            if (mc == 10 && ! own) { const auto [c, kitNote] = gmDrum (n.note); n.note = kitNote ? kitNote : proj.ch[(size_t) c].padNote; out[(size_t) c].push_back (n); ++hits10; }
+            else { auto& p = parts[t * 17 + (int) mc]; p.n.push_back (n); p.sum += n.note; p.len += n.length; }
         }
     }
     if (end <= 0) { msg = f.getFileName() + " no tiene notas"; return false; }
-    // muchas partes en canales distintos: cada una en su pista. Si no, la mas grave es el bajo y las demas siguen el orden de la mezcla
-    std::set<int> used; for (auto& [i, x] : parts) used.insert ((i - 1) % 16);
+    for (auto it = parts.begin(); it != parts.end();) if (it->second.n.empty()) it = parts.erase (it); else { const auto mc = (size_t) (it->first % 17); if (it->second.program < 0) it->second.program = program[mc]; it->second.volume = volume[mc]; it->second.pan = pan[mc]; ++it; }
+    bool programs = false; for (auto& [i, x] : parts) programs = programs || x.program >= 0;
+    const auto title = f.getFileNameWithoutExtension(); if (bpm > 0) bpm = juce::jlimit (30.0, 300.0, std::round (bpm * 100) / 100);
+
+    if (! own && (programs || hits10 > 0) && (int) parts.size() + (hits10 > 0) >= 3)      // una cancion entera: se monta con los sonidos de la Kingston y las notas tal como vienen
+    {
+        struct Voice { const Patch* patch; std::vector<Note> n; int volume, pan; bool chords; double weight; int role; };
+        std::vector<Voice> voices; std::map<std::string, const Patch*> by; for (auto& q : presets) by.emplace (q.patch.name, &q.patch);
+        Part* low = nullptr; for (auto& [i, x] : parts) if (x.program >= 32 && x.program < 40) low = &x;
+        if (low == nullptr) for (auto& [i, x] : parts) if (x.sum / (double) x.n.size() < 50 && (low == nullptr || x.sum / (double) x.n.size() < low->sum / (double) low->n.size())) low = &x;
+        for (auto& [i, x] : parts)
+        {
+            const bool brief = x.len / (double) x.n.size() < 60; int g = x.program; if (g < 0) g = &x == low ? 33 : 0; if (&x == low && (g < 32 || g > 39)) g = g >= 80 && g < 88 ? 38 : 33;
+            const auto q = by.find (gmPreset (g, brief)); if (q == by.end()) continue;
+            std::sort (x.n.begin(), x.n.end(), [] (const Note& a, const Note& b) { return a.tick < b.tick; }); int overlap = 0; for (size_t a = 1; a < x.n.size(); ++a) overlap += x.n[a].tick < x.n[a - 1].tick + 3;
+            const bool bass = g >= 32 && g < 40, chords = overlap * 12 > (int) x.n.size();
+            auto same = std::find_if (voices.begin(), voices.end(), [&] (const Voice& v) { return v.patch == q->second && std::abs (v.pan - x.pan) < 20; });
+            if (same != voices.end()) { same->n.insert (same->n.end(), x.n.begin(), x.n.end()); same->chords = true; same->weight += (double) x.n.size(); same->volume = juce::jmax (same->volume, x.volume); }
+            else voices.push_back ({ q->second, x.n, x.volume, x.pan, chords, (double) x.n.size() + (bass ? 1e6 : 0), bass ? 0 : g < 24 ? 1 : g < 32 ? 2 : g < 56 ? 5 : g < 80 ? 3 : g < 88 ? 4 : 5 });
+        }
+        std::sort (voices.begin(), voices.end(), [] (const Voice& a, const Voice& b) { return a.weight > b.weight; });
+        const size_t room = out[7].empty() ? 9 : 8; int lost = 0; while (voices.size() > room) { voices.pop_back(); ++lost; }
+        std::array<int, kChannels> from; from.fill (-1);      // cada voz en el canal de su papel si esta libre
+        static constexpr int home[6] = { 8, 10, 14, 12, 13, 15 };
+        for (int v = 0; v < (int) voices.size(); ++v) { int c = home[voices[(size_t) v].role]; if (from[(size_t) c] >= 0) { c = -1; for (int x : { 11, 14, 13, 12, 15, 10, 9, 8, 7 }) if (from[(size_t) x] < 0) { c = x; break; } } if (c >= 0) from[(size_t) c] = v; }
+        Project np = proj; np.name = title.substring (0, 32).toStdString(); np.style = "Cover desde MIDI"; np.pats.clear(); np.song.clear(); np.swing = 50; np.swing8 = false; np.clock = 0; if (bpm > 0) np.bpm = bpm;
+        for (auto [c, name] : { std::pair (5, "Kit de Percusion Real"), { 6, "Kit de Bateria Real" } }) if (const auto q = by.find (name); q != by.end()) { const float v = np.ch[(size_t) c].volume; const bool had = np.ch[(size_t) c].source == q->second->source; np.ch[(size_t) c] = *q->second; np.ch[(size_t) c].volume = had ? v : 0.6f; }
+        for (size_t c = 7; c < kChannels; ++c)
+        {
+            auto& d = np.ch[c]; d.mute = d.solo = false; if (from[c] < 0) continue;
+            auto& v = voices[(size_t) from[c]]; d = *v.patch; if (v.chords) d.mono = false; d.oneShot = false; out[c] = v.n;
+            static constexpr float level[6] = { 1.0f, 0.86f, 0.8f, 0.92f, 0.92f, 0.72f }, wet[6] = { 0, 0.26f, 0.26f, 0.36f, 0.34f, 0.38f }, side[6] = { 0.5f, 0.42f, 0.28f, 0.6f, 0.54f, 0.7f };
+            d.volume = juce::jlimit (0.15f, 0.95f, d.volume * level[v.role] * (v.volume < 0 ? 1.0f : juce::jlimit (0.55f, 1.2f, (float) v.volume / 100.0f))); d.reverbSend = wet[v.role]; d.delaySend = v.role == 3 || v.role == 4 ? 0.16f : 0.0f;
+            d.pan = v.pan < 0 || v.role == 0 ? side[v.role] : juce::jlimit (0.12f, 0.88f, (float) v.pan / 127.0f); d.padNote = v.n.empty() ? 60 : v.n[0].note;
+        }
+        // compases vacios del principio fuera; el resto en secuencias de ocho, y las que se repiten se usan otra vez
+        int first = 1 << 30; for (auto& v : out) for (auto& n : v) first = juce::jmin (first, n.tick); first = first / kTicksBar * kTicksBar;
+        const int bars = (int) std::ceil ((end - first) / kTicksBar), block = juce::jmax (8, (bars + 199) / 200);
+        for (int b = 0; b < bars; b += block)
+        {
+            Pattern q; q.bars = juce::jmin (block, bars - b); const int a = first + b * kTicksBar, z = a + q.length();
+            for (size_t c = 0; c < kChannels; ++c) { for (auto n : out[c]) if (n.tick >= a && n.tick < z) { n.tick -= a; q.notes[c].push_back (n); } std::stable_sort (q.notes[c].begin(), q.notes[c].end(), [] (const Note& x, const Note& y) { return x.tick < y.tick || (x.tick == y.tick && x.note < y.note); }); }
+            auto equal = [&] (const Pattern& o) { if (o.bars != q.bars) return false; for (size_t c = 0; c < kChannels; ++c) { const auto &x = o.notes[c], &y = q.notes[c]; if (x.size() != y.size()) return false; for (size_t i = 0; i < x.size(); ++i) if (x[i].tick != y[i].tick || x[i].note != y[i].note || x[i].vel != y[i].vel || x[i].length != y[i].length) return false; } return true; };
+            const auto at = std::find_if (np.pats.begin(), np.pats.end(), equal); const int id = (int) (at - np.pats.begin()); if (at == np.pats.end()) { q.name = "Parte " + std::to_string (id + 1); np.pats.push_back (std::move (q)); }
+            if (! np.song.empty() && np.song.back().pattern == id) ++np.song.back().repeats; else np.song.push_back ({ id, 1 });
+        }
+        stop(); edit ([&] (Project& p) { p = np; }); send ({ Cmd::Pattern, 0 }); uiPattern = 0; machineSounds(); currentRiddim = -1; setSongMode (true);
+        msg = title + ": " + juce::String (bars) + " compases en " + juce::String (np.pats.size()) + " secuencias, " + juce::String ((int) voices.size()) + " instrumentos" + (hits10 ? " y bateria" : "") + (lost ? ", " + juce::String (lost) + " partes no caben" : juce::String()) + (tempos ? ". Cambia de tempo: usa el primero" : "") + ". PLAY toca la cancion";
+        return true;
+    }
+    // unas pocas partes: una secuencia nueva en el riddim. Muchas partes en canales distintos: cada una en su pista. Si no, la mas grave es el bajo y las demas siguen el orden de la mezcla
+    std::set<int> used; for (auto& [i, x] : parts) used.insert (i % 17 - 1);
     std::vector<Part*> list; for (auto& [i, x] : parts) list.push_back (&x);
     int lost = 0;
-    if (parts.size() > 8 && used.size() == parts.size()) for (auto& [i, x] : parts) { auto& v = out[(size_t) ((i - 1) % 16)]; v.insert (v.end(), x.n.begin(), x.n.end()); }
+    if ((own || parts.size() > 8) && used.size() == parts.size()) for (auto& [i, x] : parts) { auto& v = out[(size_t) (i % 17 - 1)]; v.insert (v.end(), x.n.begin(), x.n.end()); }
     else
     {
         std::sort (list.begin(), list.end(), [] (Part* a, Part* b) { return a->sum / (double) a->n.size() < b->sum / (double) b->n.size(); });
         static constexpr int order[8] = { 8, 10, 11, 12, 13, 14, 15, 9 };
         for (size_t i = 0; i < list.size(); ++i) if (i < 8) out[(size_t) order[i]] = list[i]->n; else ++lost;
     }
-    Pattern q; q.name = f.getFileNameWithoutExtension().substring (0, 20).toStdString(); q.bars = juce::jlimit (1, 64, (int) std::ceil (end / kTicksBar)); q.notes = out;
-    edit ([&] (Project& p) { if (bpm > 0) p.bpm = juce::jlimit (30.0, 300.0, std::round (bpm * 100) / 100); p.pats.push_back (q); });
+    Pattern q; q.name = title.substring (0, 20).toStdString(); q.bars = juce::jlimit (1, 64, (int) std::ceil (end / kTicksBar)); q.notes = out;
+    edit ([&] (Project& p) { if (bpm > 0) p.bpm = bpm; p.pats.push_back (q); });
     choosePattern ((int) proj.pats.size() - 1);
     msg = f.getFileName() + ": secuencia nueva de " + juce::String (q.bars) + " compases, " + juce::String ((int) list.size() - lost) + " partes" + (lost ? " (" + juce::String (lost) + " no caben)" : juce::String());
     return true;
@@ -1107,7 +1224,7 @@ bool KingstonProcessor::exportMidi (const juce::File& f, juce::String& msg) cons
     int at = 0;
     if (songOn && ! proj.song.empty()) for (auto& s : proj.song) for (int r = 0; r < juce::jmax (1, s.repeats); ++r) { const int p = juce::jlimit (0, (int) proj.pats.size() - 1, s.pattern); order.push_back ({ p, at }); at += proj.pats[(size_t) p].length(); }
     else order.push_back ({ editPattern(), 0 });
-    juce::MidiMessageSequence meta; meta.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / proj.bpm)), 0); meta.addEvent (juce::MidiMessage::textMetaEvent (3, juce::String (proj.name)), 0); mf.addTrack (meta);
+    juce::MidiMessageSequence meta; meta.addEvent (juce::MidiMessage::tempoMetaEvent (juce::roundToInt (60000000.0 / proj.bpm)), 0); meta.addEvent (juce::MidiMessage::textMetaEvent (3, juce::String (proj.name)), 0); meta.addEvent (juce::MidiMessage::textMetaEvent (1, "KINGSTON 90s"), 0); mf.addTrack (meta);
     int count = 0;
     for (int c = 0; c < kChannels; ++c)
     {
