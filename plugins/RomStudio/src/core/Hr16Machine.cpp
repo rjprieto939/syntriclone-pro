@@ -27,7 +27,7 @@ std::string Hr16Machine::line (int y) const { std::string s; for (int i = 0; i <
 void Hr16Machine::command()
 {
     // 16 bits: pagina de 16 bytes | 5 bits: afinacion (16 = original) | volumen: exponente y mantisa 8-15 | 3 bits: panorama, 1: salida, 4: tambor
-    auto& v = voices[size_t (cmd[4] & 15)]; const int at = cmd[0] << 12 | cmd[1] << 4; if (at == 0) { v.on = false; return; }
+    auto& v = voices[size_t (cmd[4] & 15)]; const int at = cmd[0] << 12 | cmd[1] << 4; if (at == 0 && cmd[3] >= 0xf0) { v.on = false; return; }
     v.on = true; v.at = at; v.pos = 0; v.shift = 8; v.inc = std::pow (2.0, ((cmd[2] & 31) - 16) / 12.0); v.level = float (cmd[3] & 15) / 16.0f * std::pow (2.0f, -float (cmd[3] >> 4)); if (cmd[3] >= 0xf0) v.level = 0;
     const float p = float (cmd[4] >> 5) / 6.0f; v.l = std::cos (p * 1.5707963f); v.r = std::sin (p * 1.5707963f); v.out2 = ! (cmd[4] & 16); v.a = fetch (v); v.b = fetch (v); ++hits; newHits |= uint16_t (1 << (cmd[4] & 15));
 }
