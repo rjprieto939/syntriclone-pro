@@ -381,7 +381,8 @@ EFECTO = [('Guitarra Tapada', dict(insert=1, insRate=.3, insDepth=.3, insMix=.3,
 def efecto(c, bajo):
     if bajo: c['touch'] = .25; return
     for k, d in EFECTO:
-        if k in c['name']: c.update(d); return
+        if k in c['name']: c.update(d); break
+    c['reverbSend'] = round(c.get('reverbSend', .2) * .5, 2); c['delaySend'] = round(c.get('delaySend', 0) * .55, 2); c['color'] = 'sp1200'; c['insert'] = c['insert'] if 'Organ' in c['name'] else 0; c['knobs'] = {**c.get('knobs', {}), 'release': .1}
 # movimiento: la frase crece y se recoge, lo agudo se toca mas fuerte y el final se suelta
 def dinamica(q, rng):
     for c in range(10, 17):
@@ -427,15 +428,14 @@ def percussion(part, n, out6, out7):
         else: out7.append([t, 20, ((50, 48, 47) if kind == 'Tom Alto' else (45, 43, 41))[k % 3], v]); k += 1
 # redobles: (ticks desde el tercer tiempo del compas, nota del Kit Bateria o 'S' = caja, fuerza)
 FILLS = [
-    ([(0, 65, 105), (24, 65, 80), (36, 65, 88), (48, 66, 108), (72, 65, 90), (96, 66, 112), (120, 65, 86), (132, 65, 92), (144, 66, 104), (168, 66, 118)], 'timbales'),
-    ([(0, 50, 104), (24, 50, 82), (48, 48, 104), (72, 48, 84), (96, 47, 108), (120, 45, 90), (144, 43, 112), (168, 41, 120)], 'toms bajando'),
-    ([(i * 16, 65 if i % 3 else 66, 84 + i * 3) for i in range(12)], 'timbales a tresillos'),
-    ([(0, 'S', 92), (24, 'S', 64), (48, 'S', 96), (72, 'S', 66)] + [(96 + i * 12, 'S', 66 + i * 7) for i in range(8)], 'caja'),
-    ([(0, 39, 104), (36, 48, 100), (72, 45, 104), (96, 39, 108), (120, 48, 96), (144, 45, 106), (168, 41, 118)], 'flams y toms'),
-    ([(0, 65, 110), (72, 65, 112), (120, 66, 104), (144, 65, 116), (156, 65, 96), (168, 66, 120)], 'corte de timbal'),
-    ([(24, 'S', 70), (48, 47, 100), (72, 47, 88), (96, 'S', 100), (108, 'S', 76), (120, 43, 104), (144, 43, 92), (156, 41, 100), (168, 41, 118)], 'caja y toms'),
+    ([(0, 'S', 100), (72, 'S', 104), (120, 'S', 96), (144, 'S', 112), (168, 'S', 90)], 'caja'),
+    ([(0, 47, 112), (72, 47, 112), (120, 47, 104), (144, 47, 118), (168, 47, 100)], 'tom de yard'),
+    ([(96, 'S', 96), (120, 'S', 104), (144, 'S', 110), (156, 'S', 92), (168, 'S', 116)], 'caja corta'),
+    ([(0, 'S', 104), (48, 47, 104), (72, 47, 96), (120, 'S', 108), (144, 47, 112), (168, 'S', 100)], 'caja y tom'),
+    ([(144, 'S', 104), (168, 'S', 112)], 'dos golpes'),
+    ([(0, 'S', 112), (120, 47, 108), (144, 47, 100), (168, 47, 114)], 'corte'),
 ]
-SMALL = [[(120, 65, 84), (144, 65, 98), (168, 66, 108)], [(132, 48, 84), (144, 48, 96), (168, 45, 108)], [(144, 'S', 58), (156, 'S', 70), (168, 'S', 90)], [(144, 66, 96), (160, 65, 88), (176, 65, 100)], [(96, 65, 100), (168, 66, 104)]]
+SMALL = [[(144, 'S', 88), (168, 'S', 100)], [(168, 47, 104)], [(120, 47, 96), (168, 47, 108)], [(168, 'S', 96)], [(144, 47, 96), (168, 47, 106)]]
 def fill(full, bar, f):
     base = bar * 384 + 192
     for t, n, v in f:
@@ -510,7 +510,27 @@ ROLES = ('bass', 'sub', 'skank', 'organ', 'brass', 'lead', 'bell', 'pad')
 for r in R:
     for k in ROLES:
         if r[k]: r[k] = (REAL.get(r[k][0], r[k][0]), *r[k][1:])
+# ragga digital, medido en un disco de 1992: cada golpe dura una semicorchea, los instrumentos callan el 60 % del compas, el bajo deja huecos
+# y todo es un bucle de dos compases. Ni vientos, ni cuerdas, ni colchones, ni melodias largas, ni congas
+FUERA = ('Saxo', 'Trompeta', 'Trombon', 'Flauta', 'Clarinete', 'Armonica', 'Cuerdas', 'Pad', 'Fantasia', 'Native', 'Lead', 'Limpia')
+CAMBIO = {'Metales Cortos Reales': 'Stab Analogico', 'Metales Largos Reales': 'Stab Analogico', 'Seccion de Metales': 'Stab Analogico', 'Piano y Cuerdas Reales': 'Piano House Real', 'Piano de Cola Real': 'Piano House Real'}
+def ragga(r):
+    r = dict(r); r['perc'], r['perc2'] = [q if q and q[0] in ('Tom de Yard', 'Rim', 'Tom Alto', 'Tom Bajo', 'Cencerro') else None for q in (r['perc'], r['perc2'])]
+    kept = 0
+    for k in ('organ', 'bell', 'brass', 'lead', 'pad', 'sub'):
+        q = r[k]
+        if not q: continue
+        if any(w in q[0] for w in FUERA) or q[0].startswith('Sub') or kept >= 2: r[k] = None; continue
+        r[k] = (CAMBIO.get(q[0], q[0]), *q[1:]); kept += 1
+    return r
+def corto(q):
+    for c in list(q):
+        if c < 9: continue
+        v = [x for x in q[c] if x[0] < 768]                                                  # dos compases que se repiten
+        for x in v: x[1] = min(int(x[1] * .72), 84) if c == 9 else min(x[1], 21)
+        q[c] = [[x[0] + 768 * i, *x[1:]] for i in range(4) for x in v]
 def build(r, vol, index):
+    r = ragga(r)
     rng = random.Random(index * 77 + 5); n = 8; total = n * 384
     grave = lambda q: q and q[0].startswith(('Sub', 'Bajo'))
     # un solo instrumento en los graves: entre 60 y 120 Hz, como en los discos. Dos a la vez retumban y desafinan
@@ -534,18 +554,19 @@ def build(r, vol, index):
     full[4] = [x for x in full[4] if not any(0 <= x[0] - y[0] < 24 for y in full[5])]
     percussion(r['perc'], n, full[6], full[7]); percussion(r['perc2'], n, full[6], full[7])
     kinds = [q[0] for q in (r['perc'], r['perc2']) if q]
-    if 'Shaker' not in kinds and 'Tom de Yard' not in kinds and index % 2: full[6] += [[b * 384 + s * 24, 20, 70, 58 if s % 4 == 2 else 40] for b in range(n) for s in range(0, 16, 2)]
-    if 'Conga' not in kinds and 'Tom de Yard' not in kinds and index % 3 == 0: full[6] += [[t, 20, CONGA[t // 24 % 16], v - 24] for t, _, _, v in beat(['..x....x..x....x'], n)]
+    if False and 'Shaker' not in kinds and 'Tom de Yard' not in kinds and index % 2: full[6] += [[b * 384 + s * 24, 20, 70, 58 if s % 4 == 2 else 40] for b in range(n) for s in range(0, 16, 2)]
+    if False and 'Conga' not in kinds and 'Tom de Yard' not in kinds and index % 3 == 0: full[6] += [[t, 20, CONGA[t // 24 % 16], v - 24] for t, _, _, v in beat(['..x....x..x....x'], n)]
     for i, k in enumerate(ROLES):
         q = parts[k]
         if not q: continue
         mask = q[2] if len(q) > 2 else '1' * 8; v = 104 if k == 'bass' else 98 if k == 'skank' else 94
         full[9 + i] = [x for x in line(q[1], n, v, 52 if 'Guitarra' in q[0] else 55, 'Metales' in q[0]) if mask[x[0] // 384] == '1']
     full[9] = [[t, l, a + up, v] for t, l, a, v in full[9]]
+    corto(full)
     small, big = r['fill'] or (index % len(SMALL), index % len(FILLS)); base = {k: [list(x) for x in v] for k, v in full.items()}
     keep = lambda src, *c: {k: [list(x) for x in v] for k, v in src.items() if k in c}
     bars = lambda v, *b: [list(x) for x in v if x[0] // 384 in b]
-    repiques(base, rng, n, r['name'] not in ('Rueda Fuera',)); viva(base, rng, n, r['hat'] is T92H); dinamica(base, rng)
+    viva(base, rng, n, r['hat'] is T92H); dinamica(base, rng)
     # el riddim: bateria y bajo delante, el skank siempre, y una sola voz mas cada vez. Primero la melodia; luego contestan los vientos o la guitarra
     full = keep(base, 1, 2, 3, 4, 5, 6, 7, 9, 11); wind = [9 + i for i, k in enumerate(ROLES) if parts[k] and len(parts[k]) > 2 and parts[k][2] == WIND and k != 'sub']
     hook = [c for c in (14, 15, 13) if c in base and c not in wind][:1]
@@ -557,7 +578,7 @@ def build(r, vol, index):
     clean = {k: [list(x) for x in v] for k, v in full.items()}
     fill(full, 3, SMALL[small])
     for c in (2, 3, 4, 7): full[c] = [x for x in full.get(c, []) if x[0] < 7 * 384 + 192]
-    fill(full, 7, FILLS[big][0]); full[7].append([0, 40, 49, 80])
+    fill(full, 7, FILLS[big][0]); 
     # 'Riddim' es la esencia: su bateria, su bajo y su skank, siempre enteros. Los mutes, los cortes y los quiebres van en las otras secuencias
     def lanza(p, *donde):
         if not eco or 11 not in base: return
@@ -586,14 +607,14 @@ def build(r, vol, index):
     for c in hook[:1]: quiebre[c] = bars(base[c], 2, 3, 6, 7)
     quiebre[2] = [x for x in quiebre[2] if x[0] < 7 * 384 + 192]; fill(quiebre, 7, FILLS[(big + 6) % len(FILLS)][0])
     solo = keep(clean, 1, 2, 3, 4, 5, 6, 7, 9, 11); who = wind[0] if wind else hook[0] if hook else 11; k = ROLES[who - 9]
-    if who != 11: b2 = {who: line(parts[k][1], n, 100, 55, 'Metales' in parts[k][0])}; dinamica(b2, rng); solo[who] = b2[who]
+    if who != 11: b2 = {who: line(parts[k][1], n, 100, 55, 'Metales' in parts[k][0])}; corto(b2); dinamica(b2, rng); solo[who] = b2[who]
     corte(solo, 3, 12, 16, (9,)); fill(solo, 3, SMALL[(small + 2) % len(SMALL)]); fill(solo, 7, SMALL[(small + 3) % len(SMALL)]); lanza(solo, (3, 12))
     end = four(full, 4)
     # el corte: golpe de todos en el uno, silencio con el eco, contestan la caja y los timbales, y otra vez arriba
     stop = {c: [x for x in v if x[0] == 0] for c, v in clean.items()}; stop = {c: [[0, 36, *x[2:3], min(127, x[3] + 8)] for x in v] for c, v in stop.items() if v}
     stop.update({1: [[0, 20, 60, 122], [240, 20, 60, 104], [288, 20, 60, 116]], 2: [[0, 11, 60, 120], [264, 11, 60, 98], [312, 11, 60, 116]], 7: [[0, 40, 49, 92]], 8: [[96, 96, 60, 96]]})
     for c in (11, 9): stop[c] = stop.get(c) or [[0, 30, *base[c][0][2:]]] if base.get(c) else []
-    for t, note, v in ((144, 65, 88), (168, 66, 108)): stop[7].append([t, 14, note, v])
+    for t, note, v in ((144, 47, 96), (168, 47, 110)): stop[7].append([t, 14, note, v])
     fill(stop, 1, FILLS[(big + 4) % len(FILLS)][0]); stop[1].append([384, 20, 60, 120]); stop[9] = stop.get(9, []) + [[384 + x[0], x[1], *x[2:]] for x in clean.get(9, []) if x[0] < 150]
     fx = dict(delayDiv=3, delayFeedback=.42, delayMix=.75, reverb=0 if r['name'] not in JUEGO else 2, springDecay=.42, springTone=.62, springMix=.6, consoleHp=.16, drive=.2, limiter=.44, master=.8); fx.update(r['fx'])
     pats = [('Riddim', 8, full), ('Voz', 8, voz), ('Dub', 8, dub), ('Entrada', 4, intro), ('Remate', 4, end), ('Puente', 4, puente), ('Corte', 2, stop), ('Bateria sola', 4, sola), ('Quiebre', 8, quiebre), ('Solo', 8, solo)]
