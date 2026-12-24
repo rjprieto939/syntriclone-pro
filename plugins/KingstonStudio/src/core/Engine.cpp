@@ -98,7 +98,7 @@ namespace
         Adsr amp, fil;
         float ph = 0, ph2 = 0, sub = 0, chokeGain = 1;
         double posA = 0, posB = 0;
-        const Sample *sA = nullptr, *sB = nullptr; const Zone *zA = nullptr, *zB = nullptr;
+        const Sample *sA = nullptr, *sB = nullptr; const Zone *zA = nullptr, *zB = nullptr; float offA = 0;
         FmState fm, fm2;
         float lad[4] {}, ic1 = 0, ic2 = 0, vca = 0;
         float hTime = 0, hScoop = 0, hTune = 0, hRate = 5, hPh = 0, hBody = 0, hLp = 0;      // expresion
@@ -269,6 +269,8 @@ struct Workstation::Impl
         if (s->zones[0].keyLo >= 0)      // programa de Akai: manda el grupo de teclas
         {
             const Zone* g = nullptr; for (auto& z : s->zones) if (note >= z.keyLo && note <= z.keyHi) { const int in = vel >= z.velLo && vel <= z.velHi ? 0 : 1000, was = g ? (vel >= g->velLo && vel <= g->velHi ? 0 : 1000) + g->keyHi - g->keyLo : 9999; if (in + z.keyHi - z.keyLo < was) g = &z; }      // entre capas, la del grupo mas estrecho
+            // un golpe suelto (menos de una octava de teclas): fuera de ellas suena el grupo mas cercano, en su tono (setSamples)
+            if (g == nullptr) { int lo = 127, hi = 0; for (auto& z : s->zones) { lo = std::min (lo, z.keyLo); hi = std::max (hi, z.keyHi); } if (hi - lo < 12) return zoneFor (s, std::clamp (note, lo, hi) == note ? s->zones[0].keyLo : std::clamp (note, lo, hi), vel, last); }
             return g;
         }
         const Zone* b = nullptr;
@@ -285,7 +287,7 @@ struct Workstation::Impl
     {
         v.sA = c->s1[(size_t) i].get(); v.sB = p.k[kX2] > 0.001f ? c->s2[(size_t) i].get() : nullptr;
         const int vel = (int) (v.vel * 127 + 0.5f); auto& last = ch[(size_t) i].last;
-        v.zA = zoneFor (v.sA, v.note, vel, last); v.zB = zoneFor (v.sB, v.note, vel, nullptr); last = v.zA;
+        v.zA = zoneFor (v.sA, v.note, vel, last); v.zB = zoneFor (v.sB, v.note, vel, nullptr); last = v.zA; v.offA = 0; if (v.zA && v.zA->keyLo >= 0) v.offA = (float) (std::clamp (v.note, v.zA->keyLo, v.zA->keyHi) - v.note);
         v.posA = v.zA ? p.k[kX3] * 0.9 * (double) v.zA->data.size() : 0; v.posB = 0;
     }
     static void fmStart (FmState& f) { for (int o = 0; o < 6; ++o) { f.stage[o] = 0; if (f.amp[o] < 1e-3f) { f.db[o] = -60; f.ph[o] = 0; } } }
@@ -486,7 +488,7 @@ struct Workstation::Impl
                 {
                     if (! v.zA && ! v.zB) { v.on = false; continue; }
                     bool eA = v.zA == nullptr, eB = v.zB == nullptr;
-                    const double iA = v.zA ? std::exp2 (((v.zA->fixed ? semis - (float) v.note + 60 : semis) + clock - v.zA->root) / 12.0) * v.zA->rate / sr : 0;
+                    const double iA = v.zA ? std::exp2 (((v.zA->fixed ? semis - (float) v.note + 60 : semis + v.offA) + clock - v.zA->root) / 12.0) * v.zA->rate / sr : 0;
                     const double iB = v.zB ? std::exp2 ((semis + clock + (K[kX1] - 0.5f) * 24 - (v.zB->fixed ? (float) v.note - 60 : 0.0f) - v.zB->root) / 12.0) * v.zB->rate / sr : 0;
                     if (v.zA && ! v.zA->side.empty() && ! eA) { stereo = wide = true; double at = v.posA; bool e = false; for (int s = 0; s < n; ++s) tmpSide[(size_t) s] = e ? 0.0f : readZone (*v.zA, v.zA->side, at, iA, e) * 0.9f; }
                     for (int s = 0; s < n; ++s)
