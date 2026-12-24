@@ -34,7 +34,7 @@ foreach(par "asr10emu:ASR10Studio" "sp1200emu:SP1200Studio" "sp12emu:SP12Studio"
 endforeach()
 set(LIVE_SOURCES src/plugin/LiveRack.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
-foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/ProteusWaves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
+foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 

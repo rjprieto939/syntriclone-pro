@@ -120,3 +120,38 @@ void ProteusProcessor::preset (int n) { shown = juce::jlimit (0, 191, n); RomPro
 void ProteusProcessor::midiIn (const juce::MidiMessage& e, int at) { if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.getRawData()[0] >= 0xf8) return; for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (e.getRawData()[i]); }
 void ProteusProcessor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("PROTEUS"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (m.ram.data(), m.ram.size()), nullptr); } t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void ProteusProcessor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("PROTEUS")) return; juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.ram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.ram.data(), o.getData(), o.getDataSize()); if (ok.load()) m.reset(); } m.volume = (float) t.getProperty ("volumen", 1.0); }
+
+//============================================================================== U-110
+// tablas (16 KB) y las 4 mitades de ondas, en un solo archivo
+struct U110Processor::Maker final : public juce::Thread
+{
+    U110Processor& p; juce::File file; Maker (U110Processor& o, juce::File f) : juce::Thread ("Ondas de la U-110"), p (o), file (std::move (f)) {} ~Maker() override { stopThread (20000); }
+    void run() override
+    {
+        std::vector<uint8_t> w; std::vector<int16_t> x; if (! rom90::makeU110Waves (sounds(), w, x, [this] { return threadShouldExit(); })) { const juce::ScopedLock l (p.lock); if (! threadShouldExit()) p.text = "Su sistema esta en marcha, pero sin ondas: faltan sus 4 ROM de sonido"; return; }
+        juce::MemoryOutputStream o; o.write (w.data(), 0x4000); for (int b = 0; b < 4; ++b) o.write (x.data() + ((size_t) b << 20), 1u << 20); file.getParentDirectory().createDirectory(); file.replaceWithData (o.getData(), o.getDataSize()); const juce::ScopedLock l (p.lock); p.blend (o.getMemoryBlock()); p.m.reset(); p.text = p.ready();
+    }
+};
+U110Processor::U110Processor() : RomProcessor ("U-110") { load ({}); }
+U110Processor::~U110Processor() { maker.reset(); saveMemory(); }
+juce::String U110Processor::ready() const { return m.originalWaves ? "Su sistema, sus 64 patches y sus ondas originales" : "Su sistema original y sus 64 patches; tonos montados con ondas de la Kingston (faltan sus 4 ROM de sonido)"; }
+void U110Processor::blend (const juce::MemoryBlock& b) { if (b.getSize() != 0x4000u + (4u << 20)) return; std::memcpy (m.wave.data(), b.getData(), 0x4000); for (int i = 0; i < 4; ++i) std::memcpy (m.pcm.data() + ((size_t) i << 20), static_cast<const char*> (b.getData()) + 0x4000 + ((size_t) i << 20), 1u << 20); m.originalWaves = false; }
+void U110Processor::load (const juce::File& f)
+{
+    maker.reset(); const juce::StringArray h { "u110", "u-110", "u 110", "roland" }; std::vector<uint8_t> os; if (! (MachineFiles::rom (0x73e70eae, h, os, f) || MachineFiles::rom (0x88e1aa9f, h, os, f))) { text = "Falta el sistema de la U-110 (2.03 o 2.00, una ROM de 64 KB): elige su carpeta en \"Carpeta ROM...\""; ok = false; return; }
+    static constexpr uint32_t crc[4] = { 0xd5475560, 0x43a5b26c, 0xe79ee88a, 0xda9fbf6d }; std::array<std::vector<uint8_t>, 4> chips; bool all = true; for (size_t i = 0; all && i < 4; ++i) all = MachineFiles::rom (crc[i], h, chips[i], f);
+    const juce::ScopedLock l (lock); m.clearWaves(); m.loadSystem (os); juce::MemoryBlock mb; if (memoryFile().loadFileAsData (mb)) unblob (mb); ok = true; if (all) { for (int i = 0; i < 4; ++i) m.loadChip (i * 2, chips[(size_t) i]); m.originalWaves = true; text = ready(); return; }
+    const auto file = MachineFiles::privateFolder().getChildFile ("u110-ondas-1.bin"); juce::MemoryBlock w; if (file.loadFileAsData (w) && w.getSize() == 0x4000u + (4u << 20)) { blend (w); text = ready(); } else if (sounds()) { text = "Preparando las ondas (solo la primera vez)..."; maker = std::make_unique<Maker> (*this, file); maker->startThread (juce::Thread::Priority::low); } else text = "Su sistema esta en marcha, pero sin ondas: faltan sus 4 ROM de sonido";
+}
+juce::MemoryBlock U110Processor::blob() const { juce::MemoryBlock b; b.append (m.work.data(), m.work.size()); b.append (m.patches.data(), m.patches.size()); return b; }
+void U110Processor::unblob (const juce::MemoryBlock& b) { if (b.getSize() != m.work.size() + m.patches.size()) return; std::memcpy (m.work.data(), b.getData(), m.work.size()); std::memcpy (m.patches.data(), static_cast<const char*> (b.getData()) + m.work.size(), m.patches.size()); m.reset(); }
+void U110Processor::saveMemory() { if (! ok.load()) return; const juce::ScopedLock l (lock); const auto b = blob(); memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (b.getData(), b.getSize()); }
+void U110Processor::factory() { const juce::ScopedLock l (lock); if (! ok.load()) return; m.work.fill (0); m.patches.fill (0); m.reset(); shown = 0; }
+juce::String U110Processor::patchName (int n) const { if (n < 0 || n > 63 || ! m.ready()) return {}; juce::String s; const auto* q = m.patches[4] >= 32 ? &m.patches[(size_t) n * 128 + 4] : &m.rom()[0xe004 + (size_t) n * 128]; for (int i = 0; i < 10; ++i) s += juce::String::charToString ((juce::juce_wchar) (q[i] >= 32 && q[i] < 127 ? q[i] : 32)); return s.trim(); }
+// los patches se eligen con un cambio de programa por su canal de control (el 16 de fabrica)
+int U110Processor::control() const { return m.work[0x1c01] & 15; }
+void U110Processor::patch (int n) { shown = juce::jlimit (0, 63, n); const juce::ScopedLock l (lock); if (! ok.load()) return; m.midi ((uint8_t) (0xc0 | control())); m.midi ((uint8_t) shown); }
+bool U110Processor::insert (int slot, const juce::File& f) { juce::MemoryBlock b; if (! f.loadFileAsData (b) || b.getSize() < 0x10000 || b.getSize() > 0x80000) return false; const auto* d = static_cast<const uint8_t*> (b.getData()); const juce::ScopedLock l (lock); m.loadChip (slot * 2 + 1, { d, d + b.getSize() }); m.card (slot, true); return true; }
+void U110Processor::midiIn (const juce::MidiMessage& e, int at) { if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.getRawData()[0] >= 0xf8) return; if (e.isProgramChange() && e.getChannel() - 1 == control()) shown = e.getProgramChangeNumber() & 63; for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (e.getRawData()[i]); }
+void U110Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("U110"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", blob().toBase64Encoding(), nullptr); } t.setProperty ("patch", shown, nullptr); t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
+void U110Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("U110")) return; juce::MemoryBlock b; if (b.fromBase64Encoding (t["ram"].toString())) { const juce::ScopedLock l (lock); if (ok.load()) unblob (b); } shown = t["patch"]; m.volume = (float) t.getProperty ("volumen", 1.0); }

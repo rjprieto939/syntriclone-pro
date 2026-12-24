@@ -243,7 +243,7 @@ bool KingstonProcessor::loadAsr (const std::string& source, Sample& out) const  
 void KingstonProcessor::addLive()
 {
     for (int c = 1; c <= 8; ++c) { Patch q; q.name = "ASR-10 canal " + std::to_string (c); q.source = LiveRack::source (LiveRack::Asr, c).toStdString(); q.volume = 0.7f; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
-    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Dx100, LiveRack::Tr707, LiveRack::Hr16, LiveRack::Proteus, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 || i == LiveRack::Dx100 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
+    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Dx100, LiveRack::Tr707, LiveRack::Hr16, LiveRack::Proteus, LiveRack::U110, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 || i == LiveRack::Dx100 || i == LiveRack::U110 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
 }
 void KingstonProcessor::useMachine (int m, int c)
 {

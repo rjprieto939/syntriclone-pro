@@ -8,6 +8,8 @@
 #include "../core/Hr16Machine.h"
 #include "../core/ProteusMachine.h"
 #include "../core/ProteusWaves.h"
+#include "../core/U110Machine.h"
+#include "../core/U110Waves.h"
 #include "../core/Resample.h"
 #include "../core/Tr707Machine.h"
 
@@ -86,5 +88,17 @@ private:
     struct Maker; std::unique_ptr<Maker> maker; int shown = 0;
     double machineRate() const override { return rom90::ProteusMachine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 2.4f; c[1] *= 2.4f; } void key (const Ev& e) override { if (e.row == 100) m.turn (e.bit); else if (e.row == 101) m.goTo (e.bit); else m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); } void saveMemory() override;
 };
+//============================================================================== U-110
+class U110Processor final : public RomProcessor
+{
+public:
+    U110Processor(); ~U110Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::U110Machine m; static rom90::ProteusSource& sounds() { return ProteusProcessor::sounds(); }
+    void press (int k, bool d) { RomProcessor::press (k, 0, d); } void patch (int n); int patch() const { return shown; } juce::String patchName (int n) const; void factory(); int control() const; bool insert (int slot, const juce::File&);
+    int getNumPrograms() override { return 64; } int getCurrentProgram() override { return shown; } void setCurrentProgram (int i) override { patch (i); } const juce::String getProgramName (int i) override { return patchName (i); } void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
+private:
+    struct Maker; std::unique_ptr<Maker> maker; int shown = 0; juce::String ready() const; void blend (const juce::MemoryBlock&); juce::MemoryBlock blob() const; void unblob (const juce::MemoryBlock&);
+    double machineRate() const override { return rom90::U110Machine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 2.2f; c[1] *= 2.2f; } void key (const Ev& e) override { m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); } void saveMemory() override;
+};
+xstudio::PhotoPanel* makeU110Panel (U110Processor&);
 xstudio::PhotoPanel* makeProteusPanel (ProteusProcessor&);
 xstudio::PhotoPanel* makeHr16Panel (Hr16Processor&); xstudio::PhotoPanel* makeDx100Panel (Dx100Processor&); xstudio::PhotoPanel* makeTr707Panel (Tr707Processor&);

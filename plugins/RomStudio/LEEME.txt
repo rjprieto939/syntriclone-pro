@@ -11,3 +11,7 @@ Las ROM y las fotos de los paneles son del usuario: se leen de sus carpetas y no
 PROTEUS/1: corre su sistema original (2.05, dos ROM de 64 KB) sobre un 68000 propio. El chip de 32 voces es el modelo de MAME (proteus_snd,
 BSD-3, Grant McNaught). La entrada y salida del modelo de 1989 se dedujo de su sistema. Con sus 8 ROM de sonido (ip402-405 e ip382-385, 512 KB)
 usa sus ondas; sin ellas, la tabla de ondas de su sistema dice que va en cada sitio y la Kingston lo rellena con otras grabaciones.
+
+U-110: corre su sistema original (2.03 o 2.00) sobre un 8097BH (instrucciones de MAME, mcs96, BSD-3, Olivier Galibert). El chip PCM parte de MAME (roland_lp, BSD-3,
+Valley Bell); sus rampas, interrupciones, coro, tremolo y salidas se dedujeron del propio sistema y de su manual de servicio. Con sus 4 ROM de sonido (IC18-IC21,
+512 KB cada una) usa sus tonos y ondas; sin ellas, los 99 tonos se montan en su mismo formato con otras grabaciones. Acepta volcados de tarjetas SN-U110 en las 4 ranuras.
