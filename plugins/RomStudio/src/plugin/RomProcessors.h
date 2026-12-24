@@ -6,6 +6,8 @@
 #include "../../../common/StudioBridge.h"
 #include "../core/Dx100Machine.h"
 #include "../core/Hr16Machine.h"
+#include "../core/ProteusMachine.h"
+#include "../core/ProteusWaves.h"
 #include "../core/Resample.h"
 #include "../core/Tr707Machine.h"
 
@@ -71,4 +73,18 @@ public:
 private:
     double machineRate() const override { return rom90::Hr16Machine::kRate; } void tick (float* c) override { float o[4]; m.tick (o); const float v = volume.load() * volume.load() * 1.3f; c[0] = (o[0] + o[2]) * v; c[1] = (o[1] + o[3]) * v; } void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); } void saveMemory() override; juce::File memory() const { return memoryFile().getSiblingFile (modelB ? "memoria-HR-16B.bin" : "memoria-HR-16.bin"); } bool modelB = false;
 };
+// E-mu Proteus/1. Sin sus 8 ROM de sonido corre igual: las ondas las pone la Kingston con sus grabaciones (sounds())
+class ProteusProcessor final : public RomProcessor
+{
+public:
+    ProteusProcessor(); ~ProteusProcessor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::ProteusMachine m;
+    static rom90::ProteusSource& sounds() { static rom90::ProteusSource s; return s; }
+    void press (int k, bool d) { RomProcessor::press (k, 0, d); } void turn (int steps) { RomProcessor::press (100, steps, true); } void preset (int n); int preset() const { const int n = m.preset(); return n >= 0 ? n : shown; } juce::String presetName (int n) const; bool original() const { return m.originalWaves; }
+    int getNumPrograms() override { return 192; } int getCurrentProgram() override { return preset(); } void setCurrentProgram (int i) override { preset (i); } const juce::String getProgramName (int i) override { return presetName (i); }
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override; void factory();
+private:
+    struct Maker; std::unique_ptr<Maker> maker; int shown = 0;
+    double machineRate() const override { return rom90::ProteusMachine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 2.4f; c[1] *= 2.4f; } void key (const Ev& e) override { if (e.row == 100) m.turn (e.bit); else if (e.row == 101) m.goTo (e.bit); else m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); } void saveMemory() override;
+};
+xstudio::PhotoPanel* makeProteusPanel (ProteusProcessor&);
 xstudio::PhotoPanel* makeHr16Panel (Hr16Processor&); xstudio::PhotoPanel* makeDx100Panel (Dx100Processor&); xstudio::PhotoPanel* makeTr707Panel (Tr707Processor&);

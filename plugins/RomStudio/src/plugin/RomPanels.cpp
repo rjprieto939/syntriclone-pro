@@ -111,3 +111,40 @@ juce::AudioProcessorEditor* Hr16Processor::createEditor()
 {
     return bridged (*this, makeHr16Panel (*this), "HR-16", juce::Colour (0xff8fb53a), "el sistema y los sonidos de la HR-16", ".hr16", [this] (xstudio::StudioBridgeBar& bar) { bar.add ({ "HR-16 / HR-16B", "Cambia de modelo: cada uno con su sistema, sus sonidos y su memoria", [this, b = &bar] (juce::Component&) { setModel (! isB()); b->say (status()); }, {} }); });
 }
+
+//============================================================================== PROTEUS/1
+static juce::PopupMenu proteusPresets (ProteusProcessor& p) { juce::PopupMenu q; auto* m = &p; for (int g = 0; g < 6; ++g) { juce::PopupMenu u; for (int i = 0; i < 32; ++i) { const int n = g * 32 + i; u.addItem (juce::String (n).paddedLeft ('0', 3) + "  " + p.presetName (n), true, n == p.preset(), [m, n] { m->preset (n); }); } q.addSubMenu (juce::String (g * 32).paddedLeft ('0', 3) + " - " + juce::String (g * 32 + 31).paddedLeft ('0', 3) + (g == 2 || g == 3 ? "  (tuyas)" : ""), u); } return q; }
+xstudio::PhotoPanel* makeProteusPanel (ProteusProcessor& proc)
+{
+    // la foto mide 2816 x 352; en la franja, un teclado de 5 octavas, que el modulo no tenia
+    juce::Image im (juce::Image::RGB, 2816, 772, true);
+    {
+        juce::Graphics g (im); g.drawImageAt (pictureOr ("proteus", 2816, 352), 0, 0); g.setGradientFill (juce::ColourGradient (juce::Colour (0xff303236), 0, 352, juce::Colour (0xff17181a), 0, 772, false)); g.fillRect (0, 352, 2816, 420); const float w = 2696.0f / 36, top = 454, h = 302;
+        for (int i = 0; i < 36; ++i) { const juce::Rectangle<float> k (60 + (float) i * w + 1.5f, top, w - 3, h); g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff6f5f0), 0, top, juce::Colour (0xffd2d0c8), 0, top + h, false)); g.fillRoundedRectangle (k, 5); }
+        for (int i = 0; i < 35; ++i) if (const int n = i % 7; n != 2 && n != 6) { const juce::Rectangle<float> k (60 + (float) (i + 1) * w - w * 0.3f, top, w * 0.6f, 186); g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3b3e), 0, top, juce::Colour (0xff0c0c0d), 0, top + 186, false)); g.fillRoundedRectangle (k, 4); }
+    }
+    auto* p = new Q (proc, im, { 0, 0, 2816, 772 }); auto* d = &proc; auto* m = &proc.m; using M = rom90::ProteusMachine; auto key = [p, d] (float x, int k, const char* tip, int code) { p->key (Q::box (x, 253, 74, 74), [d, k] (bool on) { d->press (k, on); }, tip, code); };
+    key (657, M::Master, "MASTER", 0); key (804, M::Edit, "EDIT", 0); key (952, M::Enter, "ENTER", KP::returnKey); key (1866, M::Cursor, "CURSOR", KP::tabKey);
+    p->key (Q::box (283, 250, 58, 58), [d] (bool on) { if (on) d->setPowered (! d->powered()); }, "Encendido"); p->light (393, 251, 11, juce::Colour (0xff3dff7c), [d, m] { return d->running() && m->midiLed(); }, false, 2.6f);
+    // DATA gira sin tope: 24 pasos por vuelta
+    auto w = std::make_shared<float> (0.5f); p->turn (2069, 246, 52, 0.5f, [w] { return *w; }, [w, d, acc = std::make_shared<float> (0.0f)] (float v) { *acc += (v - *w) * 32; *w = v >= 0.999f ? 0.001f : v <= 0.001f ? 0.999f : v; if (const int s = (int) *acc; s != 0) { *acc -= (float) s; d->turn (s); } }, "");
+    p->turn (2291, 246, 52, 0.31f, [m] { return m->volume.load(); }, [m] (float v) { m->volume = v; }, "VOLUME");
+    p->screen ({ 1163, 129, 490, 127 }, [m, d] { return m->lcd.serial * 2 + (d->running() ? 1u : 0u); }, [m, d] (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffc8dc14), 0, r.getY(), juce::Colour (0xffb0c60c), 0, r.getBottom(), false)); g.fillRect (r); if (! m->lcd.on || ! d->running()) return;
+        Q::dots (g, r.reduced (r.getWidth() * 0.04f, r.getHeight() * 0.13f), 16, 2, juce::Colour (0xff1f2a06), juce::Colour (0x0c000000), [m] (int x, int y, int l) { const uint8_t c = m->lcd.ddram[(size_t) ((y ? 0x40 : 0) + x)]; return c < 16 ? (uint8_t) (m->lcd.cgram[(size_t) ((c & 7) * 8 + l)] & 31) : c >= 32 && c < 127 && l < 7 ? sp12::kFont5x7[c - 32][l] : (uint8_t) 0; });
+    });
+    const float y = 372; p->button ({ 60, y, 330, 62 }, "192 MEMORIAS...", [p, d, y] (bool on) { if (on) proteusPresets (*d).showMenuAsync (p->menuAt ({ 60, y, 330, 62 })); }); p->button ({ 410, y, 110, 62 }, "-", [d] (bool on) { if (on) d->preset ((d->preset() + 191) % 192); }, "Memoria anterior", KP::downKey); p->button ({ 540, y, 110, 62 }, "+", [d] (bool on) { if (on) d->preset ((d->preset() + 1) % 192); }, "Memoria siguiente", KP::upKey);
+    p->button ({ 690, y, 200, 62 }, "DATA -", [d] (bool on) { if (on) d->turn (-1); }, "Un paso del dial", KP::leftKey); p->button ({ 910, y, 200, 62 }, "DATA +", [d] (bool on) { if (on) d->turn (1); }, "Un paso del dial", KP::rightKey);
+    p->piano (60, 2756, y + 82, y + 268, y + 384, 36, 36, [d] (int n, float v) { d->keyboard.noteOn (1, n, v); }, [d] (int n) { d->keyboard.noteOff (1, n, 0); }, [d] (int n) { return d->keyboard.isNoteOnForChannels (0xffff, n); });
+    p->computerKey = [d] (int c, bool on) { const int i = juce::String ("AWSEDFTGYHUJKOLP").indexOfChar (c); if (i < 0) return false; if (on) d->keyboard.noteOn (1, 60 + i, 0.8f); else d->keyboard.noteOff (1, 60 + i, 0); return true; }; p->warning = [d] { return d->running() ? juce::String() : d->status(); }; p->ready(); return p;
+}
+juce::AudioProcessorEditor* ProteusProcessor::createEditor()
+{
+    return bridged (*this, makeProteusPanel (*this), "PROTEUS/1", juce::Colour (0xffe8c62c), "el sistema (2.05) y, si las tienes, las 8 ROM de sonido del Proteus/1", ".proteus", [this] (xstudio::StudioBridgeBar& bar)
+    {
+        bar.add ({ "192 memorias", "Las memorias de fabrica por su nombre", [this] (juce::Component& c) { proteusPresets (*this).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&c)); }, {} });
+        bar.add ({ "Memoria de fabrica", "Pasa su propia inicializacion: las 64 memorias del usuario y los ajustes vuelven a los de serie", [this, b = &bar] (juce::Component&) { factory(); b->say ("Memoria de fabrica"); }, {} });
+        bar.add ({ "Cargar .syx...", "Memorias o ajustes en su formato original", [this, b = &bar] (juce::Component&) { xstudio::chooseFile ("Volcado del Proteus", juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.syx;*.mid", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, b] (const juce::File& f) { juce::MemoryBlock mb; f.loadFileAsData (mb); const auto s = xstudio::MachineFiles::sysex (mb.getData(), mb.getSize()); { const juce::ScopedLock l (lock); for (auto x : s) m.midi (x); } b->say (s.empty() ? juce::String ("Ese archivo no lleva volcados") : "Enviando " + juce::String ((int) s.size()) + " bytes a la maquina"); }); }, {} });
+    });
+}

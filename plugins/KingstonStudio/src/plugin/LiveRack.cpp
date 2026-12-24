@@ -5,6 +5,8 @@
 #include "../../../XS50Studio/src/plugin/Xs50Processor.h"
 #include "../../../XS01Studio/src/plugin/Xs01Processor.h"
 #include "../../../RomStudio/src/plugin/RomProcessors.h"
+#include "../core/RealSounds.h"
+#include "../core/RomPresets.h"
 
 class LiveMachine
 {
@@ -82,6 +84,22 @@ struct LiveD50 final : public LivePlugin<Xs50Processor> { LiveD50() : LivePlugin
 struct LiveCs01 final : public LivePlugin<Xs01Processor> { LiveCs01() : LivePlugin (std::make_unique<Xs01Processor>(), 64) {} };
 struct LiveDx100 final : public LivePlugin<Dx100Processor> { LiveDx100() : LivePlugin (std::make_unique<Dx100Processor>(), 64) {} };
 struct LiveHr16 final : public LivePlugin<Hr16Processor> { LiveHr16() : LivePlugin (std::make_unique<Hr16Processor>(), 64) {} };      // su sistema sigue el reloj MIDI el solo
+// el Proteus/1 toca con sus ondas o, si faltan, con las grabaciones y modelos de la Kingston puestos en su sitio
+bool proteusSound (const std::string& name, float key, float note, bool tone, std::vector<float>& out)
+{
+    using namespace kingston; auto s = name.rfind ("REAL/", 0) == 0 ? realSound (name) : modeledBank().find (name); if (! s) s = modeledBank().find (modelFor (name.substr (name.find ('/') + 1))); if (! s || s->zones.empty()) return false;
+    const Zone* z = &s->zones[0]; for (auto& x : s->zones) if (std::abs (x.root - key) + (x.velHi < 90 ? 6 : 0) < std::abs (z->root - key) + (z->velHi < 90 ? 6 : 0)) z = &x; const auto& d = z->data; const double n = (double) d.size(); if (n < 16) return false;
+    // lectura con filtro: al subir de velocidad no se dobla el agudo
+    const double step = z->rate / 39062.5 * std::exp2 ((tone ? (double) note - z->root : (double) note) / 12), cut = std::min (1.0, 0.95 / step); const int half = (int) std::ceil (8 / cut); const double loop = z->loop && z->loopStart >= 0 && z->loopStart < (int) d.size() - 32 ? n - z->loopStart : 0;
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+        const double at = (double) i * step; if (loop <= 0 && at >= n) { out[i] = 0; continue; } const long c = (long) at; double y = 0, sum = 0;
+        for (long k = c - half + 1; k <= c + half; ++k) { const double u = (double) k - at, a = juce::MathConstants<double>::pi * u * cut, g = (std::abs (a) < 1e-9 ? 1 : std::sin (a) / a) * (0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * u / (half + 1))); sum += g; double q = (double) k; if (loop > 0 && q >= n) q = z->loopStart + std::fmod (q - z->loopStart, loop); if (q >= 0 && q < n) y += g * d[(size_t) q]; }
+        out[i] = (float) (y / sum);
+    }
+    return true;
+}
+struct LiveProteus final : public LivePlugin<ProteusProcessor> { LiveProteus() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<ProteusProcessor>()), 64) {} };
 struct LiveTr707 final : public LivePlugin<Tr707Processor>
 {
     LiveTr707() : LivePlugin (std::make_unique<Tr707Processor>(), 64) { proc.m.follow (true); }
@@ -115,11 +133,11 @@ struct LiveMpc final : public LiveMachine
 
 LiveRack::LiveRack() { for (auto& p : live) p = nullptr; for (auto& b : buffers) { b.setSize (2, 512); b.clear(); } for (auto& m : midi) m.ensureSize (4096); }
 LiveRack::~LiveRack() { for (int i = 0; i < Count; ++i) stop (i); }
-const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
+const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
 int LiveRack::route (const juce::String& s)
 {
     if (! s.startsWith ("LIVE/")) return -1;
-    for (int i = 0; i < Count; ++i) if (s.substring (5).startsWith (name (i))) return i * 16 + ((i == Asr || i == Mpc) ? juce::jlimit (1, 16, s.getTrailingIntValue()) - 1 : 0);
+    for (int i = 0; i < Count; ++i) if (s.substring (5).startsWith (name (i))) return i * 16 + ((i == Asr || i == Mpc || i == Proteus) ? juce::jlimit (1, 16, s.getTrailingIntValue()) - 1 : 0);
     return -1;
 }
 juce::File LiveRack::mpcPlugin()
@@ -133,7 +151,7 @@ juce::File LiveRack::mpcPlugin()
 void LiveRack::start (int i)
 {
     if (on (i)) return; std::unique_ptr<LiveMachine> m;
-    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else m = std::make_unique<LiveMpc>();
+    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else if (i == Proteus) m = std::make_unique<LiveProteus>(); else m = std::make_unique<LiveMpc>();
     m->prepare (rate, buffers[(size_t) i].getNumSamples()); lastBpm = 0; const juce::ScopedLock l (lock); owned[(size_t) i] = std::move (m); live[(size_t) i] = owned[(size_t) i].get();
 }
 void LiveRack::stop (int i) { std::unique_ptr<LiveMachine> old; { const juce::ScopedLock l (lock); live[(size_t) i] = nullptr; old = std::move (owned[(size_t) i]); buffers[(size_t) i].clear(); held[(size_t) i].fill (0); } }

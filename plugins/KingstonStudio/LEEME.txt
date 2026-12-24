@@ -11,7 +11,7 @@ EMPEZAR
 2. RIDDIMS: elige otro. SONIDOS: cambia el sonido del canal marcado.
 3. MAQUINAS: los presets originales de tus maquinas (DX100, ASR-10, DX/DMX, SP-12, HR-16, TR-707, D-50, CS01, M1,
    U-110, Proteus), leidos de las ROM y discos de tu escritorio. La primera vez prepara los del ASR-10 en unos 3 minutos.
-4. EN VIVO (barra de arriba): ASR-10, SP-12, DMX, D-50, CS01, MPC3000, DX100, TR-707 y HR-16 enteras dentro de la Kingston,
+4. EN VIVO (barra de arriba): ASR-10, SP-12, DMX, D-50, CS01, MPC3000, DX100, TR-707, HR-16 y Proteus/1 enteras dentro de la Kingston,
    todas a la vez, con su sistema original y sus sonidos (de tus ROM). Con la carpeta "imagenes maquinas" en el escritorio, cada una
    usa tu foto como panel. La MPC3000 va en la carpeta Plugins: dejala junto al programa.
 5. CORRECCION > Secuenciador de...: MPC, SP-12, DMX, ASR-10, HR-16, TR-707 o M1, con su resolucion, swing y valores.

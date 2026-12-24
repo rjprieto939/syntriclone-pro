@@ -88,3 +88,35 @@ void Hr16Processor::midiIn (const juce::MidiMessage& e, int)
 void Hr16Processor::after (int at) { if (const auto h = m.newHits) { static constexpr int n[16] = { 36, 38, 42, 39, 67, 68, 48, 45, 41, 43, 51, 49, 65, 62, 76, 77 }; m.newHits = 0; for (int i = 0; i < 16; ++i) if (h >> i & 1) recorder.note (n[i], 100, at); } }
 void Hr16Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("HR16"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (m.nvram.data(), m.nvram.size()), nullptr); } t.setProperty ("b", modelB, nullptr); t.setProperty ("volumen", volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void Hr16Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("HR16")) return; setModel ((bool) t["b"]); juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.nvram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.nvram.data(), o.getData(), o.getDataSize()); if (ok.load()) m.reset(); } volume = (float) t.getProperty ("volumen", 0.8); }
+
+//============================================================================== PROTEUS/1
+// las ondas prestadas tardan unos segundos: se hacen una vez, aparte, y quedan guardadas
+struct ProteusProcessor::Maker final : public juce::Thread
+{
+    ProteusProcessor& p; juce::File file; std::vector<uint8_t> os; Maker (ProteusProcessor& o, juce::File f) : juce::Thread ("Ondas del Proteus"), p (o), file (std::move (f)), os (o.m.rom()) {} ~Maker() override { stopThread (20000); }
+    void run() override
+    {
+        std::vector<int16_t> w; if (! rom90::makeProteusWaves (os, sounds(), w, [this] { return threadShouldExit(); })) { const juce::ScopedLock l (p.lock); if (! threadShouldExit()) p.text = "Sistema 2.05 en marcha, pero sin ondas: faltan sus 8 ROM de sonido"; return; }
+        file.getParentDirectory().createDirectory(); file.replaceWithData (w.data(), w.size() * 2); const juce::ScopedLock l (p.lock); p.m.waves = std::move (w); p.text = "Sistema original 2.05 y sus 192 memorias; ondas prestadas de la Kingston (faltan sus 8 ROM de sonido)";
+    }
+};
+ProteusProcessor::ProteusProcessor() : RomProcessor ("PROTEUS") { load ({}); }
+ProteusProcessor::~ProteusProcessor() { maker.reset(); saveMemory(); }
+void ProteusProcessor::load (const juce::File& f)
+{
+    maker.reset(); const juce::StringArray h { "proteus", "emu", "e-mu" }; std::vector<uint8_t> a, b; if (! (MachineFiles::rom (0x6a84ac60, h, a, f) && MachineFiles::rom (0x3ae786b4, h, b, f))) { text = "Falta el sistema del Proteus/1 (2.05, dos ROM de 64 KB): elige su carpeta en \"Carpeta ROM...\""; ok = false; return; }
+    // sus 8 ROM de sonido, si algun dia estan: por parejas alta y baja
+    static constexpr uint32_t crc[8] = { 0xecb30a59, 0xf30101b6, 0xab2086ec, 0x8df7c2d2, 0xfd8fd68a, 0xb1bea229, 0x80d1a873, 0x375ca330 }; std::array<std::vector<uint8_t>, 8> chips; bool all = true; for (size_t i = 0; all && i < 8; ++i) all = MachineFiles::rom (crc[i], h, chips[i], f);
+    const juce::ScopedLock l (lock); m.loadSystem (a, b); juce::MemoryBlock mb; if (memoryFile().loadFileAsData (mb) && mb.getSize() == m.ram.size()) { std::memcpy (m.ram.data(), mb.getData(), mb.getSize()); m.reset(); } else m.factoryMemory(); ok = true;
+    if (all && m.loadWaves (chips)) { text = "Sistema original 2.05, sus 192 memorias y sus ondas originales"; return; } const auto file = MachineFiles::privateFolder().getChildFile ("proteus-ondas-1.bin"); juce::MemoryBlock w; m.originalWaves = false;
+    if (file.loadFileAsData (w) && w.getSize() == (1u << 22)) { m.waves.resize (1u << 21); std::memcpy (m.waves.data(), w.getData(), w.getSize()); text = "Sistema original 2.05 y sus 192 memorias; ondas prestadas de la Kingston (faltan sus 8 ROM de sonido)"; }
+    else if (sounds()) { text = "Preparando las ondas (solo la primera vez)..."; maker = std::make_unique<Maker> (*this, file); maker->startThread (juce::Thread::Priority::low); } else text = "Sistema 2.05 en marcha, pero sin ondas: faltan sus 8 ROM de sonido";
+}
+void ProteusProcessor::saveMemory() { if (! ok.load()) return; const juce::ScopedLock l (lock); memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (m.ram.data(), m.ram.size()); }
+void ProteusProcessor::factory() { const juce::ScopedLock l (lock); if (ok.load()) m.factoryMemory(); }
+// 0-63 y 128-191 en la ROM; 64-127 son las del usuario, en su memoria
+juce::String ProteusProcessor::presetName (int n) const { if (n < 0 || n > 191 || ! m.ready()) return {}; juce::String s; const auto* q = n >= 64 && n < 128 ? &m.ram[0 + (size_t) (n - 64) * 120] : &m.rom()[0x8802 + (size_t) (n < 64 ? n : n - 64) * 120]; for (int i = 0; i < 12; ++i) s += juce::String::charToString ((juce::juce_wchar) (q[i] >= 32 && q[i] < 127 ? q[i] : 32)); return s.trim(); }
+void ProteusProcessor::preset (int n) { shown = juce::jlimit (0, 191, n); RomProcessor::press (101, shown, true); }
+void ProteusProcessor::midiIn (const juce::MidiMessage& e, int at) { if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.getRawData()[0] >= 0xf8) return; for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (e.getRawData()[i]); }
+void ProteusProcessor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("PROTEUS"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (m.ram.data(), m.ram.size()), nullptr); } t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
+void ProteusProcessor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("PROTEUS")) return; juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.ram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.ram.data(), o.getData(), o.getDataSize()); if (ok.load()) m.reset(); } m.volume = (float) t.getProperty ("volumen", 1.0); }

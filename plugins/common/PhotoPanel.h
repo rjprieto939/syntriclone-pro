@@ -202,7 +202,7 @@ private:
         if (k.text.isNotEmpty())
         {
             const bool lit = k.lit && k.lit(); auto b = r.reduced (1); g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (b.translated (0, 2 * s), 3 * s); const auto base = juce::Colour (lit ? 0xffb8472a : 0xff4a4d52); g.setGradientFill (juce::ColourGradient (base.brighter (0.15f), 0, b.getY(), base.darker (0.5f), 0, b.getBottom(), false)); if (k.down) b.translate (0, 1.5f * s); g.fillRoundedRectangle (b, 3 * s);
-            g.setColour (juce::Colours::white.withAlpha (k.down ? 0.9f : 0.18f)); g.drawRoundedRectangle (b, 3 * s, k.down ? 1.6f * s : 1.0f); g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (juce::jmin (11.0f * s, b.getHeight() * 0.5f), juce::Font::bold)); g.drawFittedText (k.text, b.reduced (2 * s, 0).toNearestInt(), juce::Justification::centred, 2, 0.6f); return;
+            g.setColour (juce::Colours::white.withAlpha (k.down ? 0.9f : 0.18f)); g.drawRoundedRectangle (b, 3 * s, k.down ? 1.6f * s : 1.0f); g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (juce::jmin (juce::jmax (11.0f * s, 10.5f), b.getHeight() * 0.5f), juce::Font::bold)); g.drawFittedText (k.text, b.reduced (2 * s, 0).toNearestInt(), juce::Justification::centred, 2, 0.6f); return;
         }
         if (k.down) { g.setColour (juce::Colours::black.withAlpha (0.38f)); g.fillRoundedRectangle (r, k.round * s); g.setColour (juce::Colours::white.withAlpha (k.latched ? 0.9f : 0.35f)); g.drawRoundedRectangle (r.reduced (0.7f), k.round * s, (k.latched ? 2.0f : 1.0f) * s); }
         if (over == &k) { g.setColour (juce::Colour (0xff27b7e8)); g.drawRoundedRectangle (r.expanded (2), k.round * s, 2.5f * s); }

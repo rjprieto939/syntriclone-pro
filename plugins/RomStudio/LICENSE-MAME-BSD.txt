@@ -1,7 +1,8 @@
-El XS-81 reescribe datos y ecuaciones del hardware tomados de estos archivos de MAME, publicados con la
+El XS-81 y el Proteus/1 reescriben datos y ecuaciones del hardware tomados de estos archivos de MAME, publicados con la
 licencia BSD-3-Clause:
 
   src/mame/oberheim/dmx.cpp     copyright-holders: m1macrophage
+  src/devices/sound/proteus_snd   copyright-holders: Grant McNaught (chip de voces del Proteus/1)
   src/devices/sound/dac76.cpp   copyright-holders: Dirk Best
   src/devices/video/dl1416.cpp  copyright-holders: Dirk Best, Vas Crabb
 

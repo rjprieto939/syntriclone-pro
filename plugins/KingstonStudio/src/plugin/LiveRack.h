@@ -11,11 +11,11 @@ class LiveMachine;
 class LiveRack
 {
 public:
-    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Count };
+    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, Count };
     LiveRack(); ~LiveRack();
-    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16"
+    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS"
     static juce::File mpcPlugin();                               // el MPC3000 Studio.vst3 que viene con XStudio, si esta
-    static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + ((machine == Asr || machine == Mpc) ? " " + juce::String (midiChannel) : juce::String()); }
+    static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + ((machine == Asr || machine == Mpc || machine == Proteus) ? " " + juce::String (midiChannel) : juce::String()); }
     static int route (const juce::String& source);               // maquina * 16 + canal MIDI (0-15), o -1
     // hilo de mensajes
     void start (int machine); void stop (int machine);

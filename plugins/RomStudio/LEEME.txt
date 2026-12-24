@@ -7,3 +7,7 @@ Cada una corre su sistema original en su procesador emulado (HD6303X y 8031), co
 - Hr16Machine: mapa de memoria segun MAME (BSD-3, Sandro Ronco); las ordenes del chip DM3AG se dedujeron aqui viendo lo que manda el propio sistema.
 
 Las ROM y las fotos de los paneles son del usuario: se leen de sus carpetas y no vienen con el programa.
+
+PROTEUS/1: corre su sistema original (2.05, dos ROM de 64 KB) sobre un 68000 propio. El chip de 32 voces es el modelo de MAME (proteus_snd,
+BSD-3, Grant McNaught). La entrada y salida del modelo de 1989 se dedujo de su sistema. Con sus 8 ROM de sonido (ip402-405 e ip382-385, 512 KB)
+usa sus ondas; sin ellas, la tabla de ondas de su sistema dice que va en cada sitio y la Kingston lo rellena con otras grabaciones.

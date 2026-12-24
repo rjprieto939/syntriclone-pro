@@ -84,7 +84,7 @@ public:
     static juce::Image picture (const juce::String& machine)
     {
         static std::map<juce::String, juce::Image> cache; if (const auto it = cache.find (machine); it != cache.end()) return it->second;
-        static const std::map<juce::String, juce::String> given { { "sp12", "image_2b5a3aca" }, { "m1", "image_342974f7" }, { "dmx", "image_3c7d3a10" }, { "d50", "image_5624ea1a" }, { "mpc3000", "image_82f43371" }, { "hr16", "image_95e2aeca" }, { "asr10", "image_9ef8edf2" }, { "cs01", "image_c45b5a1a" }, { "mpc60", "image_d8a89762" }, { "tr707", "image_f4c0d773" }, { "dx100", "image_fffca09d" } };
+        static const std::map<juce::String, juce::String> given { { "sp12", "image_2b5a3aca" }, { "m1", "image_342974f7" }, { "dmx", "image_3c7d3a10" }, { "d50", "image_5624ea1a" }, { "mpc3000", "image_82f43371" }, { "hr16", "image_95e2aeca" }, { "asr10", "image_9ef8edf2" }, { "cs01", "image_c45b5a1a" }, { "mpc60", "image_d8a89762" }, { "tr707", "image_f4c0d773" }, { "dx100", "image_fffca09d" }, { "proteus", "image_45e9f83a" } };
         juce::MemoryBlock mb; const auto name = "panel-" + machine + ".jpg"; juce::Image im;
         if (extra() && extra() (name, mb)) im = juce::ImageFileFormat::loadFrom (mb.getData(), mb.getSize());
         const auto priv = privateFolder().getChildFile (name); if (! im.isValid() && priv.existsAsFile()) im = juce::ImageFileFormat::loadFrom (priv);

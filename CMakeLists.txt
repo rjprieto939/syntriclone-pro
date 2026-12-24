@@ -161,6 +161,9 @@ target_sources(SyntriClonePro PRIVATE
     plugins/RomStudio/src/core/Dx100Machine.cpp
     plugins/RomStudio/src/core/Tr707Machine.cpp
     plugins/RomStudio/src/core/Mcs51.cpp
+    plugins/RomStudio/src/core/M68000.cpp
+    plugins/RomStudio/src/core/ProteusMachine.cpp
+    plugins/RomStudio/src/core/ProteusWaves.cpp
     plugins/RomStudio/src/core/Hr16Machine.cpp
     plugins/RomStudio/src/core/ymfm/ymfm_opm.cpp
     plugins/KingstonStudio/src/plugin/KingstonEditor.cpp)
