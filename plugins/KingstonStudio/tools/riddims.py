@@ -412,7 +412,15 @@ riddim('Llanto de Tambor', 'Estilo Hoy Llore Cancion (salsa)', 94, 50, 'MPC60', 
     brass=('Seccion de Metales', ['', '10{Dm}/1! 13{Dm}/1', '', '0{Am}/1! 3{Am}/1 6{Am}/2.5']), lead=('Trombon Real', ['0c4/2! 3e4/1.5 6d4/1.5 8c4/4', '0a3/2 3d4/1.5 6f4/1.5 8e4/4', '0b3/2! 3e4/1.5 6g#3/1.5 8b3/4', '0c4/2 3b3/1.5 6a3/6'], WIND))
 riddim('Bum del Barrio', 'Estilo Tu Boom Boom (reggae en espanol)', 98, 50, 'SP1200', ['X...X...X...X...'], ['...X..X....X..X.'], ['x.x.x.x.x.x.x.x.'],
     ('Bajo de Goma', ['0g1/1.8! 3g1/1.2 6bb1/1.2 8g1/1.8 14f1/1.2', '0g1/1.8! 3g1/1.2 6d2/1.2 8c2/1.8 14bb1/1.2']), ('Piano Seco Real', ['3{Gm}/.8 6{Gm}/.8 11{Gm}/.8', '3{Gm}/.8 6{Gm}/.8 14{F}/.8']), clap=['...x..x....x..x.'], bell=('Muelle D-50', ['2g5/.8 5bb5/.8 10d5/.8', '']))
-LATINOS = ('Carretera Larga', 'Cien Tambores', 'Cumbia del Barrio', 'Copa Vacia', 'Llanto de Tambor')
+riddim('Bicho Bravo', 'Estilo Mal Bicho (ska, ragga y mambo)', 103, 50, 'MPC60', ['X..X..X.X..X..X.', 'X..X..X.X...X.x.'], ['....X.......X...', '....X..x....X.xx'], ['x.x.x.x.x.x.x.x.'],
+    ('Bajo Electrico Real', ['0a1/1.4! 3a1/1.4 6c2/1.4 8a1/1.4 11g1/1.4 14e1/1.4', '0a1/1.4! 3a1/1.4 6d2/1.4 8c2/1.4 11a1/2.6']), ('Guitarra Skank Real', sk('Am', 'Am+G', at=(2, 6, 10, 14), l=.6)),
+    perc=('Conga', ['x.X.x.xxx.X.x.xx']), perc2=('Cencerro', ['X...X...X...X...']), organ=('Piano House Real', ['', '', '0{Am}/.9 3{Am}/.9 6{Am}/.9 10{G}/.9 12{G}/.9', '0{Am}/.9 3{Am}/.9 6{Am}/.9 10{G}/.9 12{E}/.9']),
+    brass=('Seccion de Metales', ['0{Am}/1!', '10{G}/1! 12{Am}/2.5', '0{Am}/1!', '6{E}/1! 8{E}/1 10{Am}/2.5']), lead=('Saxo Tenor Real', ['0e4/1.5! 2g4/1 3a4/2.5 8c5/1.5 10a4/3', '0d4/1.5 2e4/1 3g4/2.5 8e4/4', '0e4/1.5! 2g4/1 3a4/2.5 8d5/1.5 10c5/3', '0b4/1.5 2g4/1 3e4/2.5 8a4/5'], WIND))
+riddim('Huerta Morada', 'Estilo Strawberry Fields (psicodelia en reggae)', 95, 52, 'MPC60', ['X.....x.X.......', 'X.....x.X..x....'], ['....X.......X...', '....X.......X.xx'], ['x.o.x.o.x.o.x.o.'],
+    ('Bajo Electrico Real', ['0bb1/5! 8f2/3 12d2/3', '0eb2/5! 8bb1/3 12g1/3', '0f1/5! 8c2/3 12a1/3', '0g1/5! 8d2/3 12f1/3']), ('Piano Seco Real', sk('Bb', 'Eb', 'F', 'Gm', at=(4, 12), l=1.2)),
+    perc=('Shaker', EIGHT), organ=('Flauta Real', ['0{Bb}/3.5 4{Bb}/3.5 8{Bbmaj7}/3.5 12{Bb}/3.5', '0{Eb}/3.5 4{Eb}/3.5 8{Ebmaj7}/3.5 12{Eb}/3.5', '0{F}/3.5 4{F}/3.5 8{F7}/3.5 12{F}/3.5', '0{Gm}/3.5 4{Gm}/3.5 8{Gm7}/3.5 12{F}/3.5']),
+    brass=('Seccion de Metales', ['', '', '8{F}/1.5 11{F}/1.5', '0{Gm}/3! 12{F}/3']), lead=('Trompeta con Sordina', ['0d5/3 4f5/2 6eb5/1.5 8c5/5', '0g4/3 4bb4/2 6c5/1.5 8d5/5', '0c5/3 4a4/2 6f4/1.5 8g4/5', '0bb4/3 4d5/2 6c5/1.5 8a4/5'], WIND), pad=('Cuerdas Reales', hold('Bb', 'Eb', 'F', 'Gm')), fx=dict(reverb=1, delayFeedback=.5, springMix=.7))
+LATINOS = ('Carretera Larga', 'Cien Tambores', 'Cumbia del Barrio', 'Copa Vacia', 'Llanto de Tambor', 'Bicho Bravo', 'Huerta Morada')
 COPIA = {}
 for n, (k, titulo) in DISCOS.items():
     m = disco(n); kick, sn = m['kick'], m['snare']; caja = ''.join('.' if i % 8 == 0 and kick[i] >= '7' and kick[i] != '.' and sum(c != '.' for c in sn) > 2 else c for i, c in enumerate(sn))
@@ -464,7 +472,7 @@ def rom_(q, i=0): n, t = q[i][0], q[i][1]; return n + (f'@{t:g}' if t and n.star
 for n in DISCOS:
     m = disco(n); duro = m['mezcla'][1] > m['mezcla'][0] + 2; claro = 'RIM' in m['caja'][0][0].upper()
     JUEGOS[n] = (('Bombo Yard Duro' if duro else 'Bombo Yard', rom_(m['bombo'])), ('Caja Yard Timbal' if claro else 'Caja Yard Seca', rom_(m['caja'])), ('Caja Yard Alta', rom_(m['caja'], 1)), ('Hat Yard', rom_(m['plato'])), ('Hat Yard Abierto', 'AKAI/3039 HOUSEDR/~HOUC HO01 SA')); JUEGO[n] = n
-JUEGO.update({'Carretera Larga': 'yard94', 'Cien Tambores': 'yard97', 'Cumbia del Barrio': 'yard92', 'Copa Vacia': 'yard94', 'Llanto de Tambor': 'yard94', 'Bum del Barrio': 'yard92'})
+JUEGO.update({'Carretera Larga': 'yard94', 'Cien Tambores': 'yard97', 'Cumbia del Barrio': 'yard92', 'Copa Vacia': 'yard94', 'Llanto de Tambor': 'yard94', 'Bum del Barrio': 'yard92', 'Bicho Bravo': 'yard97', 'Huerta Morada': 'yard94'})
 for r in R:
     if r['name'] in COPIA: r.update(COPIA[r['name']])
 def bateria(r):
