@@ -213,3 +213,36 @@ make('Caja Yard Alta', [caja([(480, .8, 1), (735, .5, .7), (1130, .3, .5)], .030
 make('Palmas Yard', [caja([(1, 0, 1)], .01, 1, .075, 800, 7000, 4) for _ in range(3)])
 def hat(dec, sec): t = tt(sec); m = sum(np.sign(np.sin(2 * np.pi * f * t + rng.uniform(0, 6))) for f in (2730, 3517, 4211, 5302, 6148, 7391)); y = band(m * .4 + nz(sec) * .8, 6500, 14500) * np.exp(-t / dec); return y
 make('Hat Yard', [hat(.016, .12) for _ in range(4)]); make('Hat Yard Abierto', [hat(.075, .5) for _ in range(2)])
+#=============================================================================== Mellotron y cinta al reves, a partir de los instrumentos ya afinados
+def abre(name):
+    b = open(f'{OUT}/{name}.k9r', 'rb').read(); l, rest = b.split(b'\n', 1); n = int(l.split()[2]); H = []
+    for _ in range(n): l, rest = rest.split(b'\n', 1); r, lo, hi, pos, ln, lp = l.split(); H.append((float(r), int(lo), int(hi), int(pos), int(ln), int(lp)))
+    tmp = f'/tmp/_{os.getpid()}.in'; open(tmp, 'wb').write(rest); y = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', tmp, '-f', 'f32le', '-ac', '1', '-ar', str(SR), '-'], capture_output=True).stdout, np.float32).astype(float); os.remove(tmp)
+    return [(r, lo, hi, y[p:p + ln].copy(), lp) for r, lo, hi, p, ln, lp in H]
+def largo(x, sec):      # la cinta dura casi ocho segundos: se alarga el sostenido con fundidos cruzados
+    a, b = int(.45 * SR), int(len(x) - .3 * SR); seg = x[a:b]; f = len(seg) // 3; w = np.sin(np.linspace(0, np.pi / 2, f)); out = x[:b].copy()
+    while len(out) < sec * SR: out = np.concatenate([out[:-f], out[-f:] * w[::-1] + seg[:f] * w, seg[f:]])
+    return out[:int(sec * SR)]
+def cinta(x, lo, hi, nota):      # un cabezal y una cinta por tecla: lloro y vibracion del motor, desafinacion propia, banda estrecha, saturacion, bajones y siseo
+    n = len(x); t = np.arange(n) / SR; c = 5.5 * np.sin(2 * np.pi * .7 * t + rng.uniform(0, 6)) + 3.5 * np.sin(2 * np.pi * 5.6 * t + rng.uniform(0, 6)) + 1.6 * np.sin(2 * np.pi * 13 * t + rng.uniform(0, 6)); c = c - 38 * np.exp(-t / .035)      # el motor tarda un instante en agarrar la cinta
+    pos = np.cumsum(2 ** (c / 1200)); pos *= (n - 2) / max(pos[-1], n - 2); y = np.interp(pos, np.arange(n), x); y /= np.abs(y).max() + 1e-9
+    y = band(np.tanh(y * 1.9) / np.tanh(1.9), lo, hi); y /= np.abs(y).max() + 1e-9; k = np.interp(t, np.arange(0, t[-1] + .2, .11), 1 - np.abs(rng.standard_normal(int((t[-1] + .2) / .11) + 1)) * .055)
+    y = y * k * np.minimum(1, t / .012) + band(rng.standard_normal(n), 900, 6500) * .0045; y[:int(.02 * SR)] += band(rng.standard_normal(n), 500, 3000)[:int(.02 * SR)] * .05 * np.exp(-np.arange(int(.02 * SR)) / 200)      # golpe de la palanca
+    f = int(.12 * SR); y[-f:] *= np.linspace(1, 0, f); return y
+def mellotron(name, base, notas, sec, voces, lo, hi):
+    if not want(name): return
+    Z = [z for z in abre(base) if z[2] == 127]; out = []
+    for m in notas:
+        z = min(Z, key=lambda z: abs(z[0] - m)); s = largo(shift(z[3], m - z[0]), sec); mix = 0
+        for det, d, g in voces: q = shift(s, det / 100); q = np.concatenate([np.zeros(int(d * SR)), q])[:len(s)]; mix = mix + np.pad(q, (0, len(s) - len(q))) * g
+        out.append((m + rng.uniform(-.045, .045), 0, 127, cinta(mix, lo, hi, m), -1))
+    save(name, out, 1)
+mellotron('Mellotron Flauta', 'Flauta', range(53, 82, 2), 6.5, ((0, 0, 1), (4, .013, .45)), 170, 4800)
+mellotron('Mellotron Cuerdas', 'Cuerdas', range(48, 80, 3), 6.0, ((0, 0, 1), (-9, .021, .7), (8, .034, .7)), 190, 5200)
+def alreves(name, base, sec, gate=.02):
+    if not want(name): return
+    out = []
+    for r, lo, hi, x, _ in abre(base):
+        x = x[:int(sec * SR)].copy(); f = int(.08 * SR); x[-f:] *= np.linspace(1, 0, f); y = x[::-1].copy(); q = int(.004 * SR); y[-q:] *= np.linspace(1, 0, q); out.append((r, lo, hi, y, -1))
+    save(name, out)
+alreves('Platillo al Reves', 'Platillo Real', 2.2); alreves('Caja al Reves', 'Caja Real', .5); alreves('Guitarra al Reves', 'Guitarra Limpia', 1.5); alreves('Piano al Reves', 'Piano de Cola', 1.5)

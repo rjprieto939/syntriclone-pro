@@ -96,6 +96,13 @@ fm(C, 'FM Marimba', 'FM Marimba', knobs=dict(release=.3))
 D5 = 'Campanas del D-50'
 for n, w, rel, ks in (('Campana D-50', 'Campana de Cristal', .5, 0), ('Arpa Metalica D-50', 'Arpa Metalica', .45, 0), ('Agogo D-50', 'Agogo LA', .34, 0), ('Marimba D-50', 'Marimba LA', .34, 0), ('Vibrafono D-50', 'Vibrafono Vidrio', .5, 0), ('Muelle D-50', 'Muelle Metalico', .4, 0)):
     ro(D5, n, 'D50P/' + w, knobs=dict(sustain=1, release=rel, velocity=.6), eqLow=.3, eqHigh=.55)
+MT = 'Mellotron y cinta al reves'
+ro(MT, 'Mellotron Flauta', 'REAL/Mellotron Flauta', knobs=dict(sustain=1, release=.12))
+ro(MT, 'Mellotron Cuerdas', 'REAL/Mellotron Cuerdas', knobs=dict(sustain=1, release=.16))
+ro(MT, 'Mellotron Flauta y Cuerdas', 'REAL/Mellotron Flauta', source2='REAL/Mellotron Cuerdas', knobs=dict(sustain=1, release=.16, x2=.5))
+ro(MT, 'Guitarra al Reves', 'REAL/Guitarra al Reves', knobs=dict(sustain=1, release=.06), reverbSend=.3, delaySend=.2)
+ro(MT, 'Piano al Reves', 'REAL/Piano al Reves', knobs=dict(sustain=1, release=.06), reverbSend=.3)
+for n in ('Platillo al Reves', 'Caja al Reves'): ro('Efectos', n, 'REAL/' + n, oneShot=True, knobs=dict(sustain=1, release=.3))
 A = 'Pads y atmosferas'
 ro(A, 'D-50 Fantasia', 'D50/Fantasia', knobs=dict(sustain=.9, release=.42), insert=1, insDepth=.35, insMix=.35)
 ro(A, 'D-50 Native Dance', 'D50/Native Dance', knobs=dict(sustain=.9, release=.4))
@@ -418,8 +425,8 @@ riddim('Bicho Bravo', 'Estilo Mal Bicho (ska, ragga y mambo)', 103, 50, 'MPC60',
     brass=('Seccion de Metales', ['0{Am}/1!', '10{G}/1! 12{Am}/2.5', '0{Am}/1!', '6{E}/1! 8{E}/1 10{Am}/2.5']), lead=('Saxo Tenor Real', ['0e4/1.5! 2g4/1 3a4/2.5 8c5/1.5 10a4/3', '0d4/1.5 2e4/1 3g4/2.5 8e4/4', '0e4/1.5! 2g4/1 3a4/2.5 8d5/1.5 10c5/3', '0b4/1.5 2g4/1 3e4/2.5 8a4/5'], WIND))
 riddim('Huerta Morada', 'Estilo Strawberry Fields (psicodelia en reggae)', 95, 52, 'MPC60', ['X.....x.X.......', 'X.....x.X..x....'], ['....X.......X...', '....X.......X.xx'], ['x.o.x.o.x.o.x.o.'],
     ('Bajo Electrico Real', ['0bb1/5! 8f2/3 12d2/3', '0eb2/5! 8bb1/3 12g1/3', '0f1/5! 8c2/3 12a1/3', '0g1/5! 8d2/3 12f1/3']), ('Piano Seco Real', sk('Bb', 'Eb', 'F', 'Gm', at=(4, 12), l=1.2)),
-    perc=('Shaker', EIGHT), organ=('Flauta Real', ['0{Bb}/3.5 4{Bb}/3.5 8{Bbmaj7}/3.5 12{Bb}/3.5', '0{Eb}/3.5 4{Eb}/3.5 8{Ebmaj7}/3.5 12{Eb}/3.5', '0{F}/3.5 4{F}/3.5 8{F7}/3.5 12{F}/3.5', '0{Gm}/3.5 4{Gm}/3.5 8{Gm7}/3.5 12{F}/3.5']),
-    brass=('Seccion de Metales', ['', '', '8{F}/1.5 11{F}/1.5', '0{Gm}/3! 12{F}/3']), lead=('Trompeta con Sordina', ['0d5/3 4f5/2 6eb5/1.5 8c5/5', '0g4/3 4bb4/2 6c5/1.5 8d5/5', '0c5/3 4a4/2 6f4/1.5 8g4/5', '0bb4/3 4d5/2 6c5/1.5 8a4/5'], WIND), pad=('Cuerdas Reales', hold('Bb', 'Eb', 'F', 'Gm')), fx=dict(reverb=1, delayFeedback=.5, springMix=.7))
+    perc=('Shaker', EIGHT), organ=('Mellotron Flauta', ['0{Bb}/3.5 4{Bb}/3.5 8{Bbmaj7}/3.5 12{Bb}/3.5', '0{Eb}/3.5 4{Eb}/3.5 8{Ebmaj7}/3.5 12{Eb}/3.5', '0{F}/3.5 4{F}/3.5 8{F7}/3.5 12{F}/3.5', '0{Gm}/3.5 4{Gm}/3.5 8{Gm7}/3.5 12{F}/3.5']),
+    brass=('Seccion de Metales', ['', '', '8{F}/1.5 11{F}/1.5', '0{Gm}/3! 12{F}/3']), lead=('Trompeta con Sordina', ['0d5/3 4f5/2 6eb5/1.5 8c5/5', '0g4/3 4bb4/2 6c5/1.5 8d5/5', '0c5/3 4a4/2 6f4/1.5 8g4/5', '0bb4/3 4d5/2 6c5/1.5 8a4/5'], WIND), pad=('Mellotron Cuerdas', hold('Bb', 'Eb', 'F', 'Gm')), bell=('Guitarra al Reves', ['', '6{Bb}/9.4', '', '6{Bb}/9.4']), sfx='Platillo al Reves', fx=dict(reverb=1, delayFeedback=.5, springMix=.7))
 LATINOS = ('Carretera Larga', 'Cien Tambores', 'Cumbia del Barrio', 'Copa Vacia', 'Llanto de Tambor', 'Bicho Bravo', 'Huerta Morada')
 COPIA = {}
 for n, (k, titulo) in DISCOS.items():
@@ -429,7 +436,7 @@ for n, (k, titulo) in DISCOS.items():
 SENDS = {'skank': dict(reverbSend=.4, delaySend=.2, pan=.44), 'organ': dict(reverbSend=.3, pan=.24), 'brass': dict(reverbSend=.5, delaySend=.26, pan=.6), 'lead': dict(reverbSend=.44, delaySend=.36, pan=.54),
          'bell': dict(reverbSend=.44, delaySend=.28, pan=.28), 'pad': dict(reverbSend=.44, pan=.74), 'bass': {}, 'sub': {}}
 # cada instrumento con sus efectos: el chorus de las guitarras y los pianos de la epoca, el Leslie del organo, la sala de los vientos, el eco de las campanas
-EFECTO = [('Guitarra Tapada', dict(insert=1, insRate=.3, insDepth=.3, insMix=.3, delaySend=.3, reverbSend=.26, touch=.6)), ('Guitarra Picada', dict(insert=1, insRate=.26, insDepth=.42, insMix=.4, delaySend=.34, reverbSend=.34, touch=.6)),
+EFECTO = [('Mellotron', dict(reverbSend=.34, delaySend=.06)), ('al Reves', dict(reverbSend=.36, delaySend=.22)), ('Guitarra Tapada', dict(insert=1, insRate=.3, insDepth=.3, insMix=.3, delaySend=.3, reverbSend=.26, touch=.6)), ('Guitarra Picada', dict(insert=1, insRate=.26, insDepth=.42, insMix=.4, delaySend=.34, reverbSend=.34, touch=.6)),
           ('Guitarra Skank', dict(insert=3, insRate=.16, insDepth=.35, insMix=.26, reverbSend=.36, delaySend=.16, eqLow=.32, touch=.7)), ('Guitarra Limpia', dict(insert=1, insRate=.28, insDepth=.5, insMix=.46, delaySend=.32, reverbSend=.42, touch=.6)),
           ('Piano Electrico', dict(insert=5, insRate=.42, insDepth=.45, insMix=1, reverbSend=.34, delaySend=.12, touch=.6)), ('Piano CP80', dict(insert=1, insRate=.3, insDepth=.42, insMix=.42, reverbSend=.34, touch=.6)),
           ('Piano', dict(insert=6, insRate=.25, insDepth=.3, insMix=.22, reverbSend=.32, delaySend=.08, eqLow=.38, touch=.7)), ('Organ', dict(insert=5, insRate=.62, insDepth=.3, insMix=1, reverbSend=.3, touch=.3)),
@@ -644,6 +651,9 @@ def build(r, vol, index):
     elif len([c for c in (15, 13) if c in base and c not in hook]): c = [c for c in (15, 13) if c in base and c not in hook][0]; full[c] = bars(base[c], 4, 5, 6, 7)
     if 13 in base and 13 not in full: full[13] = bars(base[13], 3, 7)
     if 12 in base and 'rgan' in names[11]: full[12] = [list(x) for x in base[12]]
+    if r['name'] == 'Huerta Morada':      # el Mellotron, la cuerda y la cinta al reves no se callan: la cola invertida acaba justo en el uno
+        for c in (12, 15, 16): full[c] = [list(x) for x in base[c]]
+        full[8] = [[b * 384 + 48, 336, 60, 112] for b in (1, 3, 5, 7)]
     clean = {k: [list(x) for x in v] for k, v in full.items()}
     fill(full, 3, SMALL[small])
     for c in (2, 3, 4, 7): full[c] = [x for x in full.get(c, []) if x[0] < 7 * 384 + 192]

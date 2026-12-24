@@ -38,5 +38,6 @@ Tambien encuentra sola las ROM que ya usen el XS-50 y el XS-81. Ninguna ROM vien
 LOS RIDDIMS: 8 son latinos o de rock con lineas propias. Otros 35 llevan la bateria copiada golpe a golpe de los discos que indica su estilo (patron, fuerza, tempo y swing), con el
 sonido mas parecido de tus maquinas. El bajo y los instrumentos son lineas propias en ese estilo; para tocar una cancion exacta,
 carga su MIDI (punto 7) o tu grabacion separada (punto 9).
+MELLOTRON Y CINTA AL REVES (en SONIDOS): flauta y cuerdas de Mellotron, guitarra, piano, platillo y caja al reves.
 Los instrumentos reales salen de bibliotecas libres: autores y licencias en CREDITOS_SONIDOS.txt.
 Los nombres de otras marcas solo describen el tipo de sonido; este programa no tiene relacion con ellas.
