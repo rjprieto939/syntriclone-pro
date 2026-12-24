@@ -367,6 +367,7 @@ void KingstonProcessor::addD50Patches()
 // "Kingston sonidos.k9p": junto al programa, en Documentos\XStudio\Kingston, en Descargas o en el escritorio. Si esta suelto se copia a Documentos, para que tambien lo vean el VST3 y las versiones siguientes
 void KingstonProcessor::openPack()
 {
+    if (pack = SoundPack::open (juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName().toStdString()); pack != nullptr) return;      // va dentro del propio programa
     const juce::String name ("Kingston sonidos.k9p"); const auto keep = xstudio::bridgeFolder ("Kingston").getChildFile (name); using F = juce::File; std::vector<F> places;
     if (const auto env = juce::SystemStats::getEnvironmentVariable ("KINGSTON_PACK", {}); env.isNotEmpty()) places.push_back (F (env));
     const auto home = F::getSpecialLocation (F::userHomeDirectory), exe = F::getSpecialLocation (F::currentExecutableFile).getParentDirectory();

@@ -27,7 +27,9 @@ std::shared_ptr<SoundPack> SoundPack::open (const std::string& path)
    #else
     p->f = std::fopen (path.c_str(), "rb");
    #endif
-    uint8_t h[9]; if (p->f == nullptr || std::fread (h, 1, 9, p->f) != 9 || std::memcmp (h, "K9P1\n", 5) != 0) return {};
+    uint8_t h[12]; if (p->f == nullptr || p->size < 64) return {};
+    if (seek (p->f, p->size - 12) && std::fread (h, 1, 12, p->f) == 12 && std::memcmp (h + 8, "K9PX", 4) == 0) { const auto n = get<uint64_t> (h); if (n > p->size - 12) return {}; p->base = p->size - 12 - n; p->size = n; }
+    if (! seek (p->f, p->base) || std::fread (h, 1, 9, p->f) != 9 || std::memcmp (h, "K9P1\n", 5) != 0) return {};
     const auto n = get<uint32_t> (h + 5); if (n > 20000) return {};
     for (uint32_t i = 0; i < n; ++i)
     {
@@ -41,7 +43,7 @@ std::shared_ptr<SoundPack> SoundPack::open (const std::string& path)
 bool SoundPack::load (const std::string& name, Sample& out) const
 {
     const auto it = list.find (name); if (it == list.end()) return false; const auto& e = it->second; const size_t head = (size_t) e.zones * kZone; if (e.bytes <= head) return false;
-    std::vector<uint8_t> d (e.bytes); if (! seek (f, e.at) || std::fread (d.data(), 1, d.size(), f) != d.size()) return false;
+    std::vector<uint8_t> d (e.bytes); if (! seek (f, base + e.at) || std::fread (d.data(), 1, d.size(), f) != d.size()) return false;
     const auto all = decodeOgg (d.data() + head, d.size() - head); out = Sample(); out.user = true; size_t at = 0;
     for (int i = 0; i < e.zones; ++i)
     {
