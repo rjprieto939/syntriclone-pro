@@ -26,7 +26,11 @@ Var N
 !define MUI_WELCOMEPAGE_TITLE "Kingston 90s Workstation"
 !define MUI_WELCOMEPAGE_TEXT "Instala todo de una vez: el programa, el VST3, las 13 maquinas con sus sistemas y fotos, los sonidos de los riddims y la MPC3000.$\r$\n$\r$\nNo tienes que buscar ninguna carpeta. Pulsa Instalar."
 !define MUI_FINISHPAGE_TITLE "Listo"
+!ifdef PROGRAMA
+!define MUI_FINISHPAGE_TEXT "La primera vez deja el programa abierto unos minutos: prepara los sonidos del ASR-10, la M1, el Proteus y el U-110."
+!else
 !define MUI_FINISHPAGE_TEXT "La primera vez deja el programa abierto unos minutos: prepara los sonidos del ASR-10, la M1, el Proteus y el U-110.$\r$\n$\r$\nPara otra PC usa solo el archivo 'Kingston Instalador Completo.exe' de tu carpeta Descargas."
+!endif
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Abrir la Kingston ahora"
 !define MUI_FINISHPAGE_RUN_FUNCTION Abrir
@@ -48,6 +52,10 @@ Function .onInit
     MessageBox MB_ICONSTOP "Hace falta Windows de 64 bits."
     Abort
   ${EndIf}
+!ifdef PROGRAMA
+  StrCpy $Pegado 2          ; el programa va dentro: no hace falta nada mas
+  Return
+!endif
   StrCpy $Tar "$WINDIR\Sysnative\tar.exe"
   ${IfNot} ${FileExists} $Tar
     StrCpy $Tar "$SYSDIR\tar.exe"
@@ -110,6 +118,7 @@ FunctionEnd
 
 Section "Kingston"
   SetShellVarContext current
+!ifndef PROGRAMA
   ${If} $Pegado == 1
     StrCpy $Zip "$EXEPATH"
     DetailPrint "El programa viene dentro de este instalador."
@@ -135,12 +144,22 @@ Section "Kingston"
     ${EndIf}
     DetailPrint "Programa encontrado: $Zip"
   ${EndIf}
+!endif
 
   CreateDirectory "$INSTDIR"
   SetOutPath "$INSTDIR"
   DetailPrint "Instalando el programa..."
+!ifdef PROGRAMA
+  ClearErrors
+  File /r "${PROGRAMA}/*.*"
+  StrCpy $0 0
+  ${If} ${Errors}
+    StrCpy $0 1
+  ${EndIf}
+!else
   nsExec::ExecToLog '"$Tar" -xf "$Zip" -C "$INSTDIR"'
   Pop $0
+!endif
   ${If} $0 != 0
   ${OrIfNot} ${FileExists} "$INSTDIR\${APP}.exe"
     MessageBox MB_ICONSTOP "No pude instalar el programa. Si la Kingston esta abierta, cierrala y prueba otra vez. Si no, vuelve a bajar Kingston-Windows-x64.zip."
