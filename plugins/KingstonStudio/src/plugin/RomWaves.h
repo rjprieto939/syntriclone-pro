@@ -13,5 +13,5 @@ bool recordings();                                               // deja puestas
 bool proteusSound (const std::string& name, float key, float note, bool tone, std::vector<float>& out);
 rom90::ProteusSource m1Sounds (std::shared_ptr<const kingston::Sample> piano);
 std::shared_ptr<const kingston::Sample> m1Piano();
-std::unique_ptr<RomProcessor> make (int machine);                // en el hilo de mensajes
+std::unique_ptr<RomProcessor> make (int machine, const juce::String& memory = " estudio");      // memory: nombre de su memoria con pila
 }

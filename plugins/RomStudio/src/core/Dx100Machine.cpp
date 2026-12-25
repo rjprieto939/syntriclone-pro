@@ -17,6 +17,12 @@ Dx100Machine::Dx100Machine() : fm (std::make_unique<Fm>())
 Dx100Machine::~Dx100Machine() = default;
 bool Dx100Machine::loadRom (const std::vector<uint8_t>& os) { if (os.size() != 0x8000) return false; rom = os; reset(); return true; }
 static constexpr size_t kVoices = 19872, kVoiceSize = 67;
+void Dx100Machine::lend (int v)
+{
+    static_assert (kVoiceSize <= 128); if (! ready() || v < 0 || v > 191) return; giveBack(); auto* d = nvram.data() + 23 * kVoiceSize; std::copy (d, d + kVoiceSize, kept.begin()); keptAt = nvram[0x739 + 95]; lent = true;
+    for (size_t i = 0; i < kVoiceSize; ++i) d[i] = rom[kVoices + size_t (v) * kVoiceSize + i]; nvram[0x739 + 95] = 23; nvram[0x72f] = nvram[0x730] = nvram[0x731] = 1; for (uint8_t b : { 0xc0, 0, 0xc0, 119 }) cpu.serialIn (b);      // si ya esta en la D24 no la vuelve a leer: antes, otra
+}
+void Dx100Machine::giveBack() { if (! lent) return; lent = false; std::copy (kept.begin(), kept.begin() + kVoiceSize, nvram.begin() + 23 * kVoiceSize); nvram[0x739 + 95] = keptAt; }
 std::string Dx100Machine::voiceName (int v) const { std::string s; if (ready() && v >= 0 && v < 192) for (size_t i = 0; i < 10; ++i) s += char (rom[kVoices + size_t (v) * kVoiceSize + 57 + i]); while (! s.empty() && s.back() == ' ') s.pop_back(); return s; }
 void Dx100Machine::factoryMemory()
 {

@@ -10,6 +10,7 @@
 #include "core/D50Patches.h"
 #include "core/SoundPack.h"
 #include "plugin/LiveRack.h"
+#include "plugin/EmuSounds.h"
 #include <map>
 
 class KingstonProcessor final : public juce::AudioProcessor, private juce::Timer
@@ -55,7 +56,7 @@ public:
     const kingston::Patch& patch() const { return proj.ch[(size_t) selected()]; }
 
     // riddims y sonidos
-    struct Riddim { juce::String name, style; juce::String json; double bpm = 0; };
+    struct Riddim { juce::String name, style; juce::String json; double bpm = 0; int machines = -1; };      // machines >= 0: version con los sonidos de las maquinas emuladas
     std::vector<Riddim> riddims;
     void loadRiddim (int index);
     int riddimIndex() const { return currentRiddim; }
@@ -175,7 +176,7 @@ private:
     static BusesProperties makeBuses();
     void timerCallback() override;
     void publish();
-    void machineSounds(); bool pristine = false, asrReady = false;
+    void machineSounds(); void matchVolumes (const kingston::Project& was); bool pristine = false, asrReady = false;
     std::shared_ptr<kingston::AkaiLibrary> akai; std::shared_ptr<kingston::SoundPack> pack; void openPack(); void addPack(); void addCs01(); void addD50Patches(); void addLive(); void addAsr();
     static juce::File asrFolder(); bool loadAsr (const std::string& source, kingston::Sample&) const;
     std::array<std::atomic<int>, kingston::kChannels> liveRoute;
@@ -239,7 +240,7 @@ private:
 
     juce::String romText = "Sonidos propios", asrText;
     struct Scanner; std::unique_ptr<Scanner> scanner;
-    struct AsrBaker; std::unique_ptr<AsrBaker> asrBaker;
+    struct AsrBaker; std::unique_ptr<AsrBaker> asrBaker; std::unique_ptr<emu::Baker> emuBaker; void addEmu(); bool emuAdded = false;
     struct Exporter; std::unique_ptr<Exporter> exporter;
     std::unique_ptr<juce::PropertiesFile> settings;
     juce::AudioParameterBool *pSiren = nullptr, *pThrow = nullptr;

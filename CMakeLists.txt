@@ -156,6 +156,7 @@ target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/KingstonProcessor.cpp
     plugins/KingstonStudio/src/plugin/LiveRack.cpp
     plugins/KingstonStudio/src/plugin/RomWaves.cpp
+    plugins/KingstonStudio/src/plugin/EmuSounds.cpp
     plugins/RomStudio/src/plugin/RomProcessors.cpp
     plugins/RomStudio/src/plugin/RomPanels.cpp
     plugins/RomStudio/src/core/Hd6303.cpp

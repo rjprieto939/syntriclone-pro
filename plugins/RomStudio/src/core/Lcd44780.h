@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <string>
 
 namespace rom90
 {
@@ -16,6 +17,7 @@ struct Lcd44780
         else if (v & 4) inc = v & 2 ? 1 : -1; else if (v & 2) { cg = false; ac = 0; } else if (v & 1) { ddram.fill (' '); cg = false; ac = 0; inc = 1; }
     }
     uint8_t read (bool data) { if (! data) return uint8_t (ac & 127); const uint8_t v = cg ? cgram[ac & 63] : ddram[ac & 127]; move (inc); return v; }
+    std::string text() const { std::string s; for (int r : { 0, 0x40 }) for (int i = 0; i < 16; ++i) { const auto c = ddram[(size_t) (r + i)]; s += c >= 32 && c < 127 ? (char) c : (char) 32; } return s; }
     int address() const { return cg ? -1 : ac; }
 private:
     void move (int d) { ac = (ac + d) & 127; if (! cg) { if (ac == 0x28) ac = 0x40; else if (ac == 0x68) ac = 0; else if (ac == 0x3f) ac = 0x27; else if (ac == 0x7f) ac = 0x67; } }

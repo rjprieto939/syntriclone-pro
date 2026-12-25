@@ -21,7 +21,7 @@ public:
     void start()
     {
         names.clear(); const auto keep = group < 0 || shownPresets < 0 ? String() : chosen; shownPresets = (int) p.romPresets.size();
-        if (cat == 0) names = { "Todos" };
+        if (cat == 0) names = { "Todos", "Grabaciones", "Maquinas emuladas" };
         else if (cat == 1) { names = { "Todos" }; for (auto& q : p.presets) names.addIfNotAlreadyThere (q.category); }
         else if (cat == 2) { for (auto& r : p.romPresets) names.addIfNotAlreadyThere (String (r.machine)); machinesCount = names.size(); names.add ("ONDAS: todas"); for (auto& n : p.soundNames()) names.addIfNotAlreadyThere ("Ondas " + String (n).upToFirstOccurrenceOf ("/", false, false)); }
         else if (cat == 3) { names = { "De fabrica" }; for (auto& b : p.fmBanks) names.add (b.first); }
@@ -52,7 +52,7 @@ private:
     void fill()
     {
         rows.clear(); const auto q = search.getText().trim(); const auto g = names[group]; auto ok = [&] (const String& s) { return q.isEmpty() || s.containsIgnoreCase (q); };
-        if (cat == 0) for (int i = 0; i < (int) p.riddims.size(); ++i) { auto& r = p.riddims[(size_t) i]; if (ok (r.name + r.style)) rows.push_back ({ r.name, r.style + "   " + String (r.bpm, 0) + " BPM", i, {}, false }); }
+        if (cat == 0) for (int i = 0; i < (int) p.riddims.size(); ++i) { auto& r = p.riddims[(size_t) i]; if (ok (r.name + r.style) && (group <= 0 || (group == 2) == (r.machines >= 0))) rows.push_back ({ r.name, r.style + "   " + String (r.bpm, 0) + " BPM", i, {}, false }); }
         if (cat == 1) for (int i = 0; i < (int) p.presets.size(); ++i) { auto& r = p.presets[(size_t) i]; if ((group == 0 || r.category == g) && ok (r.category + r.patch.name)) rows.push_back ({ r.patch.name, r.category, i, {}, false }); }
         if (cat == 2 && group < machinesCount) { for (int i = 0; i < (int) p.romPresets.size(); ++i) { const auto& r = p.romPresets[(size_t) i]; if (q.isNotEmpty() ? (r.machine + " " + r.patch.name).size() && String (r.machine + " " + r.patch.name).containsIgnoreCase (q) : String (r.machine) == g) rows.push_back ({ r.patch.name, r.machine + (r.patch.source.rfind ("MODELO", 0) == 0 ? "   (onda modelada)" : ""), i, {}, false }); } }
         else if (cat == 2) { sounds = p.soundNames(); const auto m = group == machinesCount ? String() : g.fromFirstOccurrenceOf (" ", false, false) + "/"; for (int i = 0; i < (int) sounds.size(); ++i) { const String n (sounds[(size_t) i]); if (n.startsWith (m) && ok (n)) rows.push_back ({ n.fromFirstOccurrenceOf ("/", false, false), n.upToFirstOccurrenceOf ("/", false, false), i, {}, false }); } }

@@ -9,15 +9,15 @@ void Dx100Processor::load (const juce::File& f)
     std::vector<uint8_t> os; if (! MachineFiles::rom (0xc3ed7c86, { "dx100", "dx 100", "dx27" }, os, f)) { text = "Falta el sistema del DX100 (v1.1, 32 KB): elige su carpeta en \"Carpeta ROM...\""; ok = false; return; }
     const juce::ScopedLock l (lock); m.loadRom (os); juce::MemoryBlock mb; if (memoryFile().loadFileAsData (mb) && mb.getSize() == m.nvram.size()) std::memcpy (m.nvram.data(), mb.getData(), mb.getSize()); else m.factoryMemory(); reset(); text = "Sistema original 1.1, 192 voces de fabrica"; ok = true;
 }
-void Dx100Processor::saveMemory() { if (! ok.load()) return; const juce::ScopedLock l (lock); memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (m.nvram.data(), m.nvram.size()); }
+void Dx100Processor::saveMemory() { if (! ok.load()) return; const juce::ScopedLock l (lock); m.giveBack(); memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (m.nvram.data(), m.nvram.size()); }
 void Dx100Processor::tick (float* c)
 {
     m.tick (c); const float v = volume.load() * 2.4f; c[0] *= v; c[1] *= v; const double was = ready; ready += 1 / rom90::Dx100Machine::kRate;
     // tras el saludo de la pantalla se entra solo en modo PLAY, con la primera voz
     if (was < 5.6 && ready >= 5.6) m.key (0, 5, true); if (was < 5.7 && ready >= 5.7) m.key (0, 5, false); if (was < 5.8 && ready >= 5.8) { for (uint8_t b : waiting) m.cpu.serialIn (b); waiting.clear(); if (slot < 0) for (uint8_t b : { 0xc0, 1, 0xc0, 0 }) m.cpu.serialIn (b); /* pedir la que ya esta puesta no la carga */ }
-    if (slot >= 0 && ready > 5.9 && --slotAt <= 0) { if (slotAt == 0) { slotWas = m.nvram[0x739 + 95]; m.nvram[0x739 + 95] = (uint8_t) slot; m.nvram[0x72f] = m.nvram[0x730] = m.nvram[0x731] = 1; m.cpu.serialIn (0xc0); m.cpu.serialIn (119); } if (slotAt < -5600) { m.nvram[0x739 + 95] = slotWas; slot = -1; } }
+    if (slot >= 0 && ready > 5.9 && --slotAt <= 0) { if (slotAt == 0) m.lend (slot); if (slotAt < -28000) { m.giveBack(); slot = -1; } }
 }
-void Dx100Processor::preset (int v) { if (v < 0 || v > 191) return; current = v; press (0, 5, true); juce::Timer::callAfterDelay (80, [w = std::weak_ptr<bool> (alive), this, v] { if (w.expired()) return; press (0, 5, false); const juce::ScopedLock l (lock); if (slot >= 0 && slotAt < 0) m.nvram[0x739 + 95] = slotWas; slot = v; slotAt = 3000; }); }
+void Dx100Processor::preset (int v) { if (v < 0 || v > 191) return; current = v; press (0, 5, true); juce::Timer::callAfterDelay (80, [w = std::weak_ptr<bool> (alive), this, v] { if (w.expired()) return; press (0, 5, false); const juce::ScopedLock l (lock); m.giveBack(); slot = v; slotAt = 3000; }); }
 void Dx100Processor::midiIn (const juce::MidiMessage& e, int at)
 {
     if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.getRawData()[0] >= 0xf8) return;

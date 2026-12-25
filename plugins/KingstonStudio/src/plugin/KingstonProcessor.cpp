@@ -8,6 +8,7 @@
 #include "core/RealSounds.h"
 #include "core/AkaiDisk.h"
 #include "core/FromRecord.h"
+#include "plugin/RomWaves.h"
 
 #include <cmath>
 #include <set>
@@ -369,7 +370,7 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
 KingstonProcessor::~KingstonProcessor()
 {
     stopTimer();
-    exporter.reset(); asrBaker.reset(); scanner.reset();
+    exporter.reset(); emuBaker.reset(); asrBaker.reset(); scanner.reset();
     saveSettings();
 }
 
@@ -414,7 +415,7 @@ bool KingstonProcessor::resolveD50 (Project& p)
     for (auto& c : p.ch) for (auto* s : { &c.source, &c.source2, &c.rom })
     {
             if (c.engine != Engine::Rompler || s->empty() || (b ? b : bank)->find (*s)) continue; Sample q; bool ok = pack != nullptr && pack->has (*s) && pack->load (*s, q);
-            if (! ok) ok = D50Patches::isPatch (*s) ? d50.render (*s, q) : AkaiLibrary::isAkai (*s) ? akai != nullptr && akai->load (*s, q) : s->rfind ("ASR10/", 0) == 0 && loadAsr (*s, q);
+            if (! ok) ok = D50Patches::isPatch (*s) ? d50.render (*s, q) : AkaiLibrary::isAkai (*s) ? akai != nullptr && akai->load (*s, q) : s->rfind ("EMU/", 0) == 0 ? emu::load (*s, q) : s->rfind ("ASR10/", 0) == 0 && loadAsr (*s, q);
             if (ok) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); }
         }
     if (b) bank = b; return b != nullptr;
@@ -549,6 +550,7 @@ void KingstonProcessor::loadRiddim (int i)
     if (! juce::isPositiveAndBelow (i, (int) riddims.size())) return;
     juce::String err;
     if (! readJson (riddims[(size_t) i].json, err)) return;
+    if (const auto r = riddims[(size_t) i]; r.machines >= 0) { const auto old = proj; proj.name = r.name.toStdString(); proj.style = r.style.toStdString(); emu::dress (proj, r.machines); resolveD50 (proj); matchVolumes (old); currentRiddim = i; pristine = true; publish(); return; }
     currentRiddim = i; machineSounds(); pristine = true;
 }
 
@@ -615,6 +617,24 @@ void KingstonProcessor::machineSounds()      // cambia el sonido de cada canal p
         q.volume = juce::jlimit (0.12f, 1.0f, old.volume * std::sqrt (juce::jlimit (0.1f, 10.0f, drum ? a.peak / juce::jmax (1e-5f, b.peak) : a.rms / juce::jmax (1e-5f, b.rms)))); c = q; ++changed;
     }
     if (changed) publish();
+}
+// el sonido nuevo de cada canal, a la misma octava y al mismo volumen que el que tenia
+void KingstonProcessor::matchVolumes (const Project& was)
+{
+    for (size_t i = 0; i < kChannels; ++i)
+    {
+        auto& c = proj.ch[i]; const auto& old = was.ch[i]; if (c.source == old.source) continue; auto before = old; before.rom.clear();
+        std::map<int, int> count; int note = c.padNote, top = 0; for (auto& p : proj.pats) for (auto& n : p.notes[i]) if (++count[n.note] > top) { top = count[n.note]; note = n.note; } if (top == 0) continue;
+        const auto a = listen (before, note, bank); auto b = listen (c, note, bank); if (b.rms < 1e-5f) { c = old; continue; }      // esa nota no la tiene: se queda la grabacion
+        if (i >= 8 && a.hz > 0 && b.hz > 0) if (const int oct = juce::jlimit (-2, 2, juce::roundToInt (std::log2 (a.hz / b.hz))); oct != 0) { c.k[kTune] = juce::jlimit (0.0f, 1.0f, c.k[kTune] + (float) oct * 0.25f); b = listen (c, note, bank); }
+        c.volume = juce::jlimit (0.1f, 1.0f, old.volume * std::sqrt (juce::jlimit (0.1f, 10.0f, i < 8 ? a.peak / juce::jmax (1e-5f, b.peak) : a.rms / juce::jmax (1e-5f, b.rms))));
+    }
+}
+// los riddims de siempre se quedan; al final de la lista, una version mas de cada uno con las maquinas
+void KingstonProcessor::addEmu()
+{
+    if (! emu::ready()) return; if (! emuAdded) { emuAdded = true; const auto n = riddims.size(); for (size_t i = 0; i < n; ++i) { auto r = riddims[i]; r.name << " (maquinas)"; r.style << " - maquinas emuladas"; r.machines = (int) i; riddims.push_back (std::move (r)); } updateHostDisplay (ChangeDetails().withProgramChanged (true)); }
+    romPresets.erase (std::remove_if (romPresets.begin(), romPresets.end(), [] (auto& r) { return r.machine.rfind ("EMULADAS", 0) == 0; }), romPresets.end()); for (auto& s : emu::sounds()) romPresets.push_back ({ std::string ("EMULADAS  ") + romwaves::kIds[s.machine], emu::patch (s) });
 }
 void KingstonProcessor::newProject()
 {
@@ -843,10 +863,12 @@ void KingstonProcessor::timerCallback()
     aLevels = (int) levels; aFull = fullLevel; aMulti = multiChannelMidi; engine.metronome = metroOn || recOn.load();
     if (scanner != nullptr && scanner->done)
     {
-        fmBanks = scanner->fm; romPresets.clear(); addLive(); if (pack != nullptr && scanner->akaiList.empty()) addPack(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = (pack != nullptr ? juce::String ((int) pack->entries().size()) + " sonidos tuyos incluidos. " : juce::String()) + scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
+        fmBanks = scanner->fm; romPresets.clear(); addLive(); if (pack != nullptr && scanner->akaiList.empty()) addPack(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); addEmu(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = (pack != nullptr ? juce::String ((int) pack->entries().size()) + " sonidos tuyos incluidos. " : juce::String()) + scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
     }
     if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
         if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }
+    if (scanner == nullptr && asrReady && emuBaker == nullptr) { emuBaker = std::make_unique<emu::Baker>(); if (! emu::ready()) emuBaker->startThread (juce::Thread::Priority::low); }      // cuando el ASR-10 termina, las demas
+    if (emuBaker != nullptr) { if (emuBaker->isThreadRunning() || emuBaker->done) asrText = emuBaker->now(); if (emuBaker->done.exchange (false)) { asrText = {}; addEmu(); ++rev; say ("Riddims con las maquinas emuladas: estan al final de la lista"); } }
     rack.tempo (engine.bpmNow());
     if (exporter != nullptr && exporter->done) { say (exporter->result); exporter.reset(); }
     if (sampDone.exchange (false))

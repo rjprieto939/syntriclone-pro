@@ -74,10 +74,10 @@ std::shared_ptr<const kingston::Sample> m1Piano()
     return {};
 }
 const char* const kIds[kMachines] = { "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100" };
-std::unique_ptr<RomProcessor> make (int machine)
+std::unique_ptr<RomProcessor> make (int machine, const juce::String& memory)
 {
-    RomProcessor::memoryTag() = " estudio";      // su propia memoria: la de la Kingston es otra maquina
-    if (machine == M1 || machine == Mpc60 || machine == Proteus || machine == U110) { const bool ok = recordings(); if (machine == M1) M1Processor::sounds() = m1Sounds (m1Piano()); else ProteusProcessor::sounds() = proteusSound; if (! ok) { M1Processor::sounds() = nullptr; ProteusProcessor::sounds() = nullptr; } }
+    RomProcessor::memoryTag() = memory;      // su propia memoria: la de la Kingston es otra maquina
+    if (machine == M1 || machine == Mpc60 || machine == Proteus || machine == U110) { static juce::CriticalSection once; const juce::ScopedLock l (once); if (recordings()) { if (machine == M1) { if (! M1Processor::sounds()) M1Processor::sounds() = m1Sounds (m1Piano()); } else if (! ProteusProcessor::sounds()) ProteusProcessor::sounds() = proteusSound; } }
     std::unique_ptr<RomProcessor> p;
     switch (machine) { case M1: p = std::make_unique<M1Processor>(); break; case Tr707: p = std::make_unique<Tr707Processor>(); break; case Hr16: p = std::make_unique<Hr16Processor>(); break; case Mpc60: p = std::make_unique<Mpc60Processor>(); break; case Proteus: p = std::make_unique<ProteusProcessor>(); break; case U110: p = std::make_unique<U110Processor>(); break; default: p = std::make_unique<Dx100Processor>(); }
     RomProcessor::memoryTag() = {}; return p;

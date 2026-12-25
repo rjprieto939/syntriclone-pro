@@ -40,7 +40,7 @@ public:
     void tap (int row, int bit, int after = 0) { juce::Timer::callAfterDelay (juce::jmax (1, after), [w = std::weak_ptr<bool> (alive), this, row, bit] { if (w.expired()) return; press (row, bit, true); juce::Timer::callAfterDelay (90, [w, this, row, bit] { if (! w.expired()) press (row, bit, false); }); }); }
     bool powered() const { return power.load(); } bool running() const { return ok.load() && power.load(); } juce::String status() const { return power.load() ? text : juce::String ("Apagada: pulsa el boton de encendido"); }
     void setPowered (bool on) { if (on == power.load()) return; if (! on) { saveMemory(); recorder.stopWav(); keyboard.allNotesOff (0); } else { const juce::ScopedLock l (lock); if (ok.load()) reset(); } power = on; }
-    static juce::String& memoryTag() { static juce::String t; return t; }      // se lee al crear cada maquina
+    static juce::String& memoryTag() { static thread_local juce::String t; return t; }      // se lee al crear cada maquina
     static std::function<juce::AudioDeviceManager*()>& devices() { static std::function<juce::AudioDeviceManager*()> f; return f; }      // en los programas sueltos, sus entradas MIDI
     bool alone() const { return tag.isNotEmpty(); }                // fuera de la Kingston
     void chooseFolder (const juce::File& f) { load (f); }
@@ -56,11 +56,12 @@ class Dx100Processor final : public RomProcessor
 {
 public:
     Dx100Processor(); ~Dx100Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Dx100Machine m; std::atomic<float> volume { 0.8f };
+    void voiceNow (int v) { const juce::ScopedLock l (lock); m.giveBack(); current = v; slot = v; slotAt = 3000; }      // sin esperar al hilo de mensajes
     void preset (int voice);                                     // cualquiera de las 192 voces de fabrica, a la memoria de trabajo
     int getNumPrograms() override { return 192; } int getCurrentProgram() override { return current; } void setCurrentProgram (int i) override { preset (i); } const juce::String getProgramName (int i) override { return m.voiceName (i); }
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override; int current = 0;
 private:
-    double machineRate() const override { return rom90::Dx100Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override { m.key (e.row, e.bit, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); ready = 0; } void saveMemory() override; double ready = 0; std::vector<uint8_t> waiting; int slot = -1, slotAt = 0; uint8_t slotWas = 0;
+    double machineRate() const override { return rom90::Dx100Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override { m.key (e.row, e.bit, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); ready = 0; } void saveMemory() override; double ready = 0; std::vector<uint8_t> waiting; int slot = -1, slotAt = 0;
 };
 class Tr707Processor final : public RomProcessor
 {

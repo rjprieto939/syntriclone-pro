@@ -16,6 +16,8 @@ public:
     static constexpr double kRate = 7159090.0 / 2 / 64;          // 55 930 Hz
     bool loadRom (const std::vector<uint8_t>& os); bool ready() const { return rom.size() == 0x8000; }
     void factoryMemory();                                        // pila nueva: 24 voces internas, los 4 bancos y los ajustes de MIDI, listos para tocar
+    // pone una voz de fabrica a sonar sin gastar memoria: pasa un momento por la interna 24 y por la D24, y luego se repone lo que habia
+    void lend (int voice); void giveBack(); bool lent = false; std::array<uint8_t, 128> kept {}; uint8_t keptAt = 0;
     std::string voiceName (int preset) const;                    // 0-191
     void reset(); void tick (float* lr);                         // una muestra del chip
     // tecla del panel o del teclado: fila 0-15, bit 0-7
