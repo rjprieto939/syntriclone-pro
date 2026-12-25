@@ -148,6 +148,7 @@ static int mpc60Test (const juce::File& wav)
 }
 int main (int argc, char** argv)
 {
+    std::setvbuf (stdout, nullptr, _IONBF, 0);      // si algo cae, que se vea donde
     juce::ScopedJuceInitialiser_GUI gui; if (argc > 1 && juce::String (argv[1]) == "emuladas")      // graba las maquinas y toca los riddims con ellas; argv[2]: carpeta para oirlos
     {
         { emu::Baker k; k.heard = [] (const char* n, const juce::String& t) { std::printf ("  %-24s |%s|\n", n, t.replaceCharacters ("\n", "/").toRawUTF8()); }; const auto t0 = juce::Time::getMillisecondCounterHiRes(); k.startThread(); while (! k.done) { juce::Thread::sleep (100); } std::printf ("  listas en %.0f s\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 1000); for (auto& x : k.problems) std::printf ("  problema: %s\n", x.toRawUTF8()); } check (emu::ready(), "todos los sonidos grabados");

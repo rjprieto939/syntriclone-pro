@@ -94,6 +94,9 @@ juce_generate_juce_header(KingstonPluginTests)
 target_sources(KingstonPluginTests PRIVATE tests/KingstonPluginTests.cpp src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${XTRAKER_CLIENT} ${LIVE_MACHINE_SOURCES})
 target_include_directories(KingstonPluginTests PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(KingstonPluginTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 KINGSTON_EMBEDDED=1 XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+if(MSVC)      # main junta muchos procesadores enteros: con 1 MB de pila no arranca
+    target_link_options(KingstonPluginTests PRIVATE /STACK:67108864)
+endif()
 target_link_libraries(KingstonPluginTests PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils juce::juce_recommended_config_flags)
 
 # las maquinas clasicas sueltas (M1, TR-707, HR-16, MPC60, Proteus, U-110, DX100): un solo programa que mira con que nombre se abre
