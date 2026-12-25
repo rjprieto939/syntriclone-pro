@@ -273,3 +273,58 @@ bool Mpc60Processor::put (const juce::MemoryBlock& b) { juce::MemoryInputStream 
 void Mpc60Processor::saveMemory() { if (! ok.load() || ! settled || working()) return; const juce::ScopedLock l (lock); const auto b = take(); if (b.getSize() == 0) return; memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (b.getData(), b.getSize()); }
 void Mpc60Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("MPC60"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("maquina", take().toBase64Encoding(), nullptr); } t.setProperty ("volumen", volume.load(), nullptr); t.setProperty ("contraste", contrast.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void Mpc60Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("MPC60")) return; juce::MemoryBlock b; if (b.fromBase64Encoding (t["maquina"].toString()) && b.getSize() > 0) { maker.reset(); put (b); } volume = (float) t.getProperty ("volumen", 0.8); contrast = (float) t.getProperty ("contraste", 0.5); }
+
+//============================================================================== M1
+// la primera vez: se enciende, se le abre el filtro de exclusivos con sus teclas, recibe su banco de fabrica por MIDI y se preparan las ondas; despues abre al momento
+struct M1Processor::Maker final : public juce::Thread
+{
+    M1Processor& p; std::vector<uint8_t> bank; juce::File file; bool waves; Maker (M1Processor& o, std::vector<uint8_t> b, juce::File f, bool w) : juce::Thread ("M1"), p (o), bank (std::move (b)), file (std::move (f)), waves (w) {} ~Maker() override { stopThread (30000); }
+    void wait (double s) { for (int i = 0, n = (int) (s * 100); i < n && ! threadShouldExit(); ++i) p.m.run (rom90::M1Machine::kClock / 100); } void key (int r, int b) { p.m.key (r, b, true); wait (0.1); p.m.key (r, b, false); wait (0.2); }
+    void run() override
+    {
+        if (! bank.empty())
+        {
+            const juce::ScopedLock l (p.lock); p.m.reset(); wait (4); key (1, 5); for (int i = 0; i < 30 && p.m.text (0).find ("MIDI FILTERING") == std::string::npos; ++i) key (6, 5); key (6, 3); for (int i = 0; i < 4 && p.m.text (1).find ("EXCL:ENA") == std::string::npos; ++i) key (2, 0); key (1, 2); for (auto b : bank) p.m.midi (b); wait (juce::jmax (6.0, (double) bank.size() * 10 / 31250 + 5)); key (0, 4); key (2, 0); key (2, 1); key (1, 2); key (2, 0); key (2, 1); p.shown = 0;
+        }
+        if (waves && ! threadShouldExit())
+        {
+            { const juce::ScopedLock l (p.lock); p.text = "Preparando las ondas (solo la primera vez)..."; } std::vector<int16_t> w; const bool good = sounds() && rom90::makeM1Waves (p.m.rom(), sounds(), w, [this] { return threadShouldExit(); }); const juce::ScopedLock l (p.lock); if (threadShouldExit()) return;
+            if (good) { file.getParentDirectory().createDirectory(); file.replaceWithData (w.data(), w.size() * 2); p.m.pcm = std::move (w); } else { p.text = "Su sistema esta en marcha, pero sin ondas: faltan sus 8 ROM de sonido"; return; }
+        }
+        const juce::ScopedLock l (p.lock); if (! threadShouldExit()) p.text = p.ready();
+    }
+};
+M1Processor::M1Processor() : RomProcessor ("M1") { load ({}); }
+M1Processor::~M1Processor() { maker.reset(); saveMemory(); }
+juce::String M1Processor::ready() const { return names.isEmpty() ? "Su sistema original (rev. 19). Falta su banco de fabrica (.syx)" : "Su sistema original (rev. 19) y sus 100 programas y 100 combinaciones; ondas de la Kingston (faltan sus 8 ROM de sonido)"; }
+void M1Processor::boot() { m.reset(); m.run ((int) (3.4 * rom90::M1Machine::kClock)); }
+void M1Processor::load (const juce::File& f)
+{
+    maker.reset(); const juce::StringArray h { "m1", "korg" }; std::vector<uint8_t> hi, lo, bank; if (! (MachineFiles::rom (0x397bce2d, h, hi, f) && MachineFiles::rom (0x4e33fc09, h, lo, f))) { text = "Falta el sistema de la M1 (rev. 19: IC23 e IC32, 64 KB cada una): elige su carpeta en \"Carpeta ROM...\""; ok = false; return; }
+    names.clear(); if (MachineFiles::m1Factory (bank, f))
+    {
+        // los nombres, para los menus: cada bloque son 7 datos con sus bits altos delante
+        for (int code : { 0x4c, 0x4d }) for (size_t i = 0; i + 6 < bank.size(); ++i) if (bank[i] == 0xf0 && bank[i + 1] == 0x42 && bank[i + 3] == 0x19 && bank[i + 4] == code) { std::vector<uint8_t> d; for (size_t k = i + 6; k < bank.size() && bank[k] != 0xf7; k += 8) for (size_t j = 1; j < 8 && k + j < bank.size() && bank[k + j] != 0xf7; ++j) d.push_back ((uint8_t) (bank[k + j] | (bank[k] >> (j - 1) & 1) << 7)); const size_t size = code == 0x4c ? 143 : 124; for (size_t n = 0; n < 100; ++n) { juce::String s; for (size_t c = 0; c < 10; ++c) { const auto x = n * size + c < d.size() ? d[n * size + c] : 32; s += juce::String::charToString ((juce::juce_wchar) (x >= 32 && x < 127 ? x : 32)); } names.add (s.trim()); } break; }
+        if (names.size() != 200) names.clear();
+    }
+    juce::MemoryBlock mb; bool kept = false; const auto file = MachineFiles::privateFolder().getChildFile ("m1-ondas-" + juce::String (variant()) + "c.bin"); juce::MemoryBlock w; const bool have = file.loadFileAsData (w) && w.getSize() == (4u << 20);
+    { const juce::ScopedLock l (lock); m.loadSystem (hi, lo); if (memoryFile().loadFileAsData (mb) && mb.getSize() == m.ram.size()) { std::memcpy (m.ram.data(), mb.getData(), mb.getSize()); kept = true; } else std::fill (m.ram.begin(), m.ram.end(), (uint8_t) 0); if (have) std::memcpy (m.pcm.data(), w.getData(), w.getSize()); if (kept || names.isEmpty()) boot(); ok = true; text = ready(); }
+    if ((! kept && ! names.isEmpty()) || ! have) { text = "Encendiendo la M1 y cargando su banco de fabrica (solo la primera vez)..."; auto t = std::make_unique<Maker> (*this, kept || names.isEmpty() ? std::vector<uint8_t>() : bank, file, ! have); t->startThread(); maker = std::move (t); }
+}
+void M1Processor::factory() { std::vector<uint8_t> bank; if (! ok.load() || working() || ! MachineFiles::m1Factory (bank)) return; text = "Cargando su banco de fabrica..."; maker.reset(); auto t = std::make_unique<Maker> (*this, bank, juce::File(), false); t->startThread(); maker = std::move (t); }
+bool M1Processor::sendSysex (const juce::File& f) { juce::MemoryBlock mb; f.loadFileAsData (mb); const auto s = MachineFiles::sysex (mb.getData(), mb.getSize()); if (s.empty()) return false; const juce::ScopedLock l (lock); for (auto b : s) m.midi (b); return true; }
+void M1Processor::program (int n) { shown = juce::jlimit (0, 199, n); RomProcessor::press (302, shown, true); }
+void M1Processor::key (const Ev& e)
+{
+    if (e.row < 8) { m.key (e.row, e.bit, e.down); return; } if (e.row == 300) { m.midi (0xe0); m.midi ((uint8_t) (e.bit & 127)); m.midi ((uint8_t) (e.bit >> 7 & 127)); } else if (e.row == 301) { m.midi (0xb0); m.midi (1); m.midi ((uint8_t) e.bit); }
+    else if (e.row == 302) { const bool combi = e.bit >= 100; if ((m.mode() == 1) != combi || m.mode() == 2) { m.key (combi ? 0 : 1, combi ? 4 : 2, true); m.release = 3200; m.after = e.bit % 100; } else { m.midi (0xc0); m.midi ((uint8_t) (e.bit % 100)); } }
+}
+void M1Processor::midiIn (const juce::MidiMessage& e, int at)
+{
+    if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || (e.getRawData()[0] >= 0xf8 && ! (e.isMidiClock() || e.isMidiStart() || e.isMidiStop() || e.isMidiContinue()))) return; if (e.isProgramChange()) shown = juce::jlimit (0, 99, e.getProgramChangeNumber()) + (m.mode() == 1 ? 100 : 0);
+    // en PROG solo escucha su canal global (el 1); en COMBI y SEQ, cada canal va a su parte
+    for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (i == 0 && e.getChannel() > 0 && m.mode() == 0 ? (uint8_t) (e.getRawData()[0] & 0xf0) : e.getRawData()[i]);
+}
+void M1Processor::saveMemory() { if (! ok.load() || working()) return; const juce::ScopedLock l (lock); memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (m.ram.data(), m.ram.size()); }
+void M1Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("M1"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (m.ram.data(), m.ram.size()), nullptr); } t.setProperty ("programa", shown, nullptr); t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
+void M1Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("M1")) return; juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.ram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.ram.data(), o.getData(), o.getDataSize()); if (ok.load()) boot(); } m.volume = (float) t.getProperty ("volumen", 0.8); program ((int) t["programa"]); }

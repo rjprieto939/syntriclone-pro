@@ -1,10 +1,14 @@
-El XS-81, el Proteus/1 y la U-110 reescriben datos y ecuaciones del hardware tomados de estos archivos de MAME, publicados con la
+El XS-81, el Proteus/1, la U-110, la MPC60 y la M1 reescriben datos y ecuaciones del hardware tomados de estos archivos de MAME, publicados con la
 licencia BSD-3-Clause:
 
   src/mame/oberheim/dmx.cpp     copyright-holders: m1macrophage
   src/devices/sound/proteus_snd   copyright-holders: Grant McNaught (chip de voces del Proteus/1)
   src/devices/cpu/mcs96           copyright-holders: Olivier Galibert (procesador de la U-110)
   src/devices/sound/roland_lp     copyright-holders: Valley Bell (chip PCM de la U-110)
+  src/mame/akai/mpc60.cpp         copyright-holders: R. Belmont, AJR (placa de la MPC60)
+  src/devices/sound/l4003         copyright-holders: R. Belmont (chip de voces de la MPC60)
+  src/mame/korg/korgm1.cpp        copyright-holders: Angelo Salese, AJR (placa de la M1)
+  src/devices/cpu/nec/v5x         copyright-holders: Patrick Mackinlay (perifericos del V50 de la M1)
   src/devices/sound/dac76.cpp   copyright-holders: Dirk Best
   src/devices/video/dl1416.cpp  copyright-holders: Dirk Best, Vas Crabb
 

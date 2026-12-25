@@ -15,4 +15,5 @@ bool isMachineRom (const RomFile& f);
 int readM1Programs (const std::vector<uint8_t>& syx, const std::vector<RomFile>& files, SampleBank& bank, std::vector<RomPreset>& presets);
 // timbre modelado que mejor corresponde a un nombre de instrumento ("Tenor Sax" -> "MODELO/Saxo")
 std::string modelFor (const std::string& instrumentName);
+std::string m1WaveFor (const std::string& multisound);                        // el sonido de la Kingston mas cercano a un multisonido de la M1
 }

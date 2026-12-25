@@ -6,6 +6,8 @@
 #include "../../../common/StudioBridge.h"
 #include "../core/Dx100Machine.h"
 #include "../core/Hr16Machine.h"
+#include "../core/M1Machine.h"
+#include "../core/M1Waves.h"
 #include "../core/Mpc60Disk.h"
 #include "../core/Mpc60Machine.h"
 #include "../core/ProteusMachine.h"
@@ -123,3 +125,18 @@ private:
     double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override;
 };
 xstudio::PhotoPanel* makeMpc60Panel (Mpc60Processor&);
+//============================================================================== M1
+// Su sistema original (rev. 19) y su banco de fabrica en su formato. Sin sus 8 ROM de sonido, las ondas las pone la Kingston en las mismas direcciones
+class M1Processor final : public RomProcessor
+{
+public:
+    M1Processor(); ~M1Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::M1Machine m; static rom90::ProteusSource& sounds() { static rom90::ProteusSource s; return s; } static int& variant() { static int v = 0; return v; }      // 1 si el piano del M1 es el original del usuario
+    void press (int row, int bit, bool d) { RomProcessor::press (row, bit, d); } void program (int n); juce::String programName (int n) const { return juce::isPositiveAndBelow (n, names.size()) ? names[n] : juce::String(); }      // 0-99 programas, 100-199 combinaciones
+    void factory(); bool sendSysex (const juce::File&); int current() const { return shown; } std::atomic<float> bend { 0.5f }, value { 0.5f }; void joystick (float x) { bend = x; RomProcessor::press (300, juce::roundToInt (x * 16383), true); } void modulation (float v) { RomProcessor::press (301, juce::roundToInt (v * 127), true); } void slide (float v) { value = v; m.analog[4] = (uint8_t) juce::roundToInt (v * 255); }
+    int getNumPrograms() override { return 200; } int getCurrentProgram() override { return shown; } void setCurrentProgram (int i) override { program (i); } const juce::String getProgramName (int i) override { return programName (i); }
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override; bool working() const { return maker != nullptr && maker->isThreadRunning(); }
+private:
+    struct Maker; std::unique_ptr<juce::Thread> maker; juce::StringArray names; int shown = 0; juce::String ready() const; void boot();
+    double machineRate() const override { return rom90::M1Machine::kRate; } void tick (float* c) override { m.tick (c); for (int i = 0; i < 2; ++i) c[i] = juce::jlimit (-0.99f, 0.99f, c[i] * 1.45f); } void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override { boot(); } void saveMemory() override;
+};
+xstudio::PhotoPanel* makeM1Panel (M1Processor&);

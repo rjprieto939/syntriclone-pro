@@ -15,3 +15,12 @@ usa sus ondas; sin ellas, la tabla de ondas de su sistema dice que va en cada si
 U-110: corre su sistema original (2.03 o 2.00) sobre un 8097BH (instrucciones de MAME, mcs96, BSD-3, Olivier Galibert). El chip PCM parte de MAME (roland_lp, BSD-3,
 Valley Bell); sus rampas, interrupciones, coro, tremolo y salidas se dedujeron del propio sistema y de su manual de servicio. Con sus 4 ROM de sonido (IC18-IC21,
 512 KB cada una) usa sus tonos y ondas; sin ellas, los 99 tonos se montan en su mismo formato con otras grabaciones. Acepta volcados de tarjetas SN-U110 en las 4 ranuras.
+
+MPC60: corre su sistema original (1.12; tambien reconoce el 2.12, sin probar) sobre un 80186 propio, con el chip L4003 de MAME (BSD-3, R. Belmont) y su placa segun MAME
+(BSD-3, R. Belmont y AJR). El unico volcado conocido del chip 2 de la version 1.12 (CRC DDF26146) tiene unos 150 bytes perdidos: Mpc60Machine los repone
+al cargarlo, deducidos del codigo que los rodea. El procesador del panel no hace falta. Mpc60Disk escribe disquetes y sonidos (.SND, .SET) en su formato.
+
+M1: corre su sistema original (rev. 19) sobre un V50 propio, con la placa segun MAME (BSD-3, Angelo Salese y AJR), que no tiene sonido. El generador de tonos,
+los filtros, las rampas y las direcciones de sus 4 MB de ondas se dedujeron aqui viendo lo que escribe su sistema. Los 33 efectos usan los parametros de
+cada programa, con procesos equivalentes: el programa interno de su chip de efectos no se conoce. Sin sus 8 ROM de sonido (IC36 a IC43), cada multisonido
+y cada golpe se rellena en su direccion, con su nota y su bucle, con otra grabacion. Su banco de fabrica se carga por MIDI desde el .syx del usuario.

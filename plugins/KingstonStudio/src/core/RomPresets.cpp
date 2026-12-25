@@ -266,6 +266,7 @@ namespace
     }
     std::shared_ptr<const Sample> m1Sound (const std::string& n, const SampleBank& bank) { if (auto s = bank.find (n)) return s; return modeledBank().find (n); }
 }
+std::string m1WaveFor (const std::string& name) { return m1Wave (name); }
 int readM1Programs (const std::vector<uint8_t>& syx, const std::vector<RomFile>& files, SampleBank& bank, std::vector<RomPreset>& out)
 {
     // F0 42 3n 19 funcion ... F7; cada 8 bytes llevan 7 de datos y sus bits altos
