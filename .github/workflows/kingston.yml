@@ -4,7 +4,7 @@ name: Kingston
 on:
   push:
     branches: [ main ]
-    paths: [ 'plugins/KingstonStudio/**', 'plugins/XS50Studio/src/**', 'plugins/XS01Studio/src/**', 'docs/manuales/Manual_Kingston.pdf', 'plugins/common/**', 'plugins/RomStudio/**', 'plugins/ASR10Studio/Source/**', 'plugins/SP12Studio/src/**', 'plugins/XS81Studio/src/**', '.github/workflows/kingston.yml' ]
+    paths: [ 'plugins/KingstonStudio/**', 'plugins/XS50Studio/src/**', 'plugins/XS01Studio/src/**', 'docs/manuales/Manual_Kingston.pdf', 'plugins/common/**', 'src/core/XtrakerEngine.*', 'plugins/RomStudio/**', 'plugins/ASR10Studio/Source/**', 'plugins/SP12Studio/src/**', 'plugins/XS81Studio/src/**', '.github/workflows/kingston.yml' ]
   workflow_dispatch:
 
 jobs:

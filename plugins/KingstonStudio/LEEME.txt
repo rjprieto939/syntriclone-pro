@@ -23,6 +23,10 @@ EMPEZAR
 9. CARGAR > cancion separada en pistas: una carpeta de Retracker, con sus .mid o con su audio.
    CARGAR > Hacer un riddim desde una grabacion tuya: de una cancion ya separada en Retracker saca tempo, patron de bateria,
    sus golpes, su bajo y sus instrumentos, y lo monta listo para tocar.
+   CARGAR > Recrear una cancion: de un audio entero o de sus pistas saca tempo, tono, swing, partes, golpes y notas, busca los
+   tres sonidos mas parecidos en tus maquinas, discos y carpetas, y la monta lista para tocar. Deja informe, MIDI y sonidos en
+   Documentos\XStudio\Kingston\Recreadas.
+   Al final de la lista de riddims estan los mismos 64 "(maquinas)", con los sonidos de las maquinas emuladas.
 10. EXPORTAR > Pasar los 16 sonidos a...: ASR-10, SP-12 / SP-1200 o MPC.
 11. REC y PLAY para grabar encima. ERASE + pad para borrar. DESHACER y REHACER.
 El manual completo es Manual_Kingston.pdf.

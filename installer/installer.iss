@@ -90,6 +90,15 @@ Source: "..\dist\Plugins\XS-01.exe"; DestDir: "{app}\Plugins"; Flags: ignorevers
 Source: "..\dist\Plugins\Kingston 90s Workstation.vst3\*"; DestDir: "{app}\Plugins\Kingston 90s Workstation.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\Kingston 90s Workstation.vst3\*"; DestDir: "{commoncf64}\VST3\Kingston 90s Workstation.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\Kingston 90s Workstation.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+; las maquinas de estudio por separado: un solo programa que abre la maquina de su nombre (el instalador lo guarda una vez)
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "M1 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "TR-707 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "HR-16 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "MPC60 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "PROTEUS Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "U-110 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "DX100 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Sonidos reales\*"; DestDir: "{app}\Plugins\Sonidos reales"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\*"; DestDir: "{app}\Plugins\MPC3000 Studio"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\MPC3000 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC3000 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Manuales\*.pdf"; DestDir: "{app}\Manuales"; Flags: ignoreversion skipifsourcedoesntexist
@@ -109,6 +118,13 @@ Name: "{group}\XS-81"; Filename: "{app}\Plugins\XS-81.exe"; WorkingDir: "{app}\P
 Name: "{group}\XS-50"; Filename: "{app}\Plugins\XS-50.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-50.exe'))
 Name: "{group}\XS-01"; Filename: "{app}\Plugins\XS-01.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-01.exe'))
 Name: "{group}\Kingston 90s Workstation"; Filename: "{app}\Plugins\Kingston 90s Workstation.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\Kingston 90s Workstation.exe'))
+Name: "{group}\M1 Studio"; Filename: "{app}\Plugins\M1 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\M1 Studio.exe'))
+Name: "{group}\TR-707 Studio"; Filename: "{app}\Plugins\TR-707 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\TR-707 Studio.exe'))
+Name: "{group}\HR-16 Studio"; Filename: "{app}\Plugins\HR-16 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\HR-16 Studio.exe'))
+Name: "{group}\MPC60 Studio"; Filename: "{app}\Plugins\MPC60 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC60 Studio.exe'))
+Name: "{group}\PROTEUS Studio"; Filename: "{app}\Plugins\PROTEUS Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\PROTEUS Studio.exe'))
+Name: "{group}\U-110 Studio"; Filename: "{app}\Plugins\U-110 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\U-110 Studio.exe'))
+Name: "{group}\DX100 Studio"; Filename: "{app}\Plugins\DX100 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\DX100 Studio.exe'))
 Name: "{group}\MPC3000 Studio"; Filename: "{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe"; WorkingDir: "{app}\Plugins\MPC3000 Studio"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe'))
 Name: "{autodesktop}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Tasks: xs10icon; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 

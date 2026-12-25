@@ -3,6 +3,7 @@
 #include "plugin/KingstonEditor.h"
 #include "../../RomStudio/src/plugin/RomProcessors.h"
 #include "plugin/RomWaves.h"
+#include "core/XtrakerEngine.h"
 #include <cstdio>
 
 using namespace kingston;
@@ -153,6 +154,37 @@ int main (int argc, char** argv)
         for (auto& s : emu::sounds()) { kingston::Sample q; const bool g = emu::load (std::string ("EMU/") + s.name, q); juce::String z; if (s.role != emu::Kit) { double off = 0; int k = 0; for (auto& x : q.zones) { const auto& d = x.data; const int A = 12000; if ((int) d.size() < A + 7000) continue; double best = 0, ref = 1e-9; int lag = 0; std::vector<double> c (2400); for (int i = 0; i < 4000; ++i) ref += d[(size_t) (A + i)] * d[(size_t) (A + i)]; for (int L = 24; L < 2400; ++L) { double v = 0, w = 1e-9; for (int i = 0; i < 4000; ++i) { v += d[(size_t) (A + i)] * d[(size_t) (A + i + L)]; w += d[(size_t) (A + i + L)] * d[(size_t) (A + i + L)]; } c[(size_t) L] = v / std::sqrt (ref * w); best = std::max (best, c[(size_t) L]); } for (int L = 25; L < 2399; ++L) if (c[(size_t) L] > 0.93 * best && c[(size_t) L] >= c[(size_t) L - 1] && c[(size_t) L] >= c[(size_t) L + 1]) { lag = L; break; } if (lag) { off = 69 + 12 * std::log2 (44100.0 / lag / 440) - x.root; ++k; z << "[" << juce::String (off, 1) << "]"; } } } for (auto& x : q.zones) { double e = 0; for (float v : x.data) e += v * v; z << juce::roundToInt (x.root) << ":" << juce::String (std::sqrt (e / (double) x.data.size()), 2) << " "; } std::printf ("  %-22s %d  %s\n", s.name, (int) g, z.toRawUTF8()); }
         Rig r; auto& p = r.p; r.run (1); const int all = (int) p.riddims.size(); int quiet = 0, tried = 0; for (int i = 0; i < all; ++i) if (p.riddims[(size_t) i].machines >= 0) { ++tried; p.loadRiddim (i); r.peak = 0; p.play(); r.run (argc > 3 ? 10 : 3); p.stop(); r.run (0.1); juce::String l; for (auto& c : p.project().ch) l << c.name << "=" << juce::String (c.volume, 2) << (c.source.rfind ("EMU/", 0) == 0 ? "" : "*") << " | "; std::printf ("  %-32s pico %.2f  %s\n", p.riddims[(size_t) i].name.toRawUTF8(), r.peak, l.toRawUTF8()); if (r.peak < 0.2f || r.peak > 1) ++quiet; }
         check (tried >= 60 && quiet == 0, "las versiones con maquinas suenan"); std::printf (fails ? "HAY FALLOS\n" : "TODO BIEN\n"); return fails;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "recrear")      // con carpeta: esa cancion. Sin nada: exporta un riddim, lo escucha y compara con lo que tocaba
+    {
+        Rig r; auto& p = r.p; r.run (1); juce::File dir; Project truth; if (argc > 2) dir = juce::File (argv[2]);
+        else
+        {
+            p.loadRiddim (juce::SystemStats::getEnvironmentVariable ("RIDDIM", "2").getIntValue()); p.setSongMode (true); truth = p.project(); dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Prueba recrear"); dir.deleteRecursively(); dir.createDirectory(); const int R = 44100; std::vector<float> d[3]; const auto c = compile (p.project(), p.sounds()); Workstation w; w.prepare (R); w.setProject (c.get()); w.setSongMode (true); w.play(); std::vector<float> l (512), q (512), ch[16][2]; StemOut so; for (int i = 0; i < 16; ++i) for (int s = 0; s < 2; ++s) { ch[i][s].resize (512); so.ch[i][s] = ch[i][s].data(); }
+            for (int b = 0; b < R * 60 / 512; ++b) { w.render (l.data(), q.data(), 512, &so); for (int i = 0; i < 16; ++i) { auto& to = d[i < 7 ? 0 : i == 8 ? 1 : 2]; const size_t at = (size_t) b * 512; if (to.size() < at + 512) to.resize (at + 512); if (i != 7) for (size_t k = 0; k < 512; ++k) to[at + k] += 0.5f * (ch[i][0][k] + ch[i][1][k]); } }
+            const char* n[3] = { "drums", "bass", "other" }; for (int i = 0; i < 3; ++i) { juce::AudioBuffer<float> b (1, (int) d[i].size()); b.copyFrom (0, 0, d[i].data(), b.getNumSamples()); syntri::xtk::writeWav32 (dir.getChildFile (juce::String ("Prueba_") + n[i] + ".wav"), b, R); }
+        }
+        if (const auto dump = juce::SystemStats::getEnvironmentVariable ("DUMP", {}); dump.isNotEmpty()) { dir.copyDirectoryTo (juce::File (dump)); juce::String t; t << truth.bpm << "\n"; int at = 0; for (auto& q : truth.song) for (int k = 0; k < std::max (1, q.repeats); ++k) { auto& pt = truth.pats[(size_t) q.pattern]; for (int c = 0; c < 16; ++c) for (auto& n : pt.notes[(size_t) c]) t << c << " " << at + n.tick << " " << n.length << " " << n.note << " " << n.vel << "\n"; at += pt.length(); } juce::File (dump).getChildFile ("verdad.txt").replaceWithText (t); return 0; }
+        juce::String m; const auto t0 = juce::Time::getMillisecondCounterHiRes(); check (p.recreate (dir, m), "empieza"); std::printf ("  %s\n", m.toRawUTF8()); p.onMessage = [] (juce::String s) { std::printf ("  > %s\n", s.toRawUTF8()); }; while (p.recreating() || p.project().style != "Recreada de tu grabacion") { r.run (0.1); if (juce::Time::getMillisecondCounterHiRes() - t0 > 500000) break; } std::printf ("  %.0f s\n", (juce::Time::getMillisecondCounterHiRes() - t0) / 1000);
+        const auto& g = p.project(); for (auto& f : p.recreatedFolder().findChildFiles (juce::File::findFiles, true, "informe.txt")) if (f.getLastModificationTime() > juce::Time::getCurrentTime() - juce::RelativeTime::minutes (5)) std::printf ("%s\n", f.loadFileAsString().toRawUTF8()); for (auto& c : g.ch) if (! c.source.empty()) std::printf ("  %-44s %s vol %.2f\n", c.name.c_str(), c.source.c_str(), c.volume); p.stop(); r.peak = 0; p.play(); r.run (12); std::printf ("  pico %.2f\n", r.peak); check (r.peak > 0.2f, "suena");
+        if (argc <= 2) { auto flat = [] (const Project& q, int c) { std::vector<std::pair<int, int>> v; int at = 0; for (auto& s : q.song) for (int k = 0; k < std::max (1, s.repeats); ++k) { auto& pt = q.pats[(size_t) s.pattern]; for (auto& n : pt.notes[(size_t) c]) v.push_back ({ at + n.tick, n.note }); at += pt.length(); } return v; }; check (std::abs (g.bpm - truth.bpm) < 0.15, "tempo"); const int lim = (int) (58 * truth.bpm / 60 * 96);
+            for (int c : { 0, 1, 3, 8 }) { auto a = flat (truth, c), b = flat (g, c); int best = 0, ok = 0, na = 0, nb = 0; for (int off = -384 * 4; off <= 384 * 4; off += 384) { int k = 0; for (auto& x : a) if (x.first < lim) for (auto& y : b) if (std::abs (y.first + off - x.first) < 9 && (c != 8 || y.second == x.second)) { ++k; break; } if (k > ok) { ok = k; best = off; } } for (auto& x : a) na += x.first < lim; for (auto& y : b) nb += y.first + best < lim; std::printf ("  canal %d: %d de %d, oidas %d, desfase %d compases\n", c + 1, ok, na, nb, best / 384); check (na == 0 || (ok > na * 0.75 && ok > nb * 0.6), "notas del canal"); } }
+        std::printf (fails ? "HAY FALLOS\n" : "TODO BIEN\n"); return fails;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "afinacion")      // a que altura suena de verdad cada canal con nota de cada riddim, contra lo escrito
+    {
+        Rig r; auto& p = r.p; r.run (2); std::map<std::string, std::string> seen; int bad = 0;
+        for (int i = 0; i < (int) p.riddims.size(); ++i)
+        {
+            p.loadRiddim (i); const auto g = p.project();
+            for (int c = 8; c < 16; ++c)
+            {
+                std::map<int, int> count; int note = -1, top = 0; for (auto& q : g.pats) for (auto& n : q.notes[(size_t) c]) if (++count[n.note] > top) { top = count[n.note]; note = n.note; } if (note < 0) continue; const auto id = g.ch[(size_t) c].source + "|" + std::to_string (note) + "|" + std::to_string (juce::roundToInt (g.ch[(size_t) c].k[kTune] * 48)); if (seen.count (id)) continue;
+                Project q; q.ch[0] = g.ch[(size_t) c]; auto& h = q.ch[0]; h.volume = 0.7f; h.pan = 0.5f; h.delaySend = h.reverbSend = 0; h.insert = 0; h.mute = false; q.fx.drive = 0; constexpr int R = 44100; const auto k = compile (q, p.sounds()); Workstation w; w.prepare (R); w.setProject (k.get()); std::vector<float> l (R / 2), rr (R / 2), d (R / 2), d2 (R / 2); StemOut so; so.ch[0][0] = d.data(); so.ch[0][1] = d2.data(); w.noteOn (0, note, 105); w.render (l.data(), rr.data(), R / 2, &so);
+                const double want = 440 * std::exp2 ((note - 69) / 12.0), hz = pitchOf (d.data() + 3500, 9000, R, juce::jmax (26.0, want / 4.5), want * 4.5); const double off = hz > 0 ? 12 * std::log2 (hz / want) : 99; const double fine = off - 12 * std::round (off / 12); seen[id] = p.riddims[(size_t) i].name.toStdString(); const bool wrong = hz > 0 && std::abs (fine) > 0.35; bad += wrong; if (wrong || hz <= 0 || argc > 2) std::printf ("  %-26s c%-2d %-44s nota %d  suena %+.2f %s\n", p.riddims[(size_t) i].name.toRawUTF8(), c + 1, g.ch[(size_t) c].source.c_str(), note, off, wrong ? "<<< DESAFINADO" : hz <= 0 ? "(sin altura clara)" : "");
+            }
+        }
+        std::printf ("  %d sonidos medidos, %d desafinados\n", (int) seen.size(), bad); return 0;
     }
     if (argc > 1 && juce::String (argv[1]) == "dxvoces")      // cada voz pedida en el panel es la que sale en su pantalla
     {

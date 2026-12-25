@@ -32,13 +32,15 @@ foreach(par "asr10emu:ASR10Studio" "sp1200emu:SP1200Studio" "sp12emu:SP12Studio"
         add_subdirectory(../${carpeta} ${CMAKE_BINARY_DIR}/maquinas/${carpeta} EXCLUDE_FROM_ALL)
     endif()
 endforeach()
-set(LIVE_SOURCES src/plugin/LiveRack.cpp src/plugin/RomWaves.cpp src/plugin/EmuSounds.cpp)
+set(LIVE_SOURCES src/plugin/LiveRack.cpp src/plugin/RomWaves.cpp src/plugin/EmuSounds.cpp src/plugin/Recreate.cpp)
+# el cliente del motor de Xtraker (separar pistas) es el de XStudio; dentro de XStudio ya esta
+set(XTRAKER_CLIENT ../../src/core/XtrakerEngine.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
 foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
-add_library(kingstoncore STATIC src/core/AkaiDisk.cpp src/core/AsrDisk.cpp src/core/Engine.cpp src/core/Fm.cpp src/core/FromRecord.cpp src/core/D50Patches.cpp src/core/Json.cpp src/core/RealSounds.cpp src/core/RomPresets.cpp src/core/Samples.cpp src/core/SoundPack.cpp)
+add_library(kingstoncore STATIC src/core/AkaiDisk.cpp src/core/AsrDisk.cpp src/core/Engine.cpp src/core/Fm.cpp src/core/FromRecord.cpp src/core/Listen.cpp src/core/D50Patches.cpp src/core/Json.cpp src/core/RealSounds.cpp src/core/RomPresets.cpp src/core/Samples.cpp src/core/SoundPack.cpp)
 if(TARGET xs50core)
     target_link_libraries(kingstoncore PUBLIC xs50core)
 else()
@@ -81,16 +83,16 @@ juce_add_plugin(KingstonStudio
     VST3_CATEGORIES Instrument Synth Sampler
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(KingstonStudio)
-target_sources(KingstonStudio PRIVATE src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${LIVE_MACHINE_SOURCES})
-target_include_directories(KingstonStudio PRIVATE src ../RomStudio/src)
+target_sources(KingstonStudio PRIVATE src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${XTRAKER_CLIENT} ${LIVE_MACHINE_SOURCES})
+target_include_directories(KingstonStudio PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(KingstonStudio PUBLIC XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(KingstonStudio PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
 # pruebas del procesador entero (grabar, borrar, note repeat, sampler, MIDI, proyectos, pistas WAV)
 juce_add_console_app(KingstonPluginTests PRODUCT_NAME "KingstonPluginTests")
 juce_generate_juce_header(KingstonPluginTests)
-target_sources(KingstonPluginTests PRIVATE tests/KingstonPluginTests.cpp src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${LIVE_MACHINE_SOURCES})
-target_include_directories(KingstonPluginTests PRIVATE src ../RomStudio/src)
+target_sources(KingstonPluginTests PRIVATE tests/KingstonPluginTests.cpp src/plugin/KingstonProcessor.cpp src/plugin/KingstonEditor.cpp ${LIVE_SOURCES} ${XTRAKER_CLIENT} ${LIVE_MACHINE_SOURCES})
+target_include_directories(KingstonPluginTests PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(KingstonPluginTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 KINGSTON_EMBEDDED=1 XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
 target_link_libraries(KingstonPluginTests PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils juce::juce_recommended_config_flags)
 

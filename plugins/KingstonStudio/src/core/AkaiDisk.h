@@ -19,7 +19,8 @@ public:
     bool sample (const std::string& volume, const std::string& smp, Sample& out);
 private:
     struct Part { uint64_t at = 0; std::vector<uint16_t> fat; };
-    struct Raw { std::vector<float> x; float rate = 44100, root = 60; int start = 0, loopStart = -1, loopEnd = 0; };
+    struct Raw { std::vector<float> x; float rate = 44100, base = 44100, root = 60;      // base: la velocidad de la que parte la afinacion de los programas. La maquina toca todo a 44,1 kHz y la correccion de cada muestra ya va en su tono
+                int start = 0, loopStart = -1, loopEnd = 0; };
     std::FILE* f = nullptr; std::string name; std::vector<Part> parts; std::vector<Entry> list;
     bool wavDisc(); bool wav (const Entry& e, Raw& r);
     bool block (uint64_t at, uint8_t* to);

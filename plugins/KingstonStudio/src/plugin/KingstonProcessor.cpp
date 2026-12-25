@@ -370,7 +370,7 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
 KingstonProcessor::~KingstonProcessor()
 {
     stopTimer();
-    exporter.reset(); emuBaker.reset(); asrBaker.reset(); scanner.reset();
+    maker.reset(); exporter.reset(); emuBaker.reset(); asrBaker.reset(); scanner.reset();
     saveSettings();
 }
 
@@ -867,6 +867,7 @@ void KingstonProcessor::timerCallback()
     }
     if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
         if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }
+    if (maker != nullptr) { asrText = maker->now(); if (maker->done.exchange (false)) { asrText = {}; applyRecreated(); maker.reset(); ++rev; } }
     if (scanner == nullptr && asrReady && emuBaker == nullptr) { emuBaker = std::make_unique<emu::Baker>(); if (! emu::ready()) emuBaker->startThread (juce::Thread::Priority::low); }      // cuando el ASR-10 termina, las demas
     if (emuBaker != nullptr) { if (emuBaker->isThreadRunning() || emuBaker->done) asrText = emuBaker->now(); if (emuBaker->done.exchange (false)) { asrText = {}; addEmu(); ++rev; say ("Riddims con las maquinas emuladas: estan al final de la lista"); } }
     rack.tempo (engine.bpmNow());
@@ -1199,6 +1200,32 @@ juce::Array<juce::File> KingstonProcessor::recordFolders()
     auto jobs = local.getChildFile ("Retracker").getChildFile ("jobs").findChildFiles (juce::File::findDirectories, false); jobs.sort();
     for (int i = jobs.size(); --i >= 0;) { const auto o = jobs[i].getChildFile ("out"); if (o.getNumberOfChildFiles (juce::File::findFiles, "*_drums.wav") > 0) out.add (o); }
     return out;
+}
+juce::File KingstonProcessor::recreatedFolder() const { return xstudio::bridgeFolder ("Kingston").getChildFile ("Recreadas"); }
+bool KingstonProcessor::recreate (const juce::File& song, juce::String& msg)
+{
+    if (recreating()) { msg = "Ya estoy recreando una cancion"; return false; } if (! song.exists()) { msg = "No encuentro ese archivo"; return false; }
+    maker = std::make_unique<Recreator>(); maker->input = song; maker->library = recreatedFolder(); maker->pack = pack; maker->bank = bank; maker->folders.push_back (libraryFolder());
+    const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory); for (const auto& base : { juce::File::getSpecialLocation (juce::File::userDesktopDirectory), home.getChildFile ("OneDrive").getChildFile ("Desktop"), juce::File::getSpecialLocation (juce::File::userMusicDirectory), juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), home.getChildFile ("Downloads") }) if (base.isDirectory()) for (const auto& e : juce::RangedDirectoryIterator (base, false, "*", juce::File::findDirectories)) { const auto n = e.getFile().getFileName(); if ((n.containsIgnoreCase ("sample") || n.containsIgnoreCase ("drum") || n.containsIgnoreCase ("kit") || n.containsIgnoreCase ("sonido") || n.containsIgnoreCase ("librer") || n.containsIgnoreCase ("loops")) && std::find (maker->folders.begin(), maker->folders.end(), e.getFile()) == maker->folders.end()) maker->folders.push_back (e.getFile()); }
+    maker->startThread (juce::Thread::Priority::low); msg = "Recreando " + song.getFileName() + ": puedes seguir tocando, aviso al terminar"; return true;
+}
+void KingstonProcessor::applyRecreated()
+{
+    auto& m = *maker; if (m.error.isNotEmpty()) { say ("Recrear: " + m.error); return; }
+    // cada clase de golpe y cada instrumento en su canal, con el primero de su lista
+    static constexpr int chan[kHitKinds] = { 0, 1, 3, 4, 5 }; static constexpr int home[7] = { 8, 10, 11, 12, 13, 14, 15 }; Project np; np.name = m.title.substring (0, 32).toStdString(); np.style = "Recreada de tu grabacion"; np.bpm = juce::jlimit (30.0, 300.0, m.map.bpm); np.swing = 50; np.clock = 0; np.fx = proj.fx; np.fx.drive = 0; for (auto& c : np.ch) { c = Patch(); c.volume = 0.6f; }
+    float level[kChannels] {}; std::array<std::vector<Note>, kChannels> all; const double k = np.bpm / 60 * kPpq; int end = 1; auto tick = [&] (double t) { return juce::roundToInt ((t - m.map.start) * k); };
+    auto use = [&] (Patch& q, const Recreator::Match& x, const juce::String& name) { if (x.file.existsAsFile()) q.source = addUserSample (x.file.getFileNameWithoutExtension(), x.sample).toStdString(); else q.source = x.source; q.name = name.substring (0, 40).toStdString(); };
+    for (int h = 0; h < kHitKinds; ++h) { if (m.hits[h].empty()) continue; auto& q = np.ch[(size_t) chan[h]]; use (q, m.hits[h][0], juce::String (Recreator::kindName (h)) + ": " + m.hits[h][0].label); q.oneShot = true; q.k[kVelocity] = 0.6f; q.k[kRelease] = 0.3f; if (h == HitHat || h == HitOpen) q.choke = 1; level[chan[h]] = m.hitPeak[h]; }
+    for (auto& h : m.map.hits) if (const int t = tick (h.time); t >= 0) { all[(size_t) chan[h.kind]].push_back ({ t, 20, 60, juce::jlimit (20, 127, juce::roundToInt (40 + 87 * h.level)) }); end = juce::jmax (end, t + 1); }
+    for (size_t i = 0; i < m.tracks.size() && i < 7; ++i) { auto& t = m.tracks[i]; int c = t.bass ? 8 : -1; if (c < 0) { for (int x : home) if (x != 8 && all[(size_t) x].empty()) { c = x; break; } } if (c < 0 || ! all[(size_t) c].empty() || t.top.empty()) continue; auto& q = np.ch[(size_t) c]; use (q, t.top[0], t.name + ": " + t.top[0].label); q.oneShot = false; q.mono = ! t.chords; q.k[kSustain] = 1; q.k[kRelease] = 0.16f; if (! t.bass) q.reverbSend = 0.16f; level[c] = t.rms; for (auto& n : t.notes) if (const int a = tick (n.start); a >= 0) { all[(size_t) c].push_back ({ a, juce::jmax (6, tick (n.end) - a), n.note, juce::jlimit (30, 127, juce::roundToInt (45 + 82 * n.level)) }); end = juce::jmax (end, a + 1); } }
+    np.pats.clear(); np.song.clear(); const int bars = juce::jmax (1, (end + kTicksBar - 1) / kTicksBar); int at = 0; while (at < bars && np.pats.size() < 99) { int n = juce::jmin (8, bars - at); for (auto& s : m.map.parts) if (s.bar > at && s.bar < at + n) n = s.bar - at; Pattern q; q.bars = n; q.name = "Compas " + std::to_string (at + 1); const int a = at * kTicksBar, z = a + n * kTicksBar; for (size_t c = 0; c < kChannels; ++c) { for (auto x : all[c]) if (x.tick >= a && x.tick < z) { x.tick -= a; q.notes[c].push_back (x); } std::stable_sort (q.notes[c].begin(), q.notes[c].end(), [] (const Note& x, const Note& y) { return x.tick < y.tick; }); } np.song.push_back ({ (int) np.pats.size(), 1 }); np.pats.push_back (std::move (q)); at += n; }
+    stop(); edit ([&] (Project& p) { p = np; }); resolveD50 (proj);
+    // la mezcla de la grabacion: cada canal al nivel que tenia su pista, y la octava que toca
+    float need[kChannels] {}, top = 0; for (size_t c = 0; c < kChannels; ++c) { if (level[c] <= 0 || proj.ch[c].source.empty()) continue; auto& q = proj.ch[c]; std::map<int, int> count; int note = 60, most = 0; for (auto& n : all[c]) if (++count[n.note] > most) { most = count[n.note]; note = n.note; } auto h = listen (q, note, bank); if (c >= 8 && h.hz > 0) { const double want = 440 * std::exp2 ((note - 69) / 12.0); if (const int oct = juce::jlimit (-2, 2, juce::roundToInt (std::log2 (want / h.hz))); oct != 0) { q.k[kTune] = juce::jlimit (0.0f, 1.0f, q.k[kTune] + (float) oct * 0.25f); h = listen (q, note, bank); } } const float has = c < 8 ? h.peak : h.rms; if (has < 1e-5f) continue; need[c] = 0.7f * std::sqrt (level[c] / has); top = juce::jmax (top, need[c]); }
+    for (size_t c = 0; c < kChannels; ++c) if (need[c] > 0) proj.ch[c].volume = juce::jlimit (0.08f, 1.0f, need[c] / top * 0.85f);
+    send ({ Cmd::Pattern, 0 }); uiPattern = 0; currentRiddim = -1; pristine = false; setSongMode (true); publish();
+    say (m.title + ": " + juce::String (m.map.bpm, 1) + " BPM, " + juce::String (m.map.bars) + " compases, " + juce::String ((int) m.map.hits.size()) + " golpes y " + juce::String ((int) m.tracks.size()) + " instrumentos. PLAY la toca. El informe, los MIDI y los sonidos estan en Documentos, XStudio, Kingston, Recreadas");
 }
 bool KingstonProcessor::loadRecord (const juce::File& dir, juce::String& msg)
 {

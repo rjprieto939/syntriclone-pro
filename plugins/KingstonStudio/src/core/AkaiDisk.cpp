@@ -1,4 +1,5 @@
 #include "core/AkaiDisk.h"
+#include "core/Listen.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -119,9 +120,9 @@ std::vector<uint8_t> AkaiDisk::read (const Entry& e)
 const AkaiDisk::Entry* AkaiDisk::find (const std::string& v, const std::string& n, bool prog) const { for (auto& e : list) if (e.program == prog && e.volume == v && e.name == n) return &e; return nullptr; }
 bool AkaiDisk::raw (const std::string& v, const std::string& n, Raw& r)
 {
-    const auto* e = find (v, n, false); if (e == nullptr) return false; if (e->sector) return wav (*e, r); const auto d = read (*e); const size_t head = e->s3000 ? 192 : 150; if (d.size() < head + 32 || d[0] != 3) return false;
+    const auto* e = find (v, n, false); if (e == nullptr) return false; if (e->sector) { const bool good = wav (*e, r); r.base = r.rate; return good; } const auto d = read (*e); const size_t head = e->s3000 ? 192 : 150; if (d.size() < head + 32 || d[0] != 3) return false;
     const size_t len = std::min<size_t> (u32 (&d[26]), (d.size() - head) / 2); if (len < 16) return false;
-    const int hz = u16 (&d[138]); r.rate = hz >= 4000 && hz <= 48000 ? (float) hz : d[1] ? 44100.0f : 22050.0f; r.root = (float) d[2] - ((float) s8 (d[21]) + (float) d[20] / 256.0f);
+    const int hz = u16 (&d[138]); r.rate = hz >= 4000 && hz <= 48000 ? (float) hz : d[1] ? 44100.0f : 22050.0f; r.base = d[1] ? 44100.0f : 22050.0f; r.root = (float) d[2] - ((float) s8 (d[21]) + (float) d[20] / 256.0f);
     r.x.resize (len); for (size_t i = 0; i < len; ++i) r.x[i] = (float) (int16_t) u16 (&d[head + i * 2]) / 32768.0f;
     const size_t first = u32 (&d[30]), last = u32 (&d[34]); if (last > 16 && last < len) r.x.resize (last + 1); r.start = first < r.x.size() - 16 ? (int) first : 0;
     if (d[16] > 0 && d[19] < 2) { const size_t end = u32 (&d[38]), size = u32 (&d[44]); if (size > 8 && end < r.x.size() && end >= size) { r.loopEnd = (int) end + 1; r.loopStart = (int) (end + 1 - size); if (r.loopStart <= r.start) r.loopStart = -1; } }
@@ -155,7 +156,7 @@ bool AkaiDisk::program (const std::string& v, const std::string& n, AkaiProgram&
                 it = cache.emplace (s, std::move (r)).first;
             }
             const auto& r = it->second; if (r.x.empty()) continue;
-            Zone a; a.rate = r.rate; a.keyLo = lo; a.keyHi = hi; a.velLo = vl; a.velHi = std::min (127, vh); const float gain = std::pow (10.0f, (float) s8 (q[16]) * 0.375f / 20.0f);
+            Zone a; a.rate = r.base; a.keyLo = lo; a.keyHi = hi; a.velLo = vl; a.velHi = std::min (127, vh); const float gain = std::pow (10.0f, (float) s8 (q[16]) * 0.375f / 20.0f);
             const float zt = (float) s8 (q[15]) + (float) q[14] / 256.0f; const bool constant = k[130 + z] == 1 && e->size > 0; a.fixed = constant; a.root = r.root - tune - zt; if (constant) { a.root = 60 - tune - zt; ++fixed; }
             const int play = q[19]; const bool loop = r.loopStart >= 0 && play != 3 && play != 4; a.loop = loop; a.loopStart = loop ? r.loopStart - r.start : 0; const int end = loop ? r.loopEnd : (int) r.x.size(); a.data.assign (r.x.begin() + r.start, r.x.begin() + end); for (float& x : a.data) { x *= gain; peak = std::max (peak, std::abs (x)); }
             // dos muestras iguales en la misma tecla (izquierda y derecha): una basta
@@ -168,10 +169,11 @@ bool AkaiDisk::program (const std::string& v, const std::string& n, AkaiProgram&
     }
     if (zones == 0 || peak < 1e-4f) return false; for (auto& z : out.sound.zones) for (float& x : z.data) x *= 0.92f / peak;
     out.drums = zones >= 6 && narrow * 3 >= zones * 2; bool loops = false; for (auto& z : out.sound.zones) loops = loops || z.loop; out.oneShot = out.drums || (fixed == zones && ! loops);
-    if (! out.drums && fixed == 0)      // la tecla suena en su octava de verdad: los pianos y saxos de estos discos vienen una o dos por debajo
+    if (! out.drums && fixed == 0)      // la tecla suena en su octava de verdad: muchos programas de estos discos vienen una o dos por debajo
     {
-        int votes[5] {}; const size_t step = std::max<size_t> (1, out.sound.zones.size() / 5); for (size_t i = 0; i < out.sound.zones.size(); i += step) if (const int o = octaveOff (out.sound.zones[i]); o >= -2 && o <= 2) ++votes[o + 2];
-        const int o = (int) (std::max_element (votes, votes + 5) - votes) - 2; if (votes[o + 2] > 1 || out.sound.zones.size() < 3) for (auto& z : out.sound.zones) z.root += (float) (12 * o);
+        std::vector<double> off; const size_t step = std::max<size_t> (1, out.sound.zones.size() / 7); for (size_t i = 0; i < out.sound.zones.size(); i += step) { const auto& z = out.sound.zones[i]; const auto at = (size_t) (z.rate * 0.08); if (z.data.size() < at + 9000) continue; const double want = 440 * std::pow (2.0, (z.root - 69) / 12.0); if (const double p = pitchOf (z.data.data() + at, 9000, z.rate, std::max (28.0, want / 5), want * 5); p > 0) off.push_back (12 * std::log2 (p / want)); }
+        if (off.empty()) { for (size_t i = 0; i < out.sound.zones.size(); i += step) if (const int o = octaveOff (out.sound.zones[i]); o >= -2 && o <= 2) off.push_back (12 * o); }
+        if (! off.empty()) { std::sort (off.begin(), off.end()); const double m = off[off.size() / 2]; const int o = (int) std::lround (m / 12); if (std::abs (m - 12 * o) < 0.6) for (auto& z : out.sound.zones) z.root += (float) (12 * o); }
     }
     return true;
 }

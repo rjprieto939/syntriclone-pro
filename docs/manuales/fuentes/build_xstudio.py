@@ -111,6 +111,8 @@ story += bullets([
     '<b>XS-10</b> (pestaña o Ctrl+5): el Ensoniq ASR-10 completo con tus EPROM y tus discos. Ver el <i>Manual del usuario XS-10</i>.',
     '<b>XS-12 Turbo</b> (pestaña o Ctrl+6): la SP-12 Turbo con tus EPROM, metrónomo, secuenciador y sonidos propios. Ver el <i>Manual del usuario XS-12 Turbo</i>.',
     '<b>MPC3000</b> (pestaña o Ctrl+7): MPC3000 Studio dentro de XStudio, con tu MPC.SYS 3.11 (usa el VST3 de la carpeta Plugins\\MPC3000 Studio; si no lo encuentra, el botón <i>Elegir MPC3000 Studio.vst3</i>). También va suelta en el menú Inicio. Ver su manual.',
+    '<b>XS-81, XS-50, XS-01 y Kingston 90s</b>: cada una en su pestaña.',
+    '<b>M1, TR-707, HR-16, MPC60, PROTEUS, U-110 y DX100</b>: en la segunda fila de pestañas, con su sistema y sus sonidos originales (de tus ROM). También van sueltas en el menú Inicio: M1 Studio, TR-707 Studio y así con las siete.',
     'Mientras una sala de máquina está abierta, su audio sale por la tarjeta de XStudio y el controlador MIDI toca solo esa máquina.',
 ])
 story.append(PageBreak())

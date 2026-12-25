@@ -1,4 +1,5 @@
 #include "core/SoundPack.h"
+#include <cmath>
 #include "core/RealSounds.h"
 #include <cstring>
 #include <filesystem>
@@ -52,6 +53,11 @@ bool SoundPack::load (const std::string& name, Sample& out) const
         if (! (z.rate > 1000 && z.rate < 200000) || z.loopStart < 0 || (size_t) z.loopStart + 4 > n) { z.loop = false; z.loopStart = 0; if (! (z.rate > 1000 && z.rate < 200000)) return false; }
         z.data.assign (all.begin() + (long) at, all.begin() + (long) (at + n)); out.zones.push_back (std::move (z)); at += n + kGap;
     }
+    // los paquetes hechos antes de corregir la afinacion de los discos de Akai: cada zona a su tono (solo si aun trae el de entonces)
+    struct Fix { const char* name; float root; std::vector<float> add; }; static const std::vector<Fix> fixes {
+       #include "PackTuning.inc"
+    };
+    for (auto& x : fixes) if (name == x.name && x.add.size() == out.zones.size() && std::abs (out.zones[0].root - x.root) < 0.02f) for (size_t i = 0; i < x.add.size(); ++i) out.zones[i].root += x.add[i];
     return ! out.zones.empty();
 }
 }

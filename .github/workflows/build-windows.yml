@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -181,6 +181,10 @@ jobs:
           Copy-Item -Recurse "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/VST3/Kingston 90s Workstation.vst3" "dist/Plugins/Kingston 90s Workstation.vst3"
           Copy-Item "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/Standalone/Kingston 90s Workstation.exe" "dist/Plugins/"
           Copy-Item "plugins/KingstonStudio/LEEME.txt" "dist/Plugins/Kingston LEEME.txt"
+          Copy-Item "build/plugins/KingstonStudio/MaquinasClasicas_artefacts/Release/Standalone/Maquinas Clasicas.exe" "dist/Plugins/"      # la misma para M1, TR-707, HR-16, MPC60, Proteus, U-110 y DX100: elige por el nombre
+          New-Item -ItemType Directory -Force -Path "dist/Plugins/Sonidos reales" | Out-Null
+          Copy-Item plugins/KingstonStudio/reales/*.k9r "dist/Plugins/Sonidos reales/"
+          Copy-Item plugins/RomStudio/LICENSE-MAME-BSD.txt "dist/Plugins/Maquinas LICENSE-MAME-BSD.txt"
           Copy-Item "plugins/KingstonStudio/reales/CREDITOS.txt" "dist/Plugins/CREDITOS_SONIDOS.txt"
           if (Test-Path "mpc3000/MPC3000 Studio.exe") { Copy-Item -Recurse mpc3000 "dist/Plugins/MPC3000 Studio"; "MPC3000 Studio incluida" } else { Write-Warning "MPC3000 Studio no se pudo bajar: el paquete sale sin ella" }
           New-Item -ItemType Directory -Force -Path dist/Manuales | Out-Null
