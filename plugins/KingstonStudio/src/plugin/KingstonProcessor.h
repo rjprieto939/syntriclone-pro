@@ -121,6 +121,7 @@ public:
     juce::String romStatus() const { return asrText.isEmpty() ? romText : romText + "  -  " + asrText; }
     juce::File libraryFolder() const;
     void setLibraryFolder (const juce::File&);
+    std::vector<float> channelSound (size_t channel, double rate);
     juce::File exportMachine (int machine, juce::String& message);           // los 16 sonidos para 0 ASR-10, 1 SP-12 / SP-1200, 2 MPC60 / MPC3000
     std::shared_ptr<const kingston::SampleBank> sounds() const { return bank; }
     bool loadRecord (const juce::File& folder, juce::String& message);      // de una grabacion separada en pistas: su patron de bateria con sus golpes, y su bajo y sus instrumentos en bucle

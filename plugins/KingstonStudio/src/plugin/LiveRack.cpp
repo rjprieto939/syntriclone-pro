@@ -101,6 +101,11 @@ bool proteusSound (const std::string& name, float key, float note, bool tone, st
 }
 struct LiveProteus final : public LivePlugin<ProteusProcessor> { LiveProteus() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<ProteusProcessor>()), 64) {} };
 struct LiveU110 final : public LivePlugin<U110Processor> { LiveU110() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<U110Processor>()), 64) {} };
+struct LiveMpc60 final : public LivePlugin<Mpc60Processor>
+{
+    LiveMpc60() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<Mpc60Processor>()), 64) {}
+    void transport (bool play) override { proc.transport (play); } void tempo (int bpm) override { proc.setTempo (bpm); }
+};
 struct LiveTr707 final : public LivePlugin<Tr707Processor>
 {
     LiveTr707() : LivePlugin (std::make_unique<Tr707Processor>(), 64) { proc.m.follow (true); }
@@ -134,7 +139,7 @@ struct LiveMpc final : public LiveMachine
 
 LiveRack::LiveRack() { for (auto& p : live) p = nullptr; for (auto& b : buffers) { b.setSize (2, 512); b.clear(); } for (auto& m : midi) m.ensureSize (4096); }
 LiveRack::~LiveRack() { for (int i = 0; i < Count; ++i) stop (i); }
-const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
+const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
 int LiveRack::route (const juce::String& s)
 {
     if (! s.startsWith ("LIVE/")) return -1;
@@ -152,7 +157,7 @@ juce::File LiveRack::mpcPlugin()
 void LiveRack::start (int i)
 {
     if (on (i)) return; std::unique_ptr<LiveMachine> m;
-    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else if (i == Proteus) m = std::make_unique<LiveProteus>(); else if (i == U110) m = std::make_unique<LiveU110>(); else m = std::make_unique<LiveMpc>();
+    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else if (i == Proteus) m = std::make_unique<LiveProteus>(); else if (i == U110) m = std::make_unique<LiveU110>(); else if (i == Mpc60) { auto l = std::make_unique<LiveMpc60>(); l->proc.riddim = [this] { Mpc60Processor::Sounds s; if (riddim) for (auto& x : riddim()) s.push_back ({ std::move (x.first), 0, std::move (x.second) }); return s; }; m = std::move (l); } else m = std::make_unique<LiveMpc>();
     m->prepare (rate, buffers[(size_t) i].getNumSamples()); lastBpm = 0; const juce::ScopedLock l (lock); owned[(size_t) i] = std::move (m); live[(size_t) i] = owned[(size_t) i].get();
 }
 void LiveRack::stop (int i) { std::unique_ptr<LiveMachine> old; { const juce::ScopedLock l (lock); live[(size_t) i] = nullptr; old = std::move (owned[(size_t) i]); buffers[(size_t) i].clear(); held[(size_t) i].fill (0); } }
@@ -189,6 +194,7 @@ void LiveRack::process (int n)
         midi[i].clear();
     }
 }
+void* LiveRack::processor (int i) { if (i == Mpc60) if (auto* l = dynamic_cast<LiveMpc60*> (owned[Mpc60].get())) return &l->proc; return nullptr; }
 bool LiveRack::sample (int pad, const juce::File& wav)
 {
     if (live[Sp12].load() == nullptr || pad < 0 || pad > 7) return false; auto* m = dynamic_cast<LiveSp12*> (owned[Sp12].get()); if (m == nullptr) return false;

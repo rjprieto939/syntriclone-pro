@@ -6,6 +6,8 @@
 #include "../../../common/StudioBridge.h"
 #include "../core/Dx100Machine.h"
 #include "../core/Hr16Machine.h"
+#include "../core/Mpc60Disk.h"
+#include "../core/Mpc60Machine.h"
 #include "../core/ProteusMachine.h"
 #include "../core/ProteusWaves.h"
 #include "../core/U110Machine.h"
@@ -102,3 +104,22 @@ private:
 xstudio::PhotoPanel* makeU110Panel (U110Processor&);
 xstudio::PhotoPanel* makeProteusPanel (ProteusProcessor&);
 xstudio::PhotoPanel* makeHr16Panel (Hr16Processor&); xstudio::PhotoPanel* makeDx100Panel (Dx100Processor&); xstudio::PhotoPanel* makeTr707Panel (Tr707Processor&);
+//============================================================================== MPC60
+// Su sistema 1.12 (o 2.12) entero. Arranca con un juego de sonidos ya cargado y queda como se dejo: memoria, sonidos y disquete
+class Mpc60Processor final : public RomProcessor
+{
+public:
+    using Sounds = std::vector<rom90::Mpc60Sound>;
+    Mpc60Processor(); ~Mpc60Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Mpc60Machine m; std::atomic<float> volume { 0.8f }, contrast { 0.5f }, inputLevel { 0.8f }, slider { 0.0f };
+    std::function<Sounds()> riddim;      // los 16 sonidos del riddim abierto en la Kingston
+    static Sounds factoryKit();                                  // los 34 sonidos de serie, con grabaciones de la Kingston
+    void press (int k, bool d) { RomProcessor::press (k, 0, d); } void pad (int i, bool down, float strength) { RomProcessor::press (200 + i, down ? juce::roundToInt (strength * 127) : 0, down); } void turn (int steps) { RomProcessor::press (300, steps, true); } void slide (float v) { slider = v; RomProcessor::press (301, juce::roundToInt (v * 127), true); }
+    // trabajos que la maquina hace sola a toda velocidad, con sus propias teclas
+    void restart(); void loadKit(); void loadRiddim(); void loadSound (int drum, const juce::File& wav); bool insertDisk (const juce::File& img); void blankDisk(); void eject(); juce::MemoryBlock diskImage(); void feed (const juce::File& wav); bool working() const { return maker != nullptr && maker->isThreadRunning(); }
+    static int drumOfPad (int pad, bool bank2); void transport (bool play); void setTempo (double bpm);
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
+private:
+    struct Maker; std::unique_ptr<juce::Thread> maker; void work (std::function<bool (Maker&)>, const juce::String& what); juce::File bootFile() const; bool put (const juce::MemoryBlock&); juce::MemoryBlock take(); void notes (bool riddim); std::vector<float> feeding; std::atomic<int> feedAt { -1 }; struct Tempo; std::unique_ptr<Tempo> tempo; juce::String ready; bool settled = false;
+    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override;
+};
+xstudio::PhotoPanel* makeMpc60Panel (Mpc60Processor&);

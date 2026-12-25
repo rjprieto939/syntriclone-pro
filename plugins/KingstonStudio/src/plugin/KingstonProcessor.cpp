@@ -243,7 +243,7 @@ bool KingstonProcessor::loadAsr (const std::string& source, Sample& out) const  
 void KingstonProcessor::addLive()
 {
     for (int c = 1; c <= 8; ++c) { Patch q; q.name = "ASR-10 canal " + std::to_string (c); q.source = LiveRack::source (LiveRack::Asr, c).toStdString(); q.volume = 0.7f; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
-    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Dx100, LiveRack::Tr707, LiveRack::Hr16, LiveRack::Proteus, LiveRack::U110, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 || i == LiveRack::Dx100 || i == LiveRack::U110 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
+    for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Dx100, LiveRack::Tr707, LiveRack::Hr16, LiveRack::Proteus, LiveRack::U110, LiveRack::Mpc60, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 || i == LiveRack::Dx100 || i == LiveRack::U110 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
 }
 void KingstonProcessor::useMachine (int m, int c)
 {
@@ -319,6 +319,7 @@ juce::AudioProcessor::BusesProperties KingstonProcessor::makeBuses()
 KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
 {
     formats.registerBasicFormats();
+    rack.riddim = [this] { std::vector<std::pair<std::string, std::vector<float>>> v; resolveD50 (proj); for (size_t i = 0; i < kChannels; ++i) if (auto x = channelSound (i, 40000); ! x.empty()) v.push_back ({ juce::String (proj.ch[i].name).retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -").trim().substring (0, 16).toStdString(), std::move (x) }); return v; };
     for (auto& c : ccIn) c = -1;
     keyChannel.fill (-1);
     addParameter (pSiren = new juce::AudioParameterBool (juce::ParameterID ("siren", 1), "Dub Siren", false));
@@ -1250,6 +1251,14 @@ bool KingstonProcessor::loadSong (const juce::File& dir, bool audio, juce::Strin
     }); send ({ Cmd::Pattern, 0 }); uiPattern = 0; setSongMode (false); currentRiddim = -1;
     msg = juce::String (n) + " pistas de audio, una por canal, " + juce::String (proj.bpm, 1) + " BPM. PLAY las toca; MUTE quita la que quieras para poner la tuya"; return true;
 }
+// un canal solo, seco y con su filtro: la maquina a la que vaya pone su propio color
+std::vector<float> KingstonProcessor::channelSound (size_t i, double R)
+{
+    Project q; q.ch[0] = proj.ch[i]; auto& c = q.ch[0]; if (LiveRack::route (c.source) >= 0 && c.engine == Engine::Rompler) return {}; c.pan = 0.5f; c.delaySend = c.reverbSend = 0; c.mute = c.solo = false; c.volume = 0.8f; c.insert = 0; c.color = Color::Clean; q.fx.drive = 0;
+    const auto k = compile (q, bank); Workstation w; w.prepare (R); w.setProject (k.get()); const int len = (int) (R * (c.oneShot ? 2.4 : 1.6)); std::vector<float> l ((size_t) len), r (l), a (l), b (l); StemOut so; so.ch[0][0] = a.data(); so.ch[0][1] = b.data(); w.noteOn (0, c.padNote, 110); w.render (l.data(), r.data(), len, &so);
+    std::vector<float> x ((size_t) len); float pk = 0; for (size_t s = 0; s < x.size(); ++s) { x[s] = (a[s] + b[s]) * 0.5f; pk = juce::jmax (pk, std::abs (x[s])); } if (pk < 1e-4f) return {};
+    size_t end = x.size(); while (end > 200 && std::abs (x[end - 1]) < pk * 0.004f) --end; x.resize (end); const size_t fade = juce::jmin<size_t> (end / 4, 400); for (size_t s = 0; s < fade; ++s) x[end - 1 - s] *= (float) s / (float) fade; for (auto& v : x) v *= 0.97f / pk; return x;
+}
 juce::File KingstonProcessor::exportMachine (int m, juce::String& msg)
 {
     static const char* const folders[3] = { "ASR-10", "SP-12 y SP-1200", "MPC60 y MPC3000" }; static constexpr double rates[3] = { 44100, 27500, 44100 };
@@ -1257,11 +1266,7 @@ juce::File KingstonProcessor::exportMachine (int m, juce::String& msg)
     const double R = rates[m]; int n = 0, pads = 0; resolveD50 (proj);
     for (size_t i = 0; i < kChannels; ++i)
     {
-        // cada canal suena solo, seco y con su filtro; la maquina pone su propio color
-        Project q; q.ch[0] = proj.ch[i]; auto& c = q.ch[0]; if (LiveRack::route (c.source) >= 0 && c.engine == Engine::Rompler) continue; c.pan = 0.5f; c.delaySend = c.reverbSend = 0; c.mute = c.solo = false; c.volume = 0.8f; c.insert = 0; c.color = Color::Clean; q.fx.drive = 0;
-        const auto k = compile (q, bank); Workstation w; w.prepare (R); w.setProject (k.get()); const int len = (int) (R * (c.oneShot ? 2.4 : 1.6)); std::vector<float> l ((size_t) len), r (l), a (l), b (l); StemOut so; so.ch[0][0] = a.data(); so.ch[0][1] = b.data(); w.noteOn (0, c.padNote, 110); w.render (l.data(), r.data(), len, &so);
-        std::vector<float> x ((size_t) len); float pk = 0; for (size_t s = 0; s < x.size(); ++s) { x[s] = (a[s] + b[s]) * 0.5f; pk = juce::jmax (pk, std::abs (x[s])); } if (pk < 1e-4f) continue;
-        size_t end = x.size(); while (end > 200 && std::abs (x[end - 1]) < pk * 0.004f) --end; x.resize (end); const size_t fade = juce::jmin<size_t> (end / 4, 400); for (size_t s = 0; s < fade; ++s) x[end - 1 - s] *= (float) s / (float) fade; for (auto& v : x) { v *= 0.97f / pk; if (m == 1) v = std::round (v * 2047) / 2048; }
+        auto x = channelSound (i, R); if (x.empty()) continue; if (m == 1) for (auto& v : x) v = std::round (v * 2047) / 2048; const auto& c = proj.ch[i];
         const auto name = juce::String (i + 1).paddedLeft ('0', 2) + " " + juce::String (c.name).retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -").trim().substring (0, 12); const auto f = dir.getChildFile (name + ".wav");
         f.deleteFile(); juce::WavAudioFormat wav; auto os = f.createOutputStream(); if (os == nullptr) continue; std::unique_ptr<juce::AudioFormatWriter> wr (wav.createWriterFor (os.get(), R, 1, 16, {}, 0)); if (wr == nullptr) continue; os.release(); const float* p[1] = { x.data() }; wr->writeFromFloatArrays (p, 1, (int) x.size()); wr.reset(); ++n;
         if (m == 2)      // .SND de la MPC3000: 38 bytes de cabecera y PCM de 16 bits

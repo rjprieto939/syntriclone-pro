@@ -657,7 +657,7 @@ public:
     ~Room() override { stopTimer(); inside.reset(); }
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff121314)); static const char* const how[LiveRack::Count] = { "Para que siga el tempo: EDIT + SEQ/SONG, CLOCK SOURCE=MIDI", "Para que siga el tempo: SYNC, elige MIDI", "Sus 24 instrumentos responden a las notas de los pads y del teclado", "Elige patch en su panel y tocala con el teclado o el secuenciador", "Mueve sus controles: es el sintetizador entero", "Para que siga el tempo, pon su reloj en MIDI", "Elige una de sus 192 voces y tocala", "Sigue sola el PLAY y el reloj; sus 16 sonidos responden a los pads", "Sigue sola el PLAY y el reloj; sus 16 pads responden a los de la Kingston", "Elige una de sus 192 memorias y tocala", "Elige uno de sus 64 patches y tocalo; en los Multi-Set, cada canal MIDI es un instrumento" };
+        g.fillAll (Colour (0xff121314)); static const char* const how[LiveRack::Count] = { "Para que siga el tempo: EDIT + SEQ/SONG, CLOCK SOURCE=MIDI", "Para que siga el tempo: SYNC, elige MIDI", "Sus 24 instrumentos responden a las notas de los pads y del teclado", "Elige patch en su panel y tocala con el teclado o el secuenciador", "Mueve sus controles: es el sintetizador entero", "Para que siga el tempo, pon su reloj en MIDI", "Elige una de sus 192 voces y tocala", "Sigue sola el PLAY y el reloj; sus 16 sonidos responden a los pads", "Sigue sola el PLAY y el reloj; sus 16 pads responden a los de la Kingston", "Elige una de sus 192 memorias y tocala", "Elige uno de sus 64 patches y tocalo; en los Multi-Set, cada canal MIDI es un instrumento", "Sigue sola el PLAY y el tempo. SONIDOS DEL RIDDIM pone los de este riddim en sus pads" };
         int ch = 0; for (int i = kChannels; --i >= 0;) if (const int r = LiveRack::route (ed.proc.project().ch[(size_t) i].source); r >= 0 && r / 16 == machine) ch = i + 1;
         g.setFont (face (15)); g.setColour (kCream); g.drawFittedText (String (LiveRack::name (machine)) + " en vivo   -   " + (ch ? "canal " + String (ch) + " de la Kingston: volumen, mute, solo, eco y reverb" : String ("sin canal: no suena")) + "   -   " + how[machine], 10, 0, getWidth() - 480, 36, Justification::centredLeft, 1, 0.6f);
     }
@@ -876,7 +876,7 @@ juce::AudioProcessorEditor* makeKingstonEditor (KingstonProcessor& proc)
         m.addItem ("Elegir mi biblioteca de sonidos...", [p] { xstudio::chooseFile ("Tu carpeta de muestras", p->libraryFolder(), "*", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [p] (const juce::File& f) { p->setLibraryFolder (f); }); });
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&c));
     }, {} });
-    bar.add ({ "En vivo...", "ASR-10, SP-12, DMX, D-50, CS01 y MPC3000 dentro de la Kingston, todas a la vez, con su sistema, su panel y su secuenciador", [p, panel] (juce::Component& c)
+    bar.add ({ "En vivo...", "ASR-10, SP-12, DMX, D-50, CS01, MPC60, MPC3000 y las demas dentro de la Kingston, todas a la vez, con su sistema, su panel y su secuenciador", [p, panel] (juce::Component& c)
     {
         juce::PopupMenu m; m.addSectionHeader ("Maquinas con su sistema original");
         for (int i = 0; i < LiveRack::Count; ++i) m.addItem (String (LiveRack::name (i)) + (p->rack.on (i) ? "   (" + p->rack.status (i) + ")" : String ("   - encender en el canal ") + String (p->selected() + 1)), true, p->rack.on (i), [panel, i] { panel->openMachine (i); });

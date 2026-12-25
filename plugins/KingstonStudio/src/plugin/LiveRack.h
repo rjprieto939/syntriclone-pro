@@ -5,15 +5,18 @@
 #include <JuceHeader.h>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 class LiveMachine;
 class LiveRack
 {
 public:
-    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, U110, Count };
+    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, U110, Mpc60, Count };
     LiveRack(); ~LiveRack();
-    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110"
+    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60"
     static juce::File mpcPlugin();                               // el MPC3000 Studio.vst3 que viene con XStudio, si esta
     static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + ((machine == Asr || machine == Mpc || machine == Proteus || machine == U110) ? " " + juce::String (midiChannel) : juce::String()); }
     static int route (const juce::String& source);               // maquina * 16 + canal MIDI (0-15), o -1
@@ -25,6 +28,8 @@ public:
     bool sample (int pad, const juce::File& wav);                // un WAV a un pad de la SP-12 encendida
     void tempo (double bpm);
     std::atomic<bool> sync { true };
+    std::function<std::vector<std::pair<std::string, std::vector<float>>>()> riddim;      // los sonidos del riddim abierto, a 40 kHz, para la MPC60
+    void* processor (int machine);                               // la maquina encendida (para las pruebas)
     // hilo de audio
     void prepare (double rate, int block);
     void note (int route, int note, int velocity, int sample);

@@ -155,3 +155,121 @@ bool U110Processor::insert (int slot, const juce::File& f) { juce::MemoryBlock b
 void U110Processor::midiIn (const juce::MidiMessage& e, int at) { if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.getRawData()[0] >= 0xf8) return; if (e.isProgramChange() && e.getChannel() - 1 == control()) shown = e.getProgramChangeNumber() & 63; for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (e.getRawData()[i]); }
 void U110Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("U110"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", blob().toBase64Encoding(), nullptr); } t.setProperty ("patch", shown, nullptr); t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void U110Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("U110")) return; juce::MemoryBlock b; if (b.fromBase64Encoding (t["ram"].toString())) { const juce::ScopedLock l (lock); if (ok.load()) unblob (b); } shown = t["patch"]; m.volume = (float) t.getProperty ("volumen", 1.0); }
+
+//============================================================================== MPC60
+namespace
+{
+    using Mpc = rom90::Mpc60Machine; enum Keys { SoftKey1 = 0x46, KDisk = 0x4e, KTempo = 0x4f, KFive = 0x4c, KDot = 0x5d, KEnter = 0x5f, KUp = 0x62, KDown = 0x6b, KMain = 0x6d, KStop = 0x76, KPlayStart = 0x78 };
+    int digit (int n) { static constexpr int k[10] = { 0x5e, 0x54, 0x55, 0x56, 0x4b, 0x4c, 0x4d, 0x43, 0x44, 0x45 }; return k[juce::jlimit (0, 9, n)]; }
+    const char* const kDrumNames[rom90::Mpc60Drums] = { "HIHT-CLSD", "HIHT-MEDM", "HIHT-OPEN", "SNR1", "SNR2", "BASS", "TOM1", "TOM2", "TOM3", "TOM4", "RID1", "RID2", "CRS1", "CRS2", "PRC1", "PRC2", "PRC3", "PRC4", "DR01", "DR02", "DR03", "DR04", "DR05", "DR06", "DR07", "DR08", "DR09", "DR10", "DR11", "DR12", "DR13", "DR14", "DR15", "DR16" };
+}
+// pads del panel: 0-3 la fila de arriba. El banco 2 son DR01-DR16 desde abajo a la izquierda
+int Mpc60Processor::drumOfPad (int p, bool bank2) { using namespace rom90; static constexpr int a[16] = { Perc1, Perc2, Perc3, Perc4, Ride1, Ride2, Crash1, Crash2, Tom1, Tom2, Tom3, Tom4, HihatClosed, Snare1, Snare2, Bass }; p &= 15; return bank2 ? Drum1 + (3 - p / 4) * 4 + p % 4 : a[p]; }
+struct Mpc60Processor::Maker final : public juce::Thread
+{
+    Mpc60Processor& p; std::function<bool (Maker&)> job; Maker (Mpc60Processor& o, std::function<bool (Maker&)> j) : juce::Thread ("MPC60"), p (o), job (std::move (j)) {} ~Maker() override { stopThread (30000); }
+    void run() override { const bool good = job (*this); const juce::ScopedLock l (p.lock); if (! threadShouldExit()) p.text = good ? p.ready : juce::String ("La MPC60 no termino la carga: pulsa \"Reiniciar\""); }
+    void wait (double s) { float o[2]; for (long i = 0, n = (long) (s * Mpc::kRate); i < n && ! threadShouldExit(); ++i) p.m.tick (o); }
+    void key (int k, double after = 0.2) { p.m.key (k, true); wait (0.08); p.m.key (k, false); wait (after); }
+    bool until (int row, const char* what, double limit, bool there = true) { for (double t = 0; t < limit && ! threadShouldExit(); t += 0.1) { if ((p.m.text (row).find (what) != std::string::npos) == there) { wait (0.1); return true; } wait (0.1); } return false; }
+    // carga el unico archivo del disquete puesto
+    bool file (const char* type, const char* title, int drum = -1)
+    {
+        key (KMain); key (KDisk); if (! until (0, "Save / Load", 3)) return false; key (KFive); if (! until (2, type, 8)) return false; wait (0.4); key (SoftKey1); if (! until (0, title, 6)) return false; wait (0.4);
+        if (drum >= 0) for (int i = 0; i < 40; ++i) { if (p.m.text (2).find (kDrumNames[drum]) != std::string::npos) break; p.m.wheel (drum < rom90::Snare1 ? -1 : 1); wait (0.12); if (i == 39) return false; }
+        key (SoftKey1); const bool good = until (0, "Load/View", 150); wait (0.2); key (KMain); return good;
+    }
+    bool sounds (const Sounds& s, bool flat = false) { const auto keep = std::move (p.m.disk); const bool was = p.m.diskIn; p.m.disk = rom90::mpc60Disk ("ALL_SNDS", "SET", rom90::mpc60SoundSet (s, flat)); p.m.diskIn = ! p.m.disk.empty(); wait (0.3); const bool good = file (".SET", "Load an All"); p.m.disk = keep; p.m.diskIn = was; wait (0.3); return good; }
+};
+void Mpc60Processor::work (std::function<bool (Maker&)> j, const juce::String& what)
+{
+    if (! ok.load() || working()) return; { const juce::ScopedLock l (lock); text = what; feedAt = -1; } maker.reset(); auto t = std::make_unique<Maker> (*this, [this, j] (Maker& k) { const juce::ScopedLock l (lock); return j (k); }); t->startThread(); maker = std::move (t);
+}
+Mpc60Processor::Mpc60Processor() : RomProcessor ("MPC60") { load ({}); }
+Mpc60Processor::~Mpc60Processor() { tempo.reset(); maker.reset(); saveMemory(); }
+juce::File Mpc60Processor::bootFile() const { return MachineFiles::privateFolder().getChildFile (m.version112() ? "mpc60-arrancada-1.bin" : "mpc60-arrancada-2.bin"); }
+void Mpc60Processor::load (const juce::File& f)
+{
+    maker.reset(); const juce::StringArray h { "mpc60", "mpc 60", "mpc-60" }; std::array<std::vector<uint8_t>, 4> r; static constexpr uint32_t crc[2][4] = { { 0xddf26146, 0x9725d193, 0xf202dbb1, 0xba5a1640 }, { 0xe71b1acb, 0xf068838b, 0x1271bc73, 0xd922a66d } };
+    int v = -1; for (int k = 0; k < 2 && v < 0; ++k) { bool all = true; for (size_t i = 0; all && i < 4; ++i) all = MachineFiles::rom (crc[k][i], h, r[i], f); if (all) v = k; } if (v < 0) { text = "Falta el sistema de la MPC60 (1.12 o 2.12, cuatro ROM de 64 KB): elige su carpeta en \"Carpeta ROM...\""; ok = false; return; }
+    { const juce::ScopedLock l (lock); m.loadSystem (r[0], r[1], r[2], r[3]); ready = v == 0 ? "Sistema original 1.12, 12 bits a 40 kHz" : "Sistema original 2.12, 12 bits a 40 kHz"; text = ready; ok = true; }
+    juce::MemoryBlock b; if (memoryFile().loadFileAsData (b) && put (b)) return; if (bootFile().loadFileAsData (b) && put (b)) return; restart();
+}
+// el primer arranque: su sistema se enciende, se le mete un disquete con los sonidos y carga ALL_SNDS.SET con sus teclas, todo a camara rapida
+void Mpc60Processor::restart()
+{
+    work ([this] (Maker& k)
+    {
+        m.reset(); m.disk = rom90::mpc60Blank(); m.diskIn = true; if (! k.until (0, "Play/Record", 30)) { m.diskIn = false; if (! k.until (0, "Play/Record", 30)) return false; } m.diskIn = true; k.wait (0.3); const auto kit = factoryKit(); if (! kit.empty()) k.sounds (kit); notes (false);
+        // el tempo manda desde MASTER: asi la Kingston lo cambia para todas las secuencias a la vez
+        k.key (KTempo); for (int i = 0; i < 4 && m.text (1).find ("MASTER") == std::string::npos; ++i) { m.wheel (-1); k.wait (0.15); } k.key (KDown); for (int n : { digit (9), digit (0), (int) KDot, digit (0), (int) KEnter }) k.key (n); k.key (KMain); if (k.threadShouldExit()) return false;
+        const auto s = take(); if (s.getSize() > 0) { MachineFiles::privateFolder().createDirectory(); bootFile().replaceWithData (s.getData(), s.getSize()); } settled = true; return true;
+    }, "Encendiendo la MPC60 y cargando sus sonidos (solo la primera vez)...");
+}
+// notas MIDI que tocan cada sonido (mapa GM; de 84 en adelante, el banco 2). Es la tabla de su pantalla MIDI > Assign Incoming Note#s To Drums
+void Mpc60Processor::notes (bool riddim)
+{
+    if (! m.version112()) return; static constexpr uint8_t gm[][2] = { { 35, 4 }, { 36, 4 }, { 37, 25 }, { 38, 2 }, { 39, 24 }, { 40, 3 }, { 41, 8 }, { 42, 1 }, { 43, 8 }, { 44, 1 }, { 45, 7 }, { 46, 31 }, { 47, 6 }, { 48, 5 }, { 49, 11 }, { 50, 5 }, { 51, 9 }, { 53, 10 }, { 54, 14 }, { 56, 13 }, { 57, 12 }, { 59, 9 }, { 62, 28 }, { 63, 27 }, { 64, 27 }, { 65, 15 }, { 66, 16 }, { 70, 26 }, { 71, 30 }, { 75, 29 } };
+    auto* t = m.dram.data() + 0xb5b2; std::fill (t, t + 128, (uint8_t) 0); if (riddim) for (int i = 0; i < 16; ++i) { const int d = drumOfPad ((3 - i / 4) * 4 + i % 4, false); t[36 + i] = (uint8_t) (d < rom90::Snare1 ? 1 : d - 1); } else for (auto& n : gm) t[n[0]] = n[1]; for (int i = 0; i < 16; ++i) t[84 + i] = (uint8_t) (17 + i); m.dram[0xb3bf] = 1;
+}
+Mpc60Processor::Sounds Mpc60Processor::factoryKit()
+{
+    auto& src = ProteusProcessor::sounds(); Sounds out; if (! src) return out; using namespace rom90; struct K { int drum; const char* name; const char* from; float shift, seconds, gain; };
+    static const K kit[] = { { HihatClosed, "Hat closed", "REAL/Hat Real", 0, 0.16f, 0.8f }, { HihatMedium, "Hat medium", "REAL/Hat Abierto Real", 0, 0.24f, 0.8f }, { HihatOpen, "Hat open", "REAL/Hat Abierto Real", 0, 0.4f, 0.8f }, { Snare1, "Snare 1", "REAL/Caja Real", 0, 0.4f, 1 }, { Snare2, "Rimshot", "REAL/Rimshot Real", 0, 0.4f, 1 }, { Bass, "Bass drum", "REAL/Bombo Real", 0, 0.42f, 1 },
+        { Tom1, "Tom 1", "REAL/Tom Alto Real", 3, 0.45f, 1 }, { Tom2, "Tom 2", "REAL/Tom Alto Real", 0, 0.5f, 1 }, { Tom3, "Tom 3", "REAL/Tom Bajo Real", 2, 0.5f, 1 }, { Tom4, "Tom 4", "REAL/Tom Bajo Real", -2, 0.5f, 1 }, { Ride1, "Ride", "REAL/Ride Real", 0, 0.75f, 0.8f }, { Ride2, "Ride bell", "REAL/Campana de Ride", 0, 0.55f, 0.8f }, { Crash1, "Crash", "REAL/Platillo Real", 0, 1.05f, 0.9f }, { Crash2, "Low conga", "REAL/Tumba", 0, 0.35f, 1 },
+        { Perc1, "Cowbell", "REAL/Cencerro Real", 0, 0.3f, 0.7f }, { Perc2, "Tambourine", "REAL/Pandereta Real", 0, 0.25f, 0.7f }, { Perc3, "Timbale high", "REAL/Timbal Alto", 0, 0.4f, 1 }, { Perc4, "Timbale low", "REAL/Timbal Bajo", 0, 0.45f, 1 }, { Drum1, "Yard kick", "REAL/Bombo Yard", 0, 0.4f, 1 }, { Drum1 + 1, "Yard kick hard", "REAL/Bombo Yard Duro", 0, 0.35f, 1 }, { Drum1 + 2, "Yard kick long", "REAL/Bombo Yard Largo", 0, 0.5f, 1 }, { Drum1 + 3, "Yard snare", "REAL/Caja Yard Alta", 0, 0.3f, 1 },
+        { Drum1 + 4, "Yard snare dry", "REAL/Caja Yard Seca", 0, 0.25f, 1 }, { Drum1 + 5, "Yard snare timb", "REAL/Caja Yard Timbal", 0, 0.35f, 1 }, { Drum1 + 6, "Yard hat", "REAL/Hat Yard", 0, 0.12f, 0.8f }, { Drum1 + 7, "Claps", "REAL/Palmas Yard", 0, 0.3f, 1 }, { Drum1 + 8, "Side stick", "REAL/Aro Real", 0, 0.2f, 0.9f }, { Drum1 + 9, "Shaker", "REAL/Shaker Real", 0, 0.2f, 0.7f }, { Drum1 + 10, "Conga open", "REAL/Conga Abierta", 0, 0.4f, 1 }, { Drum1 + 11, "Conga mute", "REAL/Conga Tapada", 0, 0.22f, 1 },
+        { Drum1 + 12, "Claves", "REAL/Claves Reales", 0, 0.18f, 0.7f }, { Drum1 + 13, "Whistle", "REAL/Silbato", 0, 0.3f, 0.6f }, { Drum1 + 14, "Hat open yard", "REAL/Hat Yard Abierto", 0, 0.35f, 0.8f }, { Drum16, "Horn stab", "REAL/Metales Cortos", 0, 0.4f, 0.9f } };
+    for (auto& k : kit)
+    {
+        // la fuente entrega a 39062,5 Hz: medio semitono corto para que a 40 kHz quede en su altura
+        Mpc60Sound s; s.name = k.name; s.drum = k.drum; s.data.resize ((size_t) (k.seconds * 40000)); if (! src (k.from, 60, k.shift - 0.4106f, false, s.data)) continue; float pk = 1e-5f; for (float v : s.data) pk = std::max (pk, std::abs (v)); for (float& v : s.data) v *= 0.8f * k.gain / pk; const size_t n = s.data.size(), f = n / 5; for (size_t i = 0; i < f; ++i) s.data[n - 1 - i] *= (float) i / (float) f; out.push_back (std::move (s));
+    }
+    return out;
+}
+void Mpc60Processor::loadKit() { work ([this] (Maker& k) { const bool g = k.sounds (factoryKit()); if (g) notes (false); return g; }, "Cargando los 34 sonidos de serie..."); }
+void Mpc60Processor::loadRiddim()
+{
+    if (! riddim) return; auto s = riddim(); if (s.empty()) return; const size_t room = rom90::kMpc60Samples / std::max<size_t> (1, s.size()); size_t spare = 0; for (auto& x : s) spare += room - std::min (room, x.data.size()); const size_t most = room + spare / s.size(); int i = 0;
+    for (auto& x : s) { x.drum = drumOfPad ((3 - (i & 15) / 4) * 4 + (i & 15) % 4, false); ++i; if (x.data.size() > most) { x.data.resize (most); for (size_t f = 0; f < most / 6; ++f) x.data[most - 1 - f] *= (float) f / (float) (most / 6); } }
+    work ([this, s] (Maker& k) { const bool g = k.sounds (s, true); if (g) notes (true); return g; }, "Cargando los sonidos del riddim en los pads...");
+}
+static std::vector<float> readAt40k (const juce::File& f, double maxSeconds)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f)); if (r == nullptr || r->lengthInSamples < 32) return {}; const int n = (int) juce::jmin<juce::int64> (r->lengthInSamples, (juce::int64) (r->sampleRate * maxSeconds)); juce::AudioBuffer<float> b ((int) juce::jmax (1u, r->numChannels), n + 8); b.clear(); r->read (&b, 0, n, 0, true, true); std::vector<float> x ((size_t) n + 8); for (int c = 0; c < b.getNumChannels(); ++c) for (size_t i = 0; i < x.size(); ++i) x[i] += b.getSample (c, (int) i) / (float) b.getNumChannels();
+    if (r->sampleRate > 41000) { juce::IIRFilter q; for (int k = 0; k < 2; ++k) { q.setCoefficients (juce::IIRCoefficients::makeLowPass (r->sampleRate, 17500, k ? 1.3 : 0.54)); q.reset(); q.processSamples (x.data(), (int) x.size()); } } std::vector<float> o ((size_t) ((double) n * 40000 / r->sampleRate)); juce::LagrangeInterpolator li; li.process (r->sampleRate / 40000, x.data(), o.data(), (int) o.size()); return o;
+}
+void Mpc60Processor::loadSound (int drum, const juce::File& f)
+{
+    auto x = readAt40k (f, 6); if (x.size() < 32) { text = "No pude leer " + f.getFileName(); return; } float pk = 1e-5f; for (float v : x) pk = std::max (pk, std::abs (v)); for (float& v : x) v *= 0.85f / pk; const auto name = f.getFileNameWithoutExtension().retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -").trim().substring (0, 16).toStdString();
+    work ([this, x, name, drum] (Maker& k) { const auto keep = std::move (m.disk); const bool was = m.diskIn; m.disk = rom90::mpc60Disk ("SONIDO", "SND", rom90::mpc60Sound (name.empty() ? "Sonido" : name, x)); m.diskIn = true; k.wait (0.3); const bool g = k.file (".SND", "Load a Sound", drum); m.disk = keep; m.diskIn = was; k.wait (0.3); return g; }, "Cargando " + f.getFileName() + " en " + kDrumNames[drum] + "...");
+}
+bool Mpc60Processor::insertDisk (const juce::File& f) { juce::MemoryBlock b; if (! f.loadFileAsData (b) || b.getSize() < 600000 || b.getSize() > 1000000) return false; const auto* d = static_cast<const uint8_t*> (b.getData()); const juce::ScopedLock l (lock); m.disk.assign (d, d + b.getSize()); m.disk.resize (rom90::kMpc60Disk); m.diskIn = true; return true; }
+void Mpc60Processor::blankDisk() { const juce::ScopedLock l (lock); m.disk = rom90::mpc60Blank(); m.diskIn = true; } void Mpc60Processor::eject() { const juce::ScopedLock l (lock); m.diskIn = false; } juce::MemoryBlock Mpc60Processor::diskImage() { const juce::ScopedLock l (lock); return { m.disk.data(), m.disk.size() }; }
+void Mpc60Processor::feed (const juce::File& f) { auto x = readAt40k (f, 30); const juce::ScopedLock l (lock); feeding = rom90::mpc60Emphasis (x); feedAt = feeding.empty() ? -1 : 0; }
+void Mpc60Processor::tick (float* c) { if (const int i = feedAt.load(); i >= 0) { const bool more = i < (int) feeding.size(); m.input = more ? feeding[(size_t) i] * inputLevel.load() * 0.6f : 0; feedAt = more ? i + 1 : -1; } m.tick (c); const float v = volume.load() * volume.load() * 1.25f; c[0] *= v; c[1] *= v; }
+void Mpc60Processor::key (const Ev& e) { if (e.row >= 300) { if (e.row == 300) m.wheel (e.bit); else m.panel (0xb0, 0, (uint8_t) e.bit); } else if (e.row >= 200) { const int v = e.down ? juce::jlimit (1, 127, (int) e.bit) : 0; m.pad (e.row - 200, v); if (v > 0) m.panel (0xa0, (uint8_t) (e.row - 200), (uint8_t) v); }      // la presion: con TIMING CORRECT hundida, repite
+    else m.key (e.row, e.down); }
+void Mpc60Processor::midiIn (const juce::MidiMessage& e, int at)
+{
+    if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.isController() && e.getControllerNumber() == 7) { volume = (float) e.getControllerValue() / 127; return; }
+    if (e.isNoteOnOrOff()) { m.midi (0, 0x9f); m.midi (0, (uint8_t) e.getNoteNumber()); m.midi (0, e.isNoteOn() ? e.getVelocity() : (uint8_t) 0); } else if (e.isController()) for (int i = 0; i < 3; ++i) m.midi (0, i == 0 ? (uint8_t) 0xbf : e.getRawData()[i]);      // sus sonidos escuchan el canal 16
+}
+void Mpc60Processor::transport (bool play) { tap (play ? KPlayStart : KStop, 0); }
+// el tempo se escribe en su pantalla TEMPO, como a mano: hasta el campo Master, los numeros y ENTER
+struct Mpc60Processor::Tempo final : private juce::Timer
+{
+    Mpc60Processor& p; std::vector<int> keys; int held = -1, tries = 0; bool there = false; Tempo (Mpc60Processor& o, double bpm) : p (o) { const int t = juce::jlimit (300, 3000, juce::roundToInt (bpm * 10)); if (t >= 1000) keys.push_back (digit (t / 1000)); for (int k : { digit (t / 100 % 10), digit (t / 10 % 10), (int) KDot, digit (t % 10), (int) KEnter, (int) KMain }) keys.push_back (k); push (KTempo); startTimer (80); }
+    ~Tempo() override { stopTimer(); if (held >= 0) p.press (held, false); } void push (int k) { p.press (k, true); held = k; }
+    void timerCallback() override
+    {
+        if (held >= 0) { p.press (held, false); held = -1; return; } if (p.m.text (0).find ("Tempo") == std::string::npos && ! there) { if (++tries > 12) stopTimer(); return; }
+        if (! there) { const int at = p.m.cursorCell(); if (at != 2 * 40 + 29 && ++tries < 24) { push (at > 2 * 40 + 29 ? KUp : KDown); return; } there = true; } if (keys.empty()) { stopTimer(); return; } push (keys.front()); keys.erase (keys.begin());
+    }
+};
+void Mpc60Processor::setTempo (double bpm) { if (! running() || working() || m.led (13)) return; tempo.reset(); tempo = std::make_unique<Tempo> (*this, bpm); }
+juce::MemoryBlock Mpc60Processor::take() { std::vector<uint8_t> s = m.snapshot(); juce::MemoryBlock b; if (s.empty()) return b; { juce::MemoryOutputStream o (b, false); juce::GZIPCompressorOutputStream z (o, 3); z.write (s.data(), s.size()); } return b; }
+bool Mpc60Processor::put (const juce::MemoryBlock& b) { juce::MemoryInputStream i (b, false); juce::GZIPDecompressorInputStream z (i); juce::MemoryBlock d; z.readIntoMemoryBlock (d); const auto* p = static_cast<const uint8_t*> (d.getData()); const std::vector<uint8_t> v (p, p + d.getSize()); const juce::ScopedLock l (lock); if (! ok.load() || v.empty()) return false; const bool g = m.restore (v); if (g) { text = ready; settled = true; if (m.led (13)) { m.key (KStop, true); m.key (KStop, false); } } return g; }
+void Mpc60Processor::saveMemory() { if (! ok.load() || ! settled || working()) return; const juce::ScopedLock l (lock); const auto b = take(); if (b.getSize() == 0) return; memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (b.getData(), b.getSize()); }
+void Mpc60Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("MPC60"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("maquina", take().toBase64Encoding(), nullptr); } t.setProperty ("volumen", volume.load(), nullptr); t.setProperty ("contraste", contrast.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
+void Mpc60Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("MPC60")) return; juce::MemoryBlock b; if (b.fromBase64Encoding (t["maquina"].toString()) && b.getSize() > 0) { maker.reset(); put (b); } volume = (float) t.getProperty ("volumen", 0.8); contrast = (float) t.getProperty ("contraste", 0.5); }
