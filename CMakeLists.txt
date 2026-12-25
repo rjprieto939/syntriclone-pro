@@ -155,6 +155,7 @@ target_compile_definitions(SyntriClonePro PRIVATE XS01_EMBEDDED=1)
 target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/KingstonProcessor.cpp
     plugins/KingstonStudio/src/plugin/LiveRack.cpp
+    plugins/KingstonStudio/src/plugin/RomWaves.cpp
     plugins/RomStudio/src/plugin/RomProcessors.cpp
     plugins/RomStudio/src/plugin/RomPanels.cpp
     plugins/RomStudio/src/core/Hd6303.cpp

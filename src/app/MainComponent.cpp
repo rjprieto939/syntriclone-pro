@@ -452,6 +452,7 @@ MainComponent::~MainComponent()
     if (engine.getAuxSource() == &kingAux) engine.setAuxSource (auxBeforeAsr);
     kingAux.proc = nullptr;
     king.reset();
+    closeRoms();
     if (mpc != nullptr) { mpc->editor.reset(); mpc->plugin.reset(); }
     mpc.reset();
     xtrakerOwner.reset();
@@ -522,7 +523,7 @@ void MainComponent::resized()
         if (machineTabs != nullptr)
         {
             machineTabs->setVisible (visibleMachine() >= 0);
-            machineTabs->setBounds (m.removeFromTop (54));
+            machineTabs->setBounds (m.removeFromTop (74));
         }
         if (asrRoom != nullptr) asrRoom->setBounds (m);
         if (xs12 != nullptr) layoutXs12 (m);
@@ -531,6 +532,7 @@ void MainComponent::resized()
         if (xs50 != nullptr) layoutXs50 (m);
         if (xs01 != nullptr) layoutXs01 (m);
         if (king != nullptr) layoutKing (m);
+        layoutRoms (m);
     }
     {
         auto b = main.withHeight (28).withTrimmedLeft (main.getWidth() - 460).translated (-8, 4);
@@ -1244,6 +1246,7 @@ void MainComponent::hideXtrakerSection()
     hideXs50();
     hideXs01();
     hideKing();
+    hideRoms();
     if (xtrakerOwner != nullptr && xtrakerOwner->isVisible()) { xtrakerOwner->setVisible (false); resized(); }
     if (asrVisible())
     {
@@ -1336,6 +1339,7 @@ void MainComponent::showXs12()
     hideXs50();
     hideXs01();
     hideKing();
+    hideRoms();
     lastMachine = 1;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
@@ -1400,6 +1404,7 @@ void MainComponent::showXs81()
     hideXs50();
     hideXs01();
     hideKing();
+    hideRoms();
     lastMachine = 3;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
@@ -1464,6 +1469,7 @@ void MainComponent::showXs50()
     hideXs81();
     hideXs01();
     hideKing();
+    hideRoms();
     lastMachine = 4;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
@@ -1528,6 +1534,7 @@ void MainComponent::showXs01()
     hideXs81();
     hideXs50();
     hideKing();
+    hideRoms();
     lastMachine = 5;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
@@ -1592,6 +1599,7 @@ void MainComponent::showKing()
     hideXs81();
     hideXs50();
     hideXs01();
+    hideRoms();
     lastMachine = 6;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
@@ -1634,6 +1642,7 @@ void MainComponent::showAsr()
     hideXs50();
     hideXs01();
     hideKing();
+    hideRoms();
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
     multiView->setVisible (false);
@@ -1956,7 +1965,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -2006,6 +2015,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewXs81:           info.setInfo ("Maquinas de estudio: XS-81 (caja de ritmos de 1981)", "Maquinas: XS-81", "Vista", 0); info.addDefaultKeypress ('8', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 3); break;
         case cmd::viewXs50:           info.setInfo ("Maquinas de estudio: XS-50 (sintetizador lineal de 1987)", "Maquinas: XS-50", "Vista", 0); info.addDefaultKeypress ('9', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 4); break;
         case cmd::viewXs01:           info.setInfo ("Maquinas de estudio: XS-01 (sintetizador analogico de 1982)", "Maquinas: XS-01", "Vista", 0); info.addDefaultKeypress ('0', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 5); break;
+        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6:
+                                      info.setInfo ("Maquinas de estudio: " + String (romwaves::kIds[id - cmd::viewRom0]), "Maquinas: " + String (romwaves::kIds[id - cmd::viewRom0]), "Vista", 0); info.setTicked (romVisible() == id - cmd::viewRom0); break;
         case cmd::viewKing:           info.setInfo ("Maquinas de estudio: KINGSTON 90s (estacion de trabajo reggae y dancehall)", "Maquinas: KINGSTON", "Vista", 0); info.addDefaultKeypress ('0', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); info.setTicked (visibleMachine() == 6); break;
         case cmd::viewMpc:            info.setInfo ("Maquinas de estudio: MPC3000", "Maquinas: MPC3000", "Vista", 0); info.addDefaultKeypress ('7', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 2); break;
         case cmd::viewXtraker:        info.setInfo ("Xtraker (stems con IA)", "Xtraker", "Vista", 0); info.addDefaultKeypress ('4', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::xtraker); break;
@@ -2161,6 +2172,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewXs50:        showXs50(); return true;
         case cmd::viewXs01:        showXs01(); return true;
         case cmd::viewKing:        showKing(); return true;
+        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: showRom (info.commandID - cmd::viewRom0); return true;
         case cmd::viewBack:        goBackSection(); return true;
         case cmd::viewWaveform:    setMultitrackMode (false); return true;
         case cmd::viewMultitrack:  setMultitrackMode (true); return true;
@@ -2352,7 +2364,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             addEditMenuItems (1, m);
             break;
         case 2:
-            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewAsr); add (cmd::viewXs12); add (cmd::viewMpc); add (cmd::viewXs81); add (cmd::viewXs50); add (cmd::viewXs01); add (cmd::viewKing); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
+            add (cmd::viewCreate); add (cmd::viewMultitrack); add (cmd::viewWaveform); add (cmd::viewXtraker); add (cmd::viewAsr); add (cmd::viewXs12); add (cmd::viewMpc); add (cmd::viewXs81); add (cmd::viewXs50); add (cmd::viewXs01); add (cmd::viewKing); for (int i = 0; i < romwaves::kMachines; ++i) add (cmd::viewRom0 + i); add (cmd::viewBack); add (cmd::viewToggleMode); m.addSeparator();
             add (cmd::viewSpectral); m.addSeparator();
             add (cmd::viewZoomIn); add (cmd::viewZoomOut); add (cmd::viewZoomFull); add (cmd::viewZoomSelection);
             add (cmd::viewZoomVIn); add (cmd::viewZoomVOut); add (cmd::viewZoomVReset);
@@ -2481,6 +2493,7 @@ void MainComponent::showXtraker (const File& file, bool clone)
         hideXs50();
         hideXs01();
         hideKing();
+        hideRoms();
         if (asrVisible())
         {
             asrRoom->setVisible (false);

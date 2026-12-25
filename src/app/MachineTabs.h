@@ -9,16 +9,16 @@ struct MainComponent::MachineTabs : public Component
 {
     std::function<void (int)> onPick;
     int active = 0, hover = -1;
-    static constexpr int n = 7;
-    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s" };
-    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)", "SINTE ANALOGICO CS01 (1982)", "WORKSTATION DANCEHALL" };
-    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6, 0xfff0893a, 0xff43c8bd };
+    static constexpr int n = 14, rowOf = 7;
+    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s", "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100" };
+    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)", "SINTE ANALOGICO CS01 (1982)", "WORKSTATION DANCEHALL", "WORKSTATION (1988)", "CAJA DE RITMOS (1985)", "CAJA DE RITMOS (1987)", "SAMPLER Y SECUENCIADOR (1988)", "MODULO PROTEUS/1 (1989)", "MODULO PCM (1988)", "SINTE FM (1985)" };
+    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6, 0xfff0893a, 0xff43c8bd, 0xff7bc043, 0xffe0662f, 0xffa9b4c2, 0xffc9463f, 0xffd9b234, 0xff4d8fe0, 0xff2fb3a0 };
     Rectangle<int> tab (int i) const
     {
         auto r = getLocalBounds().reduced (4, 4);
         r.removeFromLeft (196);
-        const int w = jmin (206, r.getWidth() / n);   // todas caben aunque la ventana sea estrecha
-        return r.withWidth (w - 6).translated (i * w, 0);
+        const int w = jmin (206, r.getWidth() / rowOf), h = r.getHeight() / 2;   // dos filas de siete: caben aunque la ventana sea estrecha
+        return r.withWidth (w - 6).withHeight (h - 3).translated ((i % rowOf) * w, (i / rowOf) * h);
     }
     void paint (Graphics& g) override
     {
@@ -38,15 +38,15 @@ struct MainComponent::MachineTabs : public Component
             g.setColour (i == active ? c : c.withAlpha (0.35f));
             g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, i == active ? 2.0f : 1.0f);
             g.setColour (i == active ? Colours::white : Colour (0xffc8ccd4));
-            auto txt = r.reduced (12, 5);
-            g.setFont (FontOptions (15.0f, Font::bold));
+            auto txt = r.reduced (10, 2);
+            g.setFont (FontOptions (13.5f, Font::bold));
             g.drawText (names[i], txt.removeFromTop (txt.getHeight() * 0.56f), Justification::centredLeft);
             g.setColour (c.withAlpha (i == active ? 1.0f : 0.7f));
-            g.setFont (FontOptions (10.0f, Font::bold));
+            g.setFont (FontOptions (9.0f, Font::bold));
             g.drawText (subs[i], txt, Justification::centredLeft);
             g.setColour (Colour (0xff6d727c));
             g.setFont (FontOptions (9.5f));
-            g.drawText (i == 6 ? String ("Ctrl+May+0") : "Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
+            if (i < 7) g.drawText (i == 6 ? String ("Ctrl+May+0") : "Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
         }
     }
     int hit (Point<int> p) const { for (int i = 0; i < n; ++i) if (tab (i).contains (p)) return i; return -1; }

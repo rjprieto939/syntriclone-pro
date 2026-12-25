@@ -664,6 +664,11 @@ void MainComponent::runUiSnapshots (const File& dir)
         FileOutputStream os (f);
         PNGImageFormat().writeImageToStream (img, os);
     };
+    if (SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_ROMS", {}).isNotEmpty())      // las pestanas de las maquinas clasicas, una por segundo y medio
+    {
+        for (int i = 0; i <= romwaves::kMachines; ++i) Timer::callAfterDelay (200 + i * 1500, [this, i, dir] { if (i > 0) { FileOutputStream os (dir.getChildFile ("maquina" + String (i) + ".png")); PNGImageFormat().writeImageToStream (createComponentSnapshot (getLocalBounds()), os); } if (i < romwaves::kMachines) showRom (i); else JUCEApplication::getInstance()->systemRequestedQuit(); });
+        return;
+    }
     if (createView == nullptr) return;
     {
         auto old = createView->getBounds();

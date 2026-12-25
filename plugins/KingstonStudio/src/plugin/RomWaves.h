@@ -1,0 +1,17 @@
+// Las maquinas de RomStudio fuera de la Kingston (pestanas de XStudio y programas sueltos) y las grabaciones que rellenan las ondas que faltan
+#pragma once
+#include <JuceHeader.h>
+#include "../../../RomStudio/src/core/ProteusWaves.h"
+#include "../core/Samples.h"
+
+class RomProcessor;
+namespace romwaves
+{
+enum { M1 = 0, Tr707, Hr16, Mpc60, Proteus, U110, Dx100, kMachines };
+extern const char* const kIds[kMachines];
+bool recordings();                                               // deja puestas las grabaciones; falso si no estan
+bool proteusSound (const std::string& name, float key, float note, bool tone, std::vector<float>& out);
+rom90::ProteusSource m1Sounds (std::shared_ptr<const kingston::Sample> piano);
+std::shared_ptr<const kingston::Sample> m1Piano();
+std::unique_ptr<RomProcessor> make (int machine);                // en el hilo de mensajes
+}

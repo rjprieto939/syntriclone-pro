@@ -4,6 +4,8 @@
 #include "plugin/Xs81Editor.h"
 #include "plugin/Xs50Editor.h"   // pestana XS-50
 #include "plugin/KingstonEditor.h"   // pestana KINGSTON
+#include "plugin/RomWaves.h"   // pestanas M1, TR-707, HR-16, MPC60, Proteus, U-110 y DX100
+#include "../../plugins/RomStudio/src/plugin/RomProcessors.h"
 #include "plugin/Xs01Editor.h"   // pestana XS-01   // pestana XS-81   // sala XS-12 Turbo (mismo procesador y panel que el VST3)
 #include "ui/rtconsole/RackConsole.h"
 #include "seq/MixAssistant.h"
@@ -255,6 +257,21 @@ namespace syntri
         bool kingVisible() const;
         void hideKing();
         void layoutKing (juce::Rectangle<int> main);
+        // M1, TR-707, HR-16, MPC60, PROTEUS, U-110 y DX100: pestanas 7 a 13, cada una con su sistema original (RomStudio)
+        struct RomRoom
+        {
+            std::unique_ptr<RomProcessor> proc;
+            juce::MidiMessageCollector midi;
+            std::unique_ptr<juce::Component> backdrop;
+            std::unique_ptr<juce::AudioProcessorEditor> editor;
+            Xs12Aux aux;
+        };
+        std::array<std::unique_ptr<RomRoom>, romwaves::kMachines> roms;
+        void showRom (int m);
+        int romVisible() const;                    // -1 si ninguna
+        void hideRoms();
+        void layoutRoms (juce::Rectangle<int> main);
+        void closeRoms();
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();

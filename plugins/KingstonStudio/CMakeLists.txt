@@ -32,7 +32,7 @@ foreach(par "asr10emu:ASR10Studio" "sp1200emu:SP1200Studio" "sp12emu:SP12Studio"
         add_subdirectory(../${carpeta} ${CMAKE_BINARY_DIR}/maquinas/${carpeta} EXCLUDE_FROM_ALL)
     endif()
 endforeach()
-set(LIVE_SOURCES src/plugin/LiveRack.cpp)
+set(LIVE_SOURCES src/plugin/LiveRack.cpp src/plugin/RomWaves.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
 foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
@@ -93,3 +93,24 @@ target_sources(KingstonPluginTests PRIVATE tests/KingstonPluginTests.cpp src/plu
 target_include_directories(KingstonPluginTests PRIVATE src ../RomStudio/src)
 target_compile_definitions(KingstonPluginTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 KINGSTON_EMBEDDED=1 XS12_EMBEDDED=1 XS81_EMBEDDED=1 XS50_EMBEDDED=1 XS01_EMBEDDED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
 target_link_libraries(KingstonPluginTests PRIVATE kingstoncore sp12emu xs81emu xs50core xs01core KingstonData KingstonReal juce::juce_audio_utils juce::juce_recommended_config_flags)
+
+# las maquinas clasicas sueltas (M1, TR-707, HR-16, MPC60, Proteus, U-110, DX100): un solo programa que mira con que nombre se abre
+juce_add_plugin(MaquinasClasicas
+    PRODUCT_NAME "Maquinas Clasicas"
+    COMPANY_NAME "XStudio Suite Project"
+    BUNDLE_ID "org.xstudio.maquinas"
+    PLUGIN_MANUFACTURER_CODE Xstd
+    PLUGIN_CODE XsMc
+    FORMATS Standalone
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+juce_generate_juce_header(MaquinasClasicas)
+set(ROM_SOURCES ${LIVE_MACHINE_SOURCES})
+list(FILTER ROM_SOURCES INCLUDE REGEX "/RomStudio/")
+target_sources(MaquinasClasicas PRIVATE ../RomStudio/src/plugin/RomApp.cpp src/plugin/RomWaves.cpp ${ROM_SOURCES})
+target_include_directories(MaquinasClasicas PRIVATE src ../RomStudio/src)
+target_compile_definitions(MaquinasClasicas PUBLIC ROMWAVES_FOLDER=1 JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_link_libraries(MaquinasClasicas PRIVATE kingstoncore juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)

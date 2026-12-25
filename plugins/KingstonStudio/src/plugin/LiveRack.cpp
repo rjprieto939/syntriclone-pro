@@ -6,8 +6,7 @@
 #include "../../../XS50Studio/src/plugin/Xs50Processor.h"
 #include "../../../XS01Studio/src/plugin/Xs01Processor.h"
 #include "../../../RomStudio/src/plugin/RomProcessors.h"
-#include "../core/RealSounds.h"
-#include "../core/RomPresets.h"
+#include "plugin/RomWaves.h"
 
 class LiveMachine
 {
@@ -85,43 +84,13 @@ struct LiveD50 final : public LivePlugin<Xs50Processor> { LiveD50() : LivePlugin
 struct LiveCs01 final : public LivePlugin<Xs01Processor> { LiveCs01() : LivePlugin (std::make_unique<Xs01Processor>(), 64) {} };
 struct LiveDx100 final : public LivePlugin<Dx100Processor> { LiveDx100() : LivePlugin (std::make_unique<Dx100Processor>(), 64) {} };
 struct LiveHr16 final : public LivePlugin<Hr16Processor> { LiveHr16() : LivePlugin (std::make_unique<Hr16Processor>(), 64) {} };      // su sistema sigue el reloj MIDI el solo
-// el Proteus/1 toca con sus ondas o, si faltan, con las grabaciones y modelos de la Kingston puestos en su sitio
-bool bankSound (std::shared_ptr<const kingston::Sample> s, float key, float note, bool tone, std::vector<float>& out);
-bool proteusSound (const std::string& name, float key, float note, bool tone, std::vector<float>& out)
-{
-    using namespace kingston; auto s = name.rfind ("REAL/", 0) == 0 ? realSound (name) : modeledBank().find (name); if (! s) s = modeledBank().find (modelFor (name.substr (name.find ('/') + 1))); return bankSound (s, key, note, tone, out);
-}
-bool bankSound (std::shared_ptr<const kingston::Sample> s, float key, float note, bool tone, std::vector<float>& out)
-{
-    using namespace kingston; if (! s || s->zones.empty()) return false;
-    const Zone* z = &s->zones[0]; for (auto& x : s->zones) if (std::abs (x.root - key) + (x.velHi < 90 ? 6 : 0) < std::abs (z->root - key) + (z->velHi < 90 ? 6 : 0)) z = &x; const auto& d = z->data; const double n = (double) d.size(); if (n < 16) return false;
-    // lectura con filtro: al subir de velocidad no se dobla el agudo
-    const double step = z->rate / 39062.5 * std::exp2 ((tone ? (double) note - z->root : (double) note) / 12), cut = std::min (1.0, 0.95 / step); const int half = (int) std::ceil (8 / cut); const double loop = z->loop && z->loopStart >= 0 && z->loopStart < (int) d.size() - 32 ? n - z->loopStart : 0;
-    for (size_t i = 0; i < out.size(); ++i)
-    {
-        const double at = (double) i * step; if (loop <= 0 && at >= n) { out[i] = 0; continue; } const long c = (long) at; double y = 0, sum = 0;
-        for (long k = c - half + 1; k <= c + half; ++k) { const double u = (double) k - at, a = juce::MathConstants<double>::pi * u * cut, g = (std::abs (a) < 1e-9 ? 1 : std::sin (a) / a) * (0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * u / (half + 1))); sum += g; double q = (double) k; if (loop > 0 && q >= n) q = z->loopStart + std::fmod (q - z->loopStart, loop); if (q >= 0 && q < n) y += g * d[(size_t) q]; }
-        out[i] = (float) (y / sum);
-    }
-    return true;
-}
-// los multisonidos y golpes de la M1: el piano original si el usuario lo tiene; lo demas, la grabacion o el modelo mas cercano
-std::string m1Source (const std::string& n)
-{
-    static const std::map<std::string, const char*> drums { { "Kick 1", "REAL/Bombo Real" }, { "Kick 2", "REAL/Bombo Yard Duro" }, { "Kick 3", "REAL/Bombo Yard Largo" }, { "Snare 1", "REAL/Caja Real" }, { "Snare 2", "REAL/Caja Yard Timbal" }, { "Snare 3", "REAL/Rimshot Real" }, { "Snare 4", "REAL/Caja Yard Alta" }, { "Side Stick", "REAL/Aro Real" }, { "Tom 1", "REAL/Tom Alto Real" }, { "Tom 2", "REAL/Tom Bajo Real" }, { "Closed HH1", "REAL/Hat Real" }, { "Open HH1", "REAL/Hat Abierto Real" }, { "Closed HH2", "REAL/Hat Yard" }, { "Open HH2", "REAL/Hat Yard Abierto" }, { "Crash", "REAL/Platillo Real" }, { "Conga 1", "REAL/Conga Abierta" }, { "Conga 2", "REAL/Tumba" }, { "Timbales 1", "REAL/Timbal Alto" }, { "Timbales 2", "REAL/Timbal Bajo" }, { "Cowbell", "REAL/Cencerro Real" }, { "Claps", "REAL/Palmas Yard" }, { "Tambourine", "REAL/Pandereta Real" }, { "E.Tom", "MPC60/Tom Bajo" }, { "Ride", "REAL/Ride Real" }, { "Rap", "MPC60/Snare" }, { "Whip", "REAL/Palmas Yard" }, { "Shaker", "REAL/Shaker Real" }, { "FlexaTone", "REAL/Vibraslap" }, { "Metronome1", "REAL/Caja China" }, { "Metronome2", "REAL/Claves Reales" } };
-    if (const auto it = drums.find (n); it != drums.end()) return it->second; return kingston::m1WaveFor (n);
-}
-rom90::ProteusSource m1Sounds (std::shared_ptr<const kingston::SampleBank> bank)
-{
-    const auto piano = bank ? bank->find ("M1/Piano 16") : nullptr; M1Processor::variant() = piano && piano->zones.size() > 1 ? 1 : 0;
-    return [bank, piano] (const std::string& name, float key, float note, bool tone, std::vector<float>& out) { const auto n = name.substr (3); if (n == "Piano" && piano) return bankSound (piano, key, note, tone, out); return proteusSound (m1Source (n), key, note, tone, out); };
-}
-struct LiveM1 final : public LivePlugin<M1Processor> { LiveM1 (std::shared_ptr<const kingston::SampleBank> b) : LivePlugin ((M1Processor::sounds() = m1Sounds (std::move (b)), std::make_unique<M1Processor>()), 64) {} };
-struct LiveProteus final : public LivePlugin<ProteusProcessor> { LiveProteus() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<ProteusProcessor>()), 64) {} };
-struct LiveU110 final : public LivePlugin<U110Processor> { LiveU110() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<U110Processor>()), 64) {} };
+std::shared_ptr<const kingston::Sample> piano (const std::shared_ptr<const kingston::SampleBank>& b) { return b ? b->find ("M1/Piano 16") : nullptr; }
+struct LiveM1 final : public LivePlugin<M1Processor> { LiveM1 (std::shared_ptr<const kingston::SampleBank> b) : LivePlugin ((M1Processor::sounds() = romwaves::m1Sounds (piano (b)), std::make_unique<M1Processor>()), 64) {} };
+struct LiveProteus final : public LivePlugin<ProteusProcessor> { LiveProteus() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<ProteusProcessor>()), 64) {} };
+struct LiveU110 final : public LivePlugin<U110Processor> { LiveU110() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<U110Processor>()), 64) {} };
 struct LiveMpc60 final : public LivePlugin<Mpc60Processor>
 {
-    LiveMpc60() : LivePlugin ((ProteusProcessor::sounds() = proteusSound, std::make_unique<Mpc60Processor>()), 64) {}
+    LiveMpc60() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<Mpc60Processor>()), 64) {}
     void transport (bool play) override { proc.transport (play); } void tempo (int bpm) override { proc.setTempo (bpm); }
 };
 struct LiveTr707 final : public LivePlugin<Tr707Processor>

@@ -204,6 +204,7 @@ int MainComponent::visibleMachine() const
     if (xs50Visible()) return 4;
     if (xs01Visible()) return 5;
     if (kingVisible()) return 6;
+    if (const int r = romVisible(); r >= 0) return 7 + r;
     return -1;
 }
 
@@ -215,6 +216,7 @@ void MainComponent::showMachine (int m)
     else if (m == 4) showXs50();
     else if (m == 5) showXs01();
     else if (m == 6) showKing();
+    else if (m >= 7 && m < 7 + romwaves::kMachines) showRom (m - 7);
     else showAsr();
 }
 
@@ -361,6 +363,7 @@ void MainComponent::showMpc()
     hideXs50();
     hideXs01();
     hideKing();
+    hideRoms();
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
     waveView.setVisible (false);
     multiView->setVisible (false);
@@ -388,5 +391,91 @@ void MainComponent::showMpc()
     if (onTitleChanged) onTitleChanged ("XStudio Suite - [Maquinas de estudio: MPC3000]");
     enableAllMidiInputs();
     if (mpc->editor != nullptr) mpc->editor->grabKeyboardFocus();
+}
+
+// ---------------------------------------------------------------------------- M1, TR-707, HR-16, MPC60, PROTEUS, U-110 y DX100
+int MainComponent::romVisible() const
+{
+    for (int i = 0; i < romwaves::kMachines; ++i) if (roms[(size_t) i] != nullptr && roms[(size_t) i]->backdrop->isVisible()) return i;
+    return -1;
+}
+
+void MainComponent::hideRoms()
+{
+    const int i = romVisible();
+    if (i < 0) return;
+    auto& r = *roms[(size_t) i];
+    r.backdrop->setVisible (false);
+    asrMidi.xs12 = nullptr;
+    if (engine.getAuxSource() == &r.aux) engine.setAuxSource (auxBeforeAsr);
+    resized();
+}
+
+void MainComponent::layoutRoms (juce::Rectangle<int> main)
+{
+    for (auto& r : roms) if (r != nullptr) { r->backdrop->setBounds (main); r->editor->setBounds (0, 0, main.getWidth(), main.getHeight()); }
+}
+
+void MainComponent::closeRoms()
+{
+    for (auto& r : roms)
+    {
+        if (r == nullptr) continue;
+        if (engine.getAuxSource() == &r->aux) engine.setAuxSource (auxBeforeAsr);
+        r->aux.proc = nullptr;
+        r->editor.reset();
+        r.reset();
+    }
+}
+
+void MainComponent::showRom (int m)
+{
+    if (! isPositiveAndBelow (m, (int) romwaves::kMachines)) return;
+    auto& r = roms[(size_t) m];
+    if (r == nullptr)
+    {
+        r = std::make_unique<RomRoom>();
+        struct Backdrop : Component { void paint (Graphics& g) override { g.fillAll (Colour (0xff1b1d22)); } };
+        r->backdrop = std::make_unique<Backdrop>();
+        r->proc = romwaves::make (m);
+        r->editor.reset (r->proc->createEditorIfNeeded());
+        r->editor->setResizable (false, false);
+        r->backdrop->addAndMakeVisible (*r->editor);
+        addChildComponent (*r->backdrop);
+        r->midi.reset (44100.0);
+    }
+    if (romVisible() == m) return;
+    const int prev = currentSection();
+    engine.stop();
+    sequencer.stop();
+    hideAsrRoom();
+    hideXs12();
+    hideMpc();
+    hideXs81();
+    hideXs50();
+    hideXs01();
+    hideKing();
+    hideRoms();
+    lastMachine = 7 + m;
+    if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false);
+    waveView.setVisible (false);
+    multiView->setVisible (false);
+    createView->setVisible (false);
+    createMode = false;
+    r->backdrop->setVisible (true);
+    r->backdrop->toFront (false);
+    ensureMachineTabs();
+    r->aux.tmp.setSize (jmax (2, r->proc->getTotalNumOutputChannels(), r->proc->getTotalNumInputChannels()), 16384);
+    r->aux.midiIn = &r->midi;
+    r->aux.proc = r->proc.get();
+    asrMidi.xs12 = &r->midi;
+    if (engine.getAuxSource() != &r->aux) { auxBeforeAsr = engine.getAuxSource(); engine.setAuxSource (&r->aux); }
+    resized();
+    spectralBtn.setEnabled (false);
+    noteSectionChange (prev);
+    commands.commandStatusChanged();
+    if (onTitleChanged) onTitleChanged ("XStudio Suite - [Maquinas de estudio: " + String (romwaves::kIds[m]) + "]");
+    enableAllMidiInputs();
+    r->editor->grabKeyboardFocus();
 }
 }

@@ -21,7 +21,7 @@
 class RomProcessor : public juce::AudioProcessor
 {
 public:
-    RomProcessor (const juce::String& n) : AudioProcessor (BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)), name (n) {}
+    RomProcessor (const juce::String& n) : AudioProcessor (BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)), name (n), tag (memoryTag()) {}
     bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
     void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return false; } double getTailLengthSeconds() const override { return 2; }
@@ -40,14 +40,17 @@ public:
     void tap (int row, int bit, int after = 0) { juce::Timer::callAfterDelay (juce::jmax (1, after), [w = std::weak_ptr<bool> (alive), this, row, bit] { if (w.expired()) return; press (row, bit, true); juce::Timer::callAfterDelay (90, [w, this, row, bit] { if (! w.expired()) press (row, bit, false); }); }); }
     bool powered() const { return power.load(); } bool running() const { return ok.load() && power.load(); } juce::String status() const { return power.load() ? text : juce::String ("Apagada: pulsa el boton de encendido"); }
     void setPowered (bool on) { if (on == power.load()) return; if (! on) { saveMemory(); recorder.stopWav(); keyboard.allNotesOff (0); } else { const juce::ScopedLock l (lock); if (ok.load()) reset(); } power = on; }
+    static juce::String& memoryTag() { static juce::String t; return t; }      // se lee al crear cada maquina
+    static std::function<juce::AudioDeviceManager*()>& devices() { static std::function<juce::AudioDeviceManager*()> f; return f; }      // en los programas sueltos, sus entradas MIDI
+    bool alone() const { return tag.isNotEmpty(); }                // fuera de la Kingston
     void chooseFolder (const juce::File& f) { load (f); }
     virtual void load (const juce::File& chosen = {}) = 0;
     xstudio::BridgeRecorder recorder; juce::MidiKeyboardState keyboard; juce::CriticalSection lock;
 protected:
     struct Ev { int16_t row = 0, bit = 0; bool down = false; };
     virtual double machineRate() const = 0; virtual void tick (float*) = 0; virtual void key (const Ev&) = 0; virtual void midiIn (const juce::MidiMessage&, int) = 0; virtual void after (int) {} virtual void reset() = 0; virtual void saveMemory() = 0;
-    juce::File memoryFile() const { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("maquinas").getChildFile ("memoria-" + name + ".bin"); }
-    const juce::String name; juce::String text; double rate = 44100; std::atomic<bool> ok { false }, power { true }; rom90::Resample<2> resample; juce::AbstractFifo fifo { 512 }; std::array<Ev, 512> events; std::shared_ptr<bool> alive = std::make_shared<bool> (true);
+    juce::File memoryFile() const { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("maquinas").getChildFile ("memoria-" + name + tag + ".bin"); }
+    const juce::String name, tag; juce::String text; double rate = 44100; std::atomic<bool> ok { false }, power { true }; rom90::Resample<2> resample; juce::AbstractFifo fifo { 512 }; std::array<Ev, 512> events; std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 };
 class Dx100Processor final : public RomProcessor
 {
@@ -77,7 +80,7 @@ public:
     bool isB() const { return modelB; } void setModel (bool b) { if (b == modelB) return; saveMemory(); modelB = b; load ({}); }      // HR-16 o HR-16B: cada una con su sistema, sus sonidos y su memoria
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
 private:
-    double machineRate() const override { return rom90::Hr16Machine::kRate; } void tick (float* c) override { float o[4]; m.tick (o); const float v = volume.load() * volume.load() * 1.3f; c[0] = (o[0] + o[2]) * v; c[1] = (o[1] + o[3]) * v; } void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); } void saveMemory() override; juce::File memory() const { return memoryFile().getSiblingFile (modelB ? "memoria-HR-16B.bin" : "memoria-HR-16.bin"); } bool modelB = false;
+    double machineRate() const override { return rom90::Hr16Machine::kRate; } void tick (float* c) override { float o[4]; m.tick (o); const float v = volume.load() * volume.load() * 1.3f; c[0] = (o[0] + o[2]) * v; c[1] = (o[1] + o[3]) * v; } void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); } void saveMemory() override; juce::File memory() const { return memoryFile().getSiblingFile (juce::String (modelB ? "memoria-HR-16B" : "memoria-HR-16") + tag + ".bin"); } bool modelB = false;
 };
 // E-mu Proteus/1. Sin sus 8 ROM de sonido corre igual: las ondas las pone la Kingston con sus grabaciones (sounds())
 class ProteusProcessor final : public RomProcessor
