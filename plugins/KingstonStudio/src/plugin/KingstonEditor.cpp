@@ -591,6 +591,7 @@ public:
 
 #include "KingstonLcd.h"
 #include "KingstonBrowser.h"
+#include "KingstonTracks.h"
 
 //============================================================================== chasis
 class KingstonEditor::Content final : public juce::Component
@@ -723,7 +724,7 @@ void KingstonEditor::build()
     lamp (1735, 1309, 32, 25, &sk::engAmber, [&p] { return p.patch().engine == Engine::Analog; }, [this] (Lamp&) { showBrowser (1); }, "ANALOG CS01: sonidos analogicos y todos los presets");
     lamp (1826, 1309, 27, 20, &sk::engGrey, [&p] { return p.patch().engine == Engine::Rompler; }, [this] (Lamp&) { showBrowser (2); }, "M1, D50, U110, PROTEUS: los presets de tus maquinas");
     lamp (1960, 1309, 24, 18, &sk::engGrey, nullptr, [this] (Lamp&) { openLcd(); lcd->type ("ENTER"); }, "CURSOR: acepta el numero escrito o cambia el dato marcado");
-    lamp (2127, 1309, 24, 18, &sk::engGrey, nullptr, [this] (Lamp&) { setView ((view + 1) % 3); }, "LAYOUT: teclado, pasos o piano roll");
+    lamp (2127, 1309, 24, 18, &sk::engGrey, nullptr, [this] (Lamp&) { setView ((view + 1) % 4); }, "LAYOUT: teclado, pasos, piano roll o pistas");
     add<Slide> (RectF (PX (2245), PY (1256), 58, 40), PX (2271) - PX (2245), std::vector<float> { 4.8f, 13.4f, 21.8f, 30.4f }, [&p] { const auto c = p.patch().color; return c == Color::Clean ? 0 : c == Color::MPC60 ? 1 : c == Color::SP1200 ? 2 : 3; },
         [this, &p] (int i)
         {
@@ -747,6 +748,7 @@ void KingstonEditor::build()
     lamp (301, 1569, 24, 15, nullptr, never, [this] (Lamp&) { octave = juce::jmax (-3, octave - 1); touched ("OCTAVA", String (octave)); keys->repaint(); }, "Una octava abajo"); lamp (434, 1569, 24, 15, nullptr, never, [this] (Lamp&) { octave = juce::jmin (3, octave + 1); touched ("OCTAVA", String (octave)); keys->repaint(); }, "Una octava arriba");
     add<Wheel> ({ PX (264), PY (1662), 62 * S3, 214 * S3 }, proc.bend, true); add<Wheel> ({ PX (400), PY (1662), 60 * S3, 214 * S3 }, proc.mod, false);
     keys = add<Keys> ({ PX (555), PY (1466), 1071.7f, 176.7f }); grid = add<Grid> ({ PX (555), PY (1466), 1071.7f, 176.7f }); grid->setVisible (false);
+    tracks = add<Tracks> ({ PX (555), PY (1466) - 172, 1071.7f, 176.7f + 172 }); tracks->setVisible (false);
 
     //--- franja bajo el instrumento: lo que la foto no tiene
     float x = 34; const float y1 = 633, y2 = 662; auto word = [] (const char* s) { return [s] { return String (s); }; };
@@ -759,7 +761,7 @@ void KingstonEditor::build()
     key (y1, 126, [&p] { return "CORRECCION " + String (kSteps[p.timingStep()]); }, never, [&p] (KeyCap& b) { juce::PopupMenu m; m.addSectionHeader (String (clocks()[(size_t) p.project().clock].name) + ": " + clocks()[(size_t) p.project().clock].about); for (int i : clocks()[(size_t) p.project().clock].steps) m.addItem (kSteps[i], true, i == p.timingStep(), [&p, i] { p.correctRiddim (i); }); { juce::PopupMenu c; for (int k = 0; k < (int) clocks().size(); ++k) c.addItem (String (clocks()[(size_t) k].name) + "   " + clocks()[(size_t) k].about, true, k == p.project().clock, [&p, k] { p.edit ([k] (Project& q) { q.clock = k; }); }); m.addSubMenu ("Secuenciador de...", c); } m.addSeparator(); m.addItem ("Cuantizar ahora este canal", [&p] { p.quantiseChannel(); }); m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&b)); }, "Timing Correct: ajusta las notas del riddim y lo que grabes a ese valor. OFF las devuelve a su sitio");
     key (y1, 62, word ("METRO"), [&p] { return p.metronome(); }, [&p] (KeyCap&) { p.setMetronome (! p.metronome()); }, "Metronomo (grabando suena siempre)"); key (y1, 76, word ("COUNT IN"), [&p] { return p.countInEnabled; }, [&p] (KeyCap&) { p.countInEnabled = ! p.countInEnabled; }, "Un compas de cuenta antes de grabar"); x += 10;
     key (y1, 78, word ("DESHACER"), never, [&p] (KeyCap&) { p.undo(); }, "Ctrl+Z"); key (y1, 74, word ("REHACER"), never, [&p] (KeyCap&) { p.redo(); }, "Ctrl+Y");
-    x = 34; static const char* const views[3] = { "TECLADO", "PASOS", "PIANO ROLL" }; for (int i = 0; i < 3; ++i) key (y2, i == 2 ? 88.0f : 78.0f, word (views[i]), [this, i] { return view == i; }, [this, i] (KeyCap&) { setView (i); }, i == 0 ? "Teclado de 5 octavas" : i == 1 ? "16 canales por 16 pasos" : "Notas del canal elegido"); x += 10;
+    x = 34; static const char* const views[4] = { "TECLADO", "PASOS", "PIANO ROLL", "PISTAS" }; for (int i = 0; i < 4; ++i) key (y2, i == 2 ? 82.0f : i == 1 ? 54.0f : i == 0 ? 70.0f : 60.0f, word (views[i]), [this, i] { return view == i; }, [this, i] (KeyCap&) { setView (i); }, i == 0 ? "Teclado de 5 octavas" : i == 1 ? "16 canales por 16 pasos" : i == 2 ? "Notas del canal elegido" : "Graba cada pista de cada secuencia, como en la MPC, con los sonidos de la Kingston o con cualquier maquina"); x += 10;
     for (int i = 0; i < 8; ++i) key (y2, 76, [&p, i] { return i < (int) p.project().pats.size() ? String (i + 1) + " " + String (p.project().pats[(size_t) i].name) : String ("-"); }, [this, &p, i] { return i < (int) p.project().pats.size() && (i == p.editPattern() || (i == p.queued() && blink)); }, [&p, i] (KeyCap&) { if (i < (int) p.project().pats.size()) p.choosePattern (i); }, "Secuencias: sonando, la que eliges entra al acabar la actual");
     key (y2, 104, word ("SECUENCIA..."), never, [this] (KeyCap& b) { lcd->patternMenu (b); }, "Nueva, copiar, borrar, duracion, tono, nombre"); key (y2, 80, word ("CANCION"), [&p] { return p.songMode(); }, [this, &p] (KeyCap&) { if (p.project().song.empty()) setPage (6); else p.setSongMode (! p.songMode()); }, "Toca las secuencias en el orden de la pagina CANCION"); x += 10;
     key (y2, 30, word ("<"), never, [this] (KeyCap&) { bar = juce::jmax (0, bar - 1); content->repaint(); }, "Compas anterior"); key (y2, 104, [this, &p] { bar = juce::jmin (bar, p.project().pats[(size_t) p.editPattern()].bars - 1); return "COMPAS " + String (bar + 1) + " / " + String (p.project().pats[(size_t) p.editPattern()].bars); }, never, nullptr, "Compas que se ve en PASOS"); key (y2, 30, word (">"), never, [this] (KeyCap&) { ++bar; content->repaint(); }, "Compas siguiente");
@@ -772,7 +774,7 @@ bool KingstonEditor::browserIs (int c) const { return browser != nullptr && brow
 void KingstonEditor::openLcd() { if (lcdOpen) return; lcdOpen = true; lcd->setVisible (true); lcd->toFront (false); shut->setVisible (true); shut->toFront (false); if (browser) browser->toFront (false); content->repaint(); }
 void KingstonEditor::closeLcd() { lcdOpen = false; lcd->setVisible (false); shut->setVisible (false); content->repaint(); }
 
-void KingstonEditor::setView (int v) { view = v; keys->setVisible (v == 0); grid->setVisible (v != 0); if (v == 2) grid->focus(); content->repaint(); }
+void KingstonEditor::setView (int v) { view = v; keys->setVisible (v == 0); grid->setVisible (v == 1 || v == 2); tracks->setVisible (v == 3); if (v == 3) tracks->toFront (false); if (v == 2) grid->focus(); content->repaint(); }
 void KingstonEditor::setPage (int i) { page = i; openLcd(); lcd->reset(); content->repaint(); }
 void KingstonEditor::touched (const String& l, const String& v) { hint = l + ": " + v; hintUntil = juce::Time::getMillisecondCounter() + 2500; lcd->repaint(); glass->repaint(); }
 void KingstonEditor::showBrowser (int c)
@@ -788,7 +790,7 @@ void KingstonEditor::timerCallback()
     // estados que no pasan por el proyecto
     const auto st = (juce::uint32) ((proc.playing() ? 1 : 0) | (proc.recording() ? 2 : 0) | (proc.powered() ? 4 : 0) | (proc.siren.load() ? 8 : 0) | (proc.delayThrow.load() ? 16 : 0) | (int) proc.levels << 5 | (proc.fullLevel ? 128 : 0) | (proc.countInEnabled ? 256 : 0) | (proc.noteRepeat() ? 512 : 0) | (proc.erasing() ? 1024 : 0) | (proc.metronome() ? 2048 : 0) | (proc.queued() + 1) << 12 | proc.pattern() << 20) ^ (proc.exportProgress() >= 0 ? (juce::uint32) (proc.exportProgress() * 100) << 27 : 0);
     if (shownRev != proc.revision() || st != lastState) { shownRev = proc.revision(); lastState = st; content->repaint(); return; }
-    if (proc.playing() || proc.samplerState() != KingstonProcessor::SamplerState::Idle || page == 5 || frame % 15 == 0) { lcd->repaint(); if (grid->isVisible()) grid->repaint(); }
+    if (proc.playing() || proc.samplerState() != KingstonProcessor::SamplerState::Idle || page == 5 || frame % 15 == 0) { lcd->repaint(); if (grid->isVisible()) grid->repaint(); if (tracks->isVisible()) tracks->repaint(); }
     if (keys->isVisible() && (proc.playing() || frame % 3 == 0)) keys->repaint();
 }
 

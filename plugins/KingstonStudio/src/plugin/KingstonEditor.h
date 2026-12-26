@@ -21,7 +21,7 @@ public:
     void touched (const juce::String& label, const juce::String& value);   // aviso en la linea baja del LCD
     juce::String hint; juce::uint32 hintUntil = 0;
     void showBrowser (int category);
-    void setView (int);                       // 0 teclado, 1 pasos, 2 piano roll
+    void setView (int);                       // 0 teclado, 1 pasos, 2 piano roll, 3 pistas
     int view = 0, octave = 0, bar = 0, page = 0, op = 0;
     void setPage (int);                       // abre la pantalla ampliada
     void openMachine (int); void closeMachine(); int machineOpen = -1;   // panel de una maquina en vivo encima del de la Kingston
@@ -31,7 +31,7 @@ public:
     void exportMenu (juce::Component& target);
 
 private:
-    class Lcd; class Glass; class Pads; class Keys; class Grid; class Mixer; class Browser; class Content;
+    class Lcd; class Glass; class Pads; class Keys; class Grid; class Tracks; class Mixer; class Browser; class Content;
     void timerCallback() override;
     template <typename T, typename... A> T* add (juce::Rectangle<float> r, A&&... a);
     void build();
@@ -39,7 +39,7 @@ private:
     std::unique_ptr<Content> content;
     juce::OwnedArray<juce::Component> controls;
     Glass* glass = nullptr; juce::Component* shut = nullptr; bool lcdOpen = false;
-    Lcd* lcd = nullptr; Pads* pads = nullptr; Keys* keys = nullptr; Grid* grid = nullptr; Mixer* mixer = nullptr; juce::Component* vu = nullptr;
+    Lcd* lcd = nullptr; Pads* pads = nullptr; Keys* keys = nullptr; Grid* grid = nullptr; Tracks* tracks = nullptr; Mixer* mixer = nullptr; juce::Component* vu = nullptr;
     class Room; std::unique_ptr<Room> room;
     std::unique_ptr<Browser> browser;
     std::set<int> heldKeys;

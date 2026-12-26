@@ -726,7 +726,8 @@ int KingstonProcessor::midiTrack (int m, const juce::String& name)
 }
 void KingstonProcessor::play() { if (playing()) { send ({ Cmd::Play, 0 }); return; } send ({ Cmd::Play, recOn && countInEnabled ? kTicksBar : 0 }); }
 void KingstonProcessor::stop() { send ({ Cmd::Stop }); recOn = false; }
-void KingstonProcessor::toggleRecord() { recOn = ! recOn; if (recOn) lastEditId = {}; }
+void KingstonProcessor::record (bool replace) { if (recording() && playing()) { replacing = replace; if (replace) clearChannel(); return; } if (playing()) stop(); replacing = replace; if (replace && ! project().pats[(size_t) editPattern()].notes[(size_t) selected()].empty()) clearChannel(); recOn = true; lastEditId = {}; play(); }
+void KingstonProcessor::toggleRecord() { replacing = false; recOn = ! recOn; if (recOn) lastEditId = {}; }
 void KingstonProcessor::choosePattern (int i)
 {
     i = juce::jlimit (0, (int) proj.pats.size() - 1, i);
@@ -799,7 +800,7 @@ void KingstonProcessor::setPowered (bool on) { poweredOn = on; if (! on) { recor
 //============================================================================== tocar desde la pantalla
 void KingstonProcessor::padDown (int pad, float v)
 {
-    if (levels == Levels::Off && ! eraseOn) select (pad);
+    if (! (onlyTrack.load() && recording()) && levels == Levels::Off && ! eraseOn) select (pad);
     send ({ Cmd::PadOn, pad, juce::jlimit (1, 127, (int) std::lround (v * 127)) });
 }
 void KingstonProcessor::padUp (int pad) { send ({ Cmd::PadOff, pad }); }
@@ -905,7 +906,7 @@ void KingstonProcessor::heard (void* u, int c, int note, int vel, double tick, i
     if (const auto* q = p.using_.load(); q != nullptr && p.liveRoute[(size_t) c].load() >= 0) { bool solo = false; for (auto& x : q->p.ch) solo = solo || x.solo; const auto& x = q->p.ch[(size_t) c]; if (! x.mute && (! solo || x.solo)) p.rack.note (p.liveRoute[(size_t) c].load(), note, vel, sample); }
     ++p.hits[(size_t) c];
     p.recorder.note (c < 8 ? 36 + c : note, vel, sample);       // la bateria, en las notas de sus pads
-    if (from == Workstation::Source::Sequence || ! p.recOn.load() || ! p.engine.playing()) return;
+    if (from == Workstation::Source::Sequence || ! p.recOn.load() || ! p.engine.playing()) return; if (p.onlyTrack.load() && c != p.sel.load()) return;
     if (p.engine.countIn() > 12) return;                       // un golpe justo antes del 1 cuenta como el 1
     const auto s = p.recFifo.write (1);
     if (s.blockSize1 > 0) p.recs[(size_t) s.startIndex1] = { c, note, vel, from == Workstation::Source::Repeat ? (int) (p.engine.repeat() * 0.9) : 0, tick };

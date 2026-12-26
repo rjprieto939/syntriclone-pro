@@ -131,7 +131,7 @@ public:
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
 private:
     struct Maker; std::unique_ptr<juce::Thread> maker; void work (std::function<bool (Maker&)>, const juce::String& what); juce::File bootFile() const; bool put (const juce::MemoryBlock&); juce::MemoryBlock take(); void notes (bool riddim); std::vector<float> feeding; std::atomic<int> feedAt { -1 }; struct Tempo; std::unique_ptr<Tempo> tempo; juce::String ready; bool settled = false;
-    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override; void midiOut (juce::MidiBuffer&, int) override; xstudio::MidiBytes outBytes; std::array<uint8_t, 128> sentAs {}, sentTo {}; int trackChannel = 16; public: bool fromKeys = true;      // false: lo toca otro secuenciador, el banco no cambia las notas
+    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override; void midiOut (juce::MidiBuffer&, int) override; xstudio::MidiBytes outBytes; std::array<uint8_t, 128> sentAs {}, sentTo {}; int trackChannel = 16; public: int played (int note) const { return sentAs[(size_t) note]; } bool fromKeys = true;      // false: lo toca otro secuenciador, el banco no cambia las notas
      float emphasis (float); float empX = 0, empY = 0; std::unique_ptr<xstudio::TrackSetter> setter;
 };
 xstudio::PhotoPanel* makeMpc60Panel (Mpc60Processor&);

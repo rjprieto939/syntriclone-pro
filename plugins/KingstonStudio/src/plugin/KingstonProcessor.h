@@ -71,6 +71,8 @@ public:
 
     // secuenciador
     void play(); void stop(); void toggleRecord();
+    void record (bool replace);                                  // la pista (canal) elegida de la secuencia elegida: replace = desde cero, como REC en la MPC; si no, encima
+    bool replacing = false; std::atomic<bool> onlyTrack { false };      // onlyTrack: solo se graba la pista elegida, aunque se toquen otras
     bool playing() const { return uiPlaying.load(); }
     bool recording() const { return recOn.load(); }
     bool counting() const { return uiCount.load(); }

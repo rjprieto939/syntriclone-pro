@@ -1,0 +1,29 @@
+ESTUDIO MIDI: TODAS LAS MAQUINAS A LA VEZ
+==========================================
+En MAQUINAS DE ESTUDIO, arriba a la izquierda, pulsa ESTUDIO MIDI. Se abre su ventana.
+
+GRABAR UNA MAQUINA EN OTRA
+1. SECUENCIADOR: elige quien lleva el secuenciador: MPC3000, MPC60, XS-10, XS-12 TURBO o KINGSTON.
+2. ENCENDER EL ESTUDIO MIDI. Si esa maquina esta arrancando, espera a ver su pantalla principal.
+3. En la maquina que quieras grabar (M1, PROTEUS, DX100...) pulsa TOCAR Y GRABAR: se abre, se prepara sola su pista en el secuenciador
+   (con su canal MIDI) y tu teclado pasa a tocarla. Elige el sonido.
+4. GRABAR (borra esa pista y empieza de cero) u OVERDUB (encima). Toca. PARAR.
+5. TOCAR: suena todo junto. Repite el paso 3 con otra maquina: va a otra pista.
+TOCAR SUS SONIDOS, en la fila del secuenciador, vuelve a la bateria de esa maquina.
+Cada maquina tiene su canal, su volumen y su luz. Se pueden encender las que aguante tu computadora.
+
+SAMPLEAR UNA MAQUINA EN OTRA
+Lo que tocan las otras maquinas entra por la entrada de sampleo de la que lleva el secuenciador. Usa su propia pantalla de samplear
+(MPC3000, MPC60, XS-10) y toca. En la XS-12 pulsa SAMPLEAR A UN PAD y toca: espera el primer golpe y corta sola al acabar el sonido.
+Con "microfono / linea" entra tambien tu tarjeta de sonido.
+
+LA XS-12 (SP-12) solo secuencia sus 8 pads, como la original: no graba notas de un teclado. Sus pads pueden tocar otra maquina, o samplear su sonido.
+
+A LA B-16 Y LA CONSOLA: con el estudio encendido, POR LA CONSOLA le da a cada maquina sus dos canales.
+
+KINGSTON: PISTAS
+Boton PISTAS: secuencia, 16 pistas, GRABAR PISTA y OVERDUB. Clic derecho en una pista: poner una maquina, mandarla por MIDI OUT, copiarla o borrarla.
+
+PROYECTOS: boton Proyecto... (GUARDAR o ABRIR) en la barra de cada maquina; en la MPC3000, en su menu. Guarda secuencias, sonidos y ajustes.
+
+MPC60: BANK 1/2 cambia tambien los pads del controlador. MPC3000: arranca con los mismos sonidos que la MPC60.
