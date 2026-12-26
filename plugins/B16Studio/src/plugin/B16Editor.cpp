@@ -112,7 +112,6 @@ struct Panel final : xstudio::PhotoPanel
         auto& ar = button (box (1108, y + 52, 74, 18), "AUTO RETURN", [this] (bool on) { if (! on) return; p.autoReturn = ! p.autoReturn.load(); say (p.autoReturn.load() ? "Al llegar a LOC 2 vuelve a LOC 1 y sigue" : "Sin vuelta automatica"); }, "Repite entre LOC 1 y LOC 2"); ar.lit = [a] { return a->autoReturn.load(); }; ar.led = amber; ar.ledAt = box (1108, y + 59, 30, 2);
         auto& fo = button (box (1108, y + 85, 74, 17), "SEGUIR DAW", [a] (bool on) { if (on) a->flip ("follow"); }, "La cinta va con el transporte del DAW"); fo.lit = [a] { return a->on ("follow"); }; fo.led = amber; fo.ledAt = box (1108, y + 91.5f, 30, 2);
         computerKey = [a, &m] (int c, bool down) { if (c != juce::KeyPress::spaceKey) return false; if (down) a->press (m.mode() == Mode::stop ? Command::play : Command::stop); return true; };
-        if (const auto t = juce::SystemStats::getEnvironmentVariable ("B16_TEST", {}); t.isNotEmpty()) { p.loadFiles ({ juce::File (t) }); juce::Timer::callAfterDelay (3000, [a] { a->put ("arm3", 1); a->press (Command::play); }); }      // pruebas
         tick = [this] { step(); };
        #if JUCE_WINDOWS
         ready (60);
