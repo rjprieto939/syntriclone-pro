@@ -27,6 +27,10 @@ EN XSTUDIO
 
 La imagen de cada panel se lee de tu equipo (carpetas fostexb16 y mackie, o "imagenes maquinas"). Sin ella se dibuja un panel propio.
 
+DENTRO DE XSTUDIO
+- Abre una maquina (por ejemplo la XS-81) y luego la pestana B-16 o CONSOLA 1604: la maquina sigue sonando, ahora por los canales de la consola.
+- MICROFONO / LINEA, en la barra CINTA B-16, abre las entradas de la tarjeta de sonido. Viene cerrado para que no entre ruido ni se acople con los altavoces.
+
 VER LA MAQUINA MAS GRANDE
 - PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
 - Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.

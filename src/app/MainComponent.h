@@ -292,6 +292,19 @@ namespace syntri
             double preparedRate = 0.0;
             std::atomic<bool> linked { false }, separate { false };
             std::atomic<int> first { 0 };
+            // la maquina que estaba abierta sigue sonando (por la consola) mientras se miran la B-16 o la consola
+            juce::SpinLock feedLock;
+            AuxSource* feeder = nullptr;
+            int feederIndex = -1;
+            void feed (AuxSource* s, int index) { const juce::SpinLock::ScopedLockType l (feedLock); feeder = s; feederIndex = index; }
+            // microfono o linea de la tarjeta en los canales 1, 2...: cerrado mientras no se pida (si no, entra ruido y acople)
+            std::atomic<bool> mic { false };
+            std::atomic<int> used { 0 };              // canales que ocupa la maquina
+            void openMic (bool);
+            const float* const* micIn = nullptr;      // solo valen dentro del mismo bloque de audio
+            int micChannels = 0, preparedBlock = 0;
+            bool passed = false;
+            void run (juce::AudioBuffer<float>& out, int n, double rate);
             void takeInput (const float* const* inputs, int numInputs, int numSamples, double deviceRate) override;
             void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override;
             // la salida de otra maquina: por la consola en vez de directa. false = que suene como siempre
@@ -321,6 +334,7 @@ namespace syntri
         void sessionToTape();
         void tapeSelfTest();                       // prueba: la caja XS-81 grabada por canales, sin tarjeta de sonido
         void showMultitrackForTape();
+        int feedingMachine() const;                // la que suena: la visible o, en la B-16 y la consola, la que se quedo conectada
         juce::AudioProcessor* machineProcessor() const;   // la maquina que se ve (nullptr: XS-10 o ninguna)
         static void openOutputs (juce::AudioProcessor&);
         void showXs12();

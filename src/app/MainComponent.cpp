@@ -431,6 +431,7 @@ MainComponent::~MainComponent()
 {
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
+    if (tape != nullptr) tape->feed (nullptr, -1);
     if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
     if (engine.getAuxSource() == &xs12Aux) engine.setAuxSource (auxBeforeAsr);
     asrAux.host = nullptr;

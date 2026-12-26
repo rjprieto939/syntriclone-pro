@@ -307,7 +307,8 @@ public:
     void resized() override
     {
         power.setBounds (kTitleW, 10, kPowerW, 40);
-        const int x0 = kTitleW + kPowerW + 16; int right = getWidth() - 8; const bool tight = getWidth() < 900; { const int w[5] { 26, 52, 26, tight ? 78 : 146, 48 }, order[5] { 3, 2, 1, 0, 4 }; for (int i : order) { right -= w[i]; size[i].setBounds (right, 8, w[i], 26); right -= 3; } }
+        const int x0 = kTitleW + kPowerW + 16; int right = getWidth() - 8; const bool tight = getWidth() < 900, spare = tight && findParentComponentOfClass<BigScreen>() != nullptr; size[3].setVisible (! spare); size[4].setVisible (! spare); {      // con dos maquinas a la vista, lupa y pantalla completa ya estan en las pestanas
+ const int w[5] { 26, 52, 26, tight ? 78 : 146, 48 }, order[5] { 3, 2, 1, 0, 4 }; for (int i : order) { if (spare && i >= 3) continue; right -= w[i]; size[i].setBounds (right, 8, w[i], 26); right -= 3; } }
         const int avail = juce::jmax (50, right - 6 - x0);
         // anchos segun el texto; si no caben, se encogen por igual
         std::vector<int> ws;
