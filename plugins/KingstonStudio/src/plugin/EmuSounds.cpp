@@ -26,6 +26,9 @@ const std::vector<Sound>& sounds()
 juce::File folder() { const auto e = juce::SystemStats::getEnvironmentVariable ("KINGSTON_EMU_CACHE", {}); return e.isNotEmpty() ? juce::File (e) : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("Kingston maquinas"); }
 static juce::File fileOf (const juce::String& name) { return folder().getChildFile (juce::File::createLegalFileName (name) + ".k9e"); }
 static const char* const kMark = "K9E1";
+// la Proteus se grabo con ondas prestadas; si despues aparecen sus 8 ROM de sonido, se graba otra vez con las suyas
+static juce::File proteusMark() { return folder().getChildFile ("proteus con sus ondas.txt"); }
+bool mayRenew() { return ! proteusMark().existsAsFile(); }
 bool ready() { for (auto& s : sounds()) if (! fileOf (s.name).existsAsFile()) return false; return true; }
 
 bool load (const std::string& source, Sample& out)
@@ -65,8 +68,9 @@ void dress (Project& p, int seed)
 //------------------------------------------------------------------------------ grabar las maquinas
 void Baker::run()
 {
-    if (ready()) { done = true; return; } folder().createDirectory();
-    for (int m : { rw::Tr707, rw::Hr16, rw::Dx100, rw::Mpc60, rw::U110, rw::Proteus, rw::M1 }) { if (threadShouldExit()) return; bool missing = false; for (auto& s : sounds()) missing = missing || (s.machine == m && ! fileOf (s.name).existsAsFile()); if (missing && ! machine (m) && ! threadShouldExit()) problems.add (rw::kIds[m]); }
+    std::vector<uint8_t> chip; const bool renew = mayRenew() && xstudio::MachineFiles::rom (0xecb30a59, { "proteus", "emu", "e-mu" }, chip);
+    if (ready() && ! renew) return; folder().createDirectory();
+    for (int m : { rw::Tr707, rw::Hr16, rw::Dx100, rw::Mpc60, rw::U110, rw::Proteus, rw::M1 }) { if (threadShouldExit()) return; bool missing = renew && m == rw::Proteus; for (auto& s : sounds()) missing = missing || (s.machine == m && ! fileOf (s.name).existsAsFile()); if (missing && ! machine (m) && ! threadShouldExit()) problems.add (rw::kIds[m]); }
     tell ({}); done = true;
 }
 bool Baker::machine (int m)
@@ -102,6 +106,7 @@ bool Baker::machine (int m)
         juce::MemoryOutputStream o; o.write (kMark, 4); o.writeInt (kit); o.writeInt ((int) zones.size()); for (auto& z : zones) { float own = 0; for (float v : z.data) own = juce::jmax (own, std::abs (v)); const float g = 0.9f / (kit ? own : peak); o.writeFloat (z.rate); o.writeFloat (z.root); o.writeInt (z.loop ? z.loopStart : -1); o.writeInt ((int) z.data.size()); for (float v : z.data) o.writeShort ((short) juce::jlimit (-32767, 32767, juce::roundToInt (v * g * 32767))); }
         fileOf (s.name).replaceWithData (o.getData(), o.getDataSize());
     }
+    if (m == rw::Proteus && good && static_cast<ProteusProcessor*> (p.get())->m.originalWaves) proteusMark().replaceWithText ("Grabada con sus 8 ROM de sonido");
     return good;
 }
 }

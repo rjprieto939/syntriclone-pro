@@ -11,7 +11,7 @@ enum Role { Bass, Piano, Clav, Organ, Guitar, Brass, Hit, Sax, Bell, Strings, Ki
 struct Sound { const char* name; int machine; int program; Role role; bool mono; };      // machine: romwaves::M1...
 const std::vector<Sound>& sounds();
 juce::File folder();
-bool ready();                                                    // ya estan todos
+bool ready(); bool mayRenew();                                                    // ya estan todos
 bool load (const std::string& source, kingston::Sample& out);    // "EMU/M1 Organ 2", "EMU/HR-16#36" o "EMU/MPC60"
 kingston::Patch patch (const Sound&);
 // cambia los canales de un riddim por sonidos de las maquinas: el mismo patron y las mismas notas. seed: que maquinas le tocan

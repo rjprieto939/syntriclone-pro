@@ -866,7 +866,7 @@ void KingstonProcessor::timerCallback()
     if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
         if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }
     if (maker != nullptr) { asrText = maker->now(); if (maker->done.exchange (false)) { asrText = {}; applyRecreated(); maker.reset(); ++rev; } }
-    if (scanner == nullptr && asrReady && emuBaker == nullptr) { emuBaker = std::make_unique<emu::Baker>(); if (! emu::ready()) emuBaker->startThread (juce::Thread::Priority::low); }      // cuando el ASR-10 termina, las demas
+    if (scanner == nullptr && asrReady && emuBaker == nullptr) { emuBaker = std::make_unique<emu::Baker>(); if (! emu::ready() || emu::mayRenew()) emuBaker->startThread (juce::Thread::Priority::low); }      // cuando el ASR-10 termina, las demas
     if (emuBaker != nullptr) { if (emuBaker->isThreadRunning() || emuBaker->done) asrText = emuBaker->now(); if (emuBaker->done.exchange (false)) { asrText = {}; addEmu(); ++rev; say ("Riddims con las maquinas emuladas: estan al final de la lista"); } }
     rack.tempo (engine.bpmNow());
     if (exporter != nullptr && exporter->done) { say (exporter->result); exporter.reset(); }
