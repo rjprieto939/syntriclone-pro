@@ -666,7 +666,8 @@ void MainComponent::runUiSnapshots (const File& dir)
     };
     if (SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_TAPE", {}).isNotEmpty())      // B-16, consola, las dos juntas y la barra de grabar una maquina
     {
-        for (int i = 0; i <= 4; ++i) Timer::callAfterDelay (200 + i * 2500, [this, i, dir] { if (i > 0) { const auto f = dir.getChildFile ("cinta" + String (i) + ".png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (createComponentSnapshot (getLocalBounds()), os); } if (i == 0) showTape (false); if (i == 1) showTape (false, false); if (i == 2) showTape (true, false); if (i == 3) showMachine (3); if (i == 4) tapeSelfTest(); });
+        const int last = SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_BIG", {}).isNotEmpty() ? 7 : 4;      // con BIG, tambien a toda la pantalla
+        for (int i = 0; i <= last; ++i) Timer::callAfterDelay (200 + i * 2500, [this, i, last, dir] { if (i > 0) { const auto f = dir.getChildFile ("cinta" + String (i) + ".png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (createComponentSnapshot (getLocalBounds()), os); } if (i == 0) showTape (false); if (i == 1) showTape (false, false); if (i == 2) showTape (true, false); if (i == 3) showMachine (3); if (i == last) { tapeSelfTest(); return; } if (i == 4) { showTape (false); setBig (true); } if (i == 5) { setBig (false); showMachine (0); setBig (true); setLoupe (true); loupe.test = { 1000, 400 }; } if (i == 6) { setLoupe (false); loupe.test = { -1, -1 }; setBig (false); showMachine (3); } });
         return;
     }
     if (SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_ROMS", {}).isNotEmpty())      // las pestanas de las maquinas clasicas, una por segundo y medio

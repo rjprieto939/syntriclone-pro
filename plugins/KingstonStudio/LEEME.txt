@@ -55,3 +55,8 @@ SINTES Y BAJOS GRABADOS: Minimoog, Jupiter, Oberheim, Clavinet y pianos electric
 MELLOTRON Y CINTA AL REVES (en SONIDOS): flauta y cuerdas de Mellotron, guitarra, piano, platillo y caja al reves.
 Los instrumentos reales salen de bibliotecas libres: autores y licencias en CREDITOS_SONIDOS.txt.
 Los nombres de otras marcas solo describen el tipo de sonido; este programa no tiene relacion con ellas.
+
+VER LA MAQUINA MAS GRANDE
+- PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
+- Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.
+- LUPA (F8): un cristal redondo sigue al raton y los mandos se mueven a traves de el. Ctrl y la rueda cambian el aumento, de 1,5 a 6 veces.

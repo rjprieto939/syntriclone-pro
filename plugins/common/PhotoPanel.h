@@ -66,8 +66,16 @@ public:
     //--- dibujo
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xff1b1c1e)); const float s = scale(); if (scaled.getWidth() != getWidth()) { const auto t = juce::AffineTransform::scale (s); scaled = juce::Image (juce::Image::RGB, juce::jmax (1, getWidth()), juce::jmax (1, juce::roundToInt (view.getHeight() * s)), false); juce::Graphics h (scaled); h.setImageResamplingQuality (juce::Graphics::highResamplingQuality); h.drawImageTransformed (clean, t.translated (-view.getX() * s, -view.getY() * s)); }
-        g.drawImageAt (scaled, 0, 0); g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.fillAll (juce::Colour (0xff1b1c1e)); const float s = scale(); const auto at = [this] (float k) { return juce::AffineTransform::scale (k).translated (-view.getX() * k, -view.getY() * k); };
+        // la foto se guarda al tamano real de la pantalla (con el escalado de Windows); bajo la lupa se dibuja directa, con todo su detalle
+        const float px = g.getInternalContext().getPhysicalPixelScaleFactor(), mine = getPeer() != nullptr ? (float) getPeer()->getPlatformScaleFactor() : 1.0f; g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        if (px > mine * 1.2f) { juce::Graphics::ScopedSaveState st (g); g.reduceClipRegion (S (view).toNearestInt()); g.drawImageTransformed (clean, at (s)); }
+        else
+        {
+            const int w = juce::jmax (1, juce::roundToInt ((float) getWidth() * mine));
+            if (scaled.getWidth() != w) { scaled = juce::Image (juce::Image::RGB, w, juce::jmax (1, juce::roundToInt (view.getHeight() * s * mine)), false); juce::Graphics h (scaled); h.setImageResamplingQuality (juce::Graphics::highResamplingQuality); h.drawImageTransformed (clean, at (s * mine)); }
+            if (mine == 1.0f) g.drawImageAt (scaled, 0, 0); else g.drawImageTransformed (scaled, juce::AffineTransform::scale (1.0f / mine));
+        }
         if (strip > 0) { const auto r = S ({ view.getX(), view.getBottom(), view.getWidth(), strip }); g.setGradientFill (juce::ColourGradient (juce::Colour (0xff303236), 0, r.getY(), juce::Colour (0xff1c1d20), 0, r.getBottom(), false)); g.fillRect (r); g.setColour (juce::Colours::black); g.fillRect (r.withHeight (1.5f)); }
         const auto clip = g.getClipBounds().toFloat();
         for (auto& l : labels) { const auto r = S (l.r); if (! clip.intersects (r)) continue; g.setColour (l.c); g.setFont (juce::FontOptions (l.size * s * 1.25f, juce::Font::bold)); g.drawFittedText (l.t, r.toNearestInt(), juce::Justification::centred, 2, 0.6f); }
@@ -92,10 +100,12 @@ public:
         for (auto& w : slides) if (track (w).expanded (3, 4).contains (p)) { if (e.mods.isPopupMenu() && w.menu) { w.menu(); return; } slideAt = &w; if (! w.cap.withCentre ({ w.cap.getCentreX(), capY (w) }).expanded (2).contains (p)) put (w, (w.y1 - p.y) / (w.y1 - w.y0)); start = w.get(); tell (w); return; }
         for (auto& w : wheels) if (w.r.contains (p)) { wheelAt = &w; start = w.v; return; }
         for (auto& w : screens) if (w.click && w.r.contains (p)) { w.click ({ (p.x - w.r.getX()) / w.r.getWidth(), (p.y - w.r.getY()) / w.r.getHeight() }); return; }
-        if (hasPiano) if (const int n = noteAt (p); n >= 0) { mouseNote = n; pn.on (n, velocity (n, p)); repaint(); }
+        if (hasPiano) if (const int n = noteAt (p); n >= 0) { mouseNote = n; pn.on (n, velocity (n, p)); repaint(); return; }
+        if (auto* v = findParentComponentOfClass<juce::Viewport>(); v != nullptr && (v->canScrollHorizontally() || v->canScrollVertically())) { panning = true; panFrom = v->getViewPosition(); panMouse = e.getScreenPosition(); setMouseCursor (juce::MouseCursor::DraggingHandCursor); }      // agrandada: arrastrar el fondo la mueve
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (panning) { if (auto* v = findParentComponentOfClass<juce::Viewport>()) v->setViewPosition (panFrom - (e.getScreenPosition() - panMouse)); return; }
         const float d = (float) -e.getDistanceFromDragStartY() / scale();
         if (slideAt != nullptr) put (*slideAt, start + d / (slideAt->y1 - slideAt->y0)); else if (turnAt != nullptr) { turnAt->set (juce::jlimit (0.0f, 1.0f, start + d / (e.mods.isShiftDown() ? 500.0f : 110.0f))); tell (*turnAt); }
         else if (wheelAt != nullptr) { wheelAt->v = juce::jlimit (0.0f, 1.0f, start + d / wheelAt->r.getHeight()); wheelAt->set (wheelAt->v); repaint (S (wheelAt->r).toNearestInt().expanded (2)); }
@@ -103,6 +113,7 @@ public:
     }
     void mouseUp (const juce::MouseEvent&) override
     {
+        if (panning) { panning = false; setMouseCursor (juce::MouseCursor::NormalCursor); return; }
         if (held != nullptr) { auto* k = held; held = nullptr; if (! k->latched) { release (*k); for (auto& o : keys) if (o.down && o.latched && o.mode == Key::UntilNext && &o != k) release (o); } }
         if (slideAt != nullptr && slideAt->spring) put (*slideAt, slideAt->home); if (wheelAt != nullptr && wheelAt->spring) { wheelAt->v = 0.5f; wheelAt->set (0.5f); repaint (S (wheelAt->r).toNearestInt().expanded (2)); }
         slideAt = nullptr; turnAt = nullptr; wheelAt = nullptr; if (mouseNote >= 0) { pn.off (mouseNote); mouseNote = -1; repaint(); }
@@ -110,8 +121,10 @@ public:
     void mouseDoubleClick (const juce::MouseEvent& e) override { const auto p = P (e.position); for (auto& w : turns) if (w.home >= 0 && p.getDistanceFrom ({ w.x, w.y }) <= w.r * 1.15f) { w.set (w.home); tell (w); } for (auto& w : slides) if (w.home >= 0 && ! w.spring && track (w).contains (p)) put (w, w.home); }
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d) override
     {
+        if (e.mods.isCtrlDown() || e.mods.isCommandDown()) return;      // zoom: lo lleva quien contiene el panel
         const auto p = P (e.position); for (auto& w : turns) if (p.getDistanceFrom ({ w.x, w.y }) <= w.r * 1.3f) { w.set (juce::jlimit (0.0f, 1.0f, w.get() + d.deltaY * 0.12f)); tell (w); return; }
         for (auto& w : slides) if (! w.spring && track (w).expanded (3).contains (p)) { put (w, w.get() + d.deltaY * 0.12f); tell (w); return; }
+        juce::AudioProcessorEditor::mouseWheelMove (e, d);      // sobre el fondo, desplaza la vista
     }
     void mouseMove (const juce::MouseEvent& e) override { const auto p = P (e.position); bool hand = false; for (auto& k : keys) hand = hand || k.r.contains (p); for (auto& w : turns) hand = hand || p.getDistanceFrom ({ w.x, w.y }) <= w.r; for (auto& w : slides) hand = hand || track (w).contains (p); setMouseCursor (hand ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor); }
 
@@ -229,6 +242,6 @@ private:
         if (until != 0 && juce::Time::getMillisecondCounter() > until) { until = 0; repaint(); }
     }
     juce::Image photo, clean, scaled; Rect view; float strip; std::deque<Key> keys; std::deque<Slide> slides; std::deque<Turn> turns; std::deque<Light> lights; std::deque<Screen> screens; std::deque<Wheel> wheels; std::deque<Label> labels; std::vector<bool> lits; bool hasPiano = false;
-    Key* held = nullptr; const Key* over = nullptr; Slide* slideAt = nullptr; Turn* turnAt = nullptr; Wheel* wheelAt = nullptr; float start = 0; int mouseNote = -1; std::set<int> typed; juce::BigInteger shownNotes; juce::String message; juce::uint32 until = 0;
+    bool panning = false; juce::Point<int> panFrom, panMouse; Key* held = nullptr; const Key* over = nullptr; Slide* slideAt = nullptr; Turn* turnAt = nullptr; Wheel* wheelAt = nullptr; float start = 0; int mouseNote = -1; std::set<int> typed; juce::BigInteger shownNotes; juce::String message; juce::uint32 until = 0;
 };
 }

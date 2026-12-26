@@ -492,6 +492,10 @@ void MainComponent::paint (Graphics& g)
 void MainComponent::resized()
 {
     auto r = getLocalBounds();
+    if (big && visibleMachine() < 0) setBig (false);
+    if (bigExit.getParentComponent() == nullptr) { bigExit.setAlpha (0.55f); bigExit.setWantsKeyboardFocus (false); bigExit.onClick = [this] { setBig (false); }; addChildComponent (bigExit); }
+    bigExit.setVisible (big);
+    if (big) { layoutBig(); return; }
     menuBar.setBounds (r.removeFromTop (24));
     nav.setBounds (r.removeFromTop (46));
     auto toolbar = nav.getFreeArea().translated (nav.getX(), nav.getY()).reduced (0, 6);

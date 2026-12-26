@@ -187,6 +187,7 @@ void MainComponent::ensureMachineTabs()
     {
         machineTabs = std::make_unique<MachineTabs>();
         machineTabs->onPick = [this] (int m) { showMachine (m); };
+        machineTabs->full.onClick = [this] { setBig (true); }; machineTabs->lens.onClick = [this] { setLoupe (! loupe.on()); };
         addChildComponent (*machineTabs);
     }
     machineTabs->active = lastMachine;
@@ -481,5 +482,44 @@ void MainComponent::showRom (int m)
     if (onTitleChanged) onTitleChanged ("XStudio Suite - [Maquinas de estudio: " + String (romwaves::kIds[m]) + "]");
     enableAllMidiInputs();
     r->editor->grabKeyboardFocus();
+}
+
+// ============================================================================ la maquina a toda la pantalla
+void MainComponent::setBig (bool b)
+{
+    if (b == big || (b && visibleMachine() < 0)) return; big = b;
+    if (JUCEApplicationBase::isStandaloneApp()) Desktop::getInstance().setKioskModeComponent (b ? getTopLevelComponent() : nullptr, false);
+    resized(); repaint();
+}
+// el fondo de la maquina que se ve: lo que ocupa la pantalla y lo que mira la lupa
+Component* MainComponent::machineRoom() const
+{
+    switch (visibleMachine())
+    {
+        case 0: return asrRoom.get(); case 1: return xs12->backdrop.get(); case 2: return mpc->backdrop.get(); case 3: return xs81->backdrop.get(); case 4: return xs50->backdrop.get(); case 5: return xs01->backdrop.get(); case 6: return king->backdrop.get(); case 14: case 15: return tape->backdrop.get();
+        default: if (const int r = romVisible(); r >= 0) return roms[(size_t) r]->backdrop.get(); return nullptr;
+    }
+}
+void MainComponent::setLoupe (bool b)
+{
+    if (loupe.getParentComponent() == nullptr) { addChildComponent (loupe); loupe.target = [this]() -> Component* { return visibleMachine() == 2 ? nullptr : machineRoom(); }; }      // la MPC3000 es un plugin con su propia lupa en su barra
+    loupe.set (b); if (machineTabs != nullptr) machineTabs->lens.setColour (TextButton::buttonColourId, Colour (b ? 0xff2f7fb8 : 0xff2a2d33));
+}
+// la sala de la maquina tapa menus, pestanas y barras: ocupa la ventana entera
+void MainComponent::layoutBig()
+{
+    const auto m = getLocalBounds(); if (machineTabs != nullptr) machineTabs->setVisible (false); if (tapeBar != nullptr) tapeBar->setVisible (false); 
+    switch (visibleMachine())
+    {
+        case 0: asrRoom->setBounds (m); break; case 1: layoutXs12 (m); break; case 2: layoutMpc (m); break; case 3: layoutXs81 (m); break; case 4: layoutXs50 (m); break; case 5: layoutXs01 (m); break; case 6: layoutKing (m); break; case 14: case 15: layoutTape (m); break; default: layoutRoms (m); break;
+    }
+    auto* room = machineRoom();
+    if (room != nullptr) room->toFront (false); bigExit.setBounds (getWidth() - 112, getHeight() - 30, 104, 22); bigExit.toFront (false);
+}
+bool MainComponent::keyPressed (const KeyPress& k)
+{
+    if (k.getKeyCode() == KeyPress::F8Key && visibleMachine() >= 0) { setLoupe (! loupe.on()); return true; }
+    if (k.getKeyCode() == KeyPress::F11Key && visibleMachine() >= 0) { setBig (! big); return true; }
+    if (k.getKeyCode() == KeyPress::escapeKey && big) { setBig (false); return true; } return false;
 }
 }

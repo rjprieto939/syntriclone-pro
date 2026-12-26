@@ -37,3 +37,8 @@ TOCAR
 STUDIO BRIDGE (barra de arriba)
 - Encendido, Carpeta ROM, Bancos .syx, Grabar WAV, Grabar MIDI, Proyecto (.xs50) y MIDI.
 - Archivos en Documentos\XStudio\XS-50.
+
+VER LA MAQUINA MAS GRANDE
+- PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
+- Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.
+- LUPA (F8): un cristal redondo sigue al raton y los mandos se mueven a traves de el. Ctrl y la rueda cambian el aumento, de 1,5 a 6 veces.

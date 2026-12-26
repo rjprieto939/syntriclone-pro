@@ -8,6 +8,9 @@ using namespace juce;
 struct MainComponent::MachineTabs : public Component
 {
     std::function<void (int)> onPick;
+    TextButton full { "PANTALLA COMPLETA" }, lens { "LUPA" };
+    MachineTabs() { full.setColour (TextButton::buttonColourId, Colour (0xff2f5d3a)); full.setTooltip ("La maquina ocupa todo el monitor. ESC para salir"); full.setWantsKeyboardFocus (false); addAndMakeVisible (full); lens.setColour (TextButton::buttonColourId, Colour (0xff2a2d33)); lens.setTooltip ("Lupa que sigue al raton (F8). Ctrl y rueda: aumento"); lens.setWantsKeyboardFocus (false); addAndMakeVisible (lens); }
+    void resized() override { full.setBounds (12, getHeight() / 2 + 6, 134, 22); lens.setBounds (149, getHeight() / 2 + 6, 46, 22); }
     int active = 0, hover = -1;
     static constexpr int n = 16, rowOf = 8;
     const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s", "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100", "B-16", "CONSOLA 1604" };
@@ -26,9 +29,6 @@ struct MainComponent::MachineTabs : public Component
         g.setColour (Colour (0xffcfa968));
         g.setFont (FontOptions (15.0f, Font::bold));
         g.drawText ("MAQUINAS DE ESTUDIO", 12, 0, 180, getHeight() / 2 + 4, Justification::bottomLeft);
-        g.setColour (Colour (0xff8a8f99));
-        g.setFont (FontOptions (10.5f));
-        g.drawText ("emulaciones con tus EPROM", 12, getHeight() / 2 + 2, 180, getHeight() / 2 - 2, Justification::topLeft);
         for (int i = 0; i < n; ++i)
         {
             auto r = tab (i).toFloat();

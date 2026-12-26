@@ -25,3 +25,8 @@ STUDIO BRIDGE (barra de arriba): encendido, Grabar WAV, Grabar MIDI, Proyecto (.
 macOS: la aplicacion no esta firmada por Apple. La primera vez: clic derecho > Abrir, o en Terminal
   xattr -dr com.apple.quarantine "XS-01.app" "XS-01.vst3"
 El VST3 va en ~/Library/Audio/Plug-Ins/VST3 (macOS) o C:\Program Files\Common Files\VST3 (Windows).
+
+VER LA MAQUINA MAS GRANDE
+- PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
+- Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.
+- LUPA (F8): un cristal redondo sigue al raton y los mandos se mueven a traves de el. Ctrl y la rueda cambian el aumento, de 1,5 a 6 veces.

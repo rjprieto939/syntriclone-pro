@@ -24,3 +24,8 @@ M1: corre su sistema original (rev. 19) sobre un V50 propio, con la placa segun 
 los filtros, las rampas y las direcciones de sus 4 MB de ondas se dedujeron aqui viendo lo que escribe su sistema. Los 33 efectos usan los parametros de
 cada programa, con procesos equivalentes: el programa interno de su chip de efectos no se conoce. Sin sus 8 ROM de sonido (IC36 a IC43), cada multisonido
 y cada golpe se rellena en su direccion, con su nota y su bucle, con otra grabacion. Su banco de fabrica se carga por MIDI desde el .syx del usuario.
+
+VER LA MAQUINA MAS GRANDE
+- PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
+- Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.
+- LUPA (F8): un cristal redondo sigue al raton y los mandos se mueven a traves de el. Ctrl y la rueda cambian el aumento, de 1,5 a 6 veces.

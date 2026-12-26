@@ -42,6 +42,7 @@ namespace syntri
                           public juce::FileDragAndDropTarget,
                           public juce::ApplicationCommandTarget,
                           public juce::MenuBarModel,
+                          public xstudio::BigScreen,
                           private juce::ChangeListener
     {
     public:
@@ -301,6 +302,17 @@ namespace syntri
         struct TapeBar;
         std::unique_ptr<juce::Component> tapeBar;
         TapeRoom& tapeRoom();                      // la crea la primera vez
+        // la maquina a toda la pantalla (F11, ESC para salir)
+        void setBig (bool) override;
+        bool isBig() const override { return big; }
+        bool keyPressed (const juce::KeyPress&) override;
+        void setLoupe (bool) override;
+        bool hasLoupe() const override { return loupe.on(); }
+        xstudio::Loupe loupe;
+        bool big = false;
+        void layoutBig();
+        juce::Component* machineRoom() const;
+        juce::TextButton bigExit { "SALIR (ESC)" };
         void showTape (bool console, bool both = true);
         bool tapeVisible() const;
         void hideTape();

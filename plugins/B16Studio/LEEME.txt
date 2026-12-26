@@ -26,3 +26,8 @@ EN XSTUDIO
   primer golpe de la maquina. "Por canales" graba cada salida en su pista (XS-12, XS-81, Kingston y MPC3000).
 
 La imagen de cada panel se lee de tu equipo (carpetas fostexb16 y mackie, o "imagenes maquinas"). Sin ella se dibuja un panel propio.
+
+VER LA MAQUINA MAS GRANDE
+- PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
+- Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.
+- LUPA (F8): un cristal redondo sigue al raton y los mandos se mueven a traves de el. Ctrl y la rueda cambian el aumento, de 1,5 a 6 veces.
