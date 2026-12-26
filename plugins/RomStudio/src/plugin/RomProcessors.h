@@ -1,5 +1,7 @@
 // DX100 y TR-707: procesadores (dentro de la Kingston). Corren el sistema original de cada maquina con las ROM del usuario.
 #pragma once
+#include "../../../common/MidiBytes.h"
+#include "../../../common/TrackSetter.h"
 #include <JuceHeader.h>
 #include "../../../common/MachineFiles.h"
 #include "../../../common/PhotoPanel.h"
@@ -24,7 +26,7 @@ public:
     RomProcessor (const juce::String& n) : AudioProcessor (BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)), name (n), tag (memoryTag()) {}
     bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
-    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return false; } double getTailLengthSeconds() const override { return 2; }
+    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60"; } double getTailLengthSeconds() const override { return 2; }
     int getNumPrograms() override { return 1; } int getCurrentProgram() override { return 0; } void setCurrentProgram (int) override {} const juce::String getProgramName (int) override { return {}; } void changeProgramName (int, const juce::String&) override {}
     using AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override
@@ -33,7 +35,7 @@ public:
         { const auto s = fifo.read (fifo.getNumReady()); for (int i = 0; i < s.blockSize1; ++i) key (events[(size_t) (s.startIndex1 + i)]); for (int i = 0; i < s.blockSize2; ++i) key (events[(size_t) (s.startIndex2 + i)]); }
         keyboard.processNextMidiBuffer (midi, 0, b.getNumSamples(), true); auto it = midi.begin(); auto* L = b.getWritePointer (0); auto* R = b.getWritePointer (b.getNumChannels() > 1 ? 1 : 0); float o[2];
         for (int i = 0; i < b.getNumSamples(); ++i) { for (; it != midi.end() && (*it).samplePosition <= i; ++it) midiIn ((*it).getMessage(), i); resample.next (o, [this] (float* c) { tick (c); }); after (i); L[i] = o[0]; R[i] = o[1]; }
-        for (; it != midi.end(); ++it) midiIn ((*it).getMessage(), b.getNumSamples() - 1); midi.clear(); recorder.process (b);
+        for (; it != midi.end(); ++it) midiIn ((*it).getMessage(), b.getNumSamples() - 1); midi.clear(); midiOut (midi, b.getNumSamples()); recorder.process (b);
     }
     void press (int row, int bit, bool down) { const auto s = fifo.write (1); if (s.blockSize1 > 0) events[(size_t) s.startIndex1] = { (int16_t) row, (int16_t) bit, down }; else if (s.blockSize2 > 0) events[(size_t) s.startIndex2] = { (int16_t) row, (int16_t) bit, down }; }
     // pulsa y suelta sola (para menus y para seguir a la Kingston)
@@ -48,7 +50,7 @@ public:
     xstudio::BridgeRecorder recorder; juce::MidiKeyboardState keyboard; juce::CriticalSection lock;
 protected:
     struct Ev { int16_t row = 0, bit = 0; bool down = false; };
-    virtual double machineRate() const = 0; virtual void tick (float*) = 0; virtual void key (const Ev&) = 0; virtual void midiIn (const juce::MidiMessage&, int) = 0; virtual void after (int) {} virtual void reset() = 0; virtual void saveMemory() = 0;
+    virtual double machineRate() const = 0; virtual void tick (float*) = 0; virtual void key (const Ev&) = 0; virtual void midiIn (const juce::MidiMessage&, int) = 0; virtual void after (int) {} virtual void midiOut (juce::MidiBuffer&, int) {} virtual void reset() = 0; virtual void saveMemory() = 0;
     juce::File memoryFile() const { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("maquinas").getChildFile ("memoria-" + name + tag + ".bin"); }
     const juce::String name, tag; juce::String text; double rate = 44100; std::atomic<bool> ok { false }, power { true }; rom90::Resample<2> resample; juce::AbstractFifo fifo { 512 }; std::array<Ev, 512> events; std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 };
@@ -118,6 +120,9 @@ public:
     using Sounds = std::vector<rom90::Mpc60Sound>;
     Mpc60Processor(); ~Mpc60Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Mpc60Machine m; std::atomic<float> volume { 0.8f }, contrast { 0.5f }, inputLevel { 0.8f }, slider { 0.0f };
     std::function<Sounds()> riddim;      // los 16 sonidos del riddim abierto en la Kingston
+    xstudio::SampleInput external;      // lo que tocan las otras maquinas del estudio (o el microfono), a su entrada REC IN
+    static juce::File kitFolder(); static void exportKit();      // esos sonidos en WAV, para la MPC3000 y las demas
+    void prepareTrack (int channel);
     static Sounds factoryKit();                                  // los 34 sonidos de serie, con grabaciones de la Kingston
     void press (int k, bool d) { RomProcessor::press (k, 0, d); } void pad (int i, bool down, float strength) { RomProcessor::press (200 + i, down ? juce::roundToInt (strength * 127) : 0, down); } void turn (int steps) { RomProcessor::press (300, steps, true); } void slide (float v) { slider = v; RomProcessor::press (301, juce::roundToInt (v * 127), true); }
     // trabajos que la maquina hace sola a toda velocidad, con sus propias teclas
@@ -126,7 +131,8 @@ public:
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
 private:
     struct Maker; std::unique_ptr<juce::Thread> maker; void work (std::function<bool (Maker&)>, const juce::String& what); juce::File bootFile() const; bool put (const juce::MemoryBlock&); juce::MemoryBlock take(); void notes (bool riddim); std::vector<float> feeding; std::atomic<int> feedAt { -1 }; struct Tempo; std::unique_ptr<Tempo> tempo; juce::String ready; bool settled = false;
-    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override;
+    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override; void midiOut (juce::MidiBuffer&, int) override; xstudio::MidiBytes outBytes; std::array<uint8_t, 128> sentAs {}, sentTo {}; int trackChannel = 16; public: bool fromKeys = true;      // false: lo toca otro secuenciador, el banco no cambia las notas
+     float emphasis (float); float empX = 0, empY = 0; std::unique_ptr<xstudio::TrackSetter> setter;
 };
 xstudio::PhotoPanel* makeMpc60Panel (Mpc60Processor&);
 //============================================================================== M1

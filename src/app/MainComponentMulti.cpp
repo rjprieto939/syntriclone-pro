@@ -664,6 +664,7 @@ void MainComponent::runUiSnapshots (const File& dir)
         FileOutputStream os (f);
         PNGImageFormat().writeImageToStream (img, os);
     };
+    if (SystemStats::getEnvironmentVariable ("XSTUDIO_STUDIO_TEST", {}).isNotEmpty()) { Timer::callAfterDelay (300, [this] { studioSelfTest(); }); return; }
     if (SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_TAPE", {}).isNotEmpty())      // B-16, consola, las dos juntas y la barra de grabar una maquina
     {
         const int last = SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_BIG", {}).isNotEmpty() ? 7 : 4;      // con BIG, tambien a toda la pantalla

@@ -126,12 +126,16 @@ namespace syntri
         std::unique_ptr<asr10::Asr10Host> asrHost;          // sala XS-10 (emulador con las EPROM del usuario)
         std::unique_ptr<asr10::Asr10Studio> asrRoom;
         static bool passToTape (const juce::AudioBuffer<float>& machine, juce::AudioBuffer<float>& out, int n, double rate);
+        struct Studio; static inline std::atomic<Studio*> studioLink { nullptr };
+        static bool studioTakes (int index, juce::AudioBuffer<float>& out, int n, double rate);      // el estudio MIDI hace sonar a todas a la vez
+        static bool studioInput (int index, const float* const* in, int channels); static void studioLive (const juce::MidiMessage&);
         struct AsrAux : AuxSource   // la salida del XS-10 se suma a la del dispositivo mientras la sala esta abierta
         {
             asr10::Asr10Host* host = nullptr;
             juce::AudioBuffer<float> tmp;
             void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override
             {
+                if (studioTakes (0, out, numSamples, deviceRate)) return;
                 if (host == nullptr || out.getNumChannels() < 1) return;
                 if (tmp.getNumSamples() < numSamples) return;   // se prepara fuera del hilo de audio
                 host->renderAudio (tmp.getWritePointer (0), tmp.getWritePointer (1), numSamples, deviceRate);
@@ -142,6 +146,7 @@ namespace syntri
             // las entradas 1-2 de la interfaz de audio son la entrada de sampleo del XS-10
             void takeInput (const float* const* inputs, int numInputs, int numSamples, double deviceRate) override
             {
+                if (studioInput (0, inputs, numInputs)) return;
                 if (host == nullptr || numInputs < 1 || inputs == nullptr || inputs[0] == nullptr) return;
                 const float* r = numInputs > 1 && inputs[1] != nullptr ? inputs[1] : inputs[0];
                 host->feedInput (inputs[0], r, numSamples, deviceRate);
@@ -156,6 +161,7 @@ namespace syntri
             std::atomic<juce::MidiMessageCollector*> rack { nullptr }, seq { nullptr }, xs12 { nullptr };
             void handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& m) override
             {
+                studioLive (m);
                 if (auto* h = host.load()) { h->midiFromHost (m); return; }
                 if (auto* x = xs12.load()) { x->addMessageToQueue (m); return; }
                 if (auto* r = rack.load()) r->handleIncomingMidiMessage (src, m);
@@ -182,9 +188,13 @@ namespace syntri
             juce::AudioBuffer<float> tmp;
             juce::MidiBuffer midi;
             double preparedRate = 0.0;
+            int index = -1; bool samplesIn = true;                      // su pestana, para el estudio MIDI
+            Xs12Aux (int i = -1) : index (i) {}
             void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override;
+            void takeInput (const float* const* in, int channels, int, double) override { studioInput (index, in, channels); }
+            void render (juce::MidiBuffer& m, const juce::AudioBuffer<float>* input, int n, double deviceRate);      // deja el sonido en tmp y su MIDI OUT en m
         };
-        Xs12Aux xs12Aux;
+        Xs12Aux xs12Aux { 1 };
         // ---- MAQUINAS DE ESTUDIO: XS-10, XS-12 Turbo y MPC3000 en una sola area con pestanas ----
         struct MachineTabs;
         std::unique_ptr<MachineTabs> machineTabs;
@@ -201,7 +211,7 @@ namespace syntri
             juce::String error;
         };
         std::unique_ptr<MpcRoom> mpc;
-        Xs12Aux mpcAux;
+        Xs12Aux mpcAux { 2 };
         float mpcAspect = 0.0f;
         void showMpc();
         bool mpcVisible() const;
@@ -218,7 +228,7 @@ namespace syntri
             std::unique_ptr<juce::AudioProcessorEditor> editor;
         };
         std::unique_ptr<Xs81Room> xs81;
-        Xs12Aux xs81Aux;
+        Xs12Aux xs81Aux { 3 };
         void showXs81();
         bool xs81Visible() const;
         void hideXs81();
@@ -231,7 +241,7 @@ namespace syntri
             std::unique_ptr<juce::AudioProcessorEditor> editor;
         };
         std::unique_ptr<Xs50Room> xs50;
-        Xs12Aux xs50Aux;
+        Xs12Aux xs50Aux { 4 };
         void showXs50();
         bool xs50Visible() const;
         void hideXs50();
@@ -244,7 +254,7 @@ namespace syntri
             std::unique_ptr<juce::AudioProcessorEditor> editor;
         };
         std::unique_ptr<Xs01Room> xs01;
-        Xs12Aux xs01Aux;
+        Xs12Aux xs01Aux { 5 };
         void showXs01();
         bool xs01Visible() const;
         void hideXs01();
@@ -257,7 +267,7 @@ namespace syntri
             std::unique_ptr<juce::AudioProcessorEditor> editor;
         };
         std::unique_ptr<KingRoom> king;
-        Xs12Aux kingAux;
+        Xs12Aux kingAux { 6 };
         void showKing();
         bool kingVisible() const;
         void hideKing();
@@ -308,7 +318,8 @@ namespace syntri
             void takeInput (const float* const* inputs, int numInputs, int numSamples, double deviceRate) override;
             void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override;
             // la salida de otra maquina: por la consola en vez de directa. false = que suene como siempre
-            bool pass (const juce::AudioBuffer<float>& machine, juce::AudioProcessor* p, juce::AudioBuffer<float>& out, int n, double rate);
+            bool pass (const juce::AudioBuffer<float>& machine, juce::AudioProcessor* p, juce::AudioBuffer<float>& out, int n, double rate, const juce::AudioBuffer<float>* const* extra = nullptr, const float* gains = nullptr, int extras = 0);
+            juce::AudioBuffer<float> pairs { 16, 16384 };      // las otras maquinas del estudio, un par de canales cada una
         };
         static inline std::atomic<TapeRoom*> tapeLink { nullptr };
         std::unique_ptr<TapeRoom> tape;
@@ -337,6 +348,20 @@ namespace syntri
         int feedingMachine() const;                // la que suena: la visible o, en la B-16 y la consola, la que se quedo conectada
         juce::AudioProcessor* machineProcessor() const;   // la maquina que se ve (nullptr: XS-10 o ninguna)
         static void openOutputs (juce::AudioProcessor&);
+        // ---- ESTUDIO MIDI (MainComponentStudio.cpp): una maquina lleva el secuenciador y las demas suenan a la vez conectadas a ella
+        struct Studio
+        {
+            static constexpr int N = 14;
+            struct Slot { Xs12Aux* aux = nullptr; asr10::Asr10Host* host = nullptr; AsrAux* host_ = nullptr; std::atomic<bool> on { false }, release { false }; std::atomic<int> channel { 1 }; std::atomic<float> level { 0.8f }, peak { 0 }; std::atomic<int> hits { 0 }; juce::MidiBuffer in, fromMaster; std::array<bool, 128> held {}; double collectorRate = 0; };
+            std::array<Slot, N> slots; juce::SpinLock lock;
+            std::atomic<bool> active { false }, close { false }, machinesIn { true }, micIn { false }; std::atomic<int> master { 2 }, armed { -1 }, visible { -1 }, ask { 0 };      // ask: canal de pista, o -1 - transporte
+            juce::MidiMessageCollector keys; juce::MidiBuffer scratch; std::array<std::atomic<juce::uint32>, 128> liveAt; std::array<bool, 128> dropped {};
+            juce::AudioBuffer<float> bus { 2, 16384 }, toSample { 2, 16384 }, silence { 2, 16384 }; int busLength = 0; double rate = 0; const float* const* mic = nullptr; int micChannels = 0;
+            Studio(); bool process (int front, juce::AudioBuffer<float>& out, int n, double r); void render (Slot&, const juce::AudioBuffer<float>* input, int n, double r); void live (const juce::MidiMessage&); bool takeInput (int index, const float* const* in, int channels);
+        };
+        std::unique_ptr<Studio> studio_; struct StudioPanel; std::unique_ptr<juce::DocumentWindow> studioWindow;
+        struct AsrSetter; std::shared_ptr<AsrSetter> asrSetter; std::array<int, 17> asrTracks {}; std::atomic<bool> asrReady { false }; juce::CriticalSection studioTextLock; juce::String studioText;
+        Studio& studio(); void saveStudio(); void studioConnect(); bool studioHas (int) const; void studioWake (int); void studioTurn (bool); void studioMachine (int, bool on); juce::String studioRecordOn (int); juce::String asrMidiTrack (int channel, const juce::String& name); void studioTransport (int what); void showStudio(); void closeStudio(); void studioSelfTest();
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();

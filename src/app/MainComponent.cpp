@@ -432,6 +432,7 @@ MainComponent::~MainComponent()
     ToolWindow::closeAll(); // las ventanas (monitor, simulador...) usan el motor y la superficie
     if (mixerWindow != nullptr) delete mixerWindow.getComponent();
     if (tape != nullptr) tape->feed (nullptr, -1);
+    closeStudio();
     if (engine.getAuxSource() == &asrAux) engine.setAuxSource (auxBeforeAsr);
     if (engine.getAuxSource() == &xs12Aux) engine.setAuxSource (auxBeforeAsr);
     asrAux.host = nullptr;
@@ -1289,19 +1290,31 @@ bool MainComponent::asrVisible() const { return asrRoom != nullptr && asrRoom->i
 // ============================================================================ sala XS-12 Turbo
 // El mismo Sp12Processor y Sp12Editor que el VST3/Standalone; el audio entra por la fuente auxiliar del motor.
 
+void MainComponent::Xs12Aux::render (juce::MidiBuffer& m, const juce::AudioBuffer<float>* input, int n, double deviceRate)
+{
+    if (deviceRate != preparedRate) { preparedRate = deviceRate; proc->prepareToPlay (deviceRate, n); }
+    juce::AudioBuffer<float> view (tmp.getArrayOfWritePointers(), tmp.getNumChannels(), n);
+    view.clear();      // por aqui entra tambien su entrada de sampleo: en silencio si nadie manda nada
+    if (input != nullptr)
+    {
+        const int ins = proc->getTotalNumInputChannels(); for (int c = 0; c < juce::jmin (2, ins); ++c) view.copyFrom (c, 0, *input, c, 0, n);
+        if (ins == 0) if (auto* p = dynamic_cast<Mpc60Processor*> (proc)) p->external.write (input->getReadPointer (0), input->getReadPointer (1), n);
+    }
+    proc->processBlock (view, m);
+}
+bool MainComponent::studioTakes (int index, juce::AudioBuffer<float>& out, int n, double rate) { auto* s = studioLink.load(); return s != nullptr && index >= 0 && s->process (index, out, n, rate); }
+bool MainComponent::studioInput (int index, const float* const* in, int channels) { auto* s = studioLink.load(); return s != nullptr && s->takeInput (index, in, channels); }
+void MainComponent::studioLive (const juce::MidiMessage& m) { if (auto* s = studioLink.load()) s->live (m); }
+
 void MainComponent::Xs12Aux::addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate)
 {
+    if (studioTakes (index, out, numSamples, deviceRate)) return;
     if (proc == nullptr || out.getNumChannels() < 1 || numSamples > tmp.getNumSamples()) return;
-    if (deviceRate != preparedRate)
-    {
-        preparedRate = deviceRate;
-        proc->prepareToPlay (deviceRate, numSamples);
-        if (midiIn != nullptr) midiIn->reset (deviceRate);
-    }
+    if (deviceRate != preparedRate && midiIn != nullptr) midiIn->reset (deviceRate);
     midi.clear();
     if (midiIn != nullptr) midiIn->removeNextBlockOfMessages (midi, numSamples);
+    render (midi, nullptr, numSamples, deviceRate);
     juce::AudioBuffer<float> view (tmp.getArrayOfWritePointers(), tmp.getNumChannels(), numSamples);
-    proc->processBlock (view, midi);
     if (auto* t = tapeLink.load(); t != nullptr && t->pass (view, proc, out, numSamples, deviceRate)) return;
     out.addFrom (0, 0, view, 0, 0, numSamples);
     out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, view, 1, 0, numSamples);

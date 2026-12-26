@@ -256,8 +256,37 @@ juce::String Sp12Processor::dropSample (int pad, const juce::File& file)
     return file.getFileName() + " -> pad " + juce::String (pad + 1);
 }
 
+void Sp12Processor::sampleToPad (int pad)
+{
+    if (sampling()) { grabState = grabState.load() == 2 ? 3 : 0; return; }
+    if (! machineReady.load()) return; grab.assign ((size_t) (hostRate * 20), 0.0f); grabAt = 0; grabQuiet = 0; grabPad = pad & 7; grabState = 1;
+}
+void Sp12Processor::sampleIn (const float* l, const float* r, int n)
+{
+    for (int i = 0; i < n; ++i)
+    {
+        const float x = 0.5f * (l[i] + r[i]); int s = grabState.load(); if (s == 1 && std::abs (x) > 0.008f) grabState = s = 2; if (s != 2) continue;
+        const int at = grabAt.load(); if (at >= (int) grab.size()) { grabState = 3; return; } grab[(size_t) at] = x; grabAt = at + 1;
+        grabQuiet = std::abs (x) > 0.001f ? 0 : grabQuiet + 1; if (grabQuiet > (int) (hostRate * 0.6)) { grabState = 3; return; }      // el sonido se apago: ya esta entero
+    }
+}
+void Sp12Processor::finishSample()
+{
+    grabState = 0; const int n = juce::jmax (0, grabAt.load() - juce::jmax (0, grabQuiet - 200)); if (n < 64) { statusText = "No entro sonido"; return; }
+    const auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("XStudio").getChildFile ("XS-12").getChildFile ("Muestras"); dir.createDirectory();
+    const auto f = dir.getNonexistentChildFile ("Muestra", ".wav"); auto o = std::make_unique<juce::FileOutputStream> (f); if (! o->openedOk()) { statusText = "No pude guardar la muestra"; return; }
+    { juce::WavAudioFormat w; std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (o.get(), hostRate, 1, 16, {}, 0)); if (wr == nullptr) return; o.release(); const float* ch[1] { grab.data() }; wr->writeFromFloatArrays (ch, 1, n); }
+    statusText = dropSample (grabPad, f);
+}
+void Sp12Processor::transport (bool play, bool record)
+{
+    const juce::ScopedLock sl (machineLock); const double t = machineTime + 0.01; const bool rec = record && play;      // RECORD se mantiene mientras se pulsa RUN
+    if (rec) macro.push_back ({ t, sp12keys::record, true }); macro.push_back ({ t + 0.1, sp12keys::run, true }); macro.push_back ({ t + 0.18, sp12keys::run, false }); if (rec) macro.push_back ({ t + 0.26, sp12keys::record, false });
+}
+
 void Sp12Processor::pollCapture()
 {
+    if (grabState.load() == 3) finishSample();
     if (pendingDrop.pad < 0) return;
     uint32_t key;
     {
@@ -350,6 +379,7 @@ void Sp12Processor::setSlider (int i, float v) { pushUi ({ 2, uint8_t (i), v });
 void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals nd;
+    if (grabState.load() != 0 && getTotalNumInputChannels() > 0) sampleIn (buffer.getReadPointer (0), buffer.getReadPointer (juce::jmin (1, getTotalNumInputChannels() - 1)), buffer.getNumSamples());
     buffer.clear();
     const juce::ScopedTryLock stl (machineLock);
     if (! stl.isLocked() || ! machineReady.load()) { midi.clear(); return; }
@@ -472,6 +502,8 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         mixBus.setSample (0, i, mix * master + click);
         if (mixBus.getNumChannels() > 1) mixBus.setSample (1, i, mix * master + click);
     }
+    for (auto b : machine.sio.txA) outBytes.push (b, midi, n - 1);      // su MIDI OUT
+    machine.sio.txA.clear();
     recorder.process (mixBus);
 
     const juce::SpinLock::ScopedLockType pl (panelLock);
@@ -495,13 +527,43 @@ void Sp12Processor::getStateInformation (juce::MemoryBlock& dest)
     const juce::ScopedLock sl (machineLock);
     const auto mem = machine.saveMemory();
     dest.append (mem.data(), mem.size());
+    // y los sonidos puestos en los pads, con su audio: el proyecto vale en otra computadora
+    juce::MemoryOutputStream o (dest, true); o.writeInt (0x31425358); o.writeInt ((int) imported.size());
+    for (const auto& i : imported)
+    {
+        const auto it = machine.replacements.find (i.key); const size_t n = it != machine.replacements.end() && it->second != nullptr ? it->second->size() : 0;
+        o.writeInt (i.bank); o.writeInt (i.pad); o.writeInt ((int) i.key); o.writeString (i.path); o.writeInt ((int) n);
+        for (size_t k = 0; k < n; ++k) o.writeShort ((short) juce::roundToInt ((*it->second)[k] * 2048.0f));
+    }
 }
 
 void Sp12Processor::setStateInformation (const void* data, int size)
 {
     const juce::ScopedLock sl (machineLock);
     if (! machineReady.load() || size <= 0) return;
-    std::vector<uint8_t> v (static_cast<const uint8_t*> (data), static_cast<const uint8_t*> (data) + size);
+    const int core = (int) machine.saveMemory().size();
+    std::vector<uint8_t> v (static_cast<const uint8_t*> (data), static_cast<const uint8_t*> (data) + juce::jmin (size, core));
+    if (size > core)
+    {
+        juce::MemoryInputStream in (static_cast<const uint8_t*> (data) + core, (size_t) (size - core), false);
+        if (in.readInt() == 0x31425358)
+        {
+            imported.clear(); machine.replacements.clear(); const auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("XStudio").getChildFile ("XS-12").getChildFile ("Sonidos de proyectos");
+            for (int n = in.readInt(); n > 0 && ! in.isExhausted(); --n)
+            {
+                Imported i; i.bank = in.readInt(); i.pad = in.readInt(); i.key = (uint32_t) in.readInt(); i.path = in.readString(); const int len = in.readInt(); if (len < 0 || len > (1 << 22)) break;
+                auto d = std::make_shared<std::vector<float>> ((size_t) len); for (auto& x : *d) x = (float) in.readShort() / 2048.0f; if (len == 0) continue;
+                machine.replacements[i.key] = d;
+                if (! juce::File (i.path).existsAsFile())      // viene de otra computadora: su WAV se guarda aqui para la proxima vez
+                {
+                    folder.createDirectory(); const auto f = folder.getChildFile (juce::File::createLegalFileName (juce::File (i.path.replaceCharacter ('\\', '/')).getFileNameWithoutExtension()) + ".wav"); auto o = std::make_unique<juce::FileOutputStream> (f);
+                    if (o->openedOk()) { o->setPosition (0); o->truncate(); juce::WavAudioFormat w; std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (o.get(), sp12::Sp12Machine::kSampleRate, 1, 16, {}, 0)); if (wr != nullptr) { o.release(); const float* ch[1] { d->data() }; wr->writeFromFloatArrays (ch, 1, len); i.path = f.getFullPathName(); } }
+                }
+                imported.push_back (i);
+            }
+            saveImported();
+        }
+    }
     if (machine.loadMemory (v)) { machine.reset(); macro.clear(); machineTime = 0.0; }
 }
 

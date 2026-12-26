@@ -29,7 +29,7 @@ public:
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "Kingston 90s Workstation"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }
     double getTailLengthSeconds() const override { return 6.0; }
     int getNumPrograms() override { return juce::jmax (1, (int) riddims.size()); }
     int getCurrentProgram() override { return currentRiddim; }
@@ -167,6 +167,7 @@ public:
     void resetCcMap();
 
     LiveRack rack;                                               // ASR-10, SP-12 y DMX con su sistema
+    int midiTrack (int midiChannel, const juce::String& name);   // el canal que manda a ese canal MIDI: el que ya lo hace o uno sin notas; queda elegido. -1 si no hay sitio
     void useMachine (int machine, int channel);                  // la enciende y la pone en un canal
 
     xstudio::BridgeRecorder recorder;

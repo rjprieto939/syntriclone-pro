@@ -187,12 +187,13 @@ void MainComponent::ensureMachineTabs()
     {
         machineTabs = std::make_unique<MachineTabs>();
         machineTabs->onPick = [this] (int m) { showMachine (m); };
+        machineTabs->midi.onClick = [this] { showStudio(); };
         machineTabs->full.onClick = [this] { setBig (true); }; machineTabs->lens.onClick = [this] { setLoupe (! loupe.on()); };
         addChildComponent (*machineTabs);
     }
     machineTabs->active = lastMachine;
     machineTabs->setVisible (true);
-    machineTabs->toFront (false);
+    machineTabs->toFront (false); studioConnect();
     machineTabs->repaint();
     if (tapeBar == nullptr) layoutTape ({});
 }
@@ -260,7 +261,7 @@ File MainComponent::findMpcVst3()
 void MainComponent::loadMpcPlugin (const File& vst3)
 {
     mpc->error.clear();
-    mpcAux.proc = nullptr;
+    { std::unique_ptr<juce::SpinLock::ScopedLockType> l; if (studio_ != nullptr) l = std::make_unique<juce::SpinLock::ScopedLockType> (studio_->lock); mpcAux.proc = nullptr; }
     if (engine.getAuxSource() == &mpcAux) engine.setAuxSource (auxBeforeAsr);
     mpc->editor.reset();
     mpc->plugin.reset();
@@ -352,6 +353,7 @@ void MainComponent::showMpc()
         auto* raw = bd.get();
         mpc->backdrop = std::move (bd);
         addChildComponent (*mpc->backdrop);
+        ProteusProcessor::sounds() = romwaves::proteusSound; Mpc60Processor::exportKit();      // los sonidos de la MPC60, para que la MPC3000 arranque con los mismos
         File f (props->getUserSettings()->getValue ("mpc3000Vst3"));
         if (! f.exists()) f = findMpcVst3();
         loadMpcPlugin (f);
@@ -447,7 +449,7 @@ void MainComponent::showRom (int m)
         r->editor->setResizable (false, false);
         r->backdrop->addAndMakeVisible (*r->editor);
         addChildComponent (*r->backdrop);
-        r->midi.reset (44100.0);
+        r->midi.reset (44100.0); r->aux.index = 7 + m;
     }
     if (romVisible() == m) return;
     const int prev = currentSection();

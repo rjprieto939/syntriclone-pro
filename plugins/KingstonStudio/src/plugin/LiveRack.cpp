@@ -90,7 +90,7 @@ struct LiveProteus final : public LivePlugin<ProteusProcessor> { LiveProteus() :
 struct LiveU110 final : public LivePlugin<U110Processor> { LiveU110() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<U110Processor>()), 64) {} };
 struct LiveMpc60 final : public LivePlugin<Mpc60Processor>
 {
-    LiveMpc60() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<Mpc60Processor>()), 64) {}
+    LiveMpc60() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<Mpc60Processor>()), 64) { proc.fromKeys = false; }
     void transport (bool play) override { proc.transport (play); } void tempo (int bpm) override { proc.setTempo (bpm); }
 };
 struct LiveTr707 final : public LivePlugin<Tr707Processor>
@@ -105,7 +105,7 @@ struct LiveMpc final : public LiveMachine
     LiveMpc()
     {
        #if JUCE_PLUGINHOST_VST3
-        formats.addFormat (std::make_unique<juce::VST3PluginFormat>()); const auto f = LiveRack::mpcPlugin(); if (! f.exists()) { text = "No encuentro MPC3000 Studio.vst3: viene con XStudio Suite"; return; }
+        ProteusProcessor::sounds() = romwaves::proteusSound; Mpc60Processor::exportKit(); formats.addFormat (std::make_unique<juce::VST3PluginFormat>()); const auto f = LiveRack::mpcPlugin(); if (! f.exists()) { text = "No encuentro MPC3000 Studio.vst3: viene con XStudio Suite"; return; }
         juce::OwnedArray<juce::PluginDescription> d; for (int i = 0; i < formats.getNumFormats(); ++i) formats.getFormat (i)->findAllTypesForFile (d, f.getFullPathName());
         if (d.isEmpty()) { text = "No pude abrir " + f.getFileName(); return; } plug = formats.createPluginInstance (*d[0], 44100, 512, text); if (plug) text = "Encendida";
        #else
@@ -124,12 +124,12 @@ struct LiveMpc final : public LiveMachine
 };
 }
 
-LiveRack::LiveRack() { for (auto& p : live) p = nullptr; for (auto& b : buffers) { b.setSize (2, 512); b.clear(); } for (auto& m : midi) m.ensureSize (4096); }
+LiveRack::LiveRack() { for (auto& p : live) p = nullptr; for (auto& b : buffers) { b.setSize (2, 512); b.clear(); } for (auto& m : midi) m.ensureSize (4096); outgoing.ensureSize (4096); }
 LiveRack::~LiveRack() { for (int i = 0; i < Count; ++i) stop (i); }
 const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60", "M1" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
 int LiveRack::route (const juce::String& s)
 {
-    if (! s.startsWith ("LIVE/")) return -1;
+    if (! s.startsWith ("LIVE/")) return -1; if (s.startsWith ("LIVE/MIDI OUT")) return Out * 16 + juce::jlimit (1, 16, s.getTrailingIntValue()) - 1;
     for (int i = 0; i < Count; ++i) if (s.substring (5).startsWith (name (i))) return i * 16 + ((i == Asr || i == Mpc || i == Proteus || i == U110 || i == M1) ? juce::jlimit (1, 16, s.getTrailingIntValue()) - 1 : 0);
     return -1;
 }
@@ -159,6 +159,11 @@ void LiveRack::tempo (double bpm)
 void LiveRack::prepare (double r, int block) { const juce::ScopedLock l (lock); rate = r; for (size_t i = 0; i < Count; ++i) { buffers[i].setSize (2, juce::jmax (block, 64)); buffers[i].clear(); if (owned[i]) owned[i]->prepare (r, buffers[i].getNumSamples()); } }
 void LiveRack::note (int route, int n, int vel, int sample)
 {
+    if (goesOut (route))
+    {
+        if (! juce::isPositiveAndBelow (n, 128)) return; const int c = route % 16 + 1; auto& h = heldOut[(size_t) c - 1][(size_t) n]; if (vel <= 0 && h == 0) return; if (h != 0) outgoing.addEvent (juce::MidiMessage::noteOff (c, n), sample);
+        h = vel > 0; if (vel > 0) outgoing.addEvent (juce::MidiMessage::noteOn (c, n, (juce::uint8) juce::jlimit (1, 127, vel)), sample); return;
+    }
     if (route < 0) return; const auto m = (size_t) (route / 16); const int ch = route % 16 + 1; if (live[m].load() == nullptr || ! juce::isPositiveAndBelow (n, 128)) return;
     auto& h = held[m][(size_t) n]; if (vel <= 0 && h == 0) return; if (h != 0) midi[m].addEvent (juce::MidiMessage::noteOff (ch, n), sample);
     h = vel > 0; if (vel > 0) midi[m].addEvent (juce::MidiMessage::noteOn (ch, n, (juce::uint8) juce::jlimit (1, 127, vel)), sample);

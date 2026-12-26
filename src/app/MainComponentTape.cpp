@@ -27,7 +27,7 @@ void MainComponent::TapeRoom::run (AudioBuffer<float>& out, int n, double rate)
     // primero la cinta, luego la consola: la vuelta llega en el mismo bloque. Con la consola apagada, la grabadora suena sola
     for (AudioProcessor* p : { static_cast<AudioProcessor*> (&proc), static_cast<AudioProcessor*> (&desk) }) { midi.clear(); AudioBuffer<float> view (tmp.getArrayOfWritePointers(), 2, n); view.clear(); p->processBlock (view, midi); out.addFrom (0, 0, view, 0, 0, n); out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, view, 1, 0, n); }
 }
-bool MainComponent::TapeRoom::pass (const AudioBuffer<float>& machine, AudioProcessor* p, AudioBuffer<float>& out, int n, double rate)
+bool MainComponent::TapeRoom::pass (const AudioBuffer<float>& machine, AudioProcessor* p, AudioBuffer<float>& out, int n, double rate, const AudioBuffer<float>* const* extra, const float* gains, int extras)
 {
     if (! linked.load() || (! proc.powered() && ! desk.powered())) return false;
     start (rate, n);
@@ -45,7 +45,13 @@ bool MainComponent::TapeRoom::pass (const AudioBuffer<float>& machine, AudioProc
         }
     }
     else { in[to] = machine.getReadPointer (0); if (to + 1 < 16) in[to + 1] = machine.getReadPointer (jmin (1, machine.getNumChannels() - 1)); }
-    const int taken = separate.load() ? jmax (0, to - first.load()) : 2; used = taken;
+    int taken = separate.load() ? jmax (0, to - first.load()) : 2;
+    for (int e = 0; e < extras; ++e, taken += 2)      // estudio MIDI: cada maquina en los dos canales siguientes; las que no caben, en el ultimo par
+    {
+        if (first.load() + taken + 1 >= 16) taken = 14 - first.load(); if (taken < 0) break;
+        for (int c = 0; c < 2; ++c) { const int k = first.load() + taken + c; const auto* s = extra[e]->getReadPointer (jmin (c, extra[e]->getNumChannels() - 1)); if (in[k] == pairs.getReadPointer (k)) pairs.addFrom (k, 0, s, n, gains[e]); else { if (in[k] != nullptr) pairs.copyFrom (k, 0, in[k], n); else pairs.clear (k, 0, n); pairs.addFrom (k, 0, s, n, gains[e]); in[k] = pairs.getReadPointer (k); } }
+    }
+    used = taken;
     for (int c = 0, k = 0; k < 16 && c < jmin (2, micChannels); ++k) if (auto*& q = in[(first.load() + taken + k) % 16]; q == nullptr) q = micIn[c++];      // el microfono, en los canales que siguen a la maquina
     proc.hostInput (in, 16, n); desk.hostInput (in, 16, n); run (out, n, rate); passed = true; return true;
 }
@@ -76,10 +82,12 @@ struct MainComponent::TapeBar : public Component, private Timer
         startTimerHz (8);
     }
     // al abrir la consola con una maquina sonando: entra por los primeros canales cuya pista esta vacia
-    void plug() { auto& t = o.tapeRoom(); if (t.feederIndex < 0 || t.linked.load()) return; fill(); shownMachine = o.feedingMachine(); shownCount = outputs(); for (int c = 0; c + count() <= 16; ++c) { bool used = false; for (int k = 0; k < count(); ++k) used = used || t.proc.machine().tape->has (c + k); if (used) continue; t.first = c; tracks.setSelectedId (c + 1, dontSendNotification); route (true); return; } }
+    void plug() { auto& t = o.tapeRoom(); if (t.feederIndex < 0 || t.linked.load()) return; fill(); shownMachine = o.feedingMachine(); shownCount = outputs() + 100 * others(); for (int c = 0; c + count() <= 16; ++c) { bool used = false; for (int k = 0; k < count(); ++k) used = used || t.proc.machine().tape->has (c + k); if (used) continue; t.first = c; tracks.setSelectedId (c + 1, dontSendNotification); route (true); return; } }
     int first() const { return o.tape != nullptr ? o.tape->first.load() : 0; }
     int outputs() const { auto* p = o.machineProcessor(); int n = 0; if (p != nullptr) for (int b = 1; b < p->getBusCount (false); ++b) n += p->getBus (false, b)->isEnabled() ? 1 : 0; return n; }
-    int count() const { return jmin (16 - first(), mode.getSelectedId() == 2 ? jmax (1, outputs()) : 2); }
+    int others() const { int n = 0; if (o.studio_ != nullptr && o.studio_->active.load()) for (int i = 0; i < Studio::N; ++i) n += i != o.studio_->master.load() && (o.studio_->slots[(size_t) i].on.load() || i == o.studio_->visible.load()) ? 1 : 0; return n; }      // las del estudio MIDI, dos canales cada una
+    int own() const { return mode.getSelectedId() == 2 ? jmax (1, outputs()) : 2; }
+    int count() const { return jmin (16 - first(), own() + 2 * others()); }
     void fill()
     {
         const int outs = outputs(), was = mode.getSelectedId(); mode.clear (dontSendNotification); mode.addItem ("Mezcla estereo (2 pistas)", 1); if (outs > 1) mode.addItem ("Por canales (" + String (jmin (16, outs)) + " pistas)", 2); mode.setSelectedId (was == 2 && outs > 1 ? 2 : 1, dontSendNotification); if (o.tape != nullptr) o.tape->separate = mode.getSelectedId() == 2;
@@ -88,11 +96,11 @@ struct MainComponent::TapeBar : public Component, private Timer
     // los canales elegidos escuchan la maquina, abiertos y con su sitio en el estereo
     void route (bool b)
     {
-        auto& t = o.tapeRoom(); auto& p = t.desk; if (b && ! p.powered()) p.setPowered (true); t.separate = mode.getSelectedId() == 2; if (b) for (int k = 0; k < count(); ++k) { const String n (first() + k + 1); p.put ("tape" + n, 0); p.put ("mute" + n, 0); p.put ("src" + n, 0); p.put ("pan" + n, mode.getSelectedId() == 2 ? 0.5f : k == 0 ? 0.0f : 1.0f); } t.linked = b; link.setToggleState (b, dontSendNotification); refresh();
+        auto& t = o.tapeRoom(); auto& p = t.desk; if (b && ! p.powered()) p.setPowered (true); t.separate = mode.getSelectedId() == 2; if (b) for (int k = 0; k < count(); ++k) { const String n (first() + k + 1); p.put ("tape" + n, 0); p.put ("mute" + n, 0); p.put ("src" + n, 0); p.put ("pan" + n, k < own() && mode.getSelectedId() == 2 ? 0.5f : (k - (k < own() ? 0 : own())) % 2 == 0 ? 0.0f : 1.0f); } t.linked = b; link.setToggleState (b, dontSendNotification); refresh();
     }
     void refresh()
     {
-        const int m = o.feedingMachine(), n = outputs(); const bool here = o.tapeVisible(); mic.setVisible (here); desk.setVisible (! here); mic.setToggleState (o.tape != nullptr && o.tape->mic.load(), dontSendNotification); link.setEnabled (m >= 0); rec.setEnabled (m >= 0); if (m != shownMachine || n != shownCount) { shownMachine = m; shownCount = n; fill(); if (o.tape != nullptr && o.tape->linked.load()) route (true); }
+        const int m = o.feedingMachine(), n = outputs() + 100 * others(); const bool here = o.tapeVisible(); mic.setVisible (here); desk.setVisible (! here); mic.setToggleState (o.tape != nullptr && o.tape->mic.load(), dontSendNotification); link.setEnabled (m >= 0); rec.setEnabled (m >= 0); if (m != shownMachine || n != shownCount) { shownMachine = m; shownCount = n; fill(); if (o.tape != nullptr && o.tape->linked.load()) route (true); }
         String s ("Graba esta maquina en la B-16: elige pistas y pulsa GRABAR"); bool on = false; if (here) s = m < 0 ? String ("Ninguna maquina conectada: abre la pestana de una maquina y vuelve; seguira sonando por aqui") : String (o.machineTabs != nullptr ? o.machineTabs->names[m] : "La maquina") + (o.tape->linked.load() ? " suena por los canales desde el " + String (first() + 1) : String (" suena directa: marca POR LA CONSOLA")); if (here && o.tape->mic.load()) s << "   -   MICROFONO ABIERTO"; if (o.tape != nullptr) { auto& p = o.tape->proc; auto& mc = p.machine(); const int c = (int) std::abs (mc.counter()); const String at = String (c / 60) + ":" + String (c % 60).paddedLeft ('0', 2); if (p.isWaiting()) { s = "LISTA: dale PLAY a la maquina y la cinta arranca con el primer golpe"; on = Time::getMillisecondCounter() / 300 % 2 == 0; } else if (mc.recording()) { s = "GRABANDO   " + at; on = true; } else if (mc.mode() == b16::Mode::play) s = "Suena la cinta   " + at; else if (p.message().isNotEmpty()) s = p.message(); link.setToggleState (o.tape->linked.load(), dontSendNotification); }
         info.setText (s, dontSendNotification); const auto c = Colour (on ? 0xffd8362c : 0xff7a2420); if (rec.findColour (TextButton::buttonColourId) != c) rec.setColour (TextButton::buttonColourId, c);
     }
@@ -125,7 +133,7 @@ void MainComponent::showMultitrackForTape() { if (! multitrackMode || visibleMac
 bool MainComponent::tapeVisible() const { return tape != nullptr && tape->backdrop != nullptr && tape->backdrop->isVisible(); }
 AudioProcessor* MainComponent::machineProcessor() const
 {
-    const int now = feedingMachine(); switch (now) { case 1: return &xs12->proc; case 2: return mpc->plugin.get(); case 3: return &xs81->proc; case 4: return &xs50->proc; case 5: return &xs01->proc; case 6: return &king->proc; default: break; } if (now >= 7 && now < 14) if (const auto& r = roms[(size_t) now - 7]; r != nullptr) return r->proc.get(); return nullptr;
+    const int now = studio_ != nullptr && studio_->active.load() && feedingMachine() >= 0 ? studio_->master.load() : feedingMachine(); switch (now) { case 1: return &xs12->proc; case 2: return mpc->plugin.get(); case 3: return &xs81->proc; case 4: return &xs50->proc; case 5: return &xs01->proc; case 6: return &king->proc; default: break; } if (now >= 7 && now < 14) if (const auto& r = roms[(size_t) now - 7]; r != nullptr) return r->proc.get(); return nullptr;
 }
 int MainComponent::feedingMachine() const { return tapeVisible() ? tape->feederIndex : visibleMachine(); }
 void MainComponent::hideTape()

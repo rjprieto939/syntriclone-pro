@@ -186,7 +186,7 @@ void Mpc60Processor::work (std::function<bool (Maker&)> j, const juce::String& w
     if (! ok.load() || working()) return; { const juce::ScopedLock l (lock); text = what; feedAt = -1; } maker.reset(); auto t = std::make_unique<Maker> (*this, [this, j] (Maker& k) { const juce::ScopedLock l (lock); return j (k); }); t->startThread(); maker = std::move (t);
 }
 Mpc60Processor::Mpc60Processor() : RomProcessor ("MPC60") { load ({}); }
-Mpc60Processor::~Mpc60Processor() { tempo.reset(); maker.reset(); saveMemory(); }
+Mpc60Processor::~Mpc60Processor() { setter.reset(); tempo.reset(); maker.reset(); saveMemory(); }
 juce::File Mpc60Processor::bootFile() const { return MachineFiles::privateFolder().getChildFile (m.version112() ? "mpc60-arrancada-1.bin" : "mpc60-arrancada-2.bin"); }
 void Mpc60Processor::load (const juce::File& f)
 {
@@ -247,13 +247,47 @@ void Mpc60Processor::loadSound (int drum, const juce::File& f)
 bool Mpc60Processor::insertDisk (const juce::File& f) { juce::MemoryBlock b; if (! f.loadFileAsData (b) || b.getSize() < 600000 || b.getSize() > 1000000) return false; const auto* d = static_cast<const uint8_t*> (b.getData()); const juce::ScopedLock l (lock); m.disk.assign (d, d + b.getSize()); m.disk.resize (rom90::kMpc60Disk); m.diskIn = true; return true; }
 void Mpc60Processor::blankDisk() { const juce::ScopedLock l (lock); m.disk = rom90::mpc60Blank(); m.diskIn = true; } void Mpc60Processor::eject() { const juce::ScopedLock l (lock); m.diskIn = false; } juce::MemoryBlock Mpc60Processor::diskImage() { const juce::ScopedLock l (lock); return { m.disk.data(), m.disk.size() }; }
 void Mpc60Processor::feed (const juce::File& f) { auto x = readAt40k (f, 30); const juce::ScopedLock l (lock); feeding = rom90::mpc60Emphasis (x); feedAt = feeding.empty() ? -1 : 0; }
-void Mpc60Processor::tick (float* c) { if (const int i = feedAt.load(); i >= 0) { const bool more = i < (int) feeding.size(); m.input = more ? feeding[(size_t) i] * inputLevel.load() * 0.6f : 0; feedAt = more ? i + 1 : -1; } m.tick (c); const float v = volume.load() * volume.load() * 1.25f; c[0] *= v; c[1] *= v; }
+void Mpc60Processor::tick (float* c) { if (const int i = feedAt.load(); i >= 0) { const bool more = i < (int) feeding.size(); m.input = more ? feeding[(size_t) i] * inputLevel.load() * 0.6f : 0; feedAt = more ? i + 1 : -1; } else m.input = emphasis (external.read (rate, Mpc::kRate)) * inputLevel.load() * 0.75f; m.tick (c); const float v = volume.load() * volume.load() * 1.25f; c[0] *= v; c[1] *= v; }
 void Mpc60Processor::key (const Ev& e) { if (e.row >= 300) { if (e.row == 300) m.wheel (e.bit); else m.panel (0xb0, 0, (uint8_t) e.bit); } else if (e.row >= 200) { const int v = e.down ? juce::jlimit (1, 127, (int) e.bit) : 0; m.pad (e.row - 200, v); if (v > 0) m.panel (0xa0, (uint8_t) (e.row - 200), (uint8_t) v); }      // la presion: con TIMING CORRECT hundida, repite
     else m.key (e.row, e.down); }
 void Mpc60Processor::midiIn (const juce::MidiMessage& e, int at)
 {
     if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.isController() && e.getControllerNumber() == 7) { volume = (float) e.getControllerValue() / 127; return; }
-    if (e.isNoteOnOrOff()) { m.midi (0, 0x9f); m.midi (0, (uint8_t) e.getNoteNumber()); m.midi (0, e.isNoteOn() ? e.getVelocity() : (uint8_t) 0); } else if (e.isController()) for (int i = 0; i < 3; ++i) m.midi (0, i == 0 ? (uint8_t) 0xbf : e.getRawData()[i]);      // sus sonidos escuchan el canal 16
+    // Sus sonidos escuchan el canal 16. Con una pista de bateria activa, todo lo que llega va ahi; con una pista que toca otra maquina (otro canal),
+    // solo los pads del controlador (canal 10): lo demas entra tal cual y el sistema lo graba y lo manda por MIDI OUT al canal de la pista.
+    if (const auto s = m.text (0); s.find ("Play/Record") != std::string::npos) trackChannel = std::atoi (m.text (4).substr (5, 2).c_str());
+    const bool drums = trackChannel == 16 || trackChannel == 0 || e.getChannel() == 10;
+    if (e.isNoteOnOrOff())
+    {
+        // BANK 1/2 vale tambien para el controlador: en el banco 2, sus pads (notas 36-51) tocan DR01-DR16, como los del panel
+        const auto n = (size_t) e.getNoteNumber(); const bool on = e.isNoteOn();
+        if (on) { sentAs[n] = (uint8_t) (drums && fromKeys && e.getChannel() != 16 && m.led (10) && n >= 36 && (n <= 43 || (n <= 51 && e.getChannel() == 10)) ? 48 + n : n); sentTo[n] = (uint8_t) (0x90 | (drums ? 15 : e.getChannel() - 1)); }
+        m.midi (0, sentTo[n]); m.midi (0, sentAs[n]); m.midi (0, on ? e.getVelocity() : (uint8_t) 0);
+    }
+    else if (e.isController() || e.isPitchWheel()) for (int i = 0; i < 3; ++i) m.midi (0, i == 0 ? (uint8_t) ((e.getRawData()[0] & 0xf0) | (drums ? 15 : e.getChannel() - 1)) : e.getRawData()[i]);
+}
+void Mpc60Processor::midiOut (juce::MidiBuffer& out, int n)
+{
+    for (; ! m.midiOut[0].empty(); m.midiOut[0].pop_front()) outBytes.push (m.midiOut[0].front(), out, juce::jmax (0, n - 1)); m.midiOut[1].clear();
+}
+// el realce de su entrada (el inverso del filtro que pone al tocar)
+float Mpc60Processor::emphasis (float y) { constexpr float a = float (0x9e227) / (1 << 20), b0 = float (0x5b708) / (1 << 20), b1 = float (0x645d) / (1 << 20), k = 19.0f / 16; empX = ((y - a * empY) / k - b1 * empX) / b0; empY = y; return empX; }
+void Mpc60Processor::prepareTrack (int channel)
+{
+    if (setter != nullptr && setter->busy()) return; if (channel > 0 && m.led (13)) { text = "Para la secuencia (STOP) antes de preparar una pista"; return; } setter.reset();
+    xstudio::SequencerPanel p; p.text = [this] (int l) { return juce::String (m.text (l)); }; p.key = [this] (int k, bool d) { press (k, d); }; p.wheel = [this] (int n) { turn (n); }; p.ready = [this] { return running() && ! working() && m.text (0).find ("Play/Record") != std::string::npos; };
+    setter = std::make_unique<xstudio::TrackSetter> (p, channel, [this] (juce::String s) { text = s; });
+}
+juce::File Mpc60Processor::kitFolder() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("XStudio").getChildFile ("Sonidos MPC60"); }
+void Mpc60Processor::exportKit()
+{
+    const auto d = kitFolder(); if (d.isDirectory() && d.getNumberOfChildFiles (juce::File::findFiles, "*.wav") >= 34) return; const auto kit = factoryKit(); if (kit.empty()) return; d.createDirectory(); int extra = 33;
+    for (auto& s : kit)
+    {
+        int pad = 0; for (int i = 0; i < 32 && pad == 0; ++i) if (drumOfPad ((3 - (i & 15) / 4) * 4 + i % 4, i > 15) == s.drum) pad = i + 1; if (pad == 0) pad = extra++;
+        const auto f = d.getChildFile (juce::String (pad).paddedLeft ('0', 2) + " " + s.name + ".wav"); auto o = std::make_unique<juce::FileOutputStream> (f); if (! o->openedOk()) continue; o->setPosition (0); o->truncate();
+        juce::WavAudioFormat w; std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (o.get(), 40000, 1, 16, {}, 0)); if (wr == nullptr) continue; o.release(); const float* ch[1] { s.data.data() }; wr->writeFromFloatArrays (ch, 1, (int) s.data.size());
+    }
 }
 void Mpc60Processor::transport (bool play) { tap (play ? KPlayStart : KStop, 0); }
 // el tempo se escribe en su pantalla TEMPO, como a mano: hasta el campo Master, los numeros y ENTER

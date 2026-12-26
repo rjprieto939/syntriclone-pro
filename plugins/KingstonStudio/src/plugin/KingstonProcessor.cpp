@@ -244,6 +244,7 @@ bool KingstonProcessor::loadAsr (const std::string& source, Sample& out) const  
 void KingstonProcessor::addLive()
 {
     for (int c = 1; c <= 8; ++c) { Patch q; q.name = "ASR-10 canal " + std::to_string (c); q.source = LiveRack::source (LiveRack::Asr, c).toStdString(); q.volume = 0.7f; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
+    for (int c = 1; c <= 16; ++c) { Patch q; q.name = "MIDI OUT canal " + std::to_string (c); q.source = LiveRack::outSource (c).toStdString(); romPresets.push_back ({ "SALIDA MIDI (otras maquinas)", q }); }
     for (int i : { LiveRack::Sp12, LiveRack::Dmx, LiveRack::D50, LiveRack::Cs01, LiveRack::Dx100, LiveRack::Tr707, LiveRack::Hr16, LiveRack::Proteus, LiveRack::U110, LiveRack::M1, LiveRack::Mpc60, LiveRack::Mpc }) { Patch q; q.name = LiveRack::name (i); q.source = LiveRack::source (i, 1).toStdString(); q.volume = 0.7f; q.padNote = i == LiveRack::D50 || i == LiveRack::Cs01 || i == LiveRack::Dx100 || i == LiveRack::U110 ? 60 : 36; romPresets.push_back ({ "EN VIVO (con su sistema)", q }); }
 }
 void KingstonProcessor::useMachine (int m, int c)
@@ -495,7 +496,7 @@ void KingstonProcessor::publish()
     ++rev;
     if (const int k = allowedStep (proj.clock, stepIndex); k != stepIndex) { stepIndex = k; if (repeatOn) aRepeat = kTimingSteps[k == 0 ? 3 : k]; }
     resolveD50 (proj);
-    for (size_t i = 0; i < kChannels; ++i) { const int r = proj.ch[i].engine == Engine::Rompler ? LiveRack::route (proj.ch[i].source) : -1; if (r >= 0) rack.start (r / 16); liveRoute[i] = r; }
+    for (size_t i = 0; i < kChannels; ++i) { const int r = proj.ch[i].engine == Engine::Rompler ? LiveRack::route (proj.ch[i].source) : -1; if (r >= 0 && ! LiveRack::goesOut (r)) rack.start (r / 16); liveRoute[i] = r; }
     auto c = compile (proj, bank);
     alive.push_back (c);
     live = c.get();
@@ -712,6 +713,16 @@ void KingstonProcessor::send (Cmd c)
 {
     const auto s = cmdFifo.write (1);
     if (s.blockSize1 > 0) cmds[(size_t) s.startIndex1] = c;
+}
+int KingstonProcessor::midiTrack (int m, const juce::String& name)
+{
+    for (int i = 0; i < kChannels; ++i) if (LiveRack::route (proj.ch[(size_t) i].source) == LiveRack::Out * 16 + m - 1) { select (i); return i; }
+    for (int i = kChannels; --i >= 0;)
+    {
+        bool used = false; for (auto& q : proj.pats) used = used || ! q.notes[(size_t) i].empty(); if (used) continue;
+        Patch q; q.name = name.toStdString(); q.source = LiveRack::outSource (m).toStdString(); loadPreset (q, i); select (i); return i;
+    }
+    return -1;
 }
 void KingstonProcessor::play() { if (playing()) { send ({ Cmd::Play, 0 }); return; } send ({ Cmd::Play, recOn && countInEnabled ? kTicksBar : 0 }); }
 void KingstonProcessor::stop() { send ({ Cmd::Stop }); recOn = false; }
@@ -996,7 +1007,7 @@ void KingstonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     if (! poweredOn.load())
     {
         if (wasOn) { engine.stop(); engine.reset(); wasOn = false; uiPlaying = false; for (auto& m : meters) m = 0.0f; peakL = peakR = 0.0f; }
-        cmdFifo.reset(); midi.clear(); return;
+        cmdFifo.reset(); midi.clear(); rack.outgoing.clear(); return;
     }
     wasOn = true;
     // proyecto vigente
@@ -1045,7 +1056,7 @@ void KingstonProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
     };
     for (const auto meta : midi) { render (juce::jlimit (at, n, meta.samplePosition)); handleMidi (meta.getMessage(), at); }
     render (n);
-    midi.clear();
+    midi.clear(); midi.swapWith (rack.outgoing);
     {
         const juce::SpinLock::ScopedTryLockType lk (pvLock);
         if (lk.isLocked() && ! pvData.empty())

@@ -8,6 +8,7 @@
 #include <JuceHeader.h>
 #include "../../../common/StudioBridge.h"
 #include "../../../common/Resample.h"
+#include "../../../common/MidiBytes.h"
 
 #include <array>
 #include <atomic>
@@ -68,6 +69,8 @@ public:
     };
     Panel panel() const;
     // ultima posicion que el controlador MIDI dio a cada fader (-1 = ninguna); el panel la sigue
+    std::vector<float> grab; std::atomic<int> grabState { 0 }, grabAt { 0 }; int grabQuiet = 0, grabPad = 0; void finishSample();      // 0 nada, 1 espera, 2 graba, 3 acabada
+    xstudio::MidiBytes outBytes;
     std::array<std::atomic<float>, 8> midiFader { { -1, -1, -1, -1, -1, -1, -1, -1 } };
 
     // ---- sonidos propios: arrastrar WAV/MP3 a un pad ----
@@ -84,6 +87,10 @@ public:
     void findAndKeepRoms();
     void setRomFolder (const juce::File& f);
     juce::String status() const;
+    // samplear por la entrada: espera el primer golpe, graba y deja el sonido en el pad (banco actual). Otra llamada lo termina
+    void sampleToPad (int pad); bool sampling() const { return grabState.load() != 0; }
+    void sampleIn (const float* l, const float* r, int n);      // hilo de audio
+    void transport (bool play, bool record);                    // RUN/STOP, o RECORD y RUN
     bool running() const noexcept { return machineReady.load(); }
 
     // ---- Studio Bridge ----

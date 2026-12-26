@@ -15,7 +15,8 @@ public:
     static constexpr double kRate = 40000.0; static constexpr int kClock = 10000000, kSectors = 10;
     Mpc60Machine(); bool loadSystem (const std::vector<uint8_t>& ic2, const std::vector<uint8_t>& ic3, const std::vector<uint8_t>& ic4, const std::vector<uint8_t>& ic5); bool ready() const { return os.size() == 0x40000; } bool version112() const { return v112; } void reset(); void tick (float* lr);
     void panel (uint8_t a, uint8_t b, uint8_t c) { for (uint8_t v : { a, b, c }) uart[0].rx.push_back (v); } void key (int code, bool down) { panel (0x90, uint8_t (code), down ? 0x7f : 0); } void pad (int n, int velocity) { panel (0x90, uint8_t (n), uint8_t (velocity)); } void wheel (int steps) { for (; steps > 0; --steps) panel (0xe0, 0, 0); for (; steps < 0; ++steps) panel (0xe0, 0x7f, 0x7f); }
-    void stepOne() { const int c = cpu.step(); chips.advance (c); serial (c); fdcAdvance (c); } void midi (int input, uint8_t b) { uart[2 + (input & 1)].rx.push_back (b); }
+    void stepOne() { const int c = cpu.step(); chips.advance (c); serial (c); fdcAdvance (c); } std::deque<uint8_t> midiOut[2];      // lo que sale por sus conectores MIDI OUT
+    void midi (int input, uint8_t b) { uart[2 + (input & 1)].rx.push_back (b); }
     // pantalla: 240 x 64 puntos, un bit cada uno
     std::array<std::array<uint8_t, 30>, 64> screen (bool blink = false) const; std::string text (int row) const; uint32_t lcdSerial = 0; bool led (int n) const { return leds >> n & 1; }
     std::vector<uint8_t> snapshot(); bool restore (const std::vector<uint8_t>&);       // la maquina entera tal como esta: memoria, sonidos y disquete

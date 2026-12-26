@@ -14,11 +14,13 @@ class LiveMachine; namespace kingston { class SampleBank; }
 class LiveRack
 {
 public:
-    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, U110, Mpc60, M1, Count };
+    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, U110, Mpc60, M1, Count, Out = Count };      // Out: no es una maquina de aqui; sale por el MIDI OUT de la Kingston (las otras de XStudio, un DAW...)
     LiveRack(); ~LiveRack();
     static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60", "M1"
     static juce::File mpcPlugin();                               // el MPC3000 Studio.vst3 que viene con XStudio, si esta
     static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + ((machine == Asr || machine == Mpc || machine == Proteus || machine == U110 || machine == M1) ? " " + juce::String (midiChannel) : juce::String()); }
+    static juce::String outSource (int midiChannel) { return "LIVE/MIDI OUT " + juce::String (midiChannel); } static bool goesOut (int route) { return route >= Out * 16; }
+    juce::MidiBuffer outgoing;                                   // hilo de audio: lo que manda en este bloque
     static int route (const juce::String& source);               // maquina * 16 + canal MIDI (0-15), o -1
     // hilo de mensajes
     void start (int machine); void stop (int machine);
@@ -42,6 +44,6 @@ private:
     std::array<std::atomic<LiveMachine*>, Count> live;
     juce::CriticalSection lock;
     std::array<juce::AudioBuffer<float>, Count> buffers; std::array<juce::MidiBuffer, Count> midi;
-    std::array<std::array<uint8_t, 128>, Count> held {};
+    std::array<std::array<uint8_t, 128>, Count> held {}; std::array<std::array<uint8_t, 128>, 16> heldOut {};
     double rate = 44100, phase = 0; bool was = false; int lastBpm = 0; std::atomic<int> run { 0 }; int ran = 0;
 };

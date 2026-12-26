@@ -50,7 +50,7 @@ void Mpc60Machine::out (uint16_t p, uint16_t v, bool)
     if (p == 0x1a0) { clickLevel = std::sqrt (float (std::min<int> (b, 100)) / 100.0f); clickAt = 0; return; }      // el metronomo es un circuito aparte: aqui solo llega su volumen, el doble en el primer tiempo
     if (p == 0x204 || p == 0x206) { const uint8_t was = portC; if (p == 0x204) portC = b; else if (b & 0x80) portC = 0; else { const int n = b >> 1 & 7; portC = uint8_t (b & 1 ? portC | 1 << n : portC & ~(1 << n)); } if ((portC & 1) && ! (was & 1)) { fdc = {}; } if ((was & 0x80) && ! (portC & 0x80)) chips.drq (1, false); return; } if (trace) trace ("out", p, v);
 }
-void Mpc60Machine::uartWrite (int n, int reg, uint8_t v) { auto& u = uart[n]; if (reg == 0) { if (u.txWait <= 0) { u.txWait = 3200; u.txNext = -1; } else u.txNext = v; } else if (reg == 1) { if (u.first) u.first = false; else { u.command = v; if (v & 0x40) { u.first = true; u.command = 0; } } } else if (reg == 3) u.mode = v; serial (0); }
+void Mpc60Machine::uartWrite (int n, int reg, uint8_t v) { auto& u = uart[n]; if (reg == 0) { if (n >= 2 && midiOut[n - 2].size() < 4096) midiOut[n - 2].push_back (v); if (u.txWait <= 0) { u.txWait = 3200; u.txNext = -1; } else u.txNext = v; } else if (reg == 1) { if (u.first) u.first = false; else { u.command = v; if (v & 0x40) { u.first = true; u.command = 0; } } } else if (reg == 3) u.mode = v; serial (0); }
 uint8_t Mpc60Machine::uartRead (int n, int reg) { auto& u = uart[n]; if (reg == 0) { u.full = false; serial (0); return u.data; } if (reg == 1) return uint8_t ((u.txNext < 0 ? 1 : 0) | (u.full ? 2 : 0) | (u.txWait <= 0 && u.txNext < 0 ? 4 : 0) | 0x80); return reg == 3 ? u.mode : 0; }
 void Mpc60Machine::serial (int cycles)
 {

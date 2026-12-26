@@ -558,7 +558,7 @@ inline void addCommonItems (StudioBridgeBar& bar, juce::AudioProcessor& proc, Br
         rec.stopMidi (bridgeFolder (machine).getChildFile (machine + " " + stamp() + ".mid"), msg);
         barPtr->say (msg + "  (en Documentos\\XStudio\\" + machine + ")");
     }, [&rec] { return rec.midiActive(); } });
-    bar.add ({ "Proyecto...", "Guarda o abre todo el estado de la maquina (memoria, secuencias, faders, sonidos)", [barPtr, &proc, machine, projExt] (juce::Component& b)
+    bar.add ({ "Proyecto...", "GUARDAR o ABRIR un proyecto. Guarda o abre todo el estado de la maquina (memoria, secuencias, faders, sonidos)", [barPtr, &proc, machine, projExt] (juce::Component& b)
     {
         juce::PopupMenu m;
         m.addItem ("Guardar proyecto...", [barPtr, &proc, machine, projExt]
