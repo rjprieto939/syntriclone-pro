@@ -6,6 +6,8 @@
 #include "plugin/KingstonEditor.h"   // pestana KINGSTON
 #include "plugin/RomWaves.h"   // pestanas M1, TR-707, HR-16, MPC60, Proteus, U-110 y DX100
 #include "../../plugins/RomStudio/src/plugin/RomProcessors.h"
+#include "../../plugins/B16Studio/src/plugin/B16Processor.h"   // grabadora de cinta B-16
+#include "../../plugins/Mixer1604/src/plugin/MixerProcessor.h"   // consola 1604
 #include "plugin/Xs01Editor.h"   // pestana XS-01   // pestana XS-81   // sala XS-12 Turbo (mismo procesador y panel que el VST3)
 #include "ui/rtconsole/RackConsole.h"
 #include "seq/MixAssistant.h"
@@ -122,6 +124,7 @@ namespace syntri
         void hideXtrakerSection();
         std::unique_ptr<asr10::Asr10Host> asrHost;          // sala XS-10 (emulador con las EPROM del usuario)
         std::unique_ptr<asr10::Asr10Studio> asrRoom;
+        static bool passToTape (const juce::AudioBuffer<float>& machine, juce::AudioBuffer<float>& out, int n, double rate);
         struct AsrAux : AuxSource   // la salida del XS-10 se suma a la del dispositivo mientras la sala esta abierta
         {
             asr10::Asr10Host* host = nullptr;
@@ -131,6 +134,7 @@ namespace syntri
                 if (host == nullptr || out.getNumChannels() < 1) return;
                 if (tmp.getNumSamples() < numSamples) return;   // se prepara fuera del hilo de audio
                 host->renderAudio (tmp.getWritePointer (0), tmp.getWritePointer (1), numSamples, deviceRate);
+                if (passToTape (tmp, out, numSamples, deviceRate)) return;
                 out.addFrom (0, 0, tmp, 0, 0, numSamples);
                 out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, tmp, 1, 0, numSamples);
             }
@@ -272,6 +276,41 @@ namespace syntri
         void hideRoms();
         void layoutRoms (juce::Rectangle<int> main);
         void closeRoms();
+        // ---- B-16 (cinta de 16 pistas) y CONSOLA 1604: pestanas 14 y 15. Dos maquinas distintas unidas por su cable; se pueden ver por separado o juntas.
+        // Con 'linked' cualquier otra maquina entra por los canales de la consola y se puede grabar en la cinta.
+        struct TapeRoom : AuxSource
+        {
+            std::shared_ptr<xstudio::CableData> cable { std::make_shared<xstudio::CableData>() };
+            B16Processor proc { true, cable };
+            MixerProcessor desk { true, cable };
+            std::unique_ptr<juce::Component> backdrop, editor, deskEditor;
+            bool both = true;                      // juntas en la misma pantalla, con sus cables
+            void start (double rate, int n);
+            juce::AudioBuffer<float> tmp { 2, 16384 }, sums { 16, 16384 };
+            juce::MidiBuffer midi;
+            double preparedRate = 0.0;
+            std::atomic<bool> linked { false }, separate { false };
+            std::atomic<int> first { 0 };
+            void takeInput (const float* const* inputs, int numInputs, int numSamples, double deviceRate) override;
+            void addTo (juce::AudioBuffer<float>& out, int numSamples, double deviceRate) override;
+            // la salida de otra maquina: por la consola en vez de directa. false = que suene como siempre
+            bool pass (const juce::AudioBuffer<float>& machine, juce::AudioProcessor* p, juce::AudioBuffer<float>& out, int n, double rate);
+        };
+        static inline std::atomic<TapeRoom*> tapeLink { nullptr };
+        std::unique_ptr<TapeRoom> tape;
+        struct TapeBar;
+        std::unique_ptr<juce::Component> tapeBar;
+        TapeRoom& tapeRoom();                      // la crea la primera vez
+        void showTape (bool console, bool both = true);
+        bool tapeVisible() const;
+        void hideTape();
+        void layoutTape (juce::Rectangle<int> main);
+        void closeTape();
+        void sessionToTape();
+        void tapeSelfTest();                       // prueba: la caja XS-81 grabada por canales, sin tarjeta de sonido
+        void showMultitrackForTape();
+        juce::AudioProcessor* machineProcessor() const;   // la maquina que se ve (nullptr: XS-10 o ninguna)
+        static void openOutputs (juce::AudioProcessor&);
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();

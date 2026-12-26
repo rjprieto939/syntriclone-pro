@@ -78,6 +78,8 @@ add_subdirectory(plugins/SP12Studio)
 add_subdirectory(plugins/XS81Studio)
 add_subdirectory(plugins/XS50Studio)
 add_subdirectory(plugins/XS01Studio)
+add_subdirectory(plugins/Mixer1604)
+add_subdirectory(plugins/B16Studio)
 add_subdirectory(plugins/KingstonStudio)
 target_sources(SyntriClonePro PRIVATE ${ASR_GUI_SOURCES})
 target_include_directories(SyntriClonePro PRIVATE "${ASR_SOURCE_DIR}")
@@ -181,6 +183,13 @@ target_sources(SyntriClonePro PRIVATE
     plugins/RomStudio/src/core/ymfm/ymfm_opm.cpp
     plugins/KingstonStudio/src/plugin/KingstonEditor.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE KINGSTON_EMBEDDED=1)
+# Pestanas B-16 (cinta de 16 pistas) y CONSOLA 1604
+target_sources(SyntriClonePro PRIVATE
+    plugins/B16Studio/src/plugin/B16Processor.cpp
+    plugins/B16Studio/src/plugin/B16Editor.cpp
+    plugins/Mixer1604/src/plugin/MixerProcessor.cpp
+    plugins/Mixer1604/src/plugin/MixerEditor.cpp)
+target_compile_definitions(SyntriClonePro PRIVATE B16_EMBEDDED=1)
 
 target_link_libraries(SyntriClonePro
     PRIVATE
@@ -190,6 +199,8 @@ target_link_libraries(SyntriClonePro
         xs50core
         xs01core
         kingstoncore
+        b16core
+        mixer1604core
         KingstonData
         KingstonReal
         juce::juce_audio_utils

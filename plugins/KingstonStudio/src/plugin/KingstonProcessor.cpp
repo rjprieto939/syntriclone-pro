@@ -311,9 +311,7 @@ juce::AudioProcessor::BusesProperties KingstonProcessor::makeBuses()
     b = b.withInput ("Sampler", juce::AudioChannelSet::stereo(), juce::JUCEApplicationBase::isStandaloneApp());
    #endif
     b = b.withOutput ("Mezcla", juce::AudioChannelSet::stereo(), true);
-   #if ! defined (KINGSTON_EMBEDDED)
     for (int i = 1; i <= kChannels; ++i) b = b.withOutput ("Canal " + juce::String (i), juce::AudioChannelSet::stereo(), false);
-   #endif
     return b;
 }
 

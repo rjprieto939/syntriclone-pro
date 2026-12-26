@@ -1,0 +1,50 @@
+name: B-16 y Consola 1604
+
+# Grabadora de cinta de 16 pistas y mesa de 16 canales: dos maquinas (VST3 + programa) que se conectan solas. Se compilan sin el resto de XStudio.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'plugins/B16Studio/**', 'plugins/Mixer1604/**', 'plugins/common/**', '.github/workflows/b16.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, artifact: B16-y-Consola1604-Windows-x64 }
+          - { os: macos-latest, artifact: B16-y-Consola1604-macOS }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    continue-on-error: ${{ matrix.os != 'windows-latest' }}   # a veces GitHub no tiene Mac libres
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: cmake -S plugins/B16Studio -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar
+        run: cmake --build build --config Release --parallel 4
+      - name: Pruebas
+        run: |
+          for t in B16Tests MixerTests B16PluginTests; do "$(find build -type f \( -name $t -o -name $t.exe \) | head -1)"; done
+      - name: Reunir
+        run: |
+          mkdir -p paquete
+          cp plugins/B16Studio/LEEME.txt paquete/
+          A=build/B16Studio_artefacts/Release; B=$(find build -type d -path "*Consola1604_artefacts/Release" | head -1)
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            codesign --force --deep -s - "$A/VST3/B-16 Studio.vst3" "$A/Standalone/B-16 Studio.app" "$B/VST3/Consola 1604.vst3" "$B/Standalone/Consola 1604.app"
+            cp -R "$A/VST3/B-16 Studio.vst3" "$A/Standalone/B-16 Studio.app" "$B/VST3/Consola 1604.vst3" "$B/Standalone/Consola 1604.app" paquete/
+            ditto -c -k paquete B16-macOS.zip      # el .zip interno conserva los permisos de ejecucion
+            rm -rf paquete && mkdir paquete && mv B16-macOS.zip paquete/
+          else
+            cp -R "$A/VST3/B-16 Studio.vst3" "$A/Standalone/B-16 Studio.exe" "$B/VST3/Consola 1604.vst3" "$B/Standalone/Consola 1604.exe" paquete/
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: paquete
+          if-no-files-found: error

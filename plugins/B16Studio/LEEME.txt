@@ -1,0 +1,28 @@
+B-16 STUDIO y CONSOLA 1604
+Dos maquinas distintas que se conectan solas. Cada una es un VST3 y un programa suelto, y las dos son pestanas de XStudio.
+
+B-16 STUDIO: grabadora de cinta de 16 pistas en media pulgada, a 15 o 7,5 ips.
+  - Cinta Ampex 456 (tambien 499 y GP9), Dolby C, fluctuacion, soplido, diafonia y copia entre vueltas, con las cifras del manual.
+  - Arrastra hasta 16 WAV a las pistas, o arma una (REC READY) y pulsa RECORD y PLAY.
+  - RECORD sonando entra y sale de grabar al vuelo. ZERO RETURN vuelve al cero; pulsa el contador para ponerlo a cero.
+  - LOC 1, LOC 2 y AUTO RETURN repiten un trozo. PITCH: +-15 %, se conecta con ON/OFF.
+  - En un DAW, recien puesta, es un efecto de cinta: lo que entra suena por la cinta. Admite 16 entradas y 16 salidas.
+
+CONSOLA 1604: mesa de 16 canales, 4 subgrupos, 6 auxiliares y 4 retornos.
+  - El ecualizador y el corte de graves se calculan con las resistencias y condensadores del esquema.
+  - AUX 1 eco de cinta, AUX 2 placa, AUX 3 chorus, AUX 4 sala. Cada uno vuelve por su STEREO RETURN.
+  - Como la de verdad, SOLO suena en CONTROL ROOM: antes del fader (PFL) o despues (AFL).
+  - "Ver..." la acerca: canales 1 a 8, 9 a 16, o el maestro.
+
+GRABAR CON LAS DOS
+  1. Abre las dos. La luz del cable se enciende y la consola dice CONECTADA.
+  2. La senal entra por los canales de la consola. Arriba, REC 1 a 16 arma la pista. Debajo se elige de donde graba: su canal,
+     un subgrupo o la mezcla.
+  3. REC y PLAY. Al parar, ese canal pasa solo a escuchar la cinta (boton CINTA) y puedes grabar otro encima, a tiempo.
+  Como programas sueltos, usa en los dos la misma tarjeta de sonido y la misma frecuencia.
+
+EN XSTUDIO
+  Bajo las pestanas de las demas maquinas esta la barra CINTA B-16. Elige pistas y pulsa GRABAR: la cinta arranca sola con el
+  primer golpe de la maquina. "Por canales" graba cada salida en su pista (XS-12, XS-81, Kingston y MPC3000).
+
+La imagen de cada panel se lee de tu equipo (carpetas fostexb16 y mackie, o "imagenes maquinas"). Sin ella se dibuja un panel propio.

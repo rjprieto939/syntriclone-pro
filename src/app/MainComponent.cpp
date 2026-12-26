@@ -453,6 +453,7 @@ MainComponent::~MainComponent()
     kingAux.proc = nullptr;
     king.reset();
     closeRoms();
+    closeTape();
     if (mpc != nullptr) { mpc->editor.reset(); mpc->plugin.reset(); }
     mpc.reset();
     xtrakerOwner.reset();
@@ -525,6 +526,8 @@ void MainComponent::resized()
             machineTabs->setVisible (visibleMachine() >= 0);
             machineTabs->setBounds (m.removeFromTop (74));
         }
+        layoutTape (m);
+        if (tapeBar != nullptr && visibleMachine() >= 0 && ! tapeVisible()) m.removeFromTop (34);
         if (asrRoom != nullptr) asrRoom->setBounds (m);
         if (xs12 != nullptr) layoutXs12 (m);
         if (mpc != nullptr) layoutMpc (m);
@@ -1294,6 +1297,7 @@ void MainComponent::Xs12Aux::addTo (juce::AudioBuffer<float>& out, int numSample
     if (midiIn != nullptr) midiIn->removeNextBlockOfMessages (midi, numSamples);
     juce::AudioBuffer<float> view (tmp.getArrayOfWritePointers(), tmp.getNumChannels(), numSamples);
     proc->processBlock (view, midi);
+    if (auto* t = tapeLink.load(); t != nullptr && t->pass (view, proc, out, numSamples, deviceRate)) return;
     out.addFrom (0, 0, view, 0, 0, numSamples);
     out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, view, 1, 0, numSamples);
 }
@@ -1349,6 +1353,7 @@ void MainComponent::showXs12()
     xs12->backdrop->setVisible (true);
     xs12->backdrop->toFront (false);
     ensureMachineTabs();
+    openOutputs (xs12->proc);
     xs12Aux.tmp.setSize (jmax (2, xs12->proc.getTotalNumOutputChannels(), xs12->proc.getTotalNumInputChannels()), 16384);
     xs12Aux.midiIn = &xs12->midi;
     xs12Aux.proc = &xs12->proc;
@@ -1414,6 +1419,7 @@ void MainComponent::showXs81()
     xs81->backdrop->setVisible (true);
     xs81->backdrop->toFront (false);
     ensureMachineTabs();
+    openOutputs (xs81->proc);
     xs81Aux.tmp.setSize (jmax (2, xs81->proc.getTotalNumOutputChannels(), xs81->proc.getTotalNumInputChannels()), 16384);
     xs81Aux.midiIn = &xs81->midi;
     xs81Aux.proc = &xs81->proc;
@@ -1609,6 +1615,7 @@ void MainComponent::showKing()
     king->backdrop->setVisible (true);
     king->backdrop->toFront (false);
     ensureMachineTabs();
+    openOutputs (king->proc);
     kingAux.tmp.setSize (jmax (2, king->proc.getTotalNumOutputChannels(), king->proc.getTotalNumInputChannels()), 16384);
     kingAux.midiIn = &king->midi;
     kingAux.proc = &king->proc;
@@ -1965,7 +1972,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewTape, cmd::viewConsole, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -2017,6 +2024,8 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewXs01:           info.setInfo ("Maquinas de estudio: XS-01 (sintetizador analogico de 1982)", "Maquinas: XS-01", "Vista", 0); info.addDefaultKeypress ('0', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 5); break;
         case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6:
                                       info.setInfo ("Maquinas de estudio: " + String (romwaves::kIds[id - cmd::viewRom0]), "Maquinas: " + String (romwaves::kIds[id - cmd::viewRom0]), "Vista", 0); info.setTicked (romVisible() == id - cmd::viewRom0); break;
+        case cmd::viewTape:           info.setInfo ("Maquinas de estudio: B-16 (grabadora de cinta de 16 pistas)", "Maquinas: B-16", "Vista", 0); info.setTicked (visibleMachine() == 14); break;
+        case cmd::viewConsole:        info.setInfo ("Maquinas de estudio: CONSOLA 1604", "Maquinas: CONSOLA 1604", "Vista", 0); info.setTicked (visibleMachine() == 15); break;
         case cmd::viewKing:           info.setInfo ("Maquinas de estudio: KINGSTON 90s (estacion de trabajo reggae y dancehall)", "Maquinas: KINGSTON", "Vista", 0); info.addDefaultKeypress ('0', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); info.setTicked (visibleMachine() == 6); break;
         case cmd::viewMpc:            info.setInfo ("Maquinas de estudio: MPC3000", "Maquinas: MPC3000", "Vista", 0); info.addDefaultKeypress ('7', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 2); break;
         case cmd::viewXtraker:        info.setInfo ("Xtraker (stems con IA)", "Xtraker", "Vista", 0); info.addDefaultKeypress ('4', ModifierKeys::commandModifier); info.setTicked (currentSection() == StudioNav::xtraker); break;
@@ -2173,6 +2182,8 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewXs01:        showXs01(); return true;
         case cmd::viewKing:        showKing(); return true;
         case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: showRom (info.commandID - cmd::viewRom0); return true;
+        case cmd::viewTape: showTape (false); return true;
+        case cmd::viewConsole: showTape (true); return true;
         case cmd::viewBack:        goBackSection(); return true;
         case cmd::viewWaveform:    setMultitrackMode (false); return true;
         case cmd::viewMultitrack:  setMultitrackMode (true); return true;

@@ -56,7 +56,7 @@ public:
     std::function<bool (int, bool)> computerKey;                 // (codigo, abajo): teclas del ordenador que no son de ningun boton
     std::function<juce::String()> warning;                       // si no esta vacio, se escribe sobre la pantalla
     void say (const juce::String& s) { message = s; until = juce::Time::getMillisecondCounter() + 4000; repaint(); }
-    void ready() { prepareCaps(); setOpaque (true); startTimerHz (30); }
+    void ready (int hz = 30) { prepareCaps(); setOpaque (true); startTimerHz (hz); }
     void letGo() { for (auto& k : keys) if (k.down && (k.latched)) release (k); }
     bool isHeld (const Key& k) const { return k.down; }
     std::deque<Key>& allKeys() { return keys; }

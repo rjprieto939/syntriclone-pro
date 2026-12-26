@@ -664,6 +664,11 @@ void MainComponent::runUiSnapshots (const File& dir)
         FileOutputStream os (f);
         PNGImageFormat().writeImageToStream (img, os);
     };
+    if (SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_TAPE", {}).isNotEmpty())      // B-16, consola, las dos juntas y la barra de grabar una maquina
+    {
+        for (int i = 0; i <= 4; ++i) Timer::callAfterDelay (200 + i * 2500, [this, i, dir] { if (i > 0) { const auto f = dir.getChildFile ("cinta" + String (i) + ".png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (createComponentSnapshot (getLocalBounds()), os); } if (i == 0) showTape (false); if (i == 1) showTape (false, false); if (i == 2) showTape (true, false); if (i == 3) showMachine (3); if (i == 4) tapeSelfTest(); });
+        return;
+    }
     if (SystemStats::getEnvironmentVariable ("XSTUDIO_SNAP_ROMS", {}).isNotEmpty())      // las pestanas de las maquinas clasicas, una por segundo y medio
     {
         for (int i = 0; i <= romwaves::kMachines; ++i) Timer::callAfterDelay (200 + i * 1500, [this, i, dir] { if (i > 0) { FileOutputStream os (dir.getChildFile ("maquina" + String (i) + ".png")); PNGImageFormat().writeImageToStream (createComponentSnapshot (getLocalBounds()), os); } if (i < romwaves::kMachines) showRom (i); else JUCEApplication::getInstance()->systemRequestedQuit(); });

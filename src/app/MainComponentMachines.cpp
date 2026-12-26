@@ -193,6 +193,7 @@ void MainComponent::ensureMachineTabs()
     machineTabs->setVisible (true);
     machineTabs->toFront (false);
     machineTabs->repaint();
+    if (tapeBar == nullptr) layoutTape ({});
 }
 
 int MainComponent::visibleMachine() const
@@ -205,6 +206,7 @@ int MainComponent::visibleMachine() const
     if (xs01Visible()) return 5;
     if (kingVisible()) return 6;
     if (const int r = romVisible(); r >= 0) return 7 + r;
+    if (tapeVisible()) return lastMachine == 15 ? 15 : 14;
     return -1;
 }
 
@@ -217,6 +219,7 @@ void MainComponent::showMachine (int m)
     else if (m == 5) showXs01();
     else if (m == 6) showKing();
     else if (m >= 7 && m < 7 + romwaves::kMachines) showRom (m - 7);
+    else if (m == 14 || m == 15) showTape (m == 15);
     else showAsr();
 }
 
@@ -402,6 +405,7 @@ int MainComponent::romVisible() const
 
 void MainComponent::hideRoms()
 {
+    hideTape();
     const int i = romVisible();
     if (i < 0) return;
     auto& r = *roms[(size_t) i];

@@ -85,8 +85,14 @@ Source: "..\dist\Plugins\XS-50.vst3\*"; DestDir: "{app}\Plugins\XS-50.vst3"; Fla
 Source: "..\dist\Plugins\XS-50.vst3\*"; DestDir: "{commoncf64}\VST3\XS-50.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\XS-50.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{app}\Plugins\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{app}\Plugins\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{app}\Plugins\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{commoncf64}\VST3\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{commoncf64}\VST3\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\XS-01.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\B-16 Studio.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Consola 1604.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Kingston 90s Workstation.vst3\*"; DestDir: "{app}\Plugins\Kingston 90s Workstation.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\Kingston 90s Workstation.vst3\*"; DestDir: "{commoncf64}\VST3\Kingston 90s Workstation.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\Kingston 90s Workstation.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
@@ -117,6 +123,8 @@ Name: "{group}\XS-12 Turbo"; Filename: "{app}\Plugins\XS-12 Turbo.exe"; WorkingD
 Name: "{group}\XS-81"; Filename: "{app}\Plugins\XS-81.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-81.exe'))
 Name: "{group}\XS-50"; Filename: "{app}\Plugins\XS-50.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-50.exe'))
 Name: "{group}\XS-01"; Filename: "{app}\Plugins\XS-01.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\XS-01.exe'))
+Name: "{group}\B-16 Studio"; Filename: "{app}\Plugins\B-16 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\B-16 Studio.exe'))
+Name: "{group}\Consola 1604"; Filename: "{app}\Plugins\Consola 1604.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\Consola 1604.exe'))
 Name: "{group}\Kingston 90s Workstation"; Filename: "{app}\Plugins\Kingston 90s Workstation.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\Kingston 90s Workstation.exe'))
 Name: "{group}\M1 Studio"; Filename: "{app}\Plugins\M1 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\M1 Studio.exe'))
 Name: "{group}\TR-707 Studio"; Filename: "{app}\Plugins\TR-707 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\TR-707 Studio.exe'))

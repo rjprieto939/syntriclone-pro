@@ -113,6 +113,8 @@ story += bullets([
     '<b>MPC3000</b> (pestaña o Ctrl+7): MPC3000 Studio dentro de XStudio, con tu MPC.SYS 3.11 (usa el VST3 de la carpeta Plugins\\MPC3000 Studio; si no lo encuentra, el botón <i>Elegir MPC3000 Studio.vst3</i>). También va suelta en el menú Inicio. Ver su manual.',
     '<b>XS-81, XS-50, XS-01 y Kingston 90s</b>: cada una en su pestaña.',
     '<b>M1, TR-707, HR-16, MPC60, PROTEUS, U-110 y DX100</b>: en la segunda fila de pestañas, con su sistema y sus sonidos originales (de tus ROM). También van sueltas en el menú Inicio: M1 Studio, TR-707 Studio y así con las siete.',
+    '<b>B-16 y CONSOLA 1604</b>: la grabadora de cinta de 16 pistas y la mesa de 16 canales. Son dos máquinas separadas que se ven juntas y conectadas; <b>Las dos juntas</b> deja ver una sola en grande.',
+    'Para grabar otra máquina en la cinta usa la barra <b>CINTA B-16</b>, bajo las pestañas: elige las pistas y pulsa <b>GRABAR</b>. La cinta arranca sola con el primer golpe. <b>Por canales</b> graba cada salida en su pista (XS-12, XS-81, Kingston y MPC3000).',
     'Mientras una sala de máquina está abierta, su audio sale por la tarjeta de XStudio y el controlador MIDI toca solo esa máquina.',
 ])
 story.append(PageBreak())

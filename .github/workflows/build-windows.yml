@@ -79,6 +79,12 @@ jobs:
       - name: Pruebas del XS-01 (motor analogico)
         shell: pwsh
         run: '& "build/plugins/XS01Studio/Release/Xs01Tests.exe"'
+      - name: Pruebas de la B-16 y la consola 1604 (cinta, circuitos, cable)
+        shell: bash
+        run: |
+          build/plugins/B16Studio/Release/B16Tests.exe
+          build/plugins/Mixer1604/Release/MixerTests.exe
+          "$(find build -type f -name B16PluginTests.exe | head -1)"
 
       - name: Pruebas de la Kingston (motor, secuenciador, riddims y procesador entero)
         shell: pwsh
@@ -178,6 +184,11 @@ jobs:
           Copy-Item -Recurse "build/plugins/XS01Studio/XS01Studio_artefacts/Release/VST3/XS-01.vst3" "dist/Plugins/XS-01.vst3"
           Copy-Item "build/plugins/XS01Studio/XS01Studio_artefacts/Release/Standalone/XS-01.exe" "dist/Plugins/"
           Copy-Item "plugins/XS01Studio/LEEME.txt" "dist/Plugins/XS-01 LEEME.txt"
+          Copy-Item -Recurse "build/plugins/B16Studio/B16Studio_artefacts/Release/VST3/B-16 Studio.vst3" "dist/Plugins/B-16 Studio.vst3"
+          Copy-Item "build/plugins/B16Studio/B16Studio_artefacts/Release/Standalone/B-16 Studio.exe" "dist/Plugins/"
+          Copy-Item -Recurse "build/plugins/Mixer1604/Consola1604_artefacts/Release/VST3/Consola 1604.vst3" "dist/Plugins/Consola 1604.vst3"
+          Copy-Item "build/plugins/Mixer1604/Consola1604_artefacts/Release/Standalone/Consola 1604.exe" "dist/Plugins/"
+          Copy-Item "plugins/B16Studio/LEEME.txt" "dist/Plugins/B-16 y Consola 1604 LEEME.txt"
           Copy-Item -Recurse "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/VST3/Kingston 90s Workstation.vst3" "dist/Plugins/Kingston 90s Workstation.vst3"
           Copy-Item "build/plugins/KingstonStudio/KingstonStudio_artefacts/Release/Standalone/Kingston 90s Workstation.exe" "dist/Plugins/"
           Copy-Item "plugins/KingstonStudio/LEEME.txt" "dist/Plugins/Kingston LEEME.txt"
