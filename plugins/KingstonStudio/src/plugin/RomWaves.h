@@ -9,6 +9,7 @@ namespace romwaves
 {
 enum { M1 = 0, Tr707, Hr16, Mpc60, Proteus, U110, Dx100, kMachines };
 extern const char* const kIds[kMachines];
+void exportMpc60Kit();                                           // los 34 sonidos de la MPC60 en WAV: con las grabaciones ya puestas (si no, saldrian todos iguales)
 bool recordings();                                               // deja puestas las grabaciones; falso si no estan
 bool proteusSound (const std::string& name, float key, float note, bool tone, std::vector<float>& out);
 rom90::ProteusSource m1Sounds (std::shared_ptr<const kingston::Sample> piano);

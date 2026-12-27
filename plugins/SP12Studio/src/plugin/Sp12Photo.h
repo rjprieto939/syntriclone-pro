@@ -16,9 +16,9 @@ inline xstudio::PhotoPanel* makeSp12Photo (Sp12Processor& proc)
     static const char pc[] = "ASDFGHJK"; auto pads8 = std::make_shared<std::vector<Q::Key*>>();
     for (int i = 0; i < 8; ++i)
     {
-        auto& k = key (pads[i], px[i], 683, 40, "", pc[i]); pads8->push_back (&k); k.drop = [p, m, i] (const juce::File& f) { p->say (m->dropSample (i, f)); };
+        auto& k = key (pads[i], px[i], 683, 40, "", pc[i]); pads8->push_back (&k); k.drop = [p, m, i] (const juce::File& f) { p->say (m->dropSample (i, f)); }; k.padName = [m, i] { return "XS-12  -  banco " + juce::String::charToString (juce::juce_wchar ('A' + m->currentBank())) + ", pad " + juce::String (i + 1); };
         k.menu = [p, m, i, x = px[i]] { juce::PopupMenu q; q.addSectionHeader ("Pad " + juce::String (i + 1)); q.addItem ("Cargar WAV/MP3 en este pad...", [p, m, i] { xstudio::chooseFile ("Sonido para el pad " + juce::String (i + 1), juce::File::getSpecialLocation (juce::File::userMusicDirectory), "*.wav;*.mp3;*.aif;*.aiff;*.flac;*.ogg", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [p, m, i] (const juce::File& f) { p->say (m->dropSample (i, f)); }); }); q.addItem ("Volver al sonido de fabrica", m->importedName (i).isNotEmpty(), false, [m, i] { m->restorePad (i); }); q.showMenuAsync (p->menuAt (Q::box (x, 683, 40, 40))); };
-        auto v = std::make_shared<float> (200.0f / 255.0f); m->setSlider (i, *v); p->slide (Q::box (px[i], 603, 38, 20), 487, 603, [m, i, v] { if (const float f = m->midiFader[(size_t) i].exchange (-1.0f); f >= 0) *v = f; return *v; }, [m, i, v] (float f) { *v = f; m->setSlider (i, f); }, "Canal " + juce::String (i + 1), 0, 0, -27).pad = 1;
+        auto v = std::make_shared<float> (200.0f / 255.0f); m->setSlider (i, *v); p->slide (Q::box (px[i], 603, 38, 20), 487, 603, [m, i, v] { if (const float f = m->photoFader[(size_t) i].exchange (-1.0f); f >= 0) *v = f; return *v; }, [m, i, v] (float f) { *v = f; m->setSlider (i, f); }, "Canal " + juce::String (i + 1), 0, 0, -27).pad = 1;
     }
     key (tempo, 796, 322, 26, "TEMPO"); key (left, 841, 322, 26, "", KP::leftKey); key (right, 886, 322, 26, "", KP::rightKey); key (enter, 931, 322, 26, "ENTER", KP::returnKey);
     const float kx[3] = { 824, 864, 904 }, ky[3] = { 463, 503, 543 }; for (int d = 1; d <= 9; ++d) key (digits[d], kx[(d - 1) % 3], ky[(d - 1) / 3], 26, "", '0' + d); key (digits[0], 864, 583, 26, "", '0');
@@ -41,5 +41,5 @@ inline xstudio::PhotoPanel* makeSp12Photo (Sp12Processor& proc)
     };
     p->tick = [p, m, erase, pads8, recording, was = false]() mutable { m->pollCapture(); const bool r = recording(); if (was && ! r && erase->latched) { for (auto* q : *pads8) p->release (*q); p->release (*erase); } was = r; };
     p->warning = [m] { return m->running() ? juce::String() : m->status(); };
-    p->ready(); return p;
+    p->hear = [m] (std::vector<float> x, double r) { m->recorder.listen (std::move (x), r); }; p->ready(); return p;
 }

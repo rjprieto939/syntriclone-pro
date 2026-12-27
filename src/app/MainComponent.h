@@ -159,8 +159,10 @@ namespace syntri
             // MPK mini tocaria a la vez los pads/instrumento de Crear o el VSTi del rack, sonidos superpuestos)
             std::atomic<asr10::Asr10Host*> host { nullptr };
             std::atomic<juce::MidiMessageCollector*> rack { nullptr }, seq { nullptr }, xs12 { nullptr };
-            void handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& m) override
+            MainComponent* mpkOwner = nullptr;
+            void handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& arrived) override
             {
+                auto m = arrived; if (auto* o = mpkOwner; o != nullptr && o->mpkTake (m)) return;
                 studioLive (m);
                 if (auto* h = host.load()) { h->midiFromHost (m); return; }
                 if (auto* x = xs12.load()) { x->addMessageToQueue (m); return; }
@@ -354,14 +356,15 @@ namespace syntri
             static constexpr int N = 14;
             struct Slot { Xs12Aux* aux = nullptr; asr10::Asr10Host* host = nullptr; AsrAux* host_ = nullptr; std::atomic<bool> on { false }, release { false }; std::atomic<int> channel { 1 }; std::atomic<float> level { 0.8f }, peak { 0 }; std::atomic<int> hits { 0 }; juce::MidiBuffer in, fromMaster; std::array<bool, 128> held {}; double collectorRate = 0; };
             std::array<Slot, N> slots; juce::SpinLock lock;
-            std::atomic<bool> active { false }, close { false }, machinesIn { true }, micIn { false }; std::atomic<int> master { 2 }, armed { -1 }, visible { -1 }, ask { 0 };      // ask: canal de pista, o -1 - transporte
+            std::atomic<bool> active { false }, close { false }, machinesIn { true }, micIn { false }; std::atomic<int> master { 2 }, armed { -1 }, visible { -1 }, ask { 0 }, trackChannel { 0 };      // trackChannel: el canal de la pista activa de la que manda (0: sus propios sonidos). ask: canal de pista, o -1 - transporte
             juce::MidiMessageCollector keys; juce::MidiBuffer scratch; std::array<std::atomic<juce::uint32>, 128> liveAt; std::array<bool, 128> dropped {};
-            juce::AudioBuffer<float> bus { 2, 16384 }, toSample { 2, 16384 }, silence { 2, 16384 }; int busLength = 0; double rate = 0; const float* const* mic = nullptr; int micChannels = 0;
+            juce::AudioBuffer<float> bus { 2, 16384 }, toSample { 2, 16384 }, silence { 2, 16384 }; int busLength = 0, hello = 0; double rate = 0; const float* const* mic = nullptr; int micChannels = 0;
             Studio(); bool process (int front, juce::AudioBuffer<float>& out, int n, double r); void render (Slot&, const juce::AudioBuffer<float>* input, int n, double r); void live (const juce::MidiMessage&); bool takeInput (int index, const float* const* in, int channels);
         };
-        std::unique_ptr<Studio> studio_; struct StudioPanel; std::unique_ptr<juce::DocumentWindow> studioWindow;
+        std::unique_ptr<Studio> studio_; struct StudioPanel; std::unique_ptr<juce::DocumentWindow> studioWindow; std::unique_ptr<juce::Timer> studioWatch;
+        std::unique_ptr<xstudio::MpkInbox> mpk; std::unique_ptr<juce::Timer> mpkWatch; std::atomic<int> mpkMachine { -1 }; int mpkInstrument = -1; void startMpk(); bool mpkTake (juce::MidiMessage&); void mpkKnob (int, float); void mpkButton (int); void mpkProgram (int); void machineTransport (int machine, int what); void mpkSelfTest();
         struct AsrSetter; std::shared_ptr<AsrSetter> asrSetter; std::array<int, 17> asrTracks {}; std::atomic<bool> asrReady { false }; juce::CriticalSection studioTextLock; juce::String studioText;
-        Studio& studio(); void saveStudio(); void studioConnect(); bool studioHas (int) const; void studioWake (int); void studioTurn (bool); void studioMachine (int, bool on); juce::String studioRecordOn (int); juce::String asrMidiTrack (int channel, const juce::String& name); void studioTransport (int what); void showStudio(); void closeStudio(); void studioSelfTest();
+        Studio& studio(); void saveStudio(); void studioConnect(); bool studioHas (int) const; void studioWake (int); void studioTurn (bool); void studioMachine (int, bool on); juce::String studioRecordOn (int); juce::String asrMidiTrack (int channel, const juce::String& name); void studioTransport (int what); void showStudio(); void closeStudio(); void studioSelfTest(); void studioTrack();
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();

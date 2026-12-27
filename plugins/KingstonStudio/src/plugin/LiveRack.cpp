@@ -101,11 +101,11 @@ struct LiveTr707 final : public LivePlugin<Tr707Processor>
 // la MPC3000 es un programa aparte (su nucleo es de MAME): entra como plugin VST3, igual que en XStudio
 struct LiveMpc final : public LiveMachine
 {
-    juce::AudioPluginFormatManager formats; std::unique_ptr<juce::AudioPluginInstance> plug; juce::AudioBuffer<float> wide; juce::String text; double rate = 44100; int block = 512;
+    juce::AudioPluginFormatManager formats; std::unique_ptr<juce::AudioPluginInstance> plug; juce::AudioBuffer<float> wide; juce::MidiBuffer part; juce::String text; double rate = 44100; int block = 512;
     LiveMpc()
     {
        #if JUCE_PLUGINHOST_VST3
-        ProteusProcessor::sounds() = romwaves::proteusSound; Mpc60Processor::exportKit(); formats.addFormat (std::make_unique<juce::VST3PluginFormat>()); const auto f = LiveRack::mpcPlugin(); if (! f.exists()) { text = "No encuentro MPC3000 Studio.vst3: viene con XStudio Suite"; return; }
+        romwaves::exportMpc60Kit(); formats.addFormat (std::make_unique<juce::VST3PluginFormat>()); const auto f = LiveRack::mpcPlugin(); if (! f.exists()) { text = "No encuentro MPC3000 Studio.vst3: viene con XStudio Suite"; return; }
         juce::OwnedArray<juce::PluginDescription> d; for (int i = 0; i < formats.getNumFormats(); ++i) formats.getFormat (i)->findAllTypesForFile (d, f.getFullPathName());
         if (d.isEmpty()) { text = "No pude abrir " + f.getFileName(); return; } plug = formats.createPluginInstance (*d[0], 44100, 512, text); if (plug) text = "Encendida";
        #else
@@ -116,7 +116,7 @@ struct LiveMpc final : public LiveMachine
     void prepare (double r, int b) override { rate = r; block = b; if (! plug) return; plug->releaseResources(); plug->setRateAndBufferSizeDetails (r, b); plug->prepareToPlay (r, b); wide.setSize (juce::jmax (2, plug->getTotalNumInputChannels(), plug->getTotalNumOutputChannels()), b); }
     void process (juce::AudioBuffer<float>& b, juce::MidiBuffer& m, int n) override
     {
-        if (! plug) { b.clear(); return; } juce::AudioBuffer<float> w (wide.getArrayOfWritePointers(), wide.getNumChannels(), n); w.clear(); plug->processBlock (w, m); const int outs = juce::jmax (1, plug->getMainBusNumOutputChannels());
+        if (! plug) { b.clear(); return; } juce::AudioBuffer<float> w (wide.getArrayOfWritePointers(), wide.getNumChannels(), n); w.clear(); for (const auto e : m) { auto x = e.getMessage(); if (x.getChannel() == 1) x.setChannel (16); part.addEvent (x, e.samplePosition); } plug->processBlock (w, part); part.clear(); const int outs = juce::jmax (1, plug->getMainBusNumOutputChannels());
         for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, w, juce::jmin (c, outs - 1), 0, n);
     }
     std::unique_ptr<juce::Component> view() override { return plug ? std::unique_ptr<juce::Component> (plug->createEditorIfNeeded()) : nullptr; }
@@ -186,6 +186,7 @@ void LiveRack::process (int n)
         midi[i].clear();
     }
 }
+int LiveRack::padNote (int i, int n) const { if (i == Mpc60) if (auto* l = dynamic_cast<LiveMpc60*> (live[Mpc60].load())) if (l->proc.m.led (10)) return 84 + Mpc60Processor::bankPad (n); return n; }
 void* LiveRack::processor (int i) { if (i == M1) if (auto* l = dynamic_cast<LiveM1*> (owned[M1].get())) return &l->proc; if (i == Mpc60) if (auto* l = dynamic_cast<LiveMpc60*> (owned[Mpc60].get())) return &l->proc; return nullptr; }
 bool LiveRack::sample (int pad, const juce::File& wav)
 {

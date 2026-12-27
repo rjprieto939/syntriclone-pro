@@ -1,3 +1,5 @@
+#include "gui/Asr10Sampler.h"
+#include "../../../common/PadLibrary.h"
 #include <cstring>
 #include "gui/Asr10Host.h"
 #include "core/DiskBuilder.h"
@@ -870,6 +872,7 @@ void Asr10Host::renderAudio (float* left, float* right, int numFrames, double ho
 {
     float* outs[2] = { left, right };
     renderAudioMulti (outs, 2, numFrames, hostRate);
+    if (hostRate > 0) playLibrary (outs, 2, numFrames, hostRate);
 }
 
 void Asr10Host::renderAudioMulti (float* const* outs, int numOuts, int numFrames, double hostRate)
@@ -941,7 +944,21 @@ void Asr10Host::renderAudioMulti (float* const* outs, int numOuts, int numFrames
     }
 }
 
-void Asr10Host::feedInput (const float* left, const float* right, int numFrames, double hostRate)
+void Asr10Host::feedInput (const float* left, const float* right, int numFrames, double hostRate) { { const SpinLock::ScopedTryLockType l (libraryLock); if (! l.isLocked() || ! library.empty()) return; } feedNow (left, right, numFrames, hostRate); }
+void Asr10Host::soundToInstrument (int n, const File& f)
+{
+    if (sampler != nullptr && sampler->busy()) { setNews ("Espera: la XS-10 aun esta sampleando el sonido anterior"); return; } xstudio::SoundLibrary::Item i; i.file = f; std::vector<float> d; double r = 44100; if (! xstudio::SoundLibrary::load (i, d, r)) { setNews ("No pude leer " + f.getFileName()); return; }
+    sampler.reset(); sampler = std::make_shared<InstrumentSampler> (*this, n, std::move (d), r, f.getFileNameWithoutExtension());
+}
+// el sonido de la libreria: por la entrada de sampleo, o solo para escucharlo
+void Asr10Host::playLibrary (float* const* outs, int numOuts, int numFrames, double hostRate)
+{
+    const SpinLock::ScopedTryLockType l (libraryLock); if (! l.isLocked()) return;
+    auto at = [] (const std::vector<float>& v, double p) { const auto k = (size_t) p; if (k + 1 >= v.size()) return 0.0f; const float t = (float) (p - (double) k); return v[k] + (v[k + 1] - v[k]) * t; };
+    if (! library.empty()) { libraryBlock.resize ((size_t) numFrames); for (auto& x : libraryBlock) { x = at (library, libraryAt); libraryAt += libraryRate / hostRate; } feedNow (libraryBlock.data(), libraryBlock.data(), numFrames, hostRate); if (libraryAt > (double) library.size() + hostRate) library.clear(); }
+    if (! heard.empty()) { for (int i = 0; i < numFrames; ++i) { const float x = at (heard, heardAt) * 0.6f; heardAt += heardRate / hostRate; for (int c = 0; c < jmin (2, numOuts); ++c) if (outs[c] != nullptr) outs[c][i] += x; } if (heardAt >= (double) heard.size()) heardAt = 1.0e12; }
+}
+void Asr10Host::feedNow (const float* left, const float* right, int numFrames, double hostRate)
 {
     if (! running.load() || hostRate <= 0 || numFrames <= 0) return;
     const double step = hostRate / m.adcRate();

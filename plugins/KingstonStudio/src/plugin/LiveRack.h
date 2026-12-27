@@ -24,6 +24,7 @@ public:
     static int route (const juce::String& source);               // maquina * 16 + canal MIDI (0-15), o -1
     // hilo de mensajes
     void start (int machine); void stop (int machine);
+    int padNote (int machine, int note) const;                   // hilo de audio: la nota que toca un pad del controlador (la MPC60 tiene dos bancos)
     bool on (int machine) const { return live[(size_t) machine].load() != nullptr; }
     juce::String status (int machine) const;
     std::unique_ptr<juce::Component> view (int machine);

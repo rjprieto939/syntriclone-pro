@@ -1,5 +1,6 @@
 #include "plugin/KingstonEditor.h"
 #include "plugin/KingstonSkin.h"
+#include "../../../common/PadLibrary.h"
 #include "KingstonData.h"
 
 #if JucePlugin_Build_Standalone && ! defined (KINGSTON_EMBEDDED)
@@ -346,7 +347,9 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu()) { const int i = padAt (e.position); if (i >= 0) { p.select (i); ed.showBrowser (1); } return; }
-        press (e, false);
+        press (e, false); const int i = padAt (e.position); if (i < 0) return;
+        xstudio::PadTarget t; t.owner = &ed; t.title = "KINGSTON  -  pad " + String (i + 1) + ": " + String (p.project().ch[(size_t) i].name); auto* q = &p; auto* w = &ed;
+        t.put = [q, w, i] (const juce::File& f) { String m; q->loadFile (f, i, m); w->say (m); q->padDown (i, 0.85f); juce::Timer::callAfterDelay (250, [s = juce::Component::SafePointer<KingstonEditor> (w), i] { if (s) s->proc.padUp (i); }); }; t.listen = [q] (std::vector<float> d, double r) { q->recorder.listen (std::move (d), r); }; xstudio::PadLibraryWindow::clicked (std::move (t));
     }
     void mouseDrag (const juce::MouseEvent& e) override { if (held >= 0) press (e, true); }
     void mouseUp (const juce::MouseEvent&) override { if (held >= 0) p.padUp (held); held = -1; }
@@ -641,7 +644,7 @@ KingstonEditor::KingstonEditor (KingstonProcessor& q) : juce::AudioProcessorEdit
         else if (t == "play") proc.play(); else if (t.startsWith ("live")) openMachine (v); else if (t == "take") { String m; proc.takeFromChannel (m); } else if (t == "noteon") { proc.keyDown (60, 0.9f); proc.keyDown (64, 0.9f); proc.keyDown (66, 0.9f); } else if (t.startsWith ("levels")) proc.levels = (KingstonProcessor::Levels) v;
     }
 }
-KingstonEditor::~KingstonEditor() { stopTimer(); browser.reset(); room.reset(); }
+KingstonEditor::~KingstonEditor() { stopTimer(); proc.machineShown = -1; browser.reset(); room.reset(); }
 
 //============================================================================== una maquina en vivo a pantalla completa
 class KingstonEditor::Room final : public juce::Component, private juce::Timer
@@ -674,8 +677,8 @@ private:
     void timerCallback() override { repaint (0, 0, getWidth(), 36); if (inside && ! wanted.isEmpty() && std::abs (inside->getHeight() - wanted.getHeight()) > 2 && tries < 6) { ++tries; inside->setBounds (wanted); } }
     KingstonEditor& ed; int machine; std::unique_ptr<juce::Component> inside; juce::Rectangle<int> natural, wanted; int tries = 0; juce::TextButton back, sync, off;
 };
-void KingstonEditor::openMachine (int m) { closeMachine(); proc.useMachine (m, proc.selected()); room = std::make_unique<Room> (*this, m); machineOpen = m; addAndMakeVisible (*room); room->setBounds (getLocalBounds()); }
-void KingstonEditor::closeMachine() { room.reset(); machineOpen = -1; grabKeyboardFocus(); }
+void KingstonEditor::openMachine (int m) { closeMachine(); proc.useMachine (m, proc.selected()); room = std::make_unique<Room> (*this, m); machineOpen = m; proc.machineShown = m; addAndMakeVisible (*room); room->setBounds (getLocalBounds()); }
+void KingstonEditor::closeMachine() { room.reset(); machineOpen = -1; proc.machineShown = -1; grabKeyboardFocus(); }
 void KingstonEditor::paint (Graphics& g) { g.fillAll (Colour (0xff1a1a1b)); }
 void KingstonEditor::resized() { const float s = juce::jmin ((float) getWidth() / kW, (float) getHeight() / kH); content->setTransform (juce::AffineTransform::scale (s)); if (room) room->setBounds (getLocalBounds()); }
 

@@ -250,8 +250,10 @@ juce::String Sp12Processor::dropSample (int pad, const juce::File& file)
         machine.lastCapturedKey = 0xffffffff;
         pendingDrop = { bank, pad, file.getFullPathName() };
         // toca el pad una vez en la maquina: el sonido que dispare es el que queda sustituido
-        macro.push_back ({ machineTime + 0.01, sp12keys::pads[pad & 7], true });
-        macro.push_back ({ machineTime + 0.09, sp12keys::pads[pad & 7], false });
+        // (se suelta antes, por si el raton lo tenia aun pulsado)
+        macro.push_back ({ machineTime + 0.01, sp12keys::pads[pad & 7], false });
+        macro.push_back ({ machineTime + 0.08, sp12keys::pads[pad & 7], true });
+        macro.push_back ({ machineTime + 0.16, sp12keys::pads[pad & 7], false });
     }
     return file.getFileName() + " -> pad " + juce::String (pad + 1);
 }
@@ -409,7 +411,7 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             if (f >= 0)
             {
                 machine.sliders[(size_t) f] = (uint8_t) juce::jlimit (0, 255, m.getControllerValue() * 2);
-                midiFader[(size_t) f] = (float) m.getControllerValue() / 127.0f;
+                midiFader[(size_t) f] = photoFader[(size_t) f] = (float) m.getControllerValue() / 127.0f;
                 continue;
             }
         }

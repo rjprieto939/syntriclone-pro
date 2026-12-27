@@ -73,6 +73,7 @@ std::shared_ptr<const kingston::Sample> m1Piano()
     }
     return {};
 }
+void exportMpc60Kit() { if (! recordings()) return; if (! ProteusProcessor::sounds()) ProteusProcessor::sounds() = proteusSound; Mpc60Processor::exportKit(); }
 const char* const kIds[kMachines] = { "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100" };
 std::unique_ptr<RomProcessor> make (int machine, const juce::String& memory)
 {

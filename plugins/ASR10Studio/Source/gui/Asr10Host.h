@@ -71,6 +71,10 @@ namespace asr10
         void renderAudioMulti (float* const* outs, int numOuts, int numFrames, double hostRate);
         /** Audio para samplear (del DAW o de la entrada del PC), remuestreado a la frecuencia del A/D (Asr10Machine::adcRate). */
         void feedInput (const float* left, const float* right, int numFrames, double hostRate);
+        // un sonido de la libreria por la entrada de sampleo (mientras suena, la entrada normal calla), y los avisos de lo que hace
+        void feedLibrary (std::vector<float> mono, double rate) { const juce::SpinLock::ScopedLockType l (libraryLock); std::swap (library, mono); libraryRate = rate; libraryAt = 0; }
+        void soundToInstrument (int instrument, const juce::File& f); void listen (std::vector<float> mono, double rate) { const juce::SpinLock::ScopedLockType l (libraryLock); std::swap (heard, mono); heardRate = rate; heardAt = 0; }
+        void setNews (const juce::String& s) { const juce::ScopedLock l (newsLock); lastNews = s; } juce::String news() const { const juce::ScopedLock l (newsLock); return lastNews; }
         Kpc& panel() { return m.kpc; }
 
         // ---- Studio Bridge
@@ -142,6 +146,8 @@ namespace asr10
         std::atomic<int> underruns { 0 }, dropped { 0 };   // diagnostico del bufer de salida
 
     private:
+        juce::SpinLock libraryLock; std::vector<float> library, libraryBlock, heard; double libraryRate = 0, libraryAt = 0, heardRate = 0, heardAt = 0; juce::CriticalSection newsLock; juce::String lastNews; std::shared_ptr<class InstrumentSampler> sampler;
+        void feedNow (const float* left, const float* right, int numFrames, double hostRate); void playLibrary (float* const* outs, int numOuts, int numFrames, double hostRate);
         Asr10Machine m;
         RomSet romSet;
         std::atomic<bool> running { false };

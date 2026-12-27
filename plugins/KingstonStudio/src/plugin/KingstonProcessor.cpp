@@ -953,6 +953,11 @@ void KingstonProcessor::handleMidi (const juce::MidiMessage& m, int)
     const int ch = aMulti.load() ? juce::jlimit (0, 15, mc - 1) : sel.load();
     if (m.isNoteOn() || m.isNoteOff())
     {
+        if (const int shown = machineShown.load(); mc == 10 && ! aMulti.load() && shown >= 0)
+            for (int c = 0; c < kChannels; ++c) if (const int r = liveRoute[(size_t) c].load(); r >= 0 && r / 16 == shown)
+            {
+                int& at = keyChannel[(size_t) n]; auto& as = padNoteAs[(size_t) n]; if (at >= 0) { liveOff (at, as); at = -1; } if (m.isNoteOn()) { as = (uint8_t) rack.padNote (shown, n); at = c; liveNote (c, as, m.getVelocity()); } return;
+            }
         if (mc == 10 && ! aMulti.load()) { if (n >= 36 && n < 52) padEvent (n - 36, m.isNoteOn() ? m.getVelocity() : 0); return; }
         int& at = keyChannel[(size_t) n];
         if (m.isNoteOn()) { if (at >= 0) liveOff (at, n); at = ch; liveNote (ch, n, m.getVelocity()); }

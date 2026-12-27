@@ -170,6 +170,7 @@ public:
 
     LiveRack rack;                                               // ASR-10, SP-12 y DMX con su sistema
     int midiTrack (int midiChannel, const juce::String& name);   // el canal que manda a ese canal MIDI: el que ya lo hace o uno sin notas; queda elegido. -1 si no hay sitio
+    std::atomic<int> machineShown { -1 };                        // con el panel de una maquina abierto, los pads del controlador la tocan a ella (y se graban en su canal)
     void useMachine (int machine, int channel);                  // la enciende y la pone en un canal
 
     xstudio::BridgeRecorder recorder;
@@ -235,6 +236,7 @@ private:
     std::array<std::atomic<float>, kingston::kChannels> meters {};
     bool wasOn = true, hostWasPlaying = false, sustain = false; double hostNext = 0;
     std::vector<std::pair<int, int>> sustained;
+    std::array<uint8_t, 128> padNoteAs {};
     std::array<int, 128> keyChannel {};                           // audio: a que canal fue cada tecla
     std::array<std::array<int, 2>, 16> padPlayed {};              // audio: canal y nota de cada pad
     std::array<std::atomic<int>, 128> ccIn;

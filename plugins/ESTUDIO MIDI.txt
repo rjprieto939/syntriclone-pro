@@ -3,7 +3,7 @@ ESTUDIO MIDI: TODAS LAS MAQUINAS A LA VEZ
 En MAQUINAS DE ESTUDIO, arriba a la izquierda, pulsa ESTUDIO MIDI. Se abre su ventana.
 
 GRABAR UNA MAQUINA EN OTRA
-1. SECUENCIADOR: elige quien lleva el secuenciador: MPC3000, MPC60, XS-10, XS-12 TURBO o KINGSTON.
+1. SECUENCIADOR: elige quien lleva el secuenciador: MPC3000, MPC60, XS-10, XS-12 TURBO, KINGSTON o M1.
 2. ENCENDER EL ESTUDIO MIDI. Si esa maquina esta arrancando, espera a ver su pantalla principal.
 3. En la maquina que quieras grabar (M1, PROTEUS, DX100...) pulsa TOCAR Y GRABAR: se abre, se prepara sola su pista en el secuenciador
    (con su canal MIDI) y tu teclado pasa a tocarla. Elige el sonido.
@@ -21,9 +21,38 @@ LA XS-12 (SP-12) solo secuencia sus 8 pads, como la original: no graba notas de 
 
 A LA B-16 Y LA CONSOLA: con el estudio encendido, POR LA CONSOLA le da a cada maquina sus dos canales.
 
+LA M1 COMO SECUENCIADOR: usa sus 8 pistas. Cuenta 2 compases antes de grabar. Prepara la pista y le quita el volumen propio, para que solo suene la otra
+maquina (tarda unos segundos; mira el texto de estado).
+
 KINGSTON: PISTAS
 Boton PISTAS: secuencia, 16 pistas, GRABAR PISTA y OVERDUB. Clic derecho en una pista: poner una maquina, mandarla por MIDI OUT, copiarla o borrarla.
 
 PROYECTOS: boton Proyecto... (GUARDAR o ABRIR) en la barra de cada maquina; en la MPC3000, en su menu. Guarda secuencias, sonidos y ajustes.
 
-MPC60: BANK 1/2 cambia tambien los pads del controlador. MPC3000: arranca con los mismos sonidos que la MPC60.
+BANCOS DE PADS: al cambiar el banco en la MPC60 (1/2) o en la MPC3000 (A-D) cambian tambien los pads del controlador.
+La MPC3000 arranca con los 34 sonidos de la MPC60: los bancos A y B enteros y los dos primeros pads del C. Lo demas del C y el D esta vacio.
+
+CAMBIAR EL SONIDO DE UN PAD CON EL RATON
+Clic izquierdo en un pad de la MPC3000, MPC60, XS-12 (SP) o KINGSTON, o en un boton INSTRUMENT de la XS-10: suena y abre SONIDO DEL PAD.
+Un clic en un sonido lo escucha; doble clic, o PONER EN EL PAD, lo pone en ese pad. OTRA CARPETA... anade una carpeta tuya.
+Quita la marca "Abrir al hacer clic en un pad" si solo quieres tocar con el raton. MPC3000: la carga tarda unos 10 segundos
+(la hace su propio sistema por DISK; espera a que diga "esta en el pad"). XS-10: lo samplea ella misma, unos segundos.
+
+AKAI MPK MINI EN TODAS LAS MAQUINAS (con su programa de fabrica)
+Pads A y B: los 16 pads o tambores; en las maquinas de teclado, notas. Tambien en modo CC. Joystick y pedal: doblar, modulacion y sostener.
+Botones << >> STOP PLAY REC (los modelos que los tienen): el transporte de la maquina, o el del ESTUDIO MIDI si esta encendido.
+PROG CHANGE + pad: MPC3000 y MPC60 banco; XS-10 instrumento; XS-12 banco; XS-81, HR-16, TR-707 y Kingston patron o secuencia; sintes, programa;
+B-16 y consola, pista lista para grabar.
+Perillas K1 a K8:
+  MPC3000   volumen, rueda DATA, NOTE VARIATION, compas, paso, cursor <>, cursor arriba/abajo, banco
+  MPC60     volumen, rueda DATA, NOTE VARIATION, REC LEVEL, contraste, cursor <>, cursor arriba/abajo, tempo
+  XS-10     volumen, DATA ENTRY, modulacion, presion, doblar, flechas arriba/abajo, flechas <>, instrumento
+  XS-12, XS-81, TR-707   los faders de los canales
+  HR-16     volumen, VALUE, cursor, TEMPO, MIX, TUNE, VOICE, SWING
+  M1        volumen, VALUE, modulacion, joystick abajo, presion, pagina, UP/DOWN, programa
+  PROTEUS   volumen, panorama, controles A B C D, rueda, programa
+  U-110     volumen, modulacion, panorama, expresion, cursor, valor, parte, patch
+  DX100     volumen, DATA ENTRY, modulacion, soplido, portamento, doblar, pedal, voz
+  XS-50, XS-01   corte, resonancia y envolventes (ver su LEEME)
+  KINGSTON  4 mandos del sonido, volumen, delay, reverb, efectos
+  B-16      volumen de las pistas 1 a 8        CONSOLA   faders 1 a 8

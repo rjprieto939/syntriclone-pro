@@ -353,7 +353,7 @@ void MainComponent::showMpc()
         auto* raw = bd.get();
         mpc->backdrop = std::move (bd);
         addChildComponent (*mpc->backdrop);
-        ProteusProcessor::sounds() = romwaves::proteusSound; Mpc60Processor::exportKit();      // los sonidos de la MPC60, para que la MPC3000 arranque con los mismos
+        romwaves::exportMpc60Kit();      // los sonidos de la MPC60, para que la MPC3000 arranque con los mismos
         File f (props->getUserSettings()->getValue ("mpc3000Vst3"));
         if (! f.exists()) f = findMpcVst3();
         loadMpcPlugin (f);

@@ -71,7 +71,7 @@ public:
     // ultima posicion que el controlador MIDI dio a cada fader (-1 = ninguna); el panel la sigue
     std::vector<float> grab; std::atomic<int> grabState { 0 }, grabAt { 0 }; int grabQuiet = 0, grabPad = 0; void finishSample();      // 0 nada, 1 espera, 2 graba, 3 acabada
     xstudio::MidiBytes outBytes;
-    std::array<std::atomic<float>, 8> midiFader { { -1, -1, -1, -1, -1, -1, -1, -1 } };
+    std::array<std::atomic<float>, 8> midiFader { { -1, -1, -1, -1, -1, -1, -1, -1 } }, photoFader { { -1, -1, -1, -1, -1, -1, -1, -1 } };
 
     // ---- sonidos propios: arrastrar WAV/MP3 a un pad ----
     // Sustituye el sonido de ese pad (en el banco elegido con SELECT) por el archivo; el secuenciador, el MIDI

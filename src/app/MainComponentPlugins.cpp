@@ -29,6 +29,7 @@ void MainComponent::initPlugins()
     // un solo receptor reparte el MIDI: rack de plugins y secuenciador, o solo el XS-10 con su sala abierta
     asrMidi.rack = &pluginHost->midi;
     asrMidi.seq = &sequencer.getMidiCollector();
+    startMpk();
     dm.addMidiInputDeviceCallback ({}, &asrMidi);
     sequencer.setControllerMap (seq::ControllerMap::fromString (props->getUserSettings()->getValue ("controllerMap", seq::ControllerMap::mpkMini().toString())));
     devicePrepared();
