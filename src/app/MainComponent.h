@@ -274,7 +274,7 @@ namespace syntri
         bool kingVisible() const;
         void hideKing();
         void layoutKing (juce::Rectangle<int> main);
-        // M1, TR-707, HR-16, MPC60, PROTEUS, U-110 y DX100: pestanas 7 a 13, cada una con su sistema original (RomStudio)
+        // M1, TR-707, HR-16, MPC60, PROTEUS, U-110, DX100 y PLANET PHATT: de la pestana 7 en adelante, cada una con su sistema original (RomStudio)
         struct RomRoom
         {
             std::unique_ptr<RomProcessor> proc;
@@ -283,6 +283,7 @@ namespace syntri
             std::unique_ptr<juce::AudioProcessorEditor> editor;
             Xs12Aux aux;
         };
+        static constexpr int kTape = 7 + romwaves::kMachines, kDesk = kTape + 1;      // pestanas de la B-16 y de la consola: detras de todas las maquinas
         std::array<std::unique_ptr<RomRoom>, romwaves::kMachines> roms;
         void showRom (int m);
         int romVisible() const;                    // -1 si ninguna
@@ -353,7 +354,7 @@ namespace syntri
         // ---- ESTUDIO MIDI (MainComponentStudio.cpp): una maquina lleva el secuenciador y las demas suenan a la vez conectadas a ella
         struct Studio
         {
-            static constexpr int N = 14;
+            static constexpr int N = kTape;
             struct Slot { Xs12Aux* aux = nullptr; asr10::Asr10Host* host = nullptr; AsrAux* host_ = nullptr; std::atomic<bool> on { false }, release { false }; std::atomic<int> channel { 1 }; std::atomic<float> level { 0.8f }, peak { 0 }; std::atomic<int> hits { 0 }; juce::MidiBuffer in, fromMaster; std::array<bool, 128> held {}; double collectorRate = 0; };
             std::array<Slot, N> slots; juce::SpinLock lock;
             std::atomic<bool> active { false }, close { false }, machinesIn { true }, micIn { false }; std::atomic<int> master { 2 }, armed { -1 }, visible { -1 }, ask { 0 }, trackChannel { 0 };      // trackChannel: el canal de la pista activa de la que manda (0: sus propios sonidos). ask: canal de pista, o -1 - transporte

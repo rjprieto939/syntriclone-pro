@@ -36,7 +36,7 @@ set(LIVE_SOURCES src/plugin/LiveRack.cpp src/plugin/RomWaves.cpp src/plugin/EmuS
 # el cliente del motor de Xtraker (separar pistas) es el de XStudio; dentro de XStudio ya esta
 set(XTRAKER_CLIENT ../../src/core/XtrakerEngine.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
-foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
+foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/PhattMachine RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
@@ -119,3 +119,23 @@ target_sources(MaquinasClasicas PRIVATE ../RomStudio/src/plugin/RomApp.cpp src/p
 target_include_directories(MaquinasClasicas PRIVATE src ../RomStudio/src)
 target_compile_definitions(MaquinasClasicas PUBLIC ROMWAVES_FOLDER=1 JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(MaquinasClasicas PRIVATE kingstoncore juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
+# la Planet Phatt tambien como VST3 (6 salidas)
+juce_add_plugin(PhattStudio
+    PRODUCT_NAME "PLANET PHATT Studio"
+    COMPANY_NAME "XStudio Suite Project"
+    BUNDLE_ID "org.xstudio.phatt"
+    PLUGIN_MANUFACTURER_CODE Xstd
+    PLUGIN_CODE XsPh
+    FORMATS VST3
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    VST3_CATEGORIES Instrument Synth
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+juce_generate_juce_header(PhattStudio)
+target_sources(PhattStudio PRIVATE ../RomStudio/src/plugin/PhattVst.cpp src/plugin/RomWaves.cpp ${ROM_SOURCES})
+target_include_directories(PhattStudio PRIVATE src ../RomStudio/src)
+target_compile_definitions(PhattStudio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(PhattStudio PRIVATE kingstoncore juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)

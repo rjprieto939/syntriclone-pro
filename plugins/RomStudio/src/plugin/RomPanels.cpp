@@ -154,6 +154,51 @@ juce::AudioProcessorEditor* ProteusProcessor::createEditor()
     });
 }
 
+//============================================================================== PLANET PHATT
+// su foto (2218 x 416), sin el fondo blanco de arriba y abajo, y un teclado de 5 octavas debajo
+static juce::PopupMenu phattPresets (PhattProcessor& p)
+{
+    juce::PopupMenu q; auto* m = &p; for (int b = 0; b < 5; ++b) { juce::PopupMenu bank; for (int g = 0; g < 4; ++g) { juce::PopupMenu u; for (int i = 0; i < 32; ++i) { const int n = b * 128 + g * 32 + i; u.addItem (juce::String (g * 32 + i).paddedLeft ('0', 3) + "  " + p.presetName (n), true, n == p.preset(), [m, n] { m->preset (n); }); } bank.addSubMenu (juce::String (g * 32).paddedLeft ('0', 3) + " - " + juce::String (g * 32 + 31).paddedLeft ('0', 3), u); } q.addSubMenu ("Banco " + juce::String (b) + (b < 2 ? "  (los que puedes cambiar)" : "  (de fabrica)"), bank); } return q;
+}
+xstudio::PhotoPanel* makePhattPanel (PhattProcessor& proc)
+{
+    constexpr float s = 2816.0f / 2218.0f; constexpr int top = 107, high = 202, strip = 256; juce::Image im (juce::Image::RGB, 2816, strip + 420, true);
+    {
+        juce::Graphics g (im); g.setImageResamplingQuality (juce::Graphics::highResamplingQuality); if (const auto photo = pictureOr ("phatt", 2218, 416); photo.isValid()) g.drawImage (photo, 0, 0, 2816, strip, 0, top * photo.getHeight() / 416, photo.getWidth(), high * photo.getHeight() / 416);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b1b45), 0, (float) strip, juce::Colour (0xff130c20), 0, (float) strip + 420, false)); g.fillRect (0, strip, 2816, 420); const float w = 2696.0f / 36, t = strip + 102, h = 302;
+        for (int i = 0; i < 36; ++i) { const juce::Rectangle<float> k (60 + (float) i * w + 1.5f, t, w - 3, h); g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff6f5f0), 0, t, juce::Colour (0xffd2d0c8), 0, t + h, false)); g.fillRoundedRectangle (k, 5); }
+        for (int i = 0; i < 35; ++i) if (const int n = i % 7; n != 2 && n != 6) { const juce::Rectangle<float> k (60 + (float) (i + 1) * w - w * 0.3f, t, w * 0.6f, 186); g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3b3e), 0, t, juce::Colour (0xff0c0c0d), 0, t + 186, false)); g.fillRoundedRectangle (k, 4); }
+    }
+    auto* p = new Q (proc, im, { 0, 0, 2816, strip + 420 }); auto* d = &proc; auto* m = &proc.m; using M = rom90::PhattMachine; auto X = [] (float x) { return x * s; }; auto Y = [] (float y) { return (y - (float) top) * s; };
+    auto key = [=] (float x, float y, int k, const char* tip, int code) { p->key (Q::box (X (x), Y (y), 82, 82), [d, k] (bool on) { d->press (k, on); }, tip, code); };
+    key (1297, 168, M::Master, "MASTER", 0); key (1402, 168, M::Edit, "EDIT", 0); key (1508, 168, M::Left, "CURSOR a la izquierda", KP::leftKey); key (1613, 168, M::Right, "CURSOR a la derecha", KP::rightKey); key (1508, 250, M::Enter, "HOME / ENTER  (en BEATS: arranca y para)", KP::returnKey);
+    p->key (Q::box (X (1350), Y (214), 140, 34), [d] (bool on) { if (on) d->beats(); }, "BEATS: MASTER y EDIT a la vez"); p->key (Q::box (X (1982), Y (208), 116, 116), [d, p] (bool on) { if (on) { d->setPowered (! d->powered()); p->repaint(); } }, "POWER");
+    const auto red = juce::Colour (0xffff3a28); p->light (X (1465), Y (251), 9, red, [d, m] { return d->running() && m->lamp (2); }, false, 9); p->light (X (1569), Y (251), 9, red, [d, m] { return d->running() && m->midiLed(); }, false, 9); p->light (X (1297), Y (168), 7, red, [d, m] { return d->running() && m->lamp (0); }, false, 7); p->light (X (1402), Y (168), 7, red, [d, m] { return d->running() && m->lamp (1); }, false, 7);
+    auto w = std::make_shared<float> (0.5f); p->turn (X (1794), Y (207), 88, 0.5f, [w] { return *w; }, [w, d, acc = std::make_shared<float> (0.0f)] (float v) { *acc += (v - *w) * 32; *w = v >= 0.999f ? 0.001f : v <= 0.001f ? 0.999f : v; if (const int n = (int) *acc; n != 0) { *acc -= (float) n; d->turn (n); } }, "");
+    p->turn (X (351), Y (212), 46, 0.86f, [m] { return m->volume.load(); }, [m] (float v) { m->volume = v; }, "VOLUME");
+    p->screen ({ X (892), Y (170), X (1182) - X (892), Y (244) - Y (170) }, [m, d] { return m->lcd.serial * 2 + (d->running() ? 1u : 0u) + (m->lcd.blink ? juce::Time::getMillisecondCounter() / 400 : 0u); }, [m, d] (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        if (! d->running()) { g.setColour (juce::Colour (0xff2c3a12)); g.fillRect (r); return; } g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb4ee30), 0, r.getY(), juce::Colour (0xff9cda18), 0, r.getBottom(), false)); g.fillRect (r); if (! m->lcd.on) return;
+        const int at = m->lcd.address(), col = at >= 0x40 ? at - 0x40 : at, row = at >= 0x40; const bool dark = m->lcd.blink && (juce::Time::getMillisecondCounter() / 400 & 1) != 0;
+        Q::dots (g, r.reduced (r.getWidth() * 0.025f, r.getHeight() * 0.09f), 16, 2, juce::Colour (0xff23360a), juce::Colour (0x12000000), [m, at, col, row, dark] (int x, int y, int l) { if (at >= 0 && x == col && y == row) { if (dark) return (uint8_t) 31; if (m->lcd.cursor && l == 7) return (uint8_t) 31; } const uint8_t c = m->lcd.ddram[(size_t) ((y ? 0x40 : 0) + x)]; return c < 16 ? (uint8_t) (m->lcd.cgram[(size_t) ((c & 7) * 8 + l)] & 31) : c >= 32 && c < 127 && l < 7 ? sp12::kFont5x7[c - 32][l] : (uint8_t) 0; });
+    });
+    const float y = strip + 20; p->button ({ 60, y, 330, 62 }, "640 PRESETS...", [p, d, y] (bool on) { if (on) phattPresets (*d).showMenuAsync (p->menuAt ({ 60, y, 330, 62 })); }); p->button ({ 410, y, 110, 62 }, "-", [d] (bool on) { if (on) d->preset ((d->preset() + M::kPresets - 1) % M::kPresets); }, "Preset anterior", KP::downKey); p->button ({ 540, y, 110, 62 }, "+", [d] (bool on) { if (on) d->preset ((d->preset() + 1) % M::kPresets); }, "Preset siguiente", KP::upKey);
+    p->button ({ 690, y, 180, 62 }, "DATA -", [d] (bool on) { if (on) d->turn (-1); }, "Un paso de la rueda"); p->button ({ 890, y, 180, 62 }, "DATA +", [d] (bool on) { if (on) d->turn (1); }, "Un paso de la rueda"); p->button ({ 1110, y, 240, 62 }, "BEATS", [d] (bool on) { if (on) d->beats(); }, "Abre y cierra el modo BEATS: 100 ritmos y 28 canciones"); p->button ({ 1370, y, 300, 62 }, "TOCAR / PARAR", [d] (bool on) { if (on) d->button (d->m.playing() ? 2 : 3); }, "Arranca o para el ritmo", KP::spaceKey);
+    p->piano (60, 2756, y + 82, y + 268, y + 384, 36, 36, [d] (int n, float v) { d->keyboard.noteOn (1, n, v); }, [d] (int n) { d->keyboard.noteOff (1, n, 0); }, [d] (int n) { return d->keyboard.isNoteOnForChannels (0xffff, n); });
+    p->computerKey = [d] (int c, bool on) { const int i = juce::String ("AWSEDFTGYHUJKOLP").indexOfChar (c); if (i < 0) return false; if (on) d->keyboard.noteOn (1, 60 + i, 0.8f); else d->keyboard.noteOff (1, 60 + i, 0); return true; }; p->warning = [d] { return d->running() ? juce::String() : d->status(); }; p->ready(); return p;
+}
+juce::AudioProcessorEditor* PhattProcessor::createEditor()
+{
+    auto* ed = bridged (*this, makePhattPanel (*this), "PLANET PHATT", juce::Colour (0xffb54ae0), "el sistema (1.01) y los sonidos de la Planet Phatt", ".phatt", [this] (xstudio::StudioBridgeBar& bar)
+    {
+        bar.add ({ "640 presets", "Todos por su nombre, en sus 5 bancos", [this] (juce::Component& c) { phattPresets (*this).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&c)); }, {} });
+        bar.add ({ "Memoria de fabrica", "Pasa su propia inicializacion: los 256 presets de los bancos 0 y 1, los ritmos y los ajustes vuelven a los de serie", [this, b = &bar] (juce::Component&) { factory(); b->say ("Memoria de fabrica"); }, {} });
+        bar.add ({ "Cargar .syx...", "Presets, ritmos o ajustes en su formato original", [this, b = &bar] (juce::Component&) { xstudio::chooseFile ("Volcado de la Planet Phatt", juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.syx;*.mid", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, b] (const juce::File& f) { juce::MemoryBlock mb; f.loadFileAsData (mb); const auto s = xstudio::MachineFiles::sysex (mb.getData(), mb.getSize()); send (s); b->say (s.empty() ? juce::String ("Ese archivo no lleva volcados") : "Enviando " + juce::String ((int) s.size()) + " bytes a la maquina"); }); }, {} });
+        onDump = [safe = juce::Component::SafePointer<xstudio::StudioBridgeBar> (&bar)] (const juce::MemoryBlock& d) { const auto f = xstudio::bridgeFolder ("PLANET PHATT").getChildFile ("PLANET PHATT " + xstudio::stamp() + ".syx"); f.replaceWithData (d.getData(), d.getSize()); if (safe != nullptr) safe->say ("Volcado guardado: " + f.getFullPathName()); };      // MASTER, SEND MIDI DATA
+    });
+    return ed;
+}
+
 //============================================================================== U-110
 static juce::PopupMenu u110Patches (U110Processor& p) { juce::PopupMenu q; auto* m = &p; for (int g = 0; g < 4; ++g) { juce::PopupMenu u; for (int i = 0; i < 16; ++i) { const int n = g * 16 + i; u.addItem ("P-" + juce::String (n + 1).paddedLeft ('0', 2) + "  " + p.patchName (n), true, n == p.patch(), [m, n] { m->patch (n); }); } q.addSubMenu ("P-" + juce::String (g * 16 + 1).paddedLeft ('0', 2) + " a P-" + juce::String (g * 16 + 16), u); } return q; }
 static void u110Card (U110Processor& p, int slot, std::function<void (juce::String)> say) { xstudio::chooseFile ("Tarjeta SN-U110 para la ranura " + juce::String (slot + 1), juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.bin;*.rom", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [&p, slot, say] (const juce::File& f) { const bool good = p.insert (slot, f); if (say) say (good ? "Tarjeta en la ranura " + juce::String (slot + 1) : juce::String ("Ese archivo no es el volcado de una tarjeta (128 a 512 KB)")); }); }

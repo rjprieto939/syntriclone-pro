@@ -7,7 +7,7 @@ namespace syntri
 {
 using namespace juce;
 
-static const int kFirstChannel[14] { 13, 14, 10, 9, 6, 7, 8, 2, 11, 12, 15, 4, 3, 5 };
+static const int kFirstChannel[15] { 13, 14, 10, 9, 6, 7, 8, 2, 11, 12, 15, 4, 3, 5, 1 };
 MainComponent::Studio::Studio() { for (int i = 0; i < N; ++i) { slots[(size_t) i].channel = kFirstChannel[i]; slots[(size_t) i].in.ensureSize (8192); } keys.reset (44100); for (auto& t : liveAt) t = 0; }
 
 //============================================================ hilo de audio
@@ -95,7 +95,7 @@ MainComponent::Studio& MainComponent::studio()
     if (studio_ == nullptr)
     {
         studio_ = std::make_unique<Studio>(); auto& s = *studio_; s.slots[1].aux = &xs12Aux; s.slots[2].aux = &mpcAux; s.slots[3].aux = &xs81Aux; s.slots[4].aux = &xs50Aux; s.slots[5].aux = &xs01Aux; s.slots[6].aux = &kingAux; s.slots[0].host_ = &asrAux;
-        const auto v = StringArray::fromTokens (props->getUserSettings()->getValue ("estudioMidi"), ";", ""); if (v.size() == Studio::N + 1) { s.master = jlimit (0, 13, v[0].getIntValue()); for (int i = 0; i < Studio::N; ++i) { const auto p = StringArray::fromTokens (v[i + 1], ",", ""); if (p.size() == 2) { s.slots[(size_t) i].channel = jlimit (1, 16, p[0].getIntValue()); s.slots[(size_t) i].level = jlimit (0.0f, 1.0f, p[1].getFloatValue()); } } }
+        const auto v = StringArray::fromTokens (props->getUserSettings()->getValue ("estudioMidi"), ";", ""); if (v.size() >= 15) { s.master = jlimit (0, Studio::N - 1, v[0].getIntValue()); for (int i = 0; i < jmin ((int) Studio::N, v.size() - 1); ++i) { const auto p = StringArray::fromTokens (v[i + 1], ",", ""); if (p.size() == 2) { s.slots[(size_t) i].channel = jlimit (1, 16, p[0].getIntValue()); s.slots[(size_t) i].level = jlimit (0.0f, 1.0f, p[1].getFloatValue()); } } }
         studioLink = studio_.get();
         struct Watch : Timer { MainComponent& o; explicit Watch (MainComponent& m) : o (m) { startTimerHz (10); } void timerCallback() override { o.studioTrack(); } }; studioWatch = std::make_unique<Watch> (*this);
     }
@@ -122,7 +122,7 @@ bool MainComponent::studioHas (int i) const { if (studio_ == nullptr) return fal
 void MainComponent::studioWake (int i)
 {
     const auto on = [this, i] { if (i == 0 && asrHost != nullptr && ! asrHost->isPoweredOn() && asrHost->roms().complete()) asrHost->powerOn(); };      // la XS-10 espera a su boton POWER
-    studio(); studioConnect(); if (studioHas (i)) { on(); return; } const int was = visibleMachine(); showMachine (i); studioConnect(); if (was >= 0 && was != i) { if (was == 14 || was == 15) showTape (was == 15, tape->both); else showMachine (was); }
+    studio(); studioConnect(); if (studioHas (i)) { on(); return; } const int was = visibleMachine(); showMachine (i); studioConnect(); if (was >= 0 && was != i) { if (was == kTape || was == kDesk) showTape (was == kDesk, tape->both); else showMachine (was); }
     on();
 }
 void MainComponent::studioTurn (bool b)
@@ -259,17 +259,17 @@ void MainComponent::studioSelfTest()
     struct Test : Timer
     {
         MainComponent& o; Pump pump; Component::SafePointer<xstudio::PhotoPanel> photo; int M, G, step = 0, wait = 0; double at = 0;
-        Test (MainComponent& m, int master, int guest) : o (m), pump (m), M (master), G (guest) { pump.G = jmin (13, G); if (M == 0) o.studioWake (0); o.showMachine (M); o.asrAux.tmp.setSize (2, 4096); pump.startThread (Thread::Priority::highest); startTimer (100); }
+        Test (MainComponent& m, int master, int guest) : o (m), pump (m), M (master), G (guest) { pump.G = jmin (14, G); if (M == 0) o.studioWake (0); o.showMachine (M); o.asrAux.tmp.setSize (2, 4096); pump.startThread (Thread::Priority::highest); startTimer (100); }
         String line (int l) { if (M == 10) return dynamic_cast<Mpc60Processor*> (o.roms[3]->proc.get())->m.text (l); return {}; }
         void note (int n, bool on) { o.injectMidiForTests (on ? MidiMessage::noteOn (1, n, (uint8) 100) : MidiMessage::noteOff (1, n)); }
         void say (const char* s) { std::printf ("[%6.1f] %s\n", at, s); std::fflush (stdout); }
-        void state (const char* s) { auto& q = o.studio().slots[(size_t) jmin (13, G)]; std::printf ("[%6.1f] %s: notas que le llegan %d, nivel %.3f, salida %.3f, la que manda %.3f, audio %.0f%%\n", at, s, q.hits.exchange (0), pump.guest.exchange (0), pump.top.exchange (0), pump.boss.exchange (0), 100 * pump.used.exchange (0) / jmax (1, pump.blocks.exchange (0)) / 10); if (M == 10) std::printf ("     entrada REC IN %.3f\n", pump.rec.exchange (0)); { const ScopedLock sl (o.studioTextLock); if (o.studioText.isNotEmpty()) std::printf ("     %s\n", o.studioText.toRawUTF8()); } std::printf ("     pista %d\n", o.studio().trackChannel.load()); if (M == 7) { auto* q = dynamic_cast<M1Processor*> (o.roms[0]->proc.get()); std::printf ("     [%s][%s] %s\n", q->m.text (0).c_str(), q->m.text (1).c_str(), q->status().toRawUTF8()); } if (M == 0) std::printf ("     [%s]\n", o.asrHost->panel().screenText().c_str()); if (M == 10) for (int l = 0; l < 6; ++l) std::printf ("     |%s|\n", line (l).toRawUTF8()); std::fflush (stdout); }
+        void state (const char* s) { auto& q = o.studio().slots[(size_t) jmin (14, G)]; std::printf ("[%6.1f] %s: notas que le llegan %d, nivel %.3f, salida %.3f, la que manda %.3f, audio %.0f%%\n", at, s, q.hits.exchange (0), pump.guest.exchange (0), pump.top.exchange (0), pump.boss.exchange (0), 100 * pump.used.exchange (0) / jmax (1, pump.blocks.exchange (0)) / 10); if (M == 10) std::printf ("     entrada REC IN %.3f\n", pump.rec.exchange (0)); { const ScopedLock sl (o.studioTextLock); if (o.studioText.isNotEmpty()) std::printf ("     %s\n", o.studioText.toRawUTF8()); } std::printf ("     pista %d\n", o.studio().trackChannel.load()); if (M == 7) { auto* q = dynamic_cast<M1Processor*> (o.roms[0]->proc.get()); std::printf ("     [%s][%s] %s\n", q->m.text (0).c_str(), q->m.text (1).c_str(), q->status().toRawUTF8()); } if (M == 0) std::printf ("     [%s]\n", o.asrHost->panel().screenText().c_str()); if (M == 10) for (int l = 0; l < 6; ++l) std::printf ("     |%s|\n", line (l).toRawUTF8()); std::fflush (stdout); }
         void timerCallback() override
         {
             at += 0.1; if (--wait > 0) return;
             switch (step++)
             {
-                case 0: { const bool ok = M == 10 ? line (0).contains ("Play/Record") : at > (M == 0 ? 100 : 45); if (! ok && at < 120) { --step; return; } state ("arrancada"); if (G < 14) std::printf ("%s\n", o.studioRecordOn (G).toRawUTF8()); wait = M == 0 ? 350 : 150; break; }
+                case 0: { const bool ok = M == 10 ? line (0).contains ("Play/Record") : at > (M == 0 ? 100 : 45); if (! ok && at < 120) { --step; return; } state ("arrancada"); if (G < 15) std::printf ("%s\n", o.studioRecordOn (G).toRawUTF8()); wait = M == 0 ? 350 : 150; break; }
                 case 1: state ("pista preparada"); if (M == 10 && G == 10) { step = 30; wait = 1; break; } if (M == 2 && G == 2) { step = 40; wait = 1; break; } if (G == 99) { step = 70; wait = 1; break; } note (60, true); wait = 5; break; case 2: note (60, false); wait = 10; if (M == 2 || M == 10) { o.injectMidiForTests (MidiMessage::noteOn (10, 40, (uint8) 100)); Timer::callAfterDelay (300, [this] { o.injectMidiForTests (MidiMessage::noteOff (10, 40)); }); } break; case 3: state ("tocando sin grabar"); if (M == 1) { auto& p = o.xs12->proc; o.showMachine (G); p.sampleToPad (0); note (60, true); step = 20; wait = 12; break; } o.studioTransport (2); wait = M == 7 ? 62 : 28; break;
                 case 30: case 33: { auto* q = dynamic_cast<Mpc60Processor*> (o.roms[3]->proc.get()); if (step == 34) for (int k = 84; k < 100; ++k) q->m.dram[(size_t) (0xb5b2 + k)] = 0; pump.top = 0; } o.injectMidiForTests (MidiMessage::noteOn (10, 36, (uint8) 100)); wait = 4; break; case 31: case 34: { auto* q = dynamic_cast<Mpc60Processor*> (o.roms[3]->proc.get()); std::printf ("BANK 2 %d: la nota 36 del controlador pulsa el pad %d, salida %.3f\n", (int) q->m.led (10), q->played (36), pump.top.exchange (0)); o.injectMidiForTests (MidiMessage::noteOff (10, 36)); q->press (0x5c, true); wait = 3; break; }
                 case 32: case 35: dynamic_cast<Mpc60Processor*> (o.roms[3]->proc.get())->press (0x5c, false); wait = 6; if (step == 36) { o.injectMidiForTests (MidiMessage::noteOff (10, 36)); dynamic_cast<Mpc60Processor*> (o.roms[3]->proc.get())->press (0x5c, true); Timer::callAfterDelay (100, [this] { dynamic_cast<Mpc60Processor*> (o.roms[3]->proc.get())->press (0x5c, false); }); step = 60; wait = 10; } break;

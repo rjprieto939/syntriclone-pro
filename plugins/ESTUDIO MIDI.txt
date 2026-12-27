@@ -51,6 +51,7 @@ Perillas K1 a K8:
   HR-16     volumen, VALUE, cursor, TEMPO, MIX, TUNE, VOICE, SWING
   M1        volumen, VALUE, modulacion, joystick abajo, presion, pagina, UP/DOWN, programa
   PROTEUS   volumen, panorama, controles A B C D, rueda, programa
+  PLANET PHATT  volumen, rueda DATA, controles A B C D, panorama, preset (PLAY y STOP: modo BEATS)
   U-110     volumen, modulacion, panorama, expresion, cursor, valor, parte, patch
   DX100     volumen, DATA ENTRY, modulacion, soplido, portamento, doblar, pedal, voz
   XS-50, XS-01   corte, resonancia y envolventes (ver su LEEME)

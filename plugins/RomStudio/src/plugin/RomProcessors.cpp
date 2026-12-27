@@ -132,6 +132,50 @@ void Hr16Processor::after (int at) { if (const auto h = m.newHits) { static cons
 void Hr16Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("HR16"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (m.nvram.data(), m.nvram.size()), nullptr); } t.setProperty ("b", modelB, nullptr); t.setProperty ("volumen", volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void Hr16Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("HR16")) return; setModel ((bool) t["b"]); juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.nvram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.nvram.data(), o.getData(), o.getDataSize()); if (ok.load()) m.reset(); } volume = (float) t.getProperty ("volumen", 0.8); }
 
+//============================================================================== PLANET PHATT
+PhattProcessor::PhattProcessor() : RomProcessor ("PLANET PHATT", BusesProperties().withOutput ("Main", juce::AudioChannelSet::stereo(), true).withOutput ("Sub 1", juce::AudioChannelSet::stereo(), false).withOutput ("Sub 2", juce::AudioChannelSet::stereo(), false)) { load ({}); }
+PhattProcessor::~PhattProcessor() { saveMemory(); }
+bool PhattProcessor::knob (int k, float v)      // volumen, rueda DATA, controles A-D, panorama, preset
+{
+    switch (k) { case 0: m.volume = v; break; case 1: if (const int n = mpk.nudge (1, v, 64); n != 0) turn (n); break; case 2: case 3: case 4: case 5: cc (k - 1, v); break; case 6: cc (10, v); break; default: if (const int n = juce::roundToInt (v * 639); n != preset()) preset (n); } return true;
+}
+bool PhattProcessor::button (int b)      // el transporte lleva el modo BEATS
+{
+    using M = rom90::PhattMachine; if (b == Mpk::Rewind || b == Mpk::Forward) { if (m.beats()) turn (b == Mpk::Rewind ? -1 : 1); else preset (juce::jlimit (0, M::kPresets - 1, preset() + (b == Mpk::Rewind ? -1 : 1))); return true; } if (b == Mpk::Record) return true;
+    const bool want = b == Mpk::Play && ! m.playing(); if (want == m.playing()) return true; int wait = 1; if (! m.beats()) { beats(); wait = 700; } RomProcessor::tap (M::Enter, 0, wait); return true;
+}
+// MASTER y EDIT a la vez (la segunda un instante despues, como con los dedos)
+void PhattProcessor::beats() { using M = rom90::PhattMachine; press (M::Master, true); auto later = [this] (int ms, int k, bool on) { juce::Timer::callAfterDelay (ms, [w = std::weak_ptr<bool> (alive), this, k, on] { if (! w.expired()) press (k, on); }); }; later (40, M::Edit, true); later (260, M::Master, false); later (260, M::Edit, false); }
+void PhattProcessor::load (const juce::File& f)
+{
+    const juce::StringArray h { "phatt" }; std::vector<uint8_t> a, b, w; if (! (MachineFiles::rom (0x4db960c2, h, a, f) && MachineFiles::rom (0x0b2deb2b, h, b, f))) { text = "Falta el sistema de la Planet Phatt (1.01, dos ROM de 256 KB): elige su carpeta en \"Carpeta ROM...\""; ok = false; return; }
+    const bool sounds = MachineFiles::rom (0xbf9342bf, h, w, f); const juce::ScopedLock l (lock); m.loadSystem (a, b); if (sounds) m.loadWaves (w); juce::MemoryBlock mb; if (memoryFile().loadFileAsData (mb) && mb.getSize() == m.ram.size()) { std::memcpy (m.ram.data(), mb.getData(), mb.getSize()); m.reset(); m.boot(); } else m.factoryMemory(); ok = true;
+    text = sounds ? "Sistema original 1.01, sus 640 presets y sus sonidos" : "Sistema 1.01 en marcha, pero faltan sus sonidos (8 MB)";
+}
+void PhattProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi)
+{
+    // cada salida a su bus; sin pistas para las SUB, todo por MAIN
+    std::array<float*, 6> to {}; for (int bus = 0; bus < juce::jmin (3, getBusCount (false)); ++bus) if (auto* q = getBus (false, bus); q != nullptr && q->isEnabled()) for (int c = 0; c < 2; ++c) if (const int ch = getChannelIndexInProcessBlockBuffer (false, bus, juce::jmin (c, q->getNumberOfChannels() - 1)); ch < b.getNumChannels()) to[(size_t) (bus * 2 + c)] = b.getWritePointer (ch);
+    if (to[0] == nullptr || to[1] == nullptr) { b.clear(); midi.clear(); return; }
+    render (b, midi, six, [&to] (float* o, int i, juce::AudioBuffer<float>&) { for (size_t k = 0; k < 6; ++k) (to[k] != nullptr ? to[k] : to[k & 1])[i] += o[k]; });
+}
+void PhattProcessor::saveMemory() { if (! ok.load()) return; std::array<uint8_t, 0x10000> r; { const juce::ScopedLock l (lock); r = m.ram; } memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (r.data(), r.size()); }
+void PhattProcessor::factory() { const juce::ScopedLock l (lock); if (ok.load()) m.factoryMemory(); }
+void PhattProcessor::preset (int n) { shown = juce::jlimit (0, rom90::PhattMachine::kPresets - 1, n); RomProcessor::press (101, shown, true); }
+void PhattProcessor::send (const std::vector<uint8_t>& s) { const juce::ScopedLock l (lock); for (auto x : s) m.midi (x); }
+void PhattProcessor::midiIn (const juce::MidiMessage& e, int at) { if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.isActiveSense()) return; for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (e.getRawData()[i]); }
+// lo que manda la maquina: notas y reloj de BEATS al MIDI OUT; los volcados, a un archivo
+void PhattProcessor::midiOut (juce::MidiBuffer& out, int n)
+{
+    if (m.sent.empty()) return; for (uint8_t b : m.sent) { outBytes.push (b, out, juce::jmax (0, n - 1)); if (b == 0xf0) dump.reset(); if (b < 0xf8 && (b == 0xf0 || dump.getSize() > 0)) dump.append (&b, 1); if (b == 0xf7 && dump.getSize() > 2) { dumps.append (dump.getData(), dump.getSize()); dump.reset(); triggerAsyncUpdate(); } } m.sent.clear();
+}
+void PhattProcessor::handleAsyncUpdate()      // los de un mismo envio llegan seguidos: se guardan juntos al terminar
+{
+    const int mine = ++dumpTurn; juce::Timer::callAfterDelay (1500, [w = std::weak_ptr<bool> (alive), this, mine] { if (w.expired() || mine != dumpTurn) return; juce::MemoryBlock d; { const juce::ScopedLock l (lock); d = dumps; dumps.reset(); } if (d.getSize() > 0 && onDump) onDump (d); });
+}
+void PhattProcessor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("PHATT"); std::array<uint8_t, 0x10000> r {}; { const juce::ScopedLock l (lock); r = m.ram; } if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (r.data(), r.size()), nullptr); t.setProperty ("preset", preset(), nullptr); t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
+void PhattProcessor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("PHATT")) return; juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.ram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.ram.data(), o.getData(), o.getDataSize()); if (ok.load()) { m.reset(); m.boot(); } } if (t.hasProperty ("preset")) preset ((int) t["preset"]); m.volume = (float) t.getProperty ("volumen", 0.8); }
+
 //============================================================================== PROTEUS/1
 // las ondas prestadas tardan unos segundos: se hacen una vez, aparte, y quedan guardadas
 struct ProteusProcessor::Maker final : public juce::Thread

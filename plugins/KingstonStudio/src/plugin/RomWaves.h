@@ -7,7 +7,7 @@
 class RomProcessor;
 namespace romwaves
 {
-enum { M1 = 0, Tr707, Hr16, Mpc60, Proteus, U110, Dx100, kMachines };
+enum { M1 = 0, Tr707, Hr16, Mpc60, Proteus, U110, Dx100, Phatt, kMachines };
 extern const char* const kIds[kMachines];
 void exportMpc60Kit();                                           // los 34 sonidos de la MPC60 en WAV: con las grabaciones ya puestas (si no, saldrian todos iguales)
 bool recordings();                                               // deja puestas las grabaciones; falso si no estan

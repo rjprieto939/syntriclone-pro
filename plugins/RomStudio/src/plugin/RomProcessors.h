@@ -14,6 +14,7 @@
 #include "../core/M1Waves.h"
 #include "../core/Mpc60Disk.h"
 #include "../core/Mpc60Machine.h"
+#include "../core/PhattMachine.h"
 #include "../core/ProteusMachine.h"
 #include "../core/ProteusWaves.h"
 #include "../core/U110Machine.h"
@@ -25,20 +26,23 @@
 class RomProcessor : public juce::AudioProcessor
 {
 public:
-    RomProcessor (const juce::String& n) : AudioProcessor (BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)), name (n), tag (memoryTag()) { mpk.onKnob = [this] (int k, float v) { if (running()) knob (k, v); }; mpk.onTransport = [this] (int b) { if (running()) button (b); }; mpk.onProgram = [this] (int p) { if (running()) programChange (p); }; }
+    RomProcessor (const juce::String& n, const BusesProperties& outs = BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)) : AudioProcessor (outs), name (n), tag (memoryTag()) { mpk.onKnob = [this] (int k, float v) { if (running()) knob (k, v); }; mpk.onTransport = [this] (int b) { if (running()) button (b); }; mpk.onProgram = [this] (int p) { if (running()) programChange (p); }; }
     bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
-    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1"; } double getTailLengthSeconds() const override { return 2; }
+    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1" || name == "PLANET PHATT"; } double getTailLengthSeconds() const override { return 2; }
     int getNumPrograms() override { return 1; } int getCurrentProgram() override { return 0; } void setCurrentProgram (int) override {} const juce::String getProgramName (int) override { return {}; } void changeProgramName (int, const juce::String&) override {}
     using AudioProcessor::processBlock;
-    void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override
+    void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override { render (b, midi, resample, [this] (float* o, int i, juce::AudioBuffer<float>& x) { x.getWritePointer (0)[i] = o[0]; x.getWritePointer (x.getNumChannels() > 1 ? 1 : 0)[i] = o[1]; }); }
+protected:
+    template <int N, typename Put> void render (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi, rom90::Resample<N>& conv, Put&& put)
     {
         juce::ScopedNoDenormals nd; b.clear(); const juce::ScopedTryLock l (lock); if (! l.isLocked() || ! ok.load() || ! power.load()) { ++missed; midi.clear(); return; }
         { const auto s = fifo.read (fifo.getNumReady()); for (int i = 0; i < s.blockSize1; ++i) key (events[(size_t) (s.startIndex1 + i)]); for (int i = 0; i < s.blockSize2; ++i) key (events[(size_t) (s.startIndex2 + i)]); }
-        keyboard.processNextMidiBuffer (midi, 0, b.getNumSamples(), true); auto it = midi.begin(); auto* L = b.getWritePointer (0); auto* R = b.getWritePointer (b.getNumChannels() > 1 ? 1 : 0); float o[2];
-        for (int i = 0; i < b.getNumSamples(); ++i) { for (; it != midi.end() && (*it).samplePosition <= i; ++it) incoming ((*it).getMessage(), i); resample.next (o, [this] (float* c) { tick (c); }); after (i); L[i] = o[0]; R[i] = o[1]; }
+        keyboard.processNextMidiBuffer (midi, 0, b.getNumSamples(), true); auto it = midi.begin(); float o[N];
+        for (int i = 0; i < b.getNumSamples(); ++i) { for (; it != midi.end() && (*it).samplePosition <= i; ++it) incoming ((*it).getMessage(), i); conv.next (o, [this] (float* c) { tick (c); }); after (i); put (o, i, b); }
         for (; it != midi.end(); ++it) incoming ((*it).getMessage(), b.getNumSamples() - 1); midi.clear(); midiOut (midi, b.getNumSamples()); recorder.process (b);
     }
+public:
     void press (int row, int bit, bool down) { const auto s = fifo.write (1); if (s.blockSize1 > 0) events[(size_t) s.startIndex1] = { (int16_t) row, (int16_t) bit, down }; else if (s.blockSize2 > 0) events[(size_t) s.startIndex2] = { (int16_t) row, (int16_t) bit, down }; }
     // pulsa y suelta sola (para menus y para seguir a la Kingston)
     void tap (int row, int bit, int after = 0) { juce::Timer::callAfterDelay (juce::jmax (1, after), [w = std::weak_ptr<bool> (alive), this, row, bit] { if (w.expired()) return; press (row, bit, true); juce::Timer::callAfterDelay (90, [w, this, row, bit] { if (! w.expired()) press (row, bit, false); }); }); }
@@ -114,6 +118,22 @@ private:
     struct Maker; std::unique_ptr<Maker> maker; int shown = 0;
     double machineRate() const override { return rom90::ProteusMachine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 2.4f; c[1] *= 2.4f; } void key (const Ev& e) override { if (e.row == 100) m.turn (e.bit); else if (e.row == 101) m.goTo (e.bit); else m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void reset() override { m.reset(); } void saveMemory() override;
 };
+//============================================================================== PLANET PHATT
+// E-mu Planet Phatt: su sistema 1.01 y sus ondas. Seis salidas: MAIN, SUB 1 y SUB 2 (sin pistas para las SUB salen por MAIN, como sin cable en la original)
+class PhattProcessor final : public RomProcessor, private juce::AsyncUpdater
+{
+public:
+    bool knob (int, float) override; bool button (int) override; bool programChange (int n) override { preset ((preset() & ~127) + n); return true; } bool ownPrograms() const override { return true; }
+    PhattProcessor(); ~PhattProcessor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::PhattMachine m;
+    bool isBusesLayoutSupported (const BusesLayout& l) const override { if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false; for (int i = 1; i < l.outputBuses.size(); ++i) if (! l.outputBuses[i].isDisabled() && l.outputBuses[i] != juce::AudioChannelSet::stereo()) return false; return true; }
+    void prepareToPlay (double sr, int n) override { RomProcessor::prepareToPlay (sr, n); const juce::ScopedLock l (lock); six.prepare (machineRate(), rate); } using AudioProcessor::processBlock; void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void press (int k, bool d) { RomProcessor::press (k, 0, d); } void turn (int steps) { RomProcessor::press (100, steps, true); } void preset (int n); int preset() const { const int n = m.preset(); return n >= 0 ? n : shown; } juce::String presetName (int n) const { return juce::String (m.presetName (n)); } void beats(); void send (const std::vector<uint8_t>&);
+    int getNumPrograms() override { return rom90::PhattMachine::kPresets; } int getCurrentProgram() override { return preset(); } void setCurrentProgram (int i) override { preset (i); } const juce::String getProgramName (int i) override { return presetName (i); }
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override; void factory(); std::function<void (const juce::MemoryBlock&)> onDump;      // SysEx que manda la maquina
+private:
+    double machineRate() const override { return rom90::PhattMachine::kRate; } void tick (float* c) override { m.tick (c); } void key (const Ev& e) override { if (e.row == 100) m.turn (e.bit); else if (e.row == 101) m.goTo (e.bit); else m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void midiOut (juce::MidiBuffer&, int) override; void reset() override { m.reset(); } void saveMemory() override; rom90::Resample<6> six; int shown = 0, dumpTurn = 0; xstudio::MidiBytes outBytes; juce::MemoryBlock dump, dumps; void handleAsyncUpdate() override;
+};
+xstudio::PhotoPanel* makePhattPanel (PhattProcessor&);
 //============================================================================== U-110
 class U110Processor final : public RomProcessor
 {

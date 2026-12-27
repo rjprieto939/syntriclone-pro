@@ -208,7 +208,7 @@ int MainComponent::visibleMachine() const
     if (xs01Visible()) return 5;
     if (kingVisible()) return 6;
     if (const int r = romVisible(); r >= 0) return 7 + r;
-    if (tapeVisible()) return lastMachine == 15 ? 15 : 14;
+    if (tapeVisible()) return lastMachine == kDesk ? kDesk : kTape;
     return -1;
 }
 
@@ -221,7 +221,7 @@ void MainComponent::showMachine (int m)
     else if (m == 5) showXs01();
     else if (m == 6) showKing();
     else if (m >= 7 && m < 7 + romwaves::kMachines) showRom (m - 7);
-    else if (m == 14 || m == 15) showTape (m == 15);
+    else if (m == kTape || m == kDesk) showTape (m == kDesk);
     else showAsr();
 }
 
@@ -498,7 +498,7 @@ Component* MainComponent::machineRoom() const
 {
     switch (visibleMachine())
     {
-        case 0: return asrRoom.get(); case 1: return xs12->backdrop.get(); case 2: return mpc->backdrop.get(); case 3: return xs81->backdrop.get(); case 4: return xs50->backdrop.get(); case 5: return xs01->backdrop.get(); case 6: return king->backdrop.get(); case 14: case 15: return tape->backdrop.get();
+        case 0: return asrRoom.get(); case 1: return xs12->backdrop.get(); case 2: return mpc->backdrop.get(); case 3: return xs81->backdrop.get(); case 4: return xs50->backdrop.get(); case 5: return xs01->backdrop.get(); case 6: return king->backdrop.get(); case kTape: case kDesk: return tape->backdrop.get();
         default: if (const int r = romVisible(); r >= 0) return roms[(size_t) r]->backdrop.get(); return nullptr;
     }
 }
@@ -513,7 +513,7 @@ void MainComponent::layoutBig()
     const auto m = getLocalBounds(); if (machineTabs != nullptr) machineTabs->setVisible (false); if (tapeBar != nullptr) tapeBar->setVisible (false); 
     switch (visibleMachine())
     {
-        case 0: asrRoom->setBounds (m); break; case 1: layoutXs12 (m); break; case 2: layoutMpc (m); break; case 3: layoutXs81 (m); break; case 4: layoutXs50 (m); break; case 5: layoutXs01 (m); break; case 6: layoutKing (m); break; case 14: case 15: layoutTape (m); break; default: layoutRoms (m); break;
+        case 0: asrRoom->setBounds (m); break; case 1: layoutXs12 (m); break; case 2: layoutMpc (m); break; case 3: layoutXs81 (m); break; case 4: layoutXs50 (m); break; case 5: layoutXs01 (m); break; case 6: layoutKing (m); break; case kTape: case kDesk: layoutTape (m); break; default: layoutRoms (m); break;
     }
     auto* room = machineRoom();
     if (room != nullptr) room->toFront (false); bigExit.setBounds (getWidth() - 112, getHeight() - 30, 104, 22); bigExit.toFront (false);

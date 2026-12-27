@@ -1,4 +1,4 @@
-// El MPK mini (y controladores parecidos) en todas las maquinas de estudio. Las pestanas 7 a 13 y la MPC3000 atienden ellas mismas sus perillas; aqui se reparte lo demas:
+// El MPK mini (y controladores parecidos) en todas las maquinas de estudio. Las pestanas de RomStudio (7 en adelante) y la MPC3000 atienden ellas mismas sus perillas; aqui se reparte lo demas:
 // el transporte, PROG CHANGE, los pads en modo CC, las perillas de la XS-10, la consola y la B-16.
 #include "app/MainComponent.h"
 #include "app/MachineTabs.h"
@@ -15,14 +15,14 @@ void MainComponent::startMpk()
 // hilo MIDI. Devuelve si el mensaje ya se atendio; si no, m puede haber cambiado (pads en modo CC, pads de un sinte)
 bool MainComponent::mpkTake (MidiMessage& m)
 {
-    const int f = mpkMachine.load(); if (f < 0) return false; const bool tapeTab = f == 14 || f == 15;
+    const int f = mpkMachine.load(); if (f < 0) return false; const bool tapeTab = f == kTape || f == kDesk;
     if (mpk->take (m, f == 0 || tapeTab, f == 0 || f == 1 || f == 3 || f == 6 || tapeTab)) return true;
     MidiMessage n; if (Mpk::padAsCc (m, n)) m = n; const int played = tapeTab && tape != nullptr ? tape->feederIndex : f; if (m.isNoteOnOrOff() && m.getChannel() == 10 && (played == 4 || played == 5)) m.setChannel (1); return false;
 }
 void MainComponent::mpkKnob (int k, float v)
 {
     const int f = visibleMachine();
-    if (f == 15 && tape != nullptr) { tape->desk.put ("fad" + String (k + 1), v); return; } if (f == 14 && tape != nullptr) { tape->proc.put ("vol" + String (k + 1), v * 1.25f); return; }
+    if (f == kDesk && tape != nullptr) { tape->desk.put ("fad" + String (k + 1), v); return; } if (f == kTape && tape != nullptr) { tape->proc.put ("vol" + String (k + 1), v * 1.25f); return; }
     if (f != 0 || asrRoom == nullptr || asrHost == nullptr) return; auto& p = asrRoom->getPanel(); auto* h = asrHost.get();
     auto arrows = [this, h, k, v] (int less, int more, int range) { const int n = mpk->nudge (k, v, range); for (int i = 0; i < jmin (4, std::abs (n)); ++i) { const int c = n < 0 ? less : more; Timer::callAfterDelay (1 + i * 260, [h, c] { h->button (c, true); }); Timer::callAfterDelay (130 + i * 260, [h, c] { h->button (c, false); }); } };
     // volumen, DATA ENTRY, modulacion, presion, doblar, flechas arriba y abajo, flechas a los lados, instrumento
@@ -32,8 +32,8 @@ void MainComponent::mpkButton (int b)
 {
     if (studio_ != nullptr && studio_->active.load()) { if (b >= Mpk::Stop) studioTransport (b == Mpk::Stop ? 0 : b == Mpk::Play ? 1 : 3); return; }
     const int f = visibleMachine(); if (f < 0) return;
-    if (f == 14 || f == 15) { if (tape == nullptr) return; auto& t = tape->proc; using C = b16::Command; t.press (b == Mpk::Rewind ? C::rewind : b == Mpk::Forward ? C::forward : b == Mpk::Stop ? C::stop : b == Mpk::Play ? C::play : C::record); if (b == Mpk::Record) t.press (C::play); return; }
-    if (f >= 7 && f < 14) { if (auto& r = roms[(size_t) f - 7]; r != nullptr && r->proc->running()) r->proc->button (b); return; }
+    if (f == kTape || f == kDesk) { if (tape == nullptr) return; auto& t = tape->proc; using C = b16::Command; t.press (b == Mpk::Rewind ? C::rewind : b == Mpk::Forward ? C::forward : b == Mpk::Stop ? C::stop : b == Mpk::Play ? C::play : C::record); if (b == Mpk::Record) t.press (C::play); return; }
+    if (f >= 7 && f < kTape) { if (auto& r = roms[(size_t) f - 7]; r != nullptr && r->proc->running()) r->proc->button (b); return; }
     if (f == 2 && mpc != nullptr && b < Mpk::Stop) { mpc->midi.addMessageToQueue (MidiMessage (0xb0, 115 + b, 127, Time::getMillisecondCounterHiRes() * 0.001)); return; }
     if (f == 6 && b < Mpk::Stop) { auto& k = king->proc; const int n = k.editPattern() + (b == Mpk::Rewind ? -1 : 1); if (isPositiveAndBelow (n, (int) k.project().pats.size())) k.choosePattern (n); return; }
     if (f == 3) { auto& p = xs81->proc; auto tap = [&p] (Xs81Key k, int at) { Timer::callAfterDelay (at, [&p, k] { p.keyDown (k); }); Timer::callAfterDelay (at + 90, [&p, k] { p.keyUp (k); }); }; if (b == Mpk::Record) { p.keyDown (xs81keys::record); tap (xs81keys::play, 90); Timer::callAfterDelay (260, [&p] { p.keyUp (xs81keys::record); }); } else tap (b == Mpk::Rewind ? xs81keys::left : b == Mpk::Forward ? xs81keys::right : xs81keys::play, 1); return; }
@@ -48,7 +48,7 @@ void MainComponent::mpkProgram (int n)
     else if (f == 1) { auto& p = xs12->proc; const int times = ((n & 3) - p.currentBank() + 4) & 3; for (int i = 0; i < times; ++i) { Timer::callAfterDelay (1 + i * 240, [&p] { p.keyDown (sp12keys::select); }); Timer::callAfterDelay (100 + i * 240, [&p] { p.keyUp (sp12keys::select); }); } }
     else if (f == 3) { auto& p = xs81->proc; const int d[2] { jlimit (0, 99, n + 1) / 10, jlimit (0, 99, n + 1) % 10 }; for (int i = 0; i < 2; ++i) { const auto k = xs81keys::digit (d[i]); Timer::callAfterDelay (1 + i * 220, [&p, k] { p.keyDown (k); }); Timer::callAfterDelay (90 + i * 220, [&p, k] { p.keyUp (k); }); } }
     else if (f == 6) { auto& k = king->proc; if (isPositiveAndBelow (n, (int) k.project().pats.size())) k.choosePattern (n); }
-    else if ((f == 14 || f == 15) && tape != nullptr) { const String id ("arm" + String ((n & 15) + 1)); tape->proc.put (id, tape->proc.on (id) ? 0.0f : 1.0f); }
+    else if ((f == kTape || f == kDesk) && tape != nullptr) { const String id ("arm" + String ((n & 15) + 1)); tape->proc.put (id, tape->proc.on (id) ? 0.0f : 1.0f); }
 }
 
 //============================================================ prueba (XSTUDIO_STUDIO_TEST=mpk,2,10...): los 16 pads, las perillas, el transporte y PROG CHANGE de cada maquina, mirando lo que suena y lo que cambia en su panel
@@ -67,7 +67,7 @@ void MainComponent::mpkSelfTest()
         void timerCallback() override
         {
             if (--wait > 0) return; if (loading) { loading = false; if (auto* h = o.asrHost.get()) { std::printf ("dice: %s, volumen %.2f, enchufada %d, [%s]\n", h->news().toRawUTF8(), o.asrRoom->getPanel().control (0), (int) (o.engine.getAuxSource() == &o.asrAux), h->panel().screenText().c_str()); h->button (0x02, true); Timer::callAfterDelay (120, [h] { h->button (0x02, false); }); } wait = 40; return; } if (at >= list.size()) { stopTimer(); pump.stopThread (3000); JUCEApplicationBase::quit(); return; } const int f = list[at].getIntValue(); ++step;
-            if (f == 7 && step == 87) { step = 88; wait = 250; return; } if (step == 0) { std::printf ("== %s\n", o.machineTabs != nullptr ? o.machineTabs->names[f] : "?"); if (f == 0) o.studioWake (0); if (f == 14 || f == 15) o.showTape (f == 15, false); else o.showMachine (f); o.asrAux.tmp.setSize (2, 4096); wait = f == 2 || f == 0 ? 2500 : f == 6 ? 600 : 500; line = "  pads:"; if (f == 0) { loading = true; const auto c = File ("/tmp/sn/tono.wav"); Timer::callAfterDelay (45000, [this, c] { o.asrHost->soundToInstrument (0, c); }); wait = 3400; } return; }
+            if (f == 7 && step == 87) { step = 88; wait = 250; return; } if (step == 0) { std::printf ("== %s\n", o.machineTabs != nullptr ? o.machineTabs->names[f] : "?"); if (f == 0) o.studioWake (0); if (f == kTape || f == kDesk) o.showTape (f == kDesk, false); else o.showMachine (f); o.asrAux.tmp.setSize (2, 4096); wait = f == 2 || f == 0 ? 2500 : f == 6 ? 600 : 500; line = "  pads:"; if (f == 0) { loading = true; const auto c = File ("/tmp/sn/tono.wav"); Timer::callAfterDelay (45000, [this, c] { o.asrHost->soundToInstrument (0, c); }); wait = 3400; } return; }
             if (f == 7 && (step > 80 || step % 3 == 0)) { static String was; auto* q = dynamic_cast<M1Processor*> (o.roms[0]->proc.get()); const String t = String (q->m.text (0)) + "|" + String (q->m.text (1)); if (t != was) { was = t; std::printf ("    %d %s\n", step, t.toRawUTF8()); } }
             const int p = step - 1; if (p < 48) { const int n = p / 3; if (p % 3 == 0) { pump.top = 0; send (MidiMessage::noteOn (10, 36 + n, (uint8) 110)); wait = 10; } else if (p % 3 == 1) { send (MidiMessage::noteOff (10, 36 + n)); wait = 6; } else { line << (pump.top.load() > 0.004f ? " si" : " NO"); wait = 6; } if (p == 47) { std::printf ("%s\n", line.toRawUTF8()); line = "  perillas:"; } return; }
             const int k = step - 49; if (k < 24) { const int n = k / 3; if (k % 3 == 0) { before = shot(); send (MidiMessage::controllerEvent (1, 70 + n, 20)); wait = 20; } else if (k % 3 == 1) { for (int v : { 60, 100 }) send (MidiMessage::controllerEvent (1, 70 + n, v)); wait = 45; } else { { auto now = shot(); line << " K" << (n + 1) << "=" << differs (before, now); if (f < 3) { File p ("/tmp/sn/k" + String (f) + "_" + String (n + 1) + ".png"); p.deleteFile(); FileOutputStream os (p); if (now.isValid()) PNGImageFormat().writeImageToStream (now, os); } } send (MidiMessage::controllerEvent (1, 70 + n, n == 0 ? 100 : 64)); wait = 40; } if (k == 23) { std::printf ("%s\n", line.toRawUTF8()); line = "  botones:"; } return; }

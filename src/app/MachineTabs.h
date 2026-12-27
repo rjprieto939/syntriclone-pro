@@ -13,15 +13,15 @@ struct MainComponent::MachineTabs : public Component
     MachineTabs() { full.setColour (TextButton::buttonColourId, Colour (0xff2f5d3a)); full.setTooltip ("La maquina ocupa todo el monitor. ESC para salir"); full.setWantsKeyboardFocus (false); addAndMakeVisible (full); lens.setColour (TextButton::buttonColourId, Colour (0xff2a2d33)); lens.setTooltip ("Lupa que sigue al raton (F8). Ctrl y rueda: aumento"); lens.setWantsKeyboardFocus (false); addAndMakeVisible (lens); studio (false); midi.setTooltip ("Todas las maquinas encendidas a la vez y conectadas por MIDI a un secuenciador"); midi.setWantsKeyboardFocus (false); addAndMakeVisible (midi); }
     void resized() override { full.setBounds (12, getHeight() / 2 + 6, 134, 22); lens.setBounds (149, getHeight() / 2 + 6, 46, 22); midi.setBounds (12, 5, 183, getHeight() / 2 - 3); }
     int active = 0, hover = -1;
-    static constexpr int n = 16, rowOf = 8;
-    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s", "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100", "B-16", "CONSOLA 1604" };
-    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)", "SINTE ANALOGICO CS01 (1982)", "WORKSTATION DANCEHALL", "WORKSTATION (1988)", "CAJA DE RITMOS (1985)", "CAJA DE RITMOS (1987)", "SAMPLER Y SECUENCIADOR (1988)", "MODULO PROTEUS/1 (1989)", "MODULO PCM (1988)", "SINTE FM (1985)", "CINTA DE 16 PISTAS (1984)", "MESA DE 16 CANALES" };
-    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6, 0xfff0893a, 0xff43c8bd, 0xff7bc043, 0xffe0662f, 0xffa9b4c2, 0xffc9463f, 0xffd9b234, 0xff4d8fe0, 0xff2fb3a0, 0xffd9803f, 0xff52c234 };
+    static constexpr int n = 17, rowOf = 9;
+    const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s", "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100", "PLANET PHATT", "B-16", "CONSOLA 1604" };
+    const char* subs[n] = { "SAMPLER ASR-10", "CAJA DE RITMOS SP-12", "X3000 - SISTEMA 3.11", "CAJA DE RITMOS DMX (1981)", "SINTE LINEAL D-50 (1987)", "SINTE ANALOGICO CS01 (1982)", "WORKSTATION DANCEHALL", "WORKSTATION (1988)", "CAJA DE RITMOS (1985)", "CAJA DE RITMOS (1987)", "SAMPLER Y SECUENCIADOR (1988)", "MODULO PROTEUS/1 (1989)", "MODULO PCM (1988)", "SINTE FM (1985)", "MODULO HIP-HOP (1997)", "CINTA DE 16 PISTAS (1984)", "MESA DE 16 CANALES" };
+    const juce::uint32 cols[n] = { 0xffcfa968, 0xff27b7e8, 0xffe04a3a, 0xff3f86d8, 0xff6f9ad6, 0xfff0893a, 0xff43c8bd, 0xff7bc043, 0xffe0662f, 0xffa9b4c2, 0xffc9463f, 0xffd9b234, 0xff4d8fe0, 0xff2fb3a0, 0xffb54ae0, 0xffd9803f, 0xff52c234 };
     Rectangle<int> tab (int i) const
     {
         auto r = getLocalBounds().reduced (4, 4);
         r.removeFromLeft (196);
-        const int w = jmin (206, r.getWidth() / rowOf), h = r.getHeight() / 2;   // dos filas de ocho: caben aunque la ventana sea estrecha
+        const int w = jmin (206, r.getWidth() / rowOf), h = r.getHeight() / 2;   // dos filas de nueve: caben aunque la ventana sea estrecha
         return r.withWidth (w - 6).withHeight (h - 3).translated ((i % rowOf) * w, (i / rowOf) * h);
     }
     void paint (Graphics& g) override

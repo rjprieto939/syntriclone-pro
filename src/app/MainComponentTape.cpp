@@ -115,7 +115,7 @@ MainComponent::TapeRoom& MainComponent::tapeRoom()
     if (tape == nullptr)
     {
         tape = std::make_unique<TapeRoom>(); auto& p = tape->proc; p.pullFromHost = [this] { sessionToTape(); };
-        auto& d = tape->desk; auto both = [this] { showTape (lastMachine == 15, ! tape->both); }; auto shown = [this] { return tape != nullptr && tape->both; }; p.showBoth = both; p.bothShown = shown; d.showBoth = both; d.bothShown = shown;
+        auto& d = tape->desk; auto both = [this] { showTape (lastMachine == kDesk, ! tape->both); }; auto shown = [this] { return tape != nullptr && tape->both; }; p.showBoth = both; p.bothShown = shown; d.showBoth = both; d.bothShown = shown;
         // las exportaciones de la cinta se mezclan con los mandos de la consola
         p.deskMix = [this]() -> std::function<void (const AudioBuffer<float>&, const bool*, AudioBuffer<float>&)>
         {
@@ -133,7 +133,7 @@ void MainComponent::showMultitrackForTape() { if (! multitrackMode || visibleMac
 bool MainComponent::tapeVisible() const { return tape != nullptr && tape->backdrop != nullptr && tape->backdrop->isVisible(); }
 AudioProcessor* MainComponent::machineProcessor() const
 {
-    const int now = studio_ != nullptr && studio_->active.load() && feedingMachine() >= 0 ? studio_->master.load() : feedingMachine(); switch (now) { case 1: return &xs12->proc; case 2: return mpc->plugin.get(); case 3: return &xs81->proc; case 4: return &xs50->proc; case 5: return &xs01->proc; case 6: return &king->proc; default: break; } if (now >= 7 && now < 14) if (const auto& r = roms[(size_t) now - 7]; r != nullptr) return r->proc.get(); return nullptr;
+    const int now = studio_ != nullptr && studio_->active.load() && feedingMachine() >= 0 ? studio_->master.load() : feedingMachine(); switch (now) { case 1: return &xs12->proc; case 2: return mpc->plugin.get(); case 3: return &xs81->proc; case 4: return &xs50->proc; case 5: return &xs01->proc; case 6: return &king->proc; default: break; } if (now >= 7 && now < kTape) if (const auto& r = roms[(size_t) now - 7]; r != nullptr) return r->proc.get(); return nullptr;
 }
 int MainComponent::feedingMachine() const { return tapeVisible() ? tape->feederIndex : visibleMachine(); }
 void MainComponent::hideTape()
@@ -144,7 +144,7 @@ void MainComponent::layoutTape (Rectangle<int> main)
 {
     if (tapeBar == nullptr) { tapeBar = std::make_unique<TapeBar> (*this); addChildComponent (*tapeBar); resized(); return; }
     const bool bar = visibleMachine() >= 0 && ! big; tapeBar->setVisible (bar); if (bar) { static_cast<TapeBar&> (*tapeBar).refresh(); tapeBar->resized(); tapeBar->setBounds (main.withHeight (34)); tapeBar->toFront (false); }
-    if (tape != nullptr && tape->backdrop != nullptr) { tape->backdrop->setBounds (bar ? main.withTrimmedTop (34) : main); auto a = tape->backdrop->getLocalBounds(); const bool two = tape->both, d = lastMachine == 15; tape->editor->setVisible (two || ! d); tape->deskEditor->setVisible (two || d); tape->editor->setBounds (two ? a.removeFromLeft ((a.getWidth() - 54) * 53 / 100) : a); if (two) a.removeFromLeft (54); tape->deskEditor->setBounds (a); tape->backdrop->repaint(); }
+    if (tape != nullptr && tape->backdrop != nullptr) { tape->backdrop->setBounds (bar ? main.withTrimmedTop (34) : main); auto a = tape->backdrop->getLocalBounds(); const bool two = tape->both, d = lastMachine == kDesk; tape->editor->setVisible (two || ! d); tape->deskEditor->setVisible (two || d); tape->editor->setBounds (two ? a.removeFromLeft ((a.getWidth() - 54) * 53 / 100) : a); if (two) a.removeFromLeft (54); tape->deskEditor->setBounds (a); tape->backdrop->repaint(); }
 }
 void MainComponent::showTape (bool console, bool both)
 {
@@ -165,7 +165,7 @@ void MainComponent::showTape (bool console, bool both)
         t.backdrop = std::make_unique<Backdrop> (t); std::unique_ptr<AudioProcessorEditor> ed (t.proc.createEditor()); ed->setResizable (false, false); t.editor = std::move (ed); t.backdrop->addAndMakeVisible (*t.editor); std::unique_ptr<AudioProcessorEditor> de (t.desk.createEditor()); de->setResizable (false, false); t.deskEditor = std::move (de); t.backdrop->addAndMakeVisible (*t.deskEditor); addChildComponent (*t.backdrop);
     }
     t.both = both;
-    const int tab = console ? 15 : 14; if (tapeVisible()) { lastMachine = tab; ensureMachineTabs(); resized(); if (onTitleChanged) onTitleChanged (String ("XStudio Suite - [Maquinas de estudio: ") + (console ? "CONSOLA 1604]" : "B-16]")); return; }
+    const int tab = console ? kDesk : kTape; if (tapeVisible()) { lastMachine = tab; ensureMachineTabs(); resized(); if (onTitleChanged) onTitleChanged (String ("XStudio Suite - [Maquinas de estudio: ") + (console ? "CONSOLA 1604]" : "B-16]")); return; }
     auto* playing = visibleMachine() >= 0 ? engine.getAuxSource() : nullptr; const int from = visibleMachine(); auto* host = asrMidi.host.load(); auto* keys = asrMidi.xs12.load();      // lo que sonaba sigue sonando, ahora por la consola
     const int prev = currentSection(); engine.stop(); sequencer.stop(); hideAsrRoom(); hideXs12(); hideMpc(); hideXs81(); hideXs50(); hideXs01(); hideKing(); hideRoms(); lastMachine = tab;
     if (xtrakerOwner != nullptr) xtrakerOwner->setVisible (false); waveView.setVisible (false); multiView->setVisible (false); createView->setVisible (false); createMode = false;

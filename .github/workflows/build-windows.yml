@@ -194,9 +194,11 @@ jobs:
           Copy-Item "plugins/KingstonStudio/LEEME.txt" "dist/Plugins/Kingston LEEME.txt"
           Copy-Item "plugins/ESTUDIO MIDI.txt" "dist/Plugins/ESTUDIO MIDI.txt"
           Copy-Item "build/plugins/KingstonStudio/MaquinasClasicas_artefacts/Release/Standalone/Maquinas Clasicas.exe" "dist/Plugins/"      # la misma para M1, TR-707, HR-16, MPC60, Proteus, U-110 y DX100: elige por el nombre
+          Copy-Item -Recurse "build/plugins/KingstonStudio/PhattStudio_artefacts/Release/VST3/PLANET PHATT Studio.vst3" "dist/Plugins/PLANET PHATT Studio.vst3"
           New-Item -ItemType Directory -Force -Path "dist/Plugins/Sonidos reales" | Out-Null
           Copy-Item plugins/KingstonStudio/reales/*.k9r "dist/Plugins/Sonidos reales/"
           Copy-Item plugins/RomStudio/LICENSE-MAME-BSD.txt "dist/Plugins/Maquinas LICENSE-MAME-BSD.txt"
+          Copy-Item plugins/RomStudio/LICENSE-HCHIP-MIT.txt "dist/Plugins/Maquinas LICENSE-HCHIP-MIT.txt"
           Copy-Item "plugins/KingstonStudio/reales/CREDITOS.txt" "dist/Plugins/CREDITOS_SONIDOS.txt"
           if (Test-Path "mpc3000/MPC3000 Studio.exe") { Copy-Item -Recurse mpc3000 "dist/Plugins/MPC3000 Studio"; "MPC3000 Studio incluida" } else { Write-Warning "MPC3000 Studio no se pudo bajar: el paquete sale sin ella" }
           New-Item -ItemType Directory -Force -Path dist/Manuales | Out-Null

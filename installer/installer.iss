@@ -85,9 +85,11 @@ Source: "..\dist\Plugins\XS-50.vst3\*"; DestDir: "{app}\Plugins\XS-50.vst3"; Fla
 Source: "..\dist\Plugins\XS-50.vst3\*"; DestDir: "{commoncf64}\VST3\XS-50.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\XS-50.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{app}\Plugins\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\PLANET PHATT Studio.vst3\*"; DestDir: "{app}\Plugins\PLANET PHATT Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{app}\Plugins\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{app}\Plugins\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{commoncf64}\VST3\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\PLANET PHATT Studio.vst3\*"; DestDir: "{commoncf64}\VST3\PLANET PHATT Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{commoncf64}\VST3\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\XS-01.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
@@ -104,6 +106,7 @@ Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestN
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "PROTEUS Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "U-110 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "DX100 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "PLANET PHATT Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Sonidos reales\*"; DestDir: "{app}\Plugins\Sonidos reales"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\*"; DestDir: "{app}\Plugins\MPC3000 Studio"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\MPC3000 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC3000 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
@@ -133,6 +136,7 @@ Name: "{group}\MPC60 Studio"; Filename: "{app}\Plugins\MPC60 Studio.exe"; Workin
 Name: "{group}\PROTEUS Studio"; Filename: "{app}\Plugins\PROTEUS Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\PROTEUS Studio.exe'))
 Name: "{group}\U-110 Studio"; Filename: "{app}\Plugins\U-110 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\U-110 Studio.exe'))
 Name: "{group}\DX100 Studio"; Filename: "{app}\Plugins\DX100 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\DX100 Studio.exe'))
+Name: "{group}\PLANET PHATT Studio"; Filename: "{app}\Plugins\PLANET PHATT Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\PLANET PHATT Studio.exe'))
 Name: "{group}\MPC3000 Studio"; Filename: "{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe"; WorkingDir: "{app}\Plugins\MPC3000 Studio"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe'))
 Name: "{autodesktop}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Tasks: xs10icon; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 

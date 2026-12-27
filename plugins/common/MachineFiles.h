@@ -26,7 +26,7 @@ public:
     // carpetas del escritorio que guardan las de las maquinas ("proyecto maquinas"...)
     static juce::Array<juce::File> inside (const juce::Array<juce::File>& places)
     {
-        juce::Array<juce::File> r; static const char* const known[] = { "imagenes maquinas", "korg m1", "roland d50", "roland tr707", "alesis hr16", "yamaha dx100", "oberheimdx", "emusp1200", "my asr", "samples iso", "fostexb16", "mackie" };
+        juce::Array<juce::File> r; static const char* const known[] = { "imagenes maquinas", "korg m1", "roland d50", "roland tr707", "alesis hr16", "yamaha dx100", "oberheimdx", "emusp1200", "my asr", "samples iso", "fostexb16", "mackie", "planet phatt" };
         for (const auto& p : places) for (const auto& e : juce::RangedDirectoryIterator (p, false, "*", juce::File::findDirectories)) { const auto d = e.getFile(); if (d.getFileName().startsWithChar ('.')) continue; for (auto* k : known) if (d.getChildFile (k).isDirectory()) { r.addIfNotAlreadyThere (d); break; } }
         return r;
     }
@@ -48,8 +48,8 @@ public:
             for (const auto& e : juce::RangedDirectoryIterator (dir, true, "*", juce::File::findFiles))
             {
                 const auto f = e.getFile(); const auto size = f.getSize(); if (size > 40 * 1024 * 1024) continue;
-                if (f.hasFileExtension ("zip")) { juce::ZipFile z (f); for (int i = 0; i < z.getNumEntries(); ++i) if (const auto* en = z.getEntry (i); en != nullptr && en->uncompressedSize > 0 && en->uncompressedSize <= 4 * 1024 * 1024) { std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i)); juce::MemoryBlock b; if (in != nullptr) in->readIntoMemoryBlock (b); if (b.getSize() > 0 && crc32 (b.getData(), b.getSize()) == crc) return keep (b); } }
-                else if (size > 0 && size <= 4 * 1024 * 1024) { juce::MemoryBlock b; if (f.loadFileAsData (b) && crc32 (b.getData(), b.getSize()) == crc) return keep (b); }
+                if (f.hasFileExtension ("zip")) { juce::ZipFile z (f); for (int i = 0; i < z.getNumEntries(); ++i) if (const auto* en = z.getEntry (i); en != nullptr && en->uncompressedSize > 0 && en->uncompressedSize <= 8 * 1024 * 1024) { std::unique_ptr<juce::InputStream> in (z.createStreamForEntry (i)); juce::MemoryBlock b; if (in != nullptr) in->readIntoMemoryBlock (b); if (b.getSize() > 0 && crc32 (b.getData(), b.getSize()) == crc) return keep (b); } }
+                else if (size > 0 && size <= 8 * 1024 * 1024) { juce::MemoryBlock b; if (f.loadFileAsData (b) && crc32 (b.getData(), b.getSize()) == crc) return keep (b); }
             }
             return false;
         };
@@ -101,11 +101,11 @@ public:
     static juce::Image picture (const juce::String& machine)
     {
         static std::map<juce::String, juce::Image> cache; if (const auto it = cache.find (machine); it != cache.end()) return it->second;
-        static const std::map<juce::String, juce::String> given { { "sp12", "image_2b5a3aca" }, { "m1", "image_342974f7" }, { "dmx", "image_3c7d3a10" }, { "d50", "image_5624ea1a" }, { "mpc3000", "image_82f43371" }, { "hr16", "image_95e2aeca" }, { "asr10", "image_9ef8edf2" }, { "cs01", "image_c45b5a1a" }, { "mpc60", "image_d8a89762" }, { "tr707", "image_f4c0d773" }, { "dx100", "image_fffca09d" }, { "proteus", "image_45e9f83a" }, { "u110", "image_a607430a_1" }, { "b16", "image_14c937df" }, { "1604", "image_e2d9ab1b" } };
+        static const std::map<juce::String, juce::String> given { { "sp12", "image_2b5a3aca" }, { "m1", "image_342974f7" }, { "dmx", "image_3c7d3a10" }, { "d50", "image_5624ea1a" }, { "mpc3000", "image_82f43371" }, { "hr16", "image_95e2aeca" }, { "asr10", "image_9ef8edf2" }, { "cs01", "image_c45b5a1a" }, { "mpc60", "image_d8a89762" }, { "tr707", "image_f4c0d773" }, { "dx100", "image_fffca09d" }, { "proteus", "image_45e9f83a" }, { "u110", "image_a607430a_1" }, { "b16", "image_14c937df" }, { "1604", "image_e2d9ab1b" }, { "phatt", "image_a4cd7655" } };
         juce::MemoryBlock mb; const auto name = "panel-" + machine + ".jpg"; juce::Image im;
         if (extra() && extra() (name, mb)) im = juce::ImageFileFormat::loadFrom (mb.getData(), mb.getSize());
         const auto priv = privateFolder().getChildFile (name); if (! im.isValid() && priv.existsAsFile()) im = juce::ImageFileFormat::loadFrom (priv);
-        if (! im.isValid()) for (const auto& r : roots()) for (const auto& f : { r.getChildFile ("imagenes maquinas").getChildFile (given.at (machine) + ".jpg"), r.getChildFile ("fostexb16").getChildFile (given.at (machine) + ".jpg"), r.getChildFile ("mackie").getChildFile (given.at (machine) + ".jpg"), r.getChildFile (given.at (machine) + ".jpg") }) if (f.existsAsFile() && ! im.isValid()) { im = juce::ImageFileFormat::loadFrom (f); if (im.isValid()) { privateFolder().createDirectory(); f.copyFileTo (priv); } }
+        if (! im.isValid()) for (const auto& r : roots()) for (const auto& f : { r.getChildFile ("imagenes maquinas").getChildFile (given.at (machine) + ".jpg"), r.getChildFile ("fostexb16").getChildFile (given.at (machine) + ".jpg"), r.getChildFile ("mackie").getChildFile (given.at (machine) + ".jpg"), r.getChildFile ("planet phatt").getChildFile (given.at (machine) + ".jpg"), r.getChildFile (given.at (machine) + ".jpg") }) if (f.existsAsFile() && ! im.isValid()) { im = juce::ImageFileFormat::loadFrom (f); if (im.isValid()) { privateFolder().createDirectory(); f.copyFileTo (priv); } }
         return cache[machine] = im;
     }
 };
