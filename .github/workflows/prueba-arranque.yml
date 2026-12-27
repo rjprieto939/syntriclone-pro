@@ -1,0 +1,38 @@
+# Instala en un Windows limpio el instalador de una compilacion, abre XStudio, le hace una foto y toca las maquinas que no necesitan ROM como lo haria un MPK mini
+name: Prueba de arranque
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: Run de Build Windows, required: true }
+permissions: { contents: read, actions: read }
+jobs:
+  arranque:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: XStudioSuite-Setup-x64, path: s, run-id: "${{ inputs.run }}", github-token: "${{ github.token }}" }
+      - name: Instalar
+        shell: pwsh
+        run: |
+          $e = (Get-ChildItem s -Filter *.exe)[0].FullName
+          $p = Start-Process $e -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru -Wait; "instalador: $($p.ExitCode)"
+          Get-ChildItem 'C:\Program Files','C:\Program Files (x86)',$env:LOCALAPPDATA -Recurse -Filter 'XStudio Suite.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName | Tee-Object exe.txt
+      - name: Abrir y fotografiar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory fotos -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          function foto($n) { $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object System.Drawing.Bitmap $r.Width,$r.Height; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$pwd\fotos\$n.png") }
+          $p = Start-Process (Get-Content exe.txt) -PassThru; Start-Sleep 45; foto abierto
+          $p.Refresh(); "vivo: $(-not $p.HasExited)  responde: $($p.Responding)  ventana: '$($p.MainWindowTitle)'"
+          if ($p.HasExited) { "salio con $($p.ExitCode)"; exit 1 }; Stop-Process $p -Force
+      - name: MPK mini en las maquinas sin ROM
+        shell: pwsh
+        run: |
+          $env:XSTUDIO_SNAPSHOTS = "$pwd\fotos"; $env:XSTUDIO_STUDIO_TEST = 'mpk,6,4,5'
+          $p = Start-Process (Get-Content exe.txt) -PassThru -RedirectStandardOutput salida.txt -RedirectStandardError errores.txt
+          $fin = $p.WaitForExit(420000); "termino: $fin"; if (-not $fin) { Stop-Process $p -Force }; Get-Content salida.txt,errores.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: fotos-arranque, path: fotos }
