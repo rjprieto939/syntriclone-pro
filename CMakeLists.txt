@@ -168,6 +168,13 @@ target_sources(SyntriClonePro PRIVATE
     plugins/RomStudio/src/core/Mcs51.cpp
     plugins/RomStudio/src/core/M68000.cpp
     plugins/RomStudio/src/core/PhattMachine.cpp
+    plugins/RomStudio/src/core/Sh2Board.cpp
+    plugins/RomStudio/src/core/TglChip.cpp
+    plugins/RomStudio/src/core/TritonFx.cpp
+    plugins/RomStudio/src/core/TritonMachine.cpp
+    plugins/RomStudio/src/core/TritonAudio.cpp
+    plugins/RomStudio/src/core/TritonExtras.cpp
+    plugins/RomStudio/src/core/TritonWaves.cpp
     plugins/RomStudio/src/core/ProteusMachine.cpp
     plugins/RomStudio/src/core/ProteusWaves.cpp
     plugins/RomStudio/src/core/Mcs96.cpp

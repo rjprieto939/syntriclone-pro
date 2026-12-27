@@ -15,6 +15,8 @@
 #include "../core/Mpc60Disk.h"
 #include "../core/Mpc60Machine.h"
 #include "../core/PhattMachine.h"
+#include "../core/TritonMachine.h"
+#include "../core/TritonWaves.h"
 #include "../core/ProteusMachine.h"
 #include "../core/ProteusWaves.h"
 #include "../core/U110Machine.h"
@@ -29,7 +31,7 @@ public:
     RomProcessor (const juce::String& n, const BusesProperties& outs = BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)) : AudioProcessor (outs), name (n), tag (memoryTag()) { mpk.onKnob = [this] (int k, float v) { if (running()) knob (k, v); }; mpk.onTransport = [this] (int b) { if (running()) button (b); }; mpk.onProgram = [this] (int p) { if (running()) programChange (p); }; }
     bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
-    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1" || name == "PLANET PHATT"; } double getTailLengthSeconds() const override { return 2; }
+    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1" || name == "PLANET PHATT" || name == "TRITON"; } double getTailLengthSeconds() const override { return 2; }
     int getNumPrograms() override { return 1; } int getCurrentProgram() override { return 0; } void setCurrentProgram (int) override {} const juce::String getProgramName (int) override { return {}; } void changeProgramName (int, const juce::String&) override {}
     using AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override { render (b, midi, resample, [this] (float* o, int i, juce::AudioBuffer<float>& x) { x.getWritePointer (0)[i] = o[0]; x.getWritePointer (x.getNumChannels() > 1 ? 1 : 0)[i] = o[1]; }); }
@@ -134,6 +136,26 @@ private:
     double machineRate() const override { return rom90::PhattMachine::kRate; } void tick (float* c) override { m.tick (c); } void key (const Ev& e) override { if (e.row == 100) m.turn (e.bit); else if (e.row == 101) m.goTo (e.bit); else m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void midiOut (juce::MidiBuffer&, int) override; void reset() override { m.reset(); } void saveMemory() override; rom90::Resample<6> six; int shown = 0, dumpTurn = 0; xstudio::MidiBytes outBytes; juce::MemoryBlock dump, dumps; void handleAsyncUpdate() override;
 };
 xstudio::PhotoPanel* makePhattPanel (PhattProcessor&);
+//============================================================================== TRITON
+// Korg TRITON: su sistema 2.5.3 en un SH7043, con pantalla tactil, disquetera, los sonidos de fabrica y los 102 efectos. Seis salidas: L/R e individuales 1-4
+class TritonProcessor final : public RomProcessor
+{
+public:
+    using M = rom90::TritonMachine; TritonProcessor(); ~TritonProcessor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; M m;
+    bool knob (int, float) override; bool button (int) override; bool programChange (int n) override { sound (shown / 128 % 5, n, shown >= 1000); return true; } bool ownPrograms() const override { return true; } bool synth() const override { return m.lamp (0x02); }
+    bool isBusesLayoutSupported (const BusesLayout& l) const override { if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false; for (int i = 1; i < l.outputBuses.size(); ++i) if (! l.outputBuses[i].isDisabled() && l.outputBuses[i] != juce::AudioChannelSet::stereo()) return false; return true; }
+    void prepareToPlay (double sr, int n) override { RomProcessor::prepareToPlay (sr, n); const juce::ScopedLock l (lock); six.prepare (48000, rate); } using AudioProcessor::processBlock; void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void press (int code, bool d) { RomProcessor::press (0, code, d); } void push (int code) { RomProcessor::tap (0, code); } void turn (int steps) { RomProcessor::press (100, steps, true); } void sound (int bank, int n, bool combi) { shown = (combi ? 1000 : 0) + bank * 128 + n; RomProcessor::press (combi ? 102 : 101, bank * 128 + n, true); }
+    void touch (float x, float y, int phase) { RomProcessor::press (2000 + juce::jlimit (0, 2, phase) * 400 + juce::jlimit (0, 319, (int) (x * 320)), juce::jlimit (0, 239, (int) (y * 240)), true); } void pot (int n, float v) { pots[(size_t) (n & 15)] = v; RomProcessor::press (110 + (n & 15), juce::roundToInt (v * 255), true); } std::array<std::atomic<float>, 16> pots;
+    juce::String soundName (int bank, int n, bool combi) { return juce::String (m.soundName (bank, n, combi)).trimEnd(); } int current() const { return shown; } void control (int number, float v) { cc (number, v); } void bend (float v) { const juce::ScopedLock l (lock); if (ok.load()) midiIn (juce::MidiMessage::pitchWheel (1, juce::roundToInt (v * 16383)), 0); }
+    juce::String insertDisk (const juce::Array<juce::File>&); int saveDisk (const juce::File& folder); juce::StringArray diskFiles() const; void factory(); std::atomic<float> volume { 0.8f }; bool preparing() const { return worker != nullptr && worker->isThreadRunning(); }
+    void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
+private:
+    struct Worker; void restore (const juce::MemoryBlock&); bool internalRom(); void saveNow(); juce::File romFolder; std::unique_ptr<juce::Thread> worker; std::unique_ptr<juce::FileChooser> chooser; juce::MemoryBlock pending; std::vector<uint8_t> pcg, sng, exb; std::array<std::vector<uint8_t>, 6> parts; std::vector<uint8_t> lastDisk; bool renew = false;
+    double machineRate() const override { return 48000; } void tick (float* c) override { float o[6]; tick6 (o); c[0] = o[0] + o[2] + o[4]; c[1] = o[1] + o[3] + o[5]; } void tick6 (float*); void key (const Ev&) override; void midiIn (const juce::MidiMessage&, int) override; void midiOut (juce::MidiBuffer&, int) override; void reset() override { m.reset(); } void saveMemory() override; rom90::Resample<6> six; int shown = 0; std::atomic<bool> playing { false };      // su sistema avisa por MIDI (FA/FC); la luz START solo marca el compas
+    xstudio::MidiBytes outBytes;
+};
+xstudio::PhotoPanel* makeTritonPanel (TritonProcessor&);
 //============================================================================== U-110
 class U110Processor final : public RomProcessor
 {

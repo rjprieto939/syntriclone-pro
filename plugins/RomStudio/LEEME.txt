@@ -19,6 +19,14 @@ medidas en un chip real. Sus sonidos (8 MB) se reconstruyeron con el banco de Pl
 maquina real no se ha podido comparar. BEATS: MASTER y EDIT a la vez (o el boton BEATS). Las dos teclas CURSOR al encender abren su diagnostico.
 Como VST3 tiene 3 salidas estereo: Main, Sub 1 y Sub 2; las Sub que no actives salen por Main.
 
+TRITON: corre su sistema original (2.5.3, los seis archivos .710 del disquete) sobre un SH7043 propio, con la placa segun MAME (korgtriton, BSD-3, R. Belmont y O. Galibert),
+que no tiene sonido. El chip de voces (62), el formato comprimido de sus ondas, la pantalla tactil, el barrido del panel y la disquetera se dedujeron aqui viendo lo que hace
+su sistema. Los 102 efectos toman los parametros de la memoria del sistema (lo que cambias en la pantalla se oye), pero los algoritmos son propios: el microcodigo de sus DSP no
+esta volcado. La primera vez carga sola PRELOAD.PCG y PRELOAD.SNG con su propia orden de disco. EXB-PCM: la tarjeta 1 (exb.bin) se usa tal cual.
+Falta su ROM interna de 32 MB (425 multimuestras): mientras no este, las ondas son prestadas (pianos, organos y teclados de tu EXB-PCM01, instrumentos de la Kingston y ondas
+calculadas), colocadas en las direcciones y afinaciones de su tabla. Si algun dia pones un archivo .bin de 32 MB en la carpeta "korg triton", usa ese.
+No estan hechos: grabar muestras propias (SAMPLING), la placa MOSS y mover los efectos con modulacion dinamica. Como VST3: L/R, individuales 1/2 y 3/4.
+
 U-110: corre su sistema original (2.03 o 2.00) sobre un 8097BH (instrucciones de MAME, mcs96, BSD-3, Olivier Galibert). El chip PCM parte de MAME (roland_lp, BSD-3,
 Valley Bell); sus rampas, interrupciones, coro, tremolo y salidas se dedujeron del propio sistema y de su manual de servicio. Con sus 4 ROM de sonido (IC18-IC21,
 512 KB cada una) usa sus tonos y ondas; sin ellas, los 99 tonos se montan en su mismo formato con otras grabaciones. Acepta volcados de tarjetas SN-U110 en las 4 ranuras.

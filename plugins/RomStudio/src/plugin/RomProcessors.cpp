@@ -176,6 +176,92 @@ void PhattProcessor::handleAsyncUpdate()      // los de un mismo envio llegan se
 void PhattProcessor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("PHATT"); std::array<uint8_t, 0x10000> r {}; { const juce::ScopedLock l (lock); r = m.ram; } if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (r.data(), r.size()), nullptr); t.setProperty ("preset", preset(), nullptr); t.setProperty ("volumen", m.volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void PhattProcessor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("PHATT")) return; juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.ram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.ram.data(), o.getData(), o.getDataSize()); if (ok.load()) { m.reset(); m.boot(); } } if (t.hasProperty ("preset")) preset ((int) t["preset"]); m.volume = (float) t.getProperty ("volumen", 0.8); }
 
+//============================================================================== TRITON
+// Todo lo largo va aparte: el arranque, meter los sonidos de fabrica la primera vez (con su propia orden de cargar disco) y preparar las ondas
+struct TritonProcessor::Worker final : public juce::Thread
+{
+    TritonProcessor& p; explicit Worker (TritonProcessor& o) : juce::Thread ("Triton"), p (o) {} ~Worker() override { stopThread (30000); }
+    void say (const juce::String& s) { const juce::ScopedLock l (p.lock); p.text = s; }
+    bool go (double seconds) { auto& m = p.m; for (int i = 0; i < (int) (seconds * 100); ++i) { if (threadShouldExit()) return false; m.run (280000); } return true; }
+    void run() override
+    {
+        auto& m = p.m; juce::MemoryBlock mb; const bool kept = ! p.renew && p.memoryFile().loadFileAsData (mb) && m.setMemory ({ static_cast<const uint8_t*> (mb.getData()), static_cast<const uint8_t*> (mb.getData()) + mb.getSize() }); p.renew = false; say (kept ? "Arrancando el sistema 2.5.3..." : "Preparando la Triton con sus sonidos de fabrica (solo la primera vez)..."); m.reset();
+        std::vector<std::string> left; std::vector<std::pair<std::string, std::vector<uint8_t>>> files; if (! p.pcg.empty()) files.push_back ({ "PRELOAD.PCG", p.pcg }); if (! p.sng.empty()) files.push_back ({ "PRELOAD.SNG", p.sng }); m.fdc.disk = rom90::Fdc::makeDisk (files, left); p.lastDisk = m.fdc.disk; if (! go (kept ? 5.2 : 7.5)) return;
+        if (! kept && ! p.pcg.empty())      // DISK, menu, "Load selected", OK
+        {
+            m.type (M::Disk, 2600); m.tapAt (298, 9, 900); m.tapAt (190, 91, 1600); m.tapAt (222, 200, 100); while (m.busy()) if (! go (0.2)) return; if (! go (22)) return; m.type (M::Prog, 500); if (! go (1.5)) return; m.reset(); if (! go (5.2)) return;
+        }
+        m.type (M::Prog, 300); if (! go (0.7)) return; m.midiOut.clear(); p.saveNow(); say ("Sistema original 2.5.3"); { const juce::ScopedLock l (p.lock); if (p.pending.getSize() > 0) { p.restore (p.pending); p.pending.reset(); } } p.ok = true;
+        const juce::String card = p.exb.empty() ? "" : " y tu tarjeta EXB-PCM01"; juce::MemoryBlock w; const auto file = MachineFiles::privateFolder().getChildFile ("triton-ondas-1.bin"); constexpr size_t N = 0xc20000; const juce::String good = "Sistema original 2.5.3, sus sonidos de fabrica" + card + "; ondas prestadas (falta su ROM interna de 32 MB)";
+        if (p.internalRom()) { say ("Sistema original 2.5.3, sus sonidos de fabrica, su ROM de 32 MB" + card); return; }
+        if (file.loadFileAsData (w) && w.getSize() == N * 4) { const auto* q = static_cast<const int16_t*> (w.getData()); std::vector<int16_t> a (q, q + N), b (q + N, q + N * 2); const juce::ScopedLock l (p.lock); m.wave[4].swap (a); m.wave[5].swap (b); p.text = good; return; }
+        std::vector<int16_t> a, b; int shownPart = -1; if (! ProteusProcessor::sounds() && p.exb.empty()) { say ("Sistema 2.5.3 en marcha, pero faltan sus sonidos (ROM interna de 32 MB)"); return; }
+        if (! rom90::makeTritonWaves (m.flash, m.pcm[7], m.wave[7], ProteusProcessor::sounds(), a, b, [&] (float v) { if (const int n = (int) (v * 100); n != shownPart) { shownPart = n; say ("Preparando sus 3848 ondas (solo la primera vez): " + juce::String (n) + " %"); } return ! threadShouldExit(); })) { if (! threadShouldExit()) say ("Sistema 2.5.3 en marcha, pero no se han podido preparar las ondas"); return; }
+        file.getParentDirectory().createDirectory(); { juce::FileOutputStream o (file); if (o.openedOk()) { o.setPosition (0); o.truncate(); o.write (a.data(), a.size() * 2); o.write (b.data(), b.size() * 2); } } const juce::ScopedLock l (p.lock); m.wave[4].swap (a); m.wave[5].swap (b); p.text = good;
+    }
+};
+TritonProcessor::TritonProcessor() : RomProcessor ("TRITON", BusesProperties().withOutput ("L/R", juce::AudioChannelSet::stereo(), true).withOutput ("Individual 1/2", juce::AudioChannelSet::stereo(), false).withOutput ("Individual 3/4", juce::AudioChannelSet::stereo(), false)) { for (auto& x : pots) x = 0.5f; load ({}); }
+TritonProcessor::~TritonProcessor() { worker.reset(); saveMemory(); }
+void TritonProcessor::load (const juce::File& f)
+{
+    worker.reset(); if (ok.load()) saveMemory(); { const juce::ScopedLock l (lock); ok = false; } const juce::StringArray h { "triton" }; static constexpr uint32_t crc[6][2] = { { 0x135bfd09, 0xfa40498d }, { 0xd1b8ce69, 0x28f92402 }, { 0x84166ac3, 0xadffd02c }, { 0xbd949d24, 0x9091b055 }, { 0xe50c0186, 0x239ceecd }, { 0xd49503f8, 0xe19e3a65 } };
+    // los archivos del disquete llevan delante dos bytes de comprobacion
+    for (size_t i = 0; i < 6; ++i) { if (MachineFiles::rom (crc[i][0], h, parts[i], f)) continue; if (! MachineFiles::rom (crc[i][1], h, parts[i], f)) { text = "Falta el sistema de la Triton (2.5.3: INT01092, INT13092, EXT03092, EXT34092, EXT74092 y EXTB1092): elige su carpeta en \"Carpeta ROM...\""; return; } parts[i].erase (parts[i].begin(), parts[i].begin() + 2); }
+    MachineFiles::rom (0xea16f779, h, pcg, f); MachineFiles::rom (0x180236d7, h, sng, f); MachineFiles::rom (0xe0d067d3, h, exb, f); { const juce::ScopedLock l (lock); m.loadSystem (parts); if (! exb.empty()) m.loadPcm (7, exb); exb.resize (exb.empty() ? 0 : 1); romFolder = f; text = "Arrancando el sistema 2.5.3..."; } worker = std::make_unique<Worker> (*this); worker->startThread (juce::Thread::Priority::normal);
+}
+// la ROM interna, si algun dia esta: un archivo de 32 MB en su carpeta (los dos bancos seguidos)
+bool TritonProcessor::internalRom()
+{
+    juce::Array<juce::File> all; auto look = [&] (const juce::File& d) { if (d.isDirectory()) d.findChildFiles (all, juce::File::findFiles, true, "*.bin;*.rom"); }; look (romFolder); for (const auto& r : MachineFiles::roots()) look (r.getChildFile ("korg triton"));
+    for (const auto& f : all) if (f.getSize() == 0x2000000) { juce::MemoryBlock b; if (! f.loadFileAsData (b)) continue; const auto* q = static_cast<const uint8_t*> (b.getData()); std::vector<uint8_t> x (q, q + 0x1000000), y (q + 0x1000000, q + 0x2000000); auto wx = rom90::unpackPcm (x), wy = rom90::unpackPcm (y); const juce::ScopedLock l (lock); m.wave[4].swap (wx); m.wave[5].swap (wy); m.pcm[4].swap (x); m.pcm[5].swap (y); return true; } return false;
+}
+void TritonProcessor::saveNow() { std::vector<uint8_t> v; { const juce::ScopedLock l (lock); v = m.memory(); } memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (v.data(), v.size()); }
+void TritonProcessor::saveMemory() { if (ok.load()) saveNow(); }
+void TritonProcessor::factory() { worker.reset(); { const juce::ScopedLock l (lock); if (! ok.load()) return; ok = false; m.loadSystem (parts); } renew = true; worker = std::make_unique<Worker> (*this); worker->startThread(); }
+bool TritonProcessor::knob (int k, float v)      // volumen, rueda, perillas 1-4 de la Triton, VALUE, sonido
+{
+    switch (k) { case 0: volume = v; break; case 1: if (const int n = mpk.nudge (1, v, 64); n != 0) turn (n); break; case 2: pot (M::Knob1, v); break; case 3: pot (M::Knob2, v); break; case 4: pot (M::Knob3, v); break; case 5: pot (M::Knob4, v); break; case 6: pot (M::Value, v); break; default: if (const int n = juce::roundToInt (v * 127); n != shown % 1000 % 128) sound (shown % 1000 / 128, n, shown >= 1000); } return true;
+}
+bool TritonProcessor::button (int b)      // el transporte lleva su secuenciador (y en PROG y COMBI, << y >> cambian de sonido)
+{
+    const bool seq = m.lamp (0x09) || m.lamp (0x11), going = playing.load() || m.lamp (0x0e); if (b == Mpk::Rewind || b == Mpk::Forward) { push (seq ? (b == Mpk::Rewind ? M::Rew : M::Ff) : b == Mpk::Rewind ? M::Dec : M::Inc); return true; } if (b == Mpk::Stop && ! going) return true;
+    int wait = 1; if (! seq && b != Mpk::Stop) { push (M::Seq); wait = 700; } if (b == Mpk::Play && going) return true; if (b == Mpk::Record && ! going) { RomProcessor::tap (0, M::Rec, wait); wait += 260; } RomProcessor::tap (0, M::Start, wait); return true;
+}
+void TritonProcessor::key (const Ev& e)
+{
+    if (e.row == 0) m.press (e.bit, e.down); else if (e.row == 100) m.turn (e.bit); else if (e.row == 101 || e.row == 102) m.sound (e.bit / 128, e.bit % 128, e.row == 102); else if (e.row >= 110 && e.row < 126) m.pot (e.row - 110, (float) e.bit / 255); else if (e.row >= 2000) { const int k = e.row - 2000; m.touch ((float) (k % 400) / 319, (float) e.bit / 239, k / 400); }
+}
+void TritonProcessor::tick6 (float* o) { m.nextAudio (o); const float v = volume.load() * 0.42f; for (int i = 0; i < 6; ++i) { const float x = o[i] * v; o[i] = std::abs (x) < 0.7f ? x : (x < 0 ? -1.0f : 1.0f) * (0.7f + 0.3f * std::tanh ((std::abs (x) - 0.7f) / 0.3f)); } }
+void TritonProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi)
+{
+    if (isNonRealtime()) for (int i = 0; i < 9000 && preparing(); ++i) juce::Thread::sleep (10);      // al exportar nada mas abrir, espera a que arranque
+    std::array<float*, 6> to {}; for (int bus = 0; bus < juce::jmin (3, getBusCount (false)); ++bus) if (auto* q = getBus (false, bus); q != nullptr && q->isEnabled()) for (int c = 0; c < 2; ++c) if (const int ch = getChannelIndexInProcessBlockBuffer (false, bus, juce::jmin (c, q->getNumberOfChannels() - 1)); ch < b.getNumChannels()) to[(size_t) (bus * 2 + c)] = b.getWritePointer (ch);
+    if (to[0] == nullptr || to[1] == nullptr) { b.clear(); midi.clear(); return; } const int n = b.getNumSamples(); juce::ignoreUnused (n);
+    render (b, midi, six, [&to] (float* o, int i, juce::AudioBuffer<float>&) { for (size_t k = 0; k < 6; ++k) (to[k] != nullptr ? to[k] : to[k & 1])[i] += o[k]; });
+}
+void TritonProcessor::midiIn (const juce::MidiMessage& e, int at) { if (e.isNoteOn()) recorder.note (e.getNoteNumber(), e.getVelocity(), at); if (e.getRawDataSize() < 1 || e.isActiveSense()) return; for (int i = 0; i < e.getRawDataSize(); ++i) m.midi (e.getRawData()[i]); }
+void TritonProcessor::midiOut (juce::MidiBuffer& out, int n) { if (m.midiOut.empty()) return; for (uint8_t b : m.midiOut) if (b == 0xfa || b == 0xfb) playing = true; else if (b == 0xfc) playing = false; for (uint8_t b : m.midiOut) if (b != 0xfe && (b != 0xf8 || playing.load())) outBytes.push (b, out, juce::jmax (0, n - 1)); m.midiOut.clear(); }
+// disquete: los archivos elegidos (o una imagen ya hecha); al cambiarlo, lo que la Triton haya grabado se guarda en la carpeta
+juce::String TritonProcessor::insertDisk (const juce::Array<juce::File>& files)
+{
+    std::vector<uint8_t> d; std::vector<std::string> left; if (files.size() == 1 && (files[0].getSize() == 1474560 || files[0].getSize() == 737280)) { juce::MemoryBlock b; files[0].loadFileAsData (b); const auto* q = static_cast<const uint8_t*> (b.getData()); d.assign (q, q + b.getSize()); }
+    else { std::vector<std::pair<std::string, std::vector<uint8_t>>> v; for (const auto& f : files) { juce::MemoryBlock b; if (f.getSize() > 1500000 || ! f.loadFileAsData (b)) { left.push_back (f.getFileName().toStdString()); continue; } const auto* q = static_cast<const uint8_t*> (b.getData()); v.push_back ({ f.getFileName().toStdString(), { q, q + b.getSize() } }); } d = rom90::Fdc::makeDisk (v, left); }
+    { const juce::ScopedLock l (lock); lastDisk = d; m.fdc.disk = std::move (d); m.fdc.written = false; } return left.empty() ? "Disquete puesto: pulsa DISK" : "No han cabido en el disquete: " + juce::String (left[0]) + (left.size() > 1 ? "..." : "");
+}
+int TritonProcessor::saveDisk (const juce::File& folder) { std::vector<uint8_t> d; { const juce::ScopedLock l (lock); d = m.fdc.disk; m.fdc.written = false; } int n = 0; folder.createDirectory(); for (auto& [name, data] : rom90::Fdc::list (d)) { folder.getChildFile (juce::File::createLegalFileName (name)).replaceWithData (data.data(), data.size()); ++n; } return n; }
+juce::StringArray TritonProcessor::diskFiles() const { std::vector<uint8_t> d; { const juce::ScopedLock l (lock); d = m.fdc.disk; } juce::StringArray s; for (auto& [name, data] : rom90::Fdc::list (d)) s.add (juce::String (name) + "  (" + juce::String ((int) (data.size() + 1023) / 1024) + " KB)"); return s; }
+void TritonProcessor::getStateInformation (juce::MemoryBlock& d)
+{
+    if (! ok.load()) { if (pending.getSize() > 0) d = pending; return; } std::vector<uint8_t> v; { const juce::ScopedLock l (lock); m.saveState (v); } juce::MemoryBlock packed; { juce::MemoryOutputStream o (packed, false); juce::GZIPCompressorOutputStream z (o, 3); z.write (v.data(), v.size()); }
+    juce::ValueTree t ("TRITON"); t.setProperty ("maquina", juce::var (packed), nullptr); t.setProperty ("sonido", shown, nullptr); t.setProperty ("volumen", volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o);
+}
+void TritonProcessor::restore (const juce::MemoryBlock& d)
+{
+    const auto t = juce::ValueTree::readFromData (d.getData(), d.getSize()); if (! t.hasType ("TRITON")) return; shown = t["sonido"]; volume = (float) t.getProperty ("volumen", 0.8); const auto* b = t["maquina"].getBinaryData(); if (b == nullptr) return;
+    juce::MemoryInputStream in (*b, false); juce::GZIPDecompressorInputStream z (in); juce::MemoryBlock raw; z.readIntoMemoryBlock (raw); const auto* q = static_cast<const uint8_t*> (raw.getData()); const juce::ScopedLock l (lock); m.loadState ({ q, q + raw.getSize() });
+}
+void TritonProcessor::setStateInformation (const void* d, int n) { const juce::MemoryBlock b (d, (size_t) n); { const juce::ScopedLock l (lock); if (! ok.load()) { pending = b; return; } } restore (b); }
+
 //============================================================================== PROTEUS/1
 // las ondas prestadas tardan unos segundos: se hacen una vez, aparte, y quedan guardadas
 struct ProteusProcessor::Maker final : public juce::Thread

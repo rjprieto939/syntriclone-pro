@@ -190,6 +190,15 @@ def h_drums_separate(p, ctx):
 
 
 def register(handlers: dict) -> None:
+    # Cada peticion va en su hilo: si dos cargan scipy a la vez por primera vez, una lo encuentra a medias
+    # ("partially initialized module"). Se carga aqui, antes de atender a nadie.
+    try:
+        import scipy.ndimage  # noqa: F401
+        import scipy.signal  # noqa: F401
+
+        from . import audio_io  # noqa: F401
+    except Exception:  # sin scipy sigue sirviendo lo demas
+        pass
     handlers["xs.drums.separate"] = h_drums_separate
     handlers["xs.hits"] = h_hits
     handlers["xs.version"] = lambda p, ctx: {"ext": 1}
