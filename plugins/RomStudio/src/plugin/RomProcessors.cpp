@@ -1,4 +1,6 @@
 #include "RomProcessors.h"
+#include "../core/RiddimKit.h"
+#include "plugin/RomWaves.h"
 using xstudio::MachineFiles; using Mpk = xstudio::MpkMini;
 
 //============================================================================== MPK mini: lo que hace cada perilla (K1-K8), el transporte y PROG CHANGE en cada maquina
@@ -35,7 +37,7 @@ bool Mpc60Processor::knob (int k, float v)      // volumen, rueda, NOTE VARIATIO
     }
     return true;
 }
-bool Mpc60Processor::button (int b) { if (b == Mpk::Rewind || b == Mpk::Forward) tap (b == Mpk::Rewind ? 0x6f : 0x73, 0); else prepareTrack (b == Mpk::Stop ? xstudio::TrackSetter::Stop : b == Mpk::Play ? (m.led (13) ? xstudio::TrackSetter::Stop : xstudio::TrackSetter::Play) : xstudio::TrackSetter::Overdub); return true; }
+bool Mpc60Processor::button (int b) { if (m.text (0).find ("Song Mode") != std::string::npos && (b == Mpk::Play || b == Mpk::Stop)) { const int k = b == Mpk::Stop || m.led (13) ? 0x76 : 0x78; press (k, true); press (k, false); return true; } if (b == Mpk::Rewind || b == Mpk::Forward) tap (b == Mpk::Rewind ? 0x6f : 0x73, 0); else prepareTrack (b == Mpk::Stop ? xstudio::TrackSetter::Stop : b == Mpk::Play ? (m.led (13) ? xstudio::TrackSetter::Stop : xstudio::TrackSetter::Play) : xstudio::TrackSetter::Overdub); return true; }
 bool Mpc60Processor::programChange (int n) { if ((n & 1) != (m.led (10) ? 1 : 0)) tap (0x5c, 0); return true; }      // PROG CHANGE: banco 1 o 2
 bool M1Processor::knob (int k, float v)      // volumen, VALUE, joystick arriba, joystick abajo (filtro), presion, pagina, UP/DOWN, programa
 {
@@ -354,7 +356,7 @@ struct Mpc60Processor::Maker final : public juce::Thread
         if (drum >= 0) for (int i = 0; i < 40; ++i) { const int now = shown(); if (now == drum) break; p.m.wheel (now < 0 ? (i < 20 ? 1 : -1) : drum < now ? -1 : 1); wait (0.12); if (i == 39) return stop(); }
         key (SoftKey1); const bool good = until (0, "Load/View", 30); if (! good) return stop(); wait (0.2); key (KMain); return good;
     }
-    bool sounds (const Sounds& s, bool flat = false) { const auto keep = std::move (p.m.disk); const bool was = p.m.diskIn; p.m.disk = rom90::mpc60Disk ("ALL_SNDS", "SET", rom90::mpc60SoundSet (s, flat)); p.m.diskIn = ! p.m.disk.empty(); wait (0.3); const bool good = file (".SET", "Load an All"); p.m.disk = keep; p.m.diskIn = was; wait (0.3); return good; }
+    bool sounds (const Sounds& s, bool flat = false, const std::vector<int>* level = nullptr) { const auto keep = std::move (p.m.disk); const bool was = p.m.diskIn; p.m.disk = rom90::mpc60Disk ("ALL_SNDS", "SET", rom90::mpc60SoundSet (s, flat, level)); p.m.diskIn = ! p.m.disk.empty(); wait (0.3); const bool good = file (".SET", "Load an All"); p.m.disk = keep; p.m.diskIn = was; wait (0.3); return good; }
 };
 void Mpc60Processor::work (std::function<bool (Maker&)> j, const juce::String& what)
 {
@@ -401,6 +403,23 @@ Mpc60Processor::Sounds Mpc60Processor::factoryKit()
         Mpc60Sound s; s.name = k.name; s.drum = k.drum; s.data.resize ((size_t) (k.seconds * 40000)); if (! src (k.from, 60, k.shift - 0.4106f, false, s.data)) continue; float pk = 1e-5f; for (float v : s.data) pk = std::max (pk, std::abs (v)); for (float& v : s.data) v *= 0.8f * k.gain / pk; const size_t n = s.data.size(), f = n / 5; for (size_t i = 0; i < f; ++i) s.data[n - 1 - i] *= (float) i / (float) f; out.push_back (std::move (s));
     }
     return out;
+}
+juce::PopupMenu RomProcessor::riddimPopup() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [w = std::weak_ptr<bool> (alive), this, i] { if (! w.expired()) playRiddim (i); }); } return q; }
+// el riddim entero: sus sonidos (32 golpes, notas de bajo y acordes, a 12 bits y 40 kHz) en un ALL_SNDS.SET, sus 10 partes y la cancion en un ALL_SEQS.ALL, y la maquina los carga de disquete
+void Mpc60Processor::playRiddim (int i)
+{
+    work ([this, i] (Maker& k)
+    {
+        rid::Score s; if (! romwaves::riddim (i, s)) return false; const auto kit = romwaves::riddimKit (s, xstudio::userBank, 40000, 2.4); auto c = rid::chop (s, kit, 40000, 31, 12.4); using namespace rom90; std::array<int, 34> used {}; std::vector<int> drum (c.chops.size(), -1); int tom = 0, perc = 0; float top = 0.0001f; for (const auto& x : c.chops) top = std::max (top, x.gain);
+        for (size_t q = 0; q < c.chops.size(); ++q) { const int ch = c.chops[q].channel; const int want = ch == rid::Kick ? Bass : ch == rid::Snare ? Snare1 : ch == rid::Clap ? Snare2 : ch == rid::Hat ? HihatClosed : ch == rid::OpenHat ? HihatOpen : ch == rid::Rolls && tom < 4 ? Tom1 + tom++ : ch == rid::Perc && perc < 4 ? Perc1 + perc++ : ch == rid::Shout ? Crash1 : -1; if (want >= 0 && ! used[(size_t) want]) { drum[q] = want; used[(size_t) want] = 1; } }
+        used[HihatMedium] = 1; if (used[HihatClosed] == 0) used[HihatClosed] = 1; used[HihatOpen] = 1; int next = Drum1; for (auto& d : drum) if (d < 0) { while (next < Mpc60Drums && used[(size_t) next]) ++next; if (next >= Mpc60Drums) { next = Snare1; while (next < Mpc60Drums && used[(size_t) next]) ++next; } if (next < Mpc60Drums) { d = next; used[(size_t) next] = 1; } }
+        Sounds snd; std::vector<int> level (32, 0); const auto event = [] (int d) { return d < Snare1 ? 0 : d - 2; }; for (size_t q = 0; q < c.chops.size(); ++q) { const int d = drum[q]; if (d < 0) continue; Mpc60Sound x; x.name = c.chops[q].name; x.drum = d; x.data.resize (c.chops[q].s.l.size()); for (size_t n = 0; n < x.data.size(); ++n) x.data[n] = (float) c.chops[q].s.l[n] / 32768 * 0.9f; auto& l = level[(size_t) event (d)]; l = std::max (l, juce::jlimit (3, 127, juce::roundToInt (118 * c.chops[q].gain / top))); if (d == HihatClosed) { auto y = x; y.drum = HihatMedium; y.name = "Hat medio"; y.data.resize (y.data.size() * 3 / 4); snd.push_back (std::move (y)); } snd.push_back (std::move (x)); }
+        std::vector<rid::Mpc60Seq> seqs; for (size_t p = 0; p < s.parts.size(); ++p) { rid::Mpc60Seq q; q.name = s.parts[p].name; q.bars = s.parts[p].bars; q.bpm = s.bpm; q.level.fill (0x66); q.pan.fill (0x40); std::array<int, rid::kChannels> track; track.fill (-1); std::array<int, rid::kChannels> step {}; for (int ch = 0; ch < rid::kChannels; ++ch) step[(size_t) ch] = rid::grid (s, s.parts[p], ch, 96); for (int ch = 0; ch < rid::kChannels; ++ch) for (const auto& x : c.chops) if (x.channel == ch && track[(size_t) ch] < 0) { track[(size_t) ch] = (int) q.tracks.size(); q.tracks.push_back (rid::channelName (ch)); }
+            for (const auto& h : c.parts[p]) { const auto& x = c.chops[(size_t) h.chop]; const int d = drum[(size_t) h.chop]; if (d >= 0) q.hits.push_back ({ rid::place (s, h.tick, 96, step[(size_t) x.channel]), track[(size_t) x.channel], event (d), h.vel, d == HihatOpen ? 127 : d == HihatClosed ? 0 : 64, h.len / 2 }); } seqs.push_back (std::move (q)); }
+        std::vector<std::pair<int, int>> song; for (auto [a, b] : s.song) if (a >= 0 && a < (int) seqs.size()) song.push_back ({ a, b }); if (k.threadShouldExit()) return false; k.key (KStop); k.key (KMain); if (! k.sounds (snd, true, &level)) return false; notes (false);
+        const auto keep = std::move (m.disk); const bool was = m.diskIn; m.disk = mpc60Disk ("ALL_SEQS", "ALL", rid::mpc60All (seqs, song)); m.diskIn = true; k.wait (0.3); const bool good = k.file (".ALL", "Load All"); m.disk = keep; m.diskIn = was; k.wait (0.3); if (! good) return false;
+        k.key (KTempo); for (int t = 0; t < 4 && m.text (1).find ("SEQUENCE") == std::string::npos; ++t) { m.wheel (1); k.wait (0.15); } k.key (KMain); k.key (0x52, 0.5); ready = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + ": PLAY START toca la cancion; MAIN SCREEN y la rueda, cada parte"; return true;
+    }, "La MPC60 carga el riddim: sonidos, secuencias y cancion...");
 }
 void Mpc60Processor::loadKit() { work ([this] (Maker& k) { const bool g = k.sounds (factoryKit()); if (g) notes (false); return g; }, "Cargando los 34 sonidos de serie..."); }
 void Mpc60Processor::loadRiddim()

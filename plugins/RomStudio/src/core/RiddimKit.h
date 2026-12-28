@@ -26,4 +26,10 @@ std::vector<uint8_t> emu3Bank (const std::string& name, const std::vector<emu::P
 //--- Emulator II: un disquete con el riddim: 8 pistas (la bateria en un solo preset), las 10 partes y la cancion entera
 std::vector<uint8_t> emu2Riddim (const std::vector<uint8_t>& system, const Score&, const Kit&, std::vector<std::string>& presetNames);
 std::vector<uint8_t> emu3Riddim (const Score&, const Kit&);       // todo junto: el banco del riddim
+//--- cajas de ritmos y MPC, que no afinan por nota: cada golpe, cada nota del bajo y cada acorde, ya mezclado, en su propia muestra
+struct Chop { std::string name; emu::Sample s; int channel = 0, key = 0; float gain = 1; bool drum = false; }; struct ChopHit { int tick, chop, vel, len; };
+struct Chopped { std::vector<Chop> chops; std::vector<std::vector<ChopHit>> parts; }; Chopped chop (const Score&, const Kit&, int rate, int most, double seconds); const char* channelName (int);
+//--- MPC60: el archivo ALL_SEQS.ALL (secuencias de 96 tics por negra, pistas con nombre, mezcla y cancion)
+struct Hit { int at, track, sound, vel, variation, len; }; struct Mpc60Seq { std::string name; int bars = 2; double bpm = 120; std::vector<std::string> tracks; std::vector<Hit> hits; std::array<uint8_t, 32> level {}, pan {}; };
+std::vector<uint8_t> mpc60All (const std::vector<Mpc60Seq>&, const std::vector<std::pair<int, int>>& song);
 }

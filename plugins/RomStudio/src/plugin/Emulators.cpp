@@ -27,6 +27,10 @@ int EmulatorDisks::exportWavs (const emu::Bank& b, const juce::File& folder)
     int n = 0; folder.createDirectory(); juce::WavAudioFormat w; for (size_t i = 1; i < b.samples.size(); ++i) { const auto& s = b.samples[i]; if (s.l.empty()) continue; const auto f = folder.getChildFile (juce::File::createLegalFileName (juce::String ((int) i).paddedLeft ('0', 3) + " " + juce::String (s.name).trim() + ".wav")); f.deleteFile(); const int ch = s.stereo && s.r.size() == s.l.size() ? 2 : 1; juce::AudioBuffer<float> a (ch, (int) s.l.size()); for (int k = 0; k < a.getNumSamples(); ++k) { a.setSample (0, k, (float) s.l[(size_t) k] / 32768); if (ch == 2) a.setSample (1, k, (float) s.r[(size_t) k] / 32768); }
         juce::StringPairArray meta; if (s.loop) { meta.set ("NumSampleLoops", "1"); meta.set ("Loop0Start", juce::String (s.loopStart)); meta.set ("Loop0End", juce::String (s.loopEnd)); } auto out = f.createOutputStream(); if (out == nullptr) continue; std::unique_ptr<juce::AudioFormatWriter> wr (w.createWriterFor (out.get(), s.rate, (unsigned) ch, 16, meta, 0)); if (wr == nullptr) continue; out.release(); wr->writeFromAudioSampleBuffer (a, 0, a.getNumSamples()); ++n; } return n;
 }
+bool xstudio::userBank (const juce::String& name, emu::Bank& b)
+{
+    static juce::CriticalSection once; static std::vector<EmulatorDisks::Volume> all; static bool looked = false; { const juce::ScopedLock l (once); if (! looked) { all = EmulatorDisks::find(); looked = ! all.empty(); } } for (const auto& v : all) for (const auto& e : v.banks) if (juce::String (e.name).trim() == name) return EmulatorDisks::bank (v, e, b); return false;
+}
 //============================================================================== lo comun
 EmulatorProcessor::EmulatorProcessor (const juce::String& n, const juce::StringArray& pairs) : RomProcessor (n, [&pairs] { auto b = BusesProperties().withOutput ("Mezcla", juce::AudioChannelSet::stereo(), true); for (const auto& p : pairs) b = b.withOutput (p, juce::AudioChannelSet::stereo(), false); return b; }()), outBytes (std::make_shared<xstudio::MidiBytes>()) {}
 void EmulatorProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi)
@@ -43,7 +47,6 @@ juce::PopupMenu EmulatorProcessor::bankMenu()
     juce::PopupMenu q; const auto v = volumes(); auto* p = this; if (v.empty()) { q.addItem (busy() ? "Buscando tus discos..." : "No encuentro discos .iso de Emulator III (carpeta EMULATOR del escritorio)", false, false, [] {}); return q; }
     for (int i = 0; i < (int) v.size(); ++i) { juce::PopupMenu u; int count = 0; for (int e = 0; e < (int) v[(size_t) i].banks.size(); ++e) { const auto& b = v[(size_t) i].banks[(size_t) e]; if (b.bytes < 2048) continue; if (count > 0 && count % 34 == 0) u.addColumnBreak(); ++count; u.addItem (juce::String (b.number).paddedLeft ('0', 2) + "  " + juce::String (b.name).trim(), [p, i, e] { p->loadBank (i, e); }); } q.addSubMenu (v[(size_t) i].name + "  (" + juce::String (count) + ")", u); } return q;
 }
-juce::PopupMenu EmulatorProcessor::riddimMenu() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); auto* p = this; for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [p, i] { p->loadRiddim (i); }); } return q; }
 bool EmulatorProcessor::findBank (const juce::String& name, emu::Bank& b) const { for (const auto& v : volumes()) for (const auto& e : v.banks) if (juce::String (e.name).trim() == name) return EmulatorDisks::bank (v, e, b); return false; }
 juce::PopupMenu EmulatorProcessor::presetMenu() { juce::PopupMenu q; const auto s = presets(); auto* p = this; if (s.isEmpty()) q.addItem ("Carga antes un banco", false, false, [] {}); for (int i = 0; i < s.size(); ++i) { if (i > 0 && i % 30 == 0) q.addColumnBreak(); if (s[i].isNotEmpty()) q.addItem ("P" + juce::String (i).paddedLeft ('0', 2) + "  " + s[i], true, i == shown, [p, i] { p->preset (i); }); } return q; }
 void EmulatorProcessor::pack (juce::ValueTree& t, const char* id, const std::vector<uint8_t>& v) { juce::MemoryBlock b; { juce::MemoryOutputStream o (b, false); juce::GZIPCompressorOutputStream z (o, 1); z.write (v.data(), v.size()); } t.setProperty (id, juce::var (b), nullptr); }
@@ -113,7 +116,7 @@ void Emulator3Processor::loadFrom (int id, int number, const juce::String& what)
     }
 }
 // el riddim entero en su formato: 10 segmentos, la cancion, un preset y una pista por instrumento y la mezcla; entra por la unidad D7 con LOAD BANK
-void Emulator3Processor::loadRiddim (int i)
+void Emulator3Processor::playRiddim (int i)
 {
     worker.add ([this, i]
     {
@@ -187,7 +190,7 @@ void Emulator2Processor::loadBank (int v, int e, int which)
     });
 }
 // el riddim en un disquete suyo: 8 bits y 27,7 kHz, 8 voces, 8 pistas a 24 tics por negra, y los segundos que caben en 512 KB
-void Emulator2Processor::loadRiddim (int i)
+void Emulator2Processor::playRiddim (int i)
 {
     worker.add ([this, i]
     {

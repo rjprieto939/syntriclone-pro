@@ -131,4 +131,46 @@ std::vector<uint8_t> emu2Riddim (const std::vector<uint8_t>& system, const Score
     std::vector<e2::Sequence> all; for (const auto& p : s.parts) { e2::Sequence q; q.name = p.name; q.bars = p.bars; q.bpm = s.bpm; q.preset = preset; part (p, q, 0); all.push_back (std::move (q)); }
     e2::Sequence song; song.name = "CANCION"; song.bars = 0; song.bpm = s.bpm; song.preset = preset; for (auto [i, times] : s.song) for (int r = 0; r < times && i >= 0 && i < (int) s.parts.size(); ++r) { part (s.parts[(size_t) i], song, song.bars * 96); song.bars += s.parts[(size_t) i].bars; } if (song.bars > 0) all.push_back (std::move (song)); return e2::makeDisk (system, b, which, all);
 }
+const char* channelName (int c) { static const char* const n[kChannels] = { "Bombo", "Caja", "Palmas", "Hat", "Hat abierto", "Percusion", "Redobles", "Grito", "Bajo", "Skank", "Skank", "Organo", "Metales", "Lead", "Color", "Cuerdas" }; return n[std::clamp (c, 0, kChannels - 1)]; }
+Chopped chop (const Score& s, const Kit& k, int rate, int most, double seconds)
+{
+    struct Use { int channel = 0; std::vector<int> keys; int count = 0, len = 0, index = -1; std::vector<int> late; }; std::vector<Use> uses; struct Raw { int tick, use, vel, len; }; std::vector<std::vector<Raw>> raw (s.parts.size());
+    const auto voiceOf = [&k] (int c, int note) -> const Voice* { const Voice* v = nullptr; for (const auto& x : k.v[(size_t) c]) if (note >= x.lo && note <= x.hi) v = &x; return v; };
+    for (size_t p = 0; p < s.parts.size(); ++p) for (int c = 0; c < kChannels; ++c)
+    {
+        const auto& n = s.parts[p].n[(size_t) c]; const bool drum = c < Bass; if (c == Skank2 && ! s.parts[p].n[Skank].empty() && s.source[Skank] == s.source[Skank2]) continue;
+        for (size_t i = 0; i < n.size();) { Use u; u.channel = c; size_t j = i; int vel = 0; for (; j < n.size() && n[j].tick - n[i].tick < (drum ? 1 : 14); ++j) { if (voiceOf (c, n[j].note) != nullptr && std::find (u.keys.begin(), u.keys.end(), drum && c < Perc ? 60 : n[j].note) == u.keys.end()) { u.keys.push_back (drum && c < Perc ? 60 : n[j].note); u.late.push_back (n[j].tick - n[i].tick); } vel = std::max (vel, n[j].vel); u.len = std::max (u.len, n[j].len); if (drum) { ++j; break; } } const size_t from = i; i = j; if (u.keys.empty()) continue;
+            std::vector<int> a = u.keys; std::sort (a.begin(), a.end()); size_t at = 0; for (; at < uses.size(); ++at) { auto b = uses[at].keys; std::sort (b.begin(), b.end()); if (uses[at].channel == c && a == b) break; } if (at == uses.size()) uses.push_back (u); ++uses[at].count; uses[at].len = std::max (uses[at].len, u.len); raw[p].push_back ({ n[from].tick, (int) at, vel, u.len }); }
+    }
+    // los que caben: la bateria, el bajo y los acordes mas usados
+    std::vector<int> order ((size_t) uses.size()); for (size_t i = 0; i < order.size(); ++i) order[i] = (int) i; const auto rank = [&uses] (int i) { const auto& u = uses[(size_t) i]; return u.channel < Perc ? 0 : u.channel == Bass ? 1 : 2; }; std::stable_sort (order.begin(), order.end(), [&] (int a, int b) { return rank (a) != rank (b) ? rank (a) < rank (b) : uses[(size_t) a].count > uses[(size_t) b].count; }); if ((int) order.size() > most) order.resize ((size_t) most); std::stable_sort (order.begin(), order.end(), [&] (int a, int b) { const auto &x = uses[(size_t) a], &y = uses[(size_t) b]; return x.channel != y.channel ? x.channel < y.channel : x.keys < y.keys; });
+    Chopped o; double drums = 0, tones = 0; std::vector<double> length; for (int i : order) { const auto& u = uses[(size_t) i]; double t; if (u.channel < Bass) { const auto* v = voiceOf (u.channel, u.keys[0]); t = std::min (1.2, (double) v->s.l.size() / v->s.rate); drums += t; } else { t = std::min (3.0, u.len * 60.0 / s.bpm / kBeat + 0.06); tones += t; } length.push_back (t); }
+    const double cutD = std::min (1.0, seconds * 0.55 / std::max (0.01, drums)), cutT = std::min (1.0, (seconds - drums * cutD) / std::max (0.01, tones)); for (size_t q = 0; q < order.size(); ++q)
+    {
+        auto& u = uses[(size_t) order[q]]; Chop c; c.channel = u.channel; c.key = u.keys[0]; c.drum = u.channel < Bass; const double t = std::max (0.06, length[q] * (c.drum ? cutD : cutT)); std::vector<double> mix ((size_t) (t * rate) + 8);
+        for (size_t i = 0; i < u.keys.size(); ++i)
+        {
+            const auto* v = voiceOf (u.channel, u.keys[i]); emu::Sample a = v->s; const double semi = v->fixed ? 0 : u.keys[i] - v->root; const size_t need = (size_t) (t * a.rate * std::exp2 (semi / 12)) + 64; if (a.loop && a.loopEnd > a.loopStart + 8 && a.loopEnd < (int) a.l.size()) { a.l.resize ((size_t) a.loopEnd + 1); while (a.l.size() < need) a.l.push_back (a.l[a.l.size() - (size_t) (a.loopEnd - a.loopStart + 1)]); a.loop = false; }
+            const auto f = fit (a, rate, t, 1, semi); const size_t late = (size_t) (u.late[i] * 60.0 / s.bpm / kBeat * rate); for (size_t n = 0; n < f.l.size() && n + late < mix.size(); ++n) mix[n + late] += f.l[n] * (double) v->gain;
+        }
+        double top = 1; for (double x : mix) top = std::max (top, std::abs (x)); c.gain = (float) (top / 31000 * s.gain[(size_t) u.channel]); c.s.rate = rate; c.s.l.resize (mix.size()); const size_t fade = std::min (mix.size() / 4, (size_t) (rate * 0.02)); for (size_t n = 0; n < mix.size(); ++n) c.s.l[n] = (int16_t) std::lround (mix[n] / top * 31000 * (n + fade >= mix.size() ? (double) (mix.size() - 1 - n) / (double) fade : 1));
+        static const char* const tone[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; c.name = channelName (u.channel); if (! c.drum) c.name += std::string (" ") + tone[c.key % 12] + std::to_string (c.key / 12 - 1); else if (u.channel == Perc || u.channel == Rolls) c.name += " " + std::to_string (c.key); if (c.name.size() > 15) c.name.resize (15); c.s.name = c.name; u.index = (int) o.chops.size(); o.chops.push_back (std::move (c));
+    }
+    for (auto& u : uses) if (u.index < 0) { size_t best = 0; for (const auto& x : uses) if (x.index >= 0 && x.channel == u.channel && u.channel >= Bass) { size_t same = 0; for (int n : u.keys) for (int m : x.keys) same += (n - m) % 12 == 0 ? 1 : 0; if (same > best) { best = same; u.index = x.index; } } }
+    o.parts.resize (s.parts.size()); for (size_t p = 0; p < raw.size(); ++p) for (const auto& r : raw[p]) if (const int i = uses[(size_t) r.use].index; i >= 0) o.parts[p].push_back ({ r.tick, i, r.vel, r.len }); return o;
+}
+//============================================================================== MPC60
+std::vector<uint8_t> mpc60All (const std::vector<Mpc60Seq>& seqs, const std::vector<std::pair<int, int>>& song)
+{
+    std::vector<uint8_t> d { 3, 1, 0, 0, 0, 0 }; const auto name = [&d] (const std::string& n) { for (size_t i = 0; i < 16; ++i) d.push_back (i < n.size() && n[i] >= 32 && n[i] < 127 ? (uint8_t) n[i] : (uint8_t) 32); }; const auto num = [&d] (uint32_t x, int bytes) { for (int i = 0; i < bytes; ++i) d.push_back ((uint8_t) (x >> (i * 8))); }; int id = 0;
+    for (const auto& q : seqs)
+    {
+        std::vector<Hit> h = q.hits; std::stable_sort (h.begin(), h.end(), [] (const Hit& a, const Hit& b) { return a.at != b.at ? a.at < b.at : a.track < b.track; }); std::vector<uint8_t> e { 0xff }; int now = 0; const auto go = [&] (int to) { if (to > now) { const int n = to - now; e.push_back (0x88); e.push_back ((uint8_t) (n & 127)); e.push_back ((uint8_t) (n >> 7)); now = to; } }; size_t k = 0;
+        for (int bar = 0; bar < q.bars; ++bar) { go (bar * 384); e.insert (e.end(), { 0xa8, (uint8_t) (bar + 1), (uint8_t) ((bar + 1) >> 8), 4, 4 }); for (; k < h.size() && h[k].at < (bar + 1) * 384; ++k) { go (h[k].at); const int n = std::clamp (h[k].len, 1, 16000); e.insert (e.end(), { 0x98, (uint8_t) (h[k].track + 1), (uint8_t) h[k].sound, (uint8_t) std::clamp (h[k].vel, 1, 127), (uint8_t) std::clamp (h[k].variation, 0, 127), (uint8_t) (n & 127), (uint8_t) (n >> 7) }); } } go (q.bars * 384);
+        d.push_back ((uint8_t) ++id); num ((uint32_t) e.size(), 3); num (1, 3); name (q.name); d.push_back (3); d.push_back (1); d.push_back (0); num ((uint32_t) q.bars, 2); num ((uint32_t) q.bars * 384, 4); num ((uint32_t) std::lround (q.bpm * 10), 2); num (0, 5); d.insert (d.end(), q.level.begin(), q.level.end()); d.insert (d.end(), q.pan.begin(), q.pan.end()); for (int i = 0; i < 32; ++i) d.push_back (0x66); for (int i = 0; i < 32; ++i) { d.push_back (0); d.push_back (32); }
+        d.push_back ((uint8_t) q.tracks.size()); d.push_back (1); d.push_back ((uint8_t) (q.tracks.size() + 2)); for (size_t t = 0; t < q.tracks.size(); ++t) { d.push_back ((uint8_t) (t + 1)); d.push_back ((uint8_t) (t + 1)); d.push_back (6); d.push_back (0); d.push_back (0x80); name (q.tracks[t]); } d.push_back (0xff); d.insert (d.end(), 46, 0); d.push_back (0x10); d.insert (d.end(), e.begin(), e.end());
+    }
+    d.push_back (0xff);
+    const uint32_t n = (uint32_t) d.size() - 6; for (size_t i = 0; i < 4; ++i) d[2 + i] = (uint8_t) (n >> (i * 8)); if (! song.empty()) { d.push_back ((uint8_t) song.size()); d.insert (d.end(), { 1, 0, 1 }); for (auto [a, b] : song) { d.push_back ((uint8_t) (a + 1)); d.push_back ((uint8_t) b); } } d.push_back (0); return d;
+}
 }

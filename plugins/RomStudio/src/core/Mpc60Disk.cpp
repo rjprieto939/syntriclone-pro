@@ -27,7 +27,7 @@ std::vector<uint8_t> mpc60Sound (const std::string& name, const std::vector<floa
 {
     const auto pcm = convert (data, kMpc60Samples); std::vector<uint8_t> o (31, 0); o[0] = 1; write (o, 2, name); const auto n = uint32_t (pcm.size()); put (o, 19, n, 4); put (o, 24, std::max (20u, n / 40), 2); o[28] = 20; pack (o, pcm); return o;
 }
-std::vector<uint8_t> mpc60SoundSet (const std::vector<Mpc60Sound>& sounds, bool flat)
+std::vector<uint8_t> mpc60SoundSet (const std::vector<Mpc60Sound>& sounds, bool flat, const std::vector<int>* level)
 {
     std::vector<uint8_t> o (0xc00, 0); o[0] = 2; std::fill (o.begin() + 0x7db, o.begin() + 0x7fd, uint8_t (0xff)); uint32_t start = 0; size_t slot = 0; std::vector<int16_t> all;
     for (auto& s : sounds)
@@ -41,7 +41,7 @@ std::vector<uint8_t> mpc60SoundSet (const std::vector<Mpc60Sound>& sounds, bool 
     put (o, 2, start, 3); o[0x7fd] = 1;
     // mezclador de serie: volumen, panorama, eco y afinacion de 32 canales
     static constexpr uint8_t vol[16] = { 0x7f, 0x73, 0x73, 0x7f, 0x5a, 0x5a, 0x5a, 0x5a, 0x4c, 0x4c, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a }, pan[16] = { 0x25, 0x40, 0x40, 0x40, 0, 0x25, 0x5b, 0x7f, 0, 0x25, 0x5b, 0x7f, 0, 0x25, 0x5b, 0x7f }, echo[16] = { 0x26, 0x7f, 0x7f, 0x26, 0x66, 0x66, 0x66, 0x66, 0x33, 0x33, 0x26, 0x26, 0x33, 0x33, 0x33, 0x33 };
-    for (size_t i = 0; i < 32; ++i) { o[0x7fe + i] = flat ? 0x66 : i < 16 ? vol[i] : 0x66; o[0x81e + i] = flat ? 0x40 : i < 16 ? pan[i] : 0x40; o[0x83e + i] = i < 16 ? echo[i] : 0x4d; put (o, 0x85e + i * 2, 0x2000, 2); }
+    for (size_t i = 0; i < 32; ++i) { o[0x7fe + i] = level != nullptr && i < level->size() ? (uint8_t) (*level)[i] : flat ? 0x66 : i < 16 ? vol[i] : 0x66; o[0x81e + i] = flat ? 0x40 : i < 16 ? pan[i] : 0x40; o[0x83e + i] = i < 16 ? echo[i] : 0x4d; put (o, 0x85e + i * 2, 0x2000, 2); }
     pack (o, all); return o;
 }
 std::vector<uint8_t> mpc60Blank()
