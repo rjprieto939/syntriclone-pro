@@ -8,10 +8,11 @@ using namespace juce;
 struct MainComponent::MachineTabs : public Component
 {
     std::function<void (int)> onPick;
-    TextButton full { "PANTALLA COMPLETA" }, lens { "LUPA" }, midi { "ESTUDIO MIDI" };
-    void studio (bool on) { midi.setButtonText (on ? "ESTUDIO MIDI  (encendido)" : "ESTUDIO MIDI"); midi.setColour (TextButton::buttonColourId, Colour (on ? 0xff9c6a1e : 0xff4a3c1c)); }
-    MachineTabs() { full.setColour (TextButton::buttonColourId, Colour (0xff2f5d3a)); full.setTooltip ("La maquina ocupa todo el monitor. ESC para salir"); full.setWantsKeyboardFocus (false); addAndMakeVisible (full); lens.setColour (TextButton::buttonColourId, Colour (0xff2a2d33)); lens.setTooltip ("Lupa que sigue al raton (F8). Ctrl y rueda: aumento"); lens.setWantsKeyboardFocus (false); addAndMakeVisible (lens); studio (false); midi.setTooltip ("Todas las maquinas encendidas a la vez y conectadas por MIDI a un secuenciador"); midi.setWantsKeyboardFocus (false); addAndMakeVisible (midi); }
-    void resized() override { full.setBounds (12, getHeight() / 2 + 6, 134, 22); lens.setBounds (149, getHeight() / 2 + 6, 46, 22); midi.setBounds (12, 5, 183, getHeight() / 2 - 3); }
+    TextButton full { "PANTALLA COMPLETA" }, lens { "LUPA" }, midi { "ESTUDIO MIDI" }, riddims { "RIDDIMS" };
+    void studio (bool on) { midi.setButtonText (on ? (riddims.isVisible() ? "ESTUDIO: SI" : "ESTUDIO MIDI  (encendido)") : "ESTUDIO MIDI"); midi.setColour (TextButton::buttonColourId, Colour (on ? 0xff9c6a1e : 0xff4a3c1c)); }
+    MachineTabs() { riddims.setColour (TextButton::buttonColourId, Colour (0xff1f6b52)); riddims.setWantsKeyboardFocus (false); riddims.setTooltip ("Los riddims de la Kingston en el secuenciador de esta maquina, con sus sonidos y muestras"); addChildComponent (riddims); full.setColour (TextButton::buttonColourId, Colour (0xff2f5d3a)); full.setTooltip ("La maquina ocupa todo el monitor. ESC para salir"); full.setWantsKeyboardFocus (false); addAndMakeVisible (full); lens.setColour (TextButton::buttonColourId, Colour (0xff2a2d33)); lens.setTooltip ("Lupa que sigue al raton (F8). Ctrl y rueda: aumento"); lens.setWantsKeyboardFocus (false); addAndMakeVisible (lens); studio (false); midi.setTooltip ("Todas las maquinas encendidas a la vez y conectadas por MIDI a un secuenciador"); midi.setWantsKeyboardFocus (false); addAndMakeVisible (midi); }
+    void resized() override { full.setBounds (12, getHeight() / 2 + 6, 134, 22); lens.setBounds (149, getHeight() / 2 + 6, 46, 22); midi.setBounds (12, 5, riddims.isVisible() ? 108 : 183, getHeight() / 2 - 3); riddims.setBounds (123, 5, 72, getHeight() / 2 - 3); }
+    void showRiddims (bool on) { if (riddims.isVisible() != on) { riddims.setVisible (on); resized(); } }
     int active = 0, hover = -1;
     static constexpr int n = 20, rowOf = 10;
     const char* names[n] = { "XS-10", "XS-12 TURBO", "MPC3000", "XS-81", "XS-50", "XS-01", "KINGSTON 90s", "M1", "TR-707", "HR-16", "MPC60", "PROTEUS", "U-110", "DX100", "PLANET PHATT", "TRITON", "EMULATOR III", "EMULATOR II", "B-16", "CONSOLA 1604" };

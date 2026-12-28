@@ -1018,6 +1018,27 @@ bool Asr10Host::saveProject (MemoryBlock& out, String& message)
     return true;
 }
 
+File Asr10Host::systemDisk() const
+{
+    for (auto& f : bootChoices()) if (osLabel (f) == "3.53") return f; return bootDisk;
+}
+bool Asr10Host::openState (const std::vector<uint8_t>& state, String& message)
+{
+    stopTimer();
+    bootMenu = false;
+    stopThread (3000);
+    bool ok;
+    {
+        const ScopedLock sl (machineLock);
+        ok = m.loadState (state);
+    }
+    bootInsertAt = -1.0;
+    running = true;
+    startThread (Priority::high);
+    message = ok ? String ("Proyecto abierto") : String ("No se pudo abrir el proyecto (version distinta).");
+    return ok;
+}
+
 bool Asr10Host::loadProject (const MemoryBlock& in, String& message)
 {
     MemoryInputStream mi (in, false);
@@ -1033,20 +1054,8 @@ bool Asr10Host::loadProject (const MemoryBlock& in, String& message)
     GZIPDecompressorInputStream gz (pin);
     std::vector<uint8_t> st ((size_t) rawSize);
     if (gz.read (st.data(), (int) rawSize) != (int) rawSize) { message = "Proyecto danado."; return false; }
-    stopTimer();
-    bootMenu = false;
-    stopThread (3000);
-    bool ok;
-    {
-        const ScopedLock sl (machineLock);
-        ok = m.loadState (st);
-    }
-    bootInsertAt = -1.0;
     insertedFile = File (diskPath);
-    running = true;
-    startThread (Priority::high);
-    message = ok ? String ("Proyecto abierto") : String ("No se pudo abrir el proyecto (version distinta).");
-    return ok;
+    return openState (st, message);
 }
 
 bool Asr10Host::saveProjectFile (const File& f, String& message)

@@ -118,6 +118,8 @@ namespace asr10
             pantalla, disco metido...) comprimido. Necesita las mismas EPROM cargadas. */
         bool saveProject (juce::MemoryBlock& out, juce::String& message);
         bool loadProject (const juce::MemoryBlock& in, juce::String& message);
+        juce::File systemDisk() const;      // el disco del sistema 3.53 (o con el que arranco)
+        bool openState (const std::vector<uint8_t>& state, juce::String& message);      // la memoria entera de otra maquina con estas mismas EPROM
         bool saveProjectFile (const juce::File& f, juce::String& message);
         bool loadProjectFile (const juce::File& f, juce::String& message);
         juce::String status() const;

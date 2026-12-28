@@ -115,7 +115,7 @@ juce_add_plugin(MaquinasClasicas
 juce_generate_juce_header(MaquinasClasicas)
 set(ROM_SOURCES ${LIVE_MACHINE_SOURCES})
 list(FILTER ROM_SOURCES INCLUDE REGEX "/RomStudio/")
-target_sources(MaquinasClasicas PRIVATE ../RomStudio/src/plugin/RomApp.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp src/plugin/SamplerRiddims.cpp src/plugin/AsrRiddim.cpp src/plugin/MpcDisk.cpp ${ROM_SOURCES})
+target_sources(MaquinasClasicas PRIVATE ../RomStudio/src/plugin/RomApp.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
 target_include_directories(MaquinasClasicas PRIVATE src ../RomStudio/src)
 target_compile_definitions(MaquinasClasicas PUBLIC ROMWAVES_FOLDER=1 JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(MaquinasClasicas PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
@@ -135,7 +135,7 @@ juce_add_plugin(PhattStudio
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(PhattStudio)
-target_sources(PhattStudio PRIVATE ../RomStudio/src/plugin/PhattVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp src/plugin/SamplerRiddims.cpp src/plugin/AsrRiddim.cpp src/plugin/MpcDisk.cpp ${ROM_SOURCES})
+target_sources(PhattStudio PRIVATE ../RomStudio/src/plugin/PhattVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
 target_include_directories(PhattStudio PRIVATE src ../RomStudio/src)
 target_compile_definitions(PhattStudio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(PhattStudio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
@@ -155,7 +155,7 @@ juce_add_plugin(TritonStudio
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(TritonStudio)
-target_sources(TritonStudio PRIVATE ../RomStudio/src/plugin/TritonVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp src/plugin/SamplerRiddims.cpp src/plugin/AsrRiddim.cpp src/plugin/MpcDisk.cpp ${ROM_SOURCES})
+target_sources(TritonStudio PRIVATE ../RomStudio/src/plugin/TritonVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
 target_include_directories(TritonStudio PRIVATE src ../RomStudio/src)
 target_compile_definitions(TritonStudio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(TritonStudio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
@@ -175,7 +175,7 @@ juce_add_plugin(Emulator3Studio
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(Emulator3Studio)
-target_sources(Emulator3Studio PRIVATE ../RomStudio/src/plugin/Emulator3Vst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp src/plugin/SamplerRiddims.cpp src/plugin/AsrRiddim.cpp src/plugin/MpcDisk.cpp ${ROM_SOURCES})
+target_sources(Emulator3Studio PRIVATE ../RomStudio/src/plugin/Emulator3Vst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
 target_include_directories(Emulator3Studio PRIVATE src ../RomStudio/src)
 target_compile_definitions(Emulator3Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Emulator3Studio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
@@ -195,7 +195,7 @@ juce_add_plugin(Emulator2Studio
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(Emulator2Studio)
-target_sources(Emulator2Studio PRIVATE ../RomStudio/src/plugin/Emulator2Vst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp src/plugin/SamplerRiddims.cpp src/plugin/AsrRiddim.cpp src/plugin/MpcDisk.cpp ${ROM_SOURCES})
+target_sources(Emulator2Studio PRIVATE ../RomStudio/src/plugin/Emulator2Vst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
 target_include_directories(Emulator2Studio PRIVATE src ../RomStudio/src)
 target_compile_definitions(Emulator2Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Emulator2Studio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)

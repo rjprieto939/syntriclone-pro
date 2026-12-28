@@ -49,6 +49,10 @@ los filtros, las rampas y las direcciones de sus 4 MB de ondas se dedujeron aqui
 cada programa, con procesos equivalentes: el programa interno de su chip de efectos no se conoce. Sin sus 8 ROM de sonido (IC36 a IC43), cada multisonido
 y cada golpe se rellena en su direccion, con su nota y su bucle, con otra grabacion. Su banco de fabrica se carga por MIDI desde el .syx del usuario.
 
+RIDDIMS
+El boton RIDDIMS (M1, MPC60, TRITON, EMULATOR III y II) carga los 64 riddims en el secuenciador de la maquina, con sus sonidos: la cancion entera y
+cada parte por separado. Ocupa su memoria: guarda antes tu proyecto.
+
 VER LA MAQUINA MAS GRANDE
 - PANTALLA COMPLETA (F11): la maquina ocupa todo el monitor. La barra sale al llevar el raton arriba. ESC para volver.
 - Botones - y +, o Ctrl y la rueda: agrandan el panel hasta 4 veces. Se mueve arrastrando el fondo. El boton del % la deja entera o a todo el ancho.

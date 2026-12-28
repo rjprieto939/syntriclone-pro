@@ -38,6 +38,22 @@ Un clic en un sonido lo escucha; doble clic, o PONER EN EL PAD, lo pone en ese p
 Quita la marca "Abrir al hacer clic en un pad" si solo quieres tocar con el raton. MPC3000: la carga tarda unos 10 segundos
 (la hace su propio sistema por DISK; espera a que diga "esta en el pad"). XS-10: lo samplea ella misma, unos segundos.
 
+RIDDIMS EN CADA MAQUINA
+Los 64 riddims de la Kingston, hechos dentro de cada maquina con su sistema, su secuenciador y su cuantizacion, y con lo que ella puede dar.
+Boton RIDDIMS: en la M1, MPC60, TRITON, EMULATOR III y EMULATOR II esta en su barra; en la XS-10, XS-12 y MPC3000, arriba, junto a ESTUDIO MIDI.
+Cada riddim entra con la cancion entera y con sus partes por separado (Riddim, Voz, Dub, Entrada, Remate, Puente, Corte...). Al cargarlo se
+ocupa la memoria de la maquina: guarda antes tu proyecto. Los 64 originales de la Kingston siguen igual.
+  XS-10 (ASR-10)  sus instrumentos (MOOG POP 1, BLUES BASS, JM CLAV, HIGH STRINGS...) y muestras que ella misma samplea; 8 pistas grabadas
+                  a la vez; 10 secuencias y la cancion. Tarda alrededor de un minuto. PLAY toca la cancion.
+  XS-12 (SP-12)   bateria de su ROM y 8 sonidos muestreados (4,7 s a 12 bits) que tocan por tonos; un segmento por parte y la cancion 01. RUN/STOP.
+  MPC3000         un disco con programa, hasta 64 sonidos, secuencias y cancion; se apaga y lo carga sola al encender. PLAY START. Tu disco no se
+                  toca: vuelve a su sitio la proxima vez que abras la MPC3000.
+  MPC60           32 sonidos muestreados (cada nota de bajo y cada acorde es un sonido, como se hacia en la original), secuencias y cancion. PLAY START.
+  M1              sus programas y sus 2 baterias; 8 pistas; S0 la cancion (los compases repetidos van a sus 100 patrones), S1 a S9 las partes. START/STOP.
+  TRITON          un programa suyo por pista, hasta 16 pistas; S000 la cancion, S001 a S010 las partes. START/STOP.
+  EMULATOR III    banco propio con muestras de tus discos; cancion y segmentos. PLAY.
+  EMULATOR II     512 KB de muestras, 8 pistas; secuencia 11 la cancion, 1 a 10 las partes. PLAY.
+
 AKAI MPK MINI EN TODAS LAS MAQUINAS (con su programa de fabrica)
 Pads A y B: los 16 pads o tambores; en las maquinas de teclado, notas. Tambien en modo CC. Joystick y pedal: doblar, modulacion y sostener.
 Botones << >> STOP PLAY REC (los modelos que los tienen): el transporte de la maquina, o el del ESTUDIO MIDI si esta encendido.

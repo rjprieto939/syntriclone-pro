@@ -187,11 +187,11 @@ void MainComponent::ensureMachineTabs()
     {
         machineTabs = std::make_unique<MachineTabs>();
         machineTabs->onPick = [this] (int m) { showMachine (m); };
-        machineTabs->midi.onClick = [this] { showStudio(); };
+        machineTabs->midi.onClick = [this] { showStudio(); }; machineTabs->riddims.onClick = [this] { riddimMenu(); };
         machineTabs->full.onClick = [this] { setBig (true); }; machineTabs->lens.onClick = [this] { setLoupe (! loupe.on()); };
         addChildComponent (*machineTabs);
     }
-    machineTabs->active = lastMachine;
+    machineTabs->active = lastMachine; machineTabs->showRiddims (lastMachine >= 0 && lastMachine < 3);
     machineTabs->setVisible (true);
     machineTabs->toFront (false); studioConnect();
     machineTabs->repaint();
@@ -265,6 +265,7 @@ void MainComponent::loadMpcPlugin (const File& vst3)
     if (engine.getAuxSource() == &mpcAux) engine.setAuxSource (auxBeforeAsr);
     mpc->editor.reset();
     mpc->plugin.reset();
+    if (! riddimLoading) restoreMpcDisk();
     if (! vst3.exists() || pluginHost == nullptr)
     {
         mpc->error = "No encuentro MPC3000 Studio. Viene en la carpeta Plugins\\MPC3000 Studio del paquete de XStudio; "
