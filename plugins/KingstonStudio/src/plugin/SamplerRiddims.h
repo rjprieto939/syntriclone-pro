@@ -6,5 +6,7 @@ namespace romwaves
 {
 struct SamplerRiddim { rid::Score score; rid::Chopped chops; };
 bool samplerRiddim (int index, int rate, int most, double seconds, double longest, SamplerRiddim&);      // golpes, notas de bajo y acordes, cada uno una muestra
+// la memoria entera de la SP-12 Turbo (40 KB de RAM y sus 2 bancos de muestras): bateria de su ROM, 8 sonidos muestreados (4,7 s) que tocan por tonos, un segmento por parte y la cancion
+bool sp12Riddim (int index, const std::vector<uint16_t>& soundMemory, std::vector<uint8_t>& memory, juce::String& message);
 bool mpc3000Riddim (int index, const juce::File& disk, juce::String& message);
 }
