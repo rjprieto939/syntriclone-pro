@@ -201,4 +201,18 @@ std::vector<uint8_t> mpc60All (const std::vector<Mpc60Seq>& seqs, const std::vec
     d.push_back (0xff);
     const uint32_t n = (uint32_t) d.size() - 6; for (size_t i = 0; i < 4; ++i) d[2 + i] = (uint8_t) (n >> (i * 8)); if (! song.empty()) { d.push_back ((uint8_t) song.size()); d.insert (d.end(), { 1, 0, 1 }); for (auto [a, b] : song) { d.push_back ((uint8_t) (a + 1)); d.push_back ((uint8_t) b); } } d.push_back (0); return d;
 }
+std::vector<uint8_t> mpc3000All (const std::vector<Mpc60Seq>& seqs, const std::vector<std::pair<int, int>>& song, const std::array<int, 64>& level)
+{
+    std::vector<uint8_t> d { 4, 3, 0, 0, 0, 0 }; const auto name = [&d] (const std::string& n) { for (size_t i = 0; i < 16; ++i) d.push_back (i < n.size() && n[i] >= 32 && n[i] < 127 ? (uint8_t) n[i] : (uint8_t) 32); }; const auto num = [&d] (uint32_t x, int bytes) { for (int i = 0; i < bytes; ++i) d.push_back ((uint8_t) (x >> (i * 8))); }; int id = 0;
+    for (const auto& q : seqs)
+    {
+        auto h = q.hits; std::stable_sort (h.begin(), h.end(), [] (const Hit& a, const Hit& b) { return a.at != b.at ? a.at < b.at : a.track < b.track; }); std::vector<uint8_t> e { 0xff }; int now = 0; const auto go = [&] (int to) { if (to > now) { const int n = to - now; e.insert (e.end(), { 0x88, (uint8_t) (n & 127), (uint8_t) (n >> 7) }); now = to; } }; size_t k = 0;
+        for (int bar = 0; bar < q.bars; ++bar) { go (bar * 384); e.insert (e.end(), { 0xa8, (uint8_t) (bar + 1), (uint8_t) ((bar + 1) >> 8), 4, 4 }); for (; k < h.size() && h[k].at < (bar + 1) * 384; ++k) { go (h[k].at); const int n = std::clamp (h[k].len, 1, 16000); e.insert (e.end(), { 0x98, (uint8_t) (h[k].track + 1), (uint8_t) h[k].sound, (uint8_t) std::clamp (h[k].vel, 1, 127), 0x40, (uint8_t) (n & 127), (uint8_t) (n >> 7) }); } } go (q.bars * 384);
+        d.push_back ((uint8_t) ++id); num ((uint32_t) e.size(), 4); num (1, 4); name (q.name); d.insert (d.end(), { 0, 9, 1, 0 }); num ((uint32_t) q.bars, 2); num ((uint32_t) q.bars * 384, 4); num ((uint32_t) std::lround (q.bpm * 10), 2); num (0, 5); d.pop_back(); d.push_back (0); for (int i = 0; i < 64; ++i) d.insert (d.end(), { (uint8_t) std::clamp (level[(size_t) i], 0, 100), 0x32, 0, 9 });
+        static constexpr uint8_t fx[14] { 0, 0, 0x32, 0, 0, 0x32, 0x32, 0x32, 0x64, 0, 0xc8, 0, 0x2c, 1 }; d.insert (d.end(), fx, fx + 14); d.insert (d.end(), 22, 0);
+        d.push_back ((uint8_t) q.tracks.size()); d.push_back (1); d.push_back ((uint8_t) (q.tracks.size() + 2)); for (size_t t = 0; t < q.tracks.size(); ++t) { d.push_back ((uint8_t) (t + 1)); d.push_back ((uint8_t) (t + 1)); d.insert (d.end(), { 6, 0xff, 0xff }); name (q.tracks[t]); d.insert (d.end(), { 0x64, 0, 0 }); }
+        d.push_back (0xff); d.insert (d.end(), 23, 0); d.push_back (0xff); d.insert (d.end(), 28, 0); d.push_back (0x10); d.insert (d.end(), e.begin(), e.end());
+    }
+    d.push_back (0xff); const uint32_t n = (uint32_t) d.size() - 6; for (size_t i = 0; i < 4; ++i) d[2 + i] = (uint8_t) (n >> (i * 8)); if (! song.empty()) { d.push_back ((uint8_t) song.size()); d.insert (d.end(), { 1, 0, 1 }); name ("RIDDIM"); num (0, 5); for (auto [a, b] : song) { d.push_back ((uint8_t) (a + 1)); d.push_back ((uint8_t) b); } } d.push_back (0); return d;
+}
 }

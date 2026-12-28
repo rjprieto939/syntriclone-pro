@@ -36,5 +36,6 @@ struct M1Song { std::string name; int bars = 4, next = -1; double bpm = 120; std
  bool m1Write (std::vector<uint8_t>& ram, const std::vector<M1Song>&);
 //--- MPC60: el archivo ALL_SEQS.ALL (secuencias de 96 tics por negra, pistas con nombre, mezcla y cancion)
 struct Hit { int at, track, sound, vel, variation, len; }; struct Mpc60Seq { std::string name; int bars = 2; double bpm = 120; std::vector<std::string> tracks; std::vector<Hit> hits; std::array<uint8_t, 32> level {}, pan {}; };
+std::vector<uint8_t> mpc3000All (const std::vector<Mpc60Seq>&, const std::vector<std::pair<int, int>>& song, const std::array<int, 64>& level);      // en ella el sonido del golpe es su nota (35-98) y el nivel va por nota
 std::vector<uint8_t> mpc60All (const std::vector<Mpc60Seq>&, const std::vector<std::pair<int, int>>& song);
 }
