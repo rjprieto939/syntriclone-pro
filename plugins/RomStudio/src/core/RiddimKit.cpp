@@ -1,3 +1,4 @@
+#include <map>
 #include "RiddimKit.h"
 #include "E2Bank.h"
 #include <algorithm>
@@ -25,7 +26,7 @@ bool read (const std::string& t, Score& s)
 {
     Reader r { t.data(), t.data() + t.size() }; const J j = r.value(); if (j.t != 'o') return false; s = {}; s.name = j["name"].s; s.style = j["style"].s; s.bpm = j["bpm"].n; if (s.bpm < 30) return false; s.swing = j["swing"].t == 'n' ? (float) j["swing"].n : 50; s.swing8 = j["swing8"].n != 0; const auto& c = j["channels"].a;
     for (size_t i = 0; i < c.size() && i < kChannels; ++i) { s.source[i] = c[i]["source"].s; s.label[i] = c[i]["name"].s; s.gain[i] = c[i]["volume"].t == 'n' ? (float) c[i]["volume"].n : 0.7f; }
-    for (const auto& q : j["patterns"].a) { Part p; p.name = q["name"].s; p.bars = std::clamp ((int) q["bars"].n, 1, 32); for (const auto& [k, l] : q["notes"].o) { const int ch = std::atoi (k.c_str()) - 1; if (ch < 0 || ch >= kChannels) continue; for (const auto& n : l.a) if (n.a.size() >= 4) p.n[(size_t) ch].push_back ({ (int) n.a[0].n, (int) n.a[1].n, (int) n.a[2].n, (int) n.a[3].n }); std::stable_sort (p.n[(size_t) ch].begin(), p.n[(size_t) ch].end(), [] (const Note& a, const Note& b) { return a.tick < b.tick; }); } s.parts.push_back (std::move (p)); }
+    for (const auto& q : j["patterns"].a) { Part p; p.name = q["name"].s; p.bars = std::clamp ((int) q["bars"].n, 1, 32); for (const auto& [k, l] : q["notes"].o) { const int ch = std::atoi (k.c_str()) - 1; if (ch < 0 || ch >= kChannels) continue; for (const auto& n : l.a) if (n.a.size() >= 4) p.n[(size_t) ch].push_back ({ (int) n.a[0].n * 2, (int) n.a[1].n * 2, (int) n.a[2].n, (int) n.a[3].n }); std::stable_sort (p.n[(size_t) ch].begin(), p.n[(size_t) ch].end(), [] (const Note& a, const Note& b) { return a.tick < b.tick; }); } s.parts.push_back (std::move (p)); }
     for (const auto& q : j["song"].a) if (q.a.size() >= 2) s.song.push_back ({ (int) q.a[0].n, std::max (1, (int) q.a[1].n) }); return ! s.parts.empty();
 }
 int swung (const Score& s, int tick) { const int step = s.swing8 ? 96 : 48, pair = step * 2, in = ((tick % pair) + pair) % pair; const double mid = pair * std::clamp (s.swing, 50.0f, 75.0f) / 100.0; const double at = in < step ? in * mid / step : mid + (in - step) * (pair - mid) / step; return tick - in + (int) std::lround (at); }
@@ -168,6 +169,23 @@ std::vector<uint8_t> smf (const std::string& name, double bpm, int bars, const s
     for (const auto& t : tracks) { std::vector<E> e { { 0, 0, text (3, t.name) } }; const uint8_t c = (uint8_t) (t.channel & 15); if (t.msb >= 0) e.push_back ({ 0, 1, { (uint8_t) (0xb0 | c), 0, (uint8_t) t.msb } }); if (t.lsb >= 0) e.push_back ({ 0, 2, { (uint8_t) (0xb0 | c), 32, (uint8_t) t.lsb } }); e.push_back ({ 0, 3, { (uint8_t) (0xc0 | c), (uint8_t) t.program } }); e.push_back ({ 0, 4, { (uint8_t) (0xb0 | c), 7, (uint8_t) t.volume } }); e.push_back ({ 0, 5, { (uint8_t) (0xb0 | c), 10, (uint8_t) t.pan } });
         for (const auto& n : t.notes) { const int end = std::min (bars * ppq * 4, n.tick + std::max (1, n.len)); if (n.tick >= bars * ppq * 4) continue; e.push_back ({ n.tick, 10, { (uint8_t) (0x90 | c), (uint8_t) std::clamp (n.note, 0, 127), (uint8_t) std::clamp (n.vel, 1, 127) } }); e.push_back ({ end, 6, { (uint8_t) (0x80 | c), (uint8_t) std::clamp (n.note, 0, 127), 64 } }); } chunk (std::move (e)); }
     return o;
+}
+//============================================================================== M1
+// el bit bajo de la velocidad es el noveno de la posicion en el compas
+bool m1Write (std::vector<uint8_t>& ram, const std::vector<M1Song>& songs)
+{
+    constexpr size_t song = 0x4630, table = 0x4ab8, data = 0x50d0, most = 4400 * 4; if (ram.size() < 0x10000) return false; using Bytes = std::vector<uint8_t>; std::vector<uint32_t> at; std::map<Bytes, int> uses; std::vector<std::vector<Bytes>> bars (80);
+    for (size_t n = 0; n < std::min<size_t> (10, songs.size()); ++n) for (size_t t = 0; t < 8; ++t)
+    {
+        if (songs[n].track[t].empty()) continue; auto v = songs[n].track[t]; std::stable_sort (v.begin(), v.end(), [] (const Note& a, const Note& b) { return a.tick < b.tick; }); size_t k = 0;
+        for (int b = 0; b < std::min (250, songs[n].bars); ++b) { Bytes e; for (; k < v.size() && v[k].tick < (b + 1) * 192; ++k) { const int len = std::clamp (v[k].len, 1, 511); e.insert (e.end(), { (uint8_t) std::max (0, v[k].tick - b * 192), (uint8_t) (0x80 | (std::clamp (v[k].vel, 2, 127) & 0x7e)), (uint8_t) len, (uint8_t) (std::clamp (v[k].note, 0, 127) * 2 | (len >> 8)) }); } if (! e.empty()) ++uses[e]; bars[n * 8 + t].push_back (std::move (e)); }
+    }
+    // los compases repetidos, primero los que mas memoria ahorran
+    std::vector<std::pair<int, const Bytes*>> best; for (const auto& [e, n] : uses) if (const int saved = (n - 1) * (int) e.size() - 8; saved > 0) best.push_back ({ saved, &e }); std::stable_sort (best.begin(), best.end(), [] (const auto& a, const auto& b) { return a.first > b.first; }); if (best.size() > 100) best.resize (100); std::map<Bytes, int> pattern; for (size_t i = 0; i < best.size(); ++i) pattern[*best[i].second] = (int) i;
+    Bytes d; for (const auto& t : bars) { at.push_back ((uint32_t) d.size()); if (t.empty()) continue; for (size_t b = 0; b < t.size(); ++b) { const auto it = pattern.find (t[b]); d.insert (d.end(), { (uint8_t) b, 0x60, (uint8_t) (it == pattern.end() ? 0 : it->second), (uint8_t) (it == pattern.end() ? 0 : 0xc0) }); if (it == pattern.end()) d.insert (d.end(), t[b].begin(), t[b].end()); } d.insert (d.end(), { 0xc0, 0x70, 0, 0 }); }
+    for (size_t i = 0; i < 101; ++i) { at.push_back ((uint32_t) d.size()); if (i < best.size()) { d.insert (d.end(), { 0, 0x60, 0, 0 }); d.insert (d.end(), best[i].second->begin(), best[i].second->end()); d.insert (d.end(), { 0xc0, 0x70, 0, 0 }); } } if (d.size() > most) return false;
+    for (size_t i = 0; i < 181; ++i) p16 (ram, table + i * 2, at[i]); for (size_t i = 0; i < 8; ++i) p16 (ram, 0x4620 + i * 2, at[i + 1]); std::fill (ram.begin() + data, ram.begin() + data + most, (uint8_t) 0); std::copy (d.begin(), d.end(), ram.begin() + data); for (size_t i = 0; i < 100; ++i) { ram[0x49f0 + i * 2] = 4; ram[0x49f1 + i * 2] = 1; }
+    for (size_t n = 0; n < 10; ++n) { const M1Song none; const auto& s = n < songs.size() ? songs[n] : none; uint8_t* p = &ram[song + n * 0x60]; for (size_t t = 0; t < 8; ++t) { p[t] = (uint8_t) t; p[8 + t] = 3; } p[0x10] = 4; p[0x11] = (uint8_t) std::clamp ((int) std::lround (s.bpm), 40, 208); p[0x12] = 0; p[0x13] = s.next < 0 ? 0x14 : (uint8_t) s.next; std::string name = n < songs.size() ? s.name : "New Song"; name.resize (10, ' '); std::memcpy (p + 0x14, name.data(), 10); std::copy (s.fx.begin(), s.fx.end(), p + 0x1f); for (size_t t = 0; t < 8; ++t) { p[0x38 + t * 5] = (uint8_t) s.program[t]; p[0x39 + t * 5] = (uint8_t) (n < songs.size() ? s.volume[t] : 99); p[0x3a + t * 5] = p[0x3b + t * 5] = 0; p[0x3c + t * 5] = (uint8_t) s.pan[t]; } } return true;
 }
 //============================================================================== MPC60
 std::vector<uint8_t> mpc60All (const std::vector<Mpc60Seq>& seqs, const std::vector<std::pair<int, int>>& song)

@@ -19,7 +19,7 @@ void M1Fx::Unit::set (int t, int l, int r, const uint8_t* q, float sr)
     auto room = [&] (float seconds, int dampPercent) { for (int i = 0; i < 8; ++i) fb[i] = std::pow (10.0f, -3 * (float (comb[i].d.size()) / sr) / std::max (0.15f, seconds)); dampK = 0.12f + 0.6f * float (std::clamp (dampPercent, 0, 100)) / 100; }; auto lfo = [&] (int v) { step = 0.03f * std::pow (1000.0f, float (std::clamp (v, 0, 99)) / 99) / sr; };
     switch (kind)
     {
-        case Reverb: room ((t >= 3 && t <= 5 ? 0.1f : 0.2f) + float (q[0]) * (t >= 3 && t <= 5 ? 0.05f : 0.1f), q[4]); pre = std::min (0.3f, float (q[2]) / 1000) * sr; early = float (std::min<int> (q[3], 99)) / 99 * 0.5f; rev = 1; break;
+        case Reverb: room ((t >= 3 && t <= 5 ? 0.1f : 0.2f) + float (q[0]) * (t >= 3 && t <= 5 ? 0.05f : 0.1f), q[2]); pre = std::min (0.3f, float (q[3]) / 1000) * sr; early = float (std::min<int> (q[4], 99)) / 99 * 0.5f; rev = 1; break;
         case Early: pre = float (q[1]) / 1000 * sr; early = 1; rev = 0.35f + float (std::min<int> (q[0], 99)) / 99 * 0.6f; break;
         case Delay: case Cross: time[0] = float (std::clamp (q[0] | q[1] << 8, 1, 500)) / 1000 * sr; time[1] = float (std::clamp (q[4] | q[5] << 8, 1, 500)) / 1000 * sr; feedback = float (std::clamp (s (2), -99, 99)) / 100; dampK = float (std::min<int> (q[3], 99)) / 110; break;
         case Chorus: depth = float (std::min<int> (q[0], 99)) / 99 * 0.0032f * sr; lfo (q[1]); time[0] = (0.004f + float (std::min<int> (q[4], 200)) / 1000 * 0.5f) * sr; time[1] = time[0] * (t == 11 ? 1.0f : 1.3f); second = t == 11 ? 1 : 0; break;
@@ -27,7 +27,7 @@ void M1Fx::Unit::set (int t, int l, int r, const uint8_t* q, float sr)
         case Phaser: depth = float (std::min<int> (q[0], 99)) / 99; lfo (q[1]); feedback = float (std::clamp (s (3), -90, 90)) / 100; second = 1; break; case Tremolo: depth = float (std::min<int> (q[0], 99)) / 99; lfo (q[1]); second = t == 18 ? 1 : 0; break;
         case Dist: drive = 2 + float (std::min<int> (q[2], 111)) * (t == 21 ? 0.5f : 0.22f); rev = 0.25f + float (std::min<int> (q[3], 99)) / 40; break; case Exciter: drive = float (std::clamp (s (0), -99, 99)) / 99; dampK = 0.25f + 0.05f * float (std::min<int> (q[1], 10)); break;
         case Ensemble: depth = float (std::min<int> (q[0], 99)) / 99 * 0.0035f * sr; step = 0.6f / sr; time[0] = 0.012f * sr; break; case Rotary: depth = 0.3f + float (std::min<int> (q[0], 99)) / 140; step = (q[2] >= 3 ? 6.2f : 0.9f) / sr; time[0] = 0.003f * sr; break;
-        case DelayPlus: time[0] = time[1] = float (std::clamp (q[0] | q[1] << 8, 1, 500)) / 1000 * sr; feedback = float (std::clamp (s (2), -99, 99)) / 100; dampK = float (std::min<int> (q[3], 99)) / 110; second = t; if (t <= 26) { room (0.2f + float (q[4]) * 0.08f, q[7]); pre = 0.01f * sr; early = 0.2f; rev = 1; } else if (t == 27) { pre = 0; early = 1; rev = 0.7f; } else { depth = float (std::min<int> (q[4], 99)) / 99; lfo (q[5]); } break;
+        case DelayPlus: time[0] = time[1] = float (std::clamp (q[0] | q[1] << 8, 1, 500)) / 1000 * sr; feedback = float (std::clamp (s (2), -99, 99)) / 100; dampK = float (std::min<int> (q[3], 99)) / 110; second = t; drive = 1; if (t <= 26) { room (0.2f + float (q[5]) * 0.1f, q[7]); pre = float (std::min<int> (q[6], 150)) / 1000 * sr; early = 0.2f; rev = 1; drive = float (std::min<int> (q[4], 100)) / 50; } else if (t == 27) { pre = 0; early = 1; rev = 0.7f; } else { depth = float (std::min<int> (q[4], 99)) / 99; lfo (q[5]); } break;
         default: break;
     }
 }
@@ -57,7 +57,7 @@ void M1Fx::Unit::run (float& l, float& r, float sr)
         case Delay: case Cross: case DelayPlus:
         {
             for (int c = 0; c < 2; ++c) o[c] = in[c].tap (int (time[c]) - 1); float y[2]; for (int c = 0; c < 2; ++c) { lp[c] += (o[c] - lp[c]) * (1 - dampK); y[c] = lp[c]; } for (int c = 0; c < 2; ++c) in[c].push (i[c] + y[kind == Cross ? 1 - c : c] * feedback);
-            if (kind == DelayPlus) { float w[2] = { 0, 0 }; if (second <= 27) reverb ((l + r) * 0.5f + (o[0] + o[1]) * 0.25f, w); else if (second != 28) { const float x[2] = { i[0] + o[0], i[1] + o[1] }; const int k = second <= 30 ? Tremolo : second == 31 ? Phaser : Tremolo; const int keep = second; second = 1; modulate (k, x, w, sr); second = keep; } for (int c = 0; c < 2; ++c) o[c] = o[c] * 0.7f + w[c] * 0.8f; } break;
+            if (kind == DelayPlus) { float w[2] = { 0, 0 }; if (second <= 27) reverb ((l + r) * 0.5f + (o[0] + o[1]) * 0.25f, w); else if (second != 28) { const float x[2] = { i[0] + o[0], i[1] + o[1] }; const int k = second <= 30 ? Tremolo : second == 31 ? Phaser : Tremolo; const int keep = second; second = 1; modulate (k, x, w, sr); second = keep; } for (int c = 0; c < 2; ++c) o[c] = o[c] * 0.7f + w[c] * 0.8f * drive; } break;
         }
         case Chorus: modulate (Chorus, i, o, sr); break; case Flanger: modulate (Flanger, i, o, sr); break; case Phaser: modulate (Phaser, i, o, sr); break; case Tremolo: modulate (Tremolo, i, o, sr); break;
         case Eq: o[0] = l; o[1] = r; break; case Dist: { const float x = (l + r) * 0.5f; hold[0] += (std::tanh (x * drive * 3) - hold[0]) * 0.45f; o[0] = o[1] = hold[0] * rev * 0.55f; break; }
@@ -71,7 +71,7 @@ void M1Fx::Unit::run (float& l, float& r, float sr)
 }
 void M1Fx::set (const uint8_t* q)
 {
-    if (std::equal (last.begin(), last.end(), q)) return; std::copy_n (q, 25, last.begin()); unit[0].set (q[0], q[2], q[3], q + 9, rate); unit[1].set (q[1], q[4], q[5], q + 17, rate); serial = ! (q[8] & 0x20); auto pan = [] (int v) { return v > 0 ? 1.0f : 1.0f; }; outC = pan (q[6]); outD = pan (q[7]);
+    if (std::equal (last.begin(), last.end(), q)) return; std::copy_n (q, 25, last.begin()); const bool one = (q[8] & 3) != 0, two = (q[8] & 12) != 0; unit[0].set (q[0], one ? q[2] : 0, one ? q[3] : 0, q + 9, rate); unit[1].set (q[1], two ? q[4] : 0, two ? q[5] : 0, q + 17, rate); serial = (q[8] & 0x10) != 0; auto pan = [] (int v) { return v > 0 ? 1.0f : 1.0f; }; outC = pan (q[6]); outD = pan (q[7]);
 }
 void M1Fx::process (float* ab, const float* cd)
 {

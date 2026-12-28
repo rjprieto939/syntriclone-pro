@@ -86,7 +86,7 @@ void M1Machine::keyOn (Voice& v)
 }
 void M1Machine::tick (float* o)
 {
-    o[0] = o[1] = 0; if (! ready()) return; run (256); if (release > 0 && --release == 0) { matrix.fill (0x3f); wait = 9000; } if (wait > 0 && --wait == 0 && after >= 0) { midi (0xc0); midi (uint8_t (after)); after = -1; } if (++slow >= 1500) { slow = 0; const auto t = text (0); if (t.rfind ("COMBI", 0) == 0) screenMode = 1; else if (t.rfind ("PROG", 0) == 0) screenMode = 0; else if (t.rfind ("SONG", 0) == 0) screenMode = 2; } if (slow == 1) fx.set (ram.data() + (screenMode == 1 ? 0x14e6 : 0x157f));
+    o[0] = o[1] = 0; if (! ready()) return; run (256); if (release > 0 && --release == 0) { matrix.fill (0x3f); wait = 9000; } if (wait > 0 && --wait == 0 && after >= 0) { midi (0xc0); midi (uint8_t (after)); after = -1; } if (++slow >= 1500) { slow = 0; const auto t = text (0); if (t.rfind ("COMBI", 0) == 0) screenMode = 1; else if (t.rfind ("PROG", 0) == 0) screenMode = 0; else if (t.rfind ("SONG", 0) == 0) screenMode = 2; } if (slow == 1) fx.set (ram.data() + (screenMode == 1 ? 0x14e6 : screenMode == 2 ? 0x15f5 : 0x157f));
     float ab[2] = { 0, 0 }, cd[2] = { 0, 0 }; if (pcm.size() == 1u << 21) for (auto& v : voices)
     {
         auto ramp = [] (int now, int to, int rate) { const int s = std::max (1, std::abs (rate) >> 2); return now < to ? std::min (to, now + s) : std::max (to, now - s); }; v.level = ramp (v.level, v.target, v.rate); v.cut = ramp (v.cut, v.cutTo, v.cutRate); if (! v.on) { v.y *= 0.98f; continue; }

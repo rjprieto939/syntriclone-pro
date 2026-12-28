@@ -1,3 +1,4 @@
+#include <set>
 #include "RomProcessors.h"
 #include "../core/RiddimKit.h"
 #include "plugin/RomWaves.h"
@@ -404,7 +405,7 @@ void Mpc60Processor::restart()
     {
         m.reset(); m.disk = rom90::mpc60Blank(); m.diskIn = true; if (! k.until (0, "Play/Record", 30)) { m.diskIn = false; if (! k.until (0, "Play/Record", 30)) return false; } m.diskIn = true; k.wait (0.3); const auto kit = factoryKit(); if (! kit.empty()) k.sounds (kit); notes (false);
         // el tempo manda desde MASTER: asi la Kingston lo cambia para todas las secuencias a la vez
-        k.key (KTempo); for (int i = 0; i < 4 && m.text (1).find ("MASTER") == std::string::npos; ++i) { m.wheel (-1); k.wait (0.15); } k.key (KDown); for (int n : { digit (9), digit (0), (int) KDot, digit (0), (int) KEnter }) k.key (n); k.key (KMain); if (k.threadShouldExit()) return false;
+        k.key (KTempo); k.key (KUp); k.key (KUp); for (int i = 0; i < 4 && m.text (1).find ("MASTER") == std::string::npos; ++i) { m.wheel (-1); k.wait (0.15); } k.key (KDown); for (int n : { digit (9), digit (0), (int) KDot, digit (0), (int) KEnter }) k.key (n); k.key (KMain); if (k.threadShouldExit()) return false;
         const auto s = take(); if (s.getSize() > 0) { MachineFiles::privateFolder().createDirectory(); bootFile().replaceWithData (s.getData(), s.getSize()); } settled = true; return true;
     }, "Encendiendo la MPC60 y cargando sus sonidos (solo la primera vez)...");
 }
@@ -431,6 +432,30 @@ Mpc60Processor::Sounds Mpc60Processor::factoryKit()
 }
 juce::PopupMenu RomProcessor::riddimPopup() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [w = std::weak_ptr<bool> (alive), this, i] { if (! w.expired()) playRiddim (i); }); } return q; }
 // el riddim entero: sus sonidos (32 golpes, notas de bajo y acordes, a 12 bits y 40 kHz) en un ALL_SNDS.SET, sus 10 partes y la cancion en un ALL_SEQS.ALL, y la maquina los carga de disquete
+// el riddim en las canciones de la M1: S0 la cancion entera (sus compases repetidos, en patrones) y las demas, una parte cada una. 8 pistas: dos de bateria, bajo y cinco para lo demas
+struct M1Loader final : juce::Thread { std::function<void()> f; explicit M1Loader (std::function<void()> g) : Thread ("Riddim M1"), f (std::move (g)) {} ~M1Loader() override { stopThread (30000); } void run() override { f(); } };
+void M1Processor::playRiddim (int index)
+{
+    if (! ok.load() || working()) return; { const juce::ScopedLock l (lock); text = "La M1 prepara el riddim en su secuenciador..."; } auto t = std::make_unique<M1Loader> ([this, index]
+    {
+        rid::Score s; if (! romwaves::riddim (index, s)) return; const auto loud = romwaves::riddimLoudness (s); const juce::String title (juce::CharPointer_UTF8 (s.name.c_str()));
+        struct Hit { int track, note; float want; }; std::map<std::pair<int, int>, Hit> drum; std::array<int, rid::kChannels> track; track.fill (-1); std::array<int, 8> program {}; std::array<float, 8> want {}; std::array<int, 8> channel; channel.fill (-1); program = { 9, 29, 0, 0, 0, 0, 0, 0 };
+        for (int c = 0; c < rid::Bass; ++c) { std::set<int> notes; for (const auto& p : s.parts) for (const auto& n : p.n[(size_t) c]) notes.insert (n.note); for (int n : notes) { float g = 1; const auto sound = romwaves::drumSound (s, c, n, g); if (const auto* d = romwaves::drumOf (true, sound)) { const Hit h { d->program == 9 ? 0 : 1, d->note, romwaves::soundLoudness (sound, 60) * g * s.gain[(size_t) c] / d->loud }; drum[{ c, n }] = h; want[(size_t) h.track] = std::max (want[(size_t) h.track], h.want); } } }
+        // cinco pistas para acordes y melodias: si hay mas canales que pistas, comparten las que llevan el mismo programa y luego los que nunca suenan a la vez
+        std::vector<std::pair<int, int>> count; for (int c = rid::Bass; c < rid::kChannels; ++c) { int n = 0; for (const auto& p : s.parts) n += (int) p.n[(size_t) c].size(); if (n > 0) count.push_back ({ c == rid::Bass ? 1 << 30 : n, c }); } std::sort (count.rbegin(), count.rend()); int used = 2;
+        for (auto [n, c] : count) { juce::ignoreUnused (n); const auto& p = romwaves::kM1Programs[(int) romwaves::roleOf (s, c)]; const float w = loud[(size_t) c] / p.loud * (c == rid::Bass ? 2.0f : 1.0f); int t = -1; for (int i = 3; i < used; ++i) if (program[(size_t) i] == p.number && c != rid::Bass) t = i; if (t < 0 && used < 8) { t = used++; program[(size_t) t] = p.number; } if (t < 0) continue; track[(size_t) c] = t; want[(size_t) t] = std::max (want[(size_t) t], w); }
+        std::vector<float> w; for (int t = 0; t < used; ++t) if (want[(size_t) t] > 0) w.push_back (want[(size_t) t]); std::sort (w.begin(), w.end()); const float top = w.empty() ? 1 : std::max (0.0001f, w[w.size() * 6 / 10]);
+        rid::M1Song base; base.bpm = s.bpm; base.program = program; for (size_t t = 0; t < 8; ++t) { base.volume[t] = want[t] > 0 ? juce::jlimit (5, 99, juce::roundToInt (62 * want[t] / top)) : 0; base.pan[t] = t < 3 ? 5 : 12; }
+        // efecto 1, una sala corta para bateria y bajo; efecto 2, el eco de tres corcheas en semicorchea del dub con su reverb, para lo demas
+        { const int echo = juce::jlimit (1, 500, juce::roundToInt (45000 / s.bpm)); base.fx = { 5, 25, 9, 9, 22, 22, 50, 50, 0x0f, 12, 0, 40, 10, 30, 0, 0, 0, (uint8_t) (echo & 255), (uint8_t) (echo >> 8), 38, 40, 30, 14, 10, 40 }; }
+        const auto fill = [&] (rid::M1Song& o, const rid::Part& p, int from) { for (int c = 0; c < rid::kChannels; ++c) { const int g = rid::grid (s, p, c, 48); for (const auto& n : p.n[(size_t) c]) { rid::Note x { from * 192 + rid::place (s, n.tick, 48, g), juce::jlimit (1, 511, juce::roundToInt (n.len / 4.0)), n.note, n.vel }; int t = track[(size_t) c]; if (c < rid::Bass) { const auto it = drum.find ({ c, n.note }); if (it == drum.end()) continue; t = it->second.track; x.note = it->second.note; x.vel = juce::jlimit (1, 127, juce::roundToInt ((float) n.vel * std::min (1.0f, std::sqrt (it->second.want / std::max (0.0001f, want[(size_t) t]))))); x.len = std::max (x.len, 12); } if (t >= 0) o.track[(size_t) t].push_back (x); } } };
+        std::vector<rid::M1Song> songs; rid::M1Song all = base; all.name = title.substring (0, 10).toStdString(); int bars = 0; for (auto [i, times] : s.song) for (int r = 0; r < times && i >= 0 && i < (int) s.parts.size(); ++r) { const auto& p = s.parts[(size_t) i]; if (bars + p.bars > 250) break; fill (all, p, bars); bars += p.bars; } all.bars = bars; songs.push_back (std::move (all));
+        std::vector<size_t> order; for (size_t i = 0; i < s.parts.size(); ++i) if (! juce::String (juce::CharPointer_UTF8 (s.parts[i].name.c_str())).containsIgnoreCase ("bater")) order.push_back (i); for (size_t i : order) if (songs.size() < 10) { const auto& p = s.parts[i]; auto o = base; o.name = p.name.substr (0, 10); for (auto& ch : o.name) if ((ch & 0x80) != 0) ch = ' '; o.bars = p.bars; fill (o, p, 0); songs.push_back (std::move (o)); }
+        const juce::ScopedLock l (lock); finish(); auto ram = m.ram; while (! rid::m1Write (ram, songs) && songs.size() > 1) songs.pop_back(); m.ram = ram; boot(); const auto press = [this] (int r, int b) { m.key (r, b, true); m.run (rom90::M1Machine::kClock / 14); m.key (r, b, false); m.run (rom90::M1Machine::kClock / 5); };
+        press (1, 4); m.run (rom90::M1Machine::kClock / 2); for (int i = 0; i < 12 && m.text (1).rfind ("R/P", 0) != 0; ++i) press (6, 4); press (2, 3); for (int i = 0; i < 10 && m.text (0).rfind ("SONG0", 0) != 0; ++i) press (2, 1); press (3, 4); m.sent.clear(); playing = 0; trackChannel = 0;
+        text = "Riddim " + title + ": START/STOP toca la cancion (S0, " + juce::String (bars) + " compases); S1 a S" + juce::String ((int) songs.size() - 1) + ", cada parte";
+    }); t->startThread(); maker = std::move (t);
+}
 void Mpc60Processor::playRiddim (int i)
 {
     work ([this, i] (Maker& k)
@@ -443,7 +468,7 @@ void Mpc60Processor::playRiddim (int i)
             for (const auto& h : c.parts[p]) { const auto& x = c.chops[(size_t) h.chop]; const int d = drum[(size_t) h.chop]; if (d >= 0) q.hits.push_back ({ rid::place (s, h.tick, 96, step[(size_t) x.channel]), track[(size_t) x.channel], event (d), h.vel, d == HihatOpen ? 127 : d == HihatClosed ? 0 : 64, h.len / 2 }); } seqs.push_back (std::move (q)); }
         std::vector<std::pair<int, int>> song; for (auto [a, b] : s.song) if (a >= 0 && a < (int) seqs.size()) song.push_back ({ a, b }); if (k.threadShouldExit()) return false; k.key (KStop); k.key (KMain); if (! k.sounds (snd, true, &level)) return false; notes (false);
         const auto keep = std::move (m.disk); const bool was = m.diskIn; m.disk = mpc60Disk ("ALL_SEQS", "ALL", rid::mpc60All (seqs, song)); m.diskIn = true; k.wait (0.3); const bool good = k.file (".ALL", "Load All"); m.disk = keep; m.diskIn = was; k.wait (0.3); if (! good) return false;
-        k.key (KTempo); for (int t = 0; t < 4 && m.text (1).find ("SEQUENCE") == std::string::npos; ++t) { m.wheel (1); k.wait (0.15); } k.key (KMain); k.key (0x52, 0.5); ready = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + ": PLAY START toca la cancion; MAIN SCREEN y la rueda, cada parte"; return true;
+        k.key (KTempo); k.key (KUp); k.key (KUp); for (int t = 0; t < 4 && m.text (1).find ("SEQUENCE") == std::string::npos; ++t) { m.wheel (1); k.wait (0.15); } k.key (KMain); k.key (0x52, 0.5); ready = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + ": PLAY START toca la cancion; MAIN SCREEN y la rueda, cada parte"; return true;
     }, "La MPC60 carga el riddim: sonidos, secuencias y cancion...");
 }
 void Mpc60Processor::loadKit() { work ([this] (Maker& k) { const bool g = k.sounds (factoryKit()); if (g) notes (false); return g; }, "Cargando los 34 sonidos de serie..."); }
