@@ -31,14 +31,14 @@ public:
     RomProcessor (const juce::String& n, const BusesProperties& outs = BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)) : AudioProcessor (outs), name (n), tag (memoryTag()) { mpk.onKnob = [this] (int k, float v) { if (running()) knob (k, v); }; mpk.onTransport = [this] (int b) { if (running()) button (b); }; mpk.onProgram = [this] (int p) { if (running()) programChange (p); }; }
     bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
-    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1" || name == "PLANET PHATT" || name == "TRITON"; } double getTailLengthSeconds() const override { return 2; }
+    void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1" || name == "PLANET PHATT" || name == "TRITON" || name.startsWith ("EMULATOR"); } double getTailLengthSeconds() const override { return 2; }
     int getNumPrograms() override { return 1; } int getCurrentProgram() override { return 0; } void setCurrentProgram (int) override {} const juce::String getProgramName (int) override { return {}; } void changeProgramName (int, const juce::String&) override {}
     using AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) override { render (b, midi, resample, [this] (float* o, int i, juce::AudioBuffer<float>& x) { x.getWritePointer (0)[i] = o[0]; x.getWritePointer (x.getNumChannels() > 1 ? 1 : 0)[i] = o[1]; }); }
 protected:
     template <int N, typename Put> void render (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi, rom90::Resample<N>& conv, Put&& put)
     {
-        juce::ScopedNoDenormals nd; b.clear(); const juce::ScopedTryLock l (lock); if (! l.isLocked() || ! ok.load() || ! power.load()) { ++missed; midi.clear(); return; }
+        juce::ScopedNoDenormals nd; b.clear(); b.setNotClear(); const juce::ScopedTryLock l (lock); if (! l.isLocked() || ! ok.load() || ! power.load()) { ++missed; midi.clear(); return; }
         { const auto s = fifo.read (fifo.getNumReady()); for (int i = 0; i < s.blockSize1; ++i) key (events[(size_t) (s.startIndex1 + i)]); for (int i = 0; i < s.blockSize2; ++i) key (events[(size_t) (s.startIndex2 + i)]); }
         keyboard.processNextMidiBuffer (midi, 0, b.getNumSamples(), true); auto it = midi.begin(); float o[N];
         for (int i = 0; i < b.getNumSamples(); ++i) { for (; it != midi.end() && (*it).samplePosition <= i; ++it) incoming ((*it).getMessage(), i); conv.next (o, [this] (float* c) { tick (c); }); after (i); put (o, i, b); }

@@ -53,6 +53,8 @@ Perillas K1 a K8:
   PROTEUS   volumen, panorama, controles A B C D, rueda, programa
   PLANET PHATT  volumen, rueda DATA, controles A B C D, panorama, preset (PLAY y STOP: modo BEATS)
   TRITON        volumen, rueda, perillas 1 a 4 (REALTIME CONTROLS), deslizador VALUE, sonido (PLAY, STOP y REC: su secuenciador; << y >>: sonido anterior o siguiente)
+  EMULATOR III  volumen, slider DATA, modulacion, filtro, resonancia, presion, doblar, preset (PLAY, STOP y REC: su secuenciador)
+  EMULATOR II   volumen, sliders A B C D, modulacion, filtro, preset (PLAY, STOP y REC: su secuenciador; << y >>: preset)
   U-110     volumen, modulacion, panorama, expresion, cursor, valor, parte, patch
   DX100     volumen, DATA ENTRY, modulacion, soplido, portamento, doblar, pedal, voz
   XS-50, XS-01   corte, resonancia y envolventes (ver su LEEME)

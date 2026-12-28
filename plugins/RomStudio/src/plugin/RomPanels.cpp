@@ -1,5 +1,6 @@
 // Paneles de la DX100 y la TR-707: la foto del usuario con sus mandos vivos; en la franja, las funciones originales que la foto no rotula.
 #include "RomProcessors.h"
+#include "Emulators.h"
 #include "../../../SP12Studio/src/gui/LcdFont5x7.h"
 using Q = xstudio::PhotoPanel; using KP = juce::KeyPress;
 
@@ -400,3 +401,4 @@ juce::AudioProcessorEditor* M1Processor::createEditor()
         bar.add ({ "Cargar .syx...", "Programas, combinaciones o canciones en su formato original", [this, b] (juce::Component&) { xstudio::chooseFile ("Volcado de la M1", juce::File::getSpecialLocation (juce::File::userDesktopDirectory), "*.syx;*.mid", juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this, b] (const juce::File& f) { b->say (sendSysex (f) ? "Enviando " + f.getFileName() + " a la maquina" : juce::String ("Ese archivo no lleva volcados")); }); }, {} });
     });
 }
+#include "EmulatorPanels.inc"

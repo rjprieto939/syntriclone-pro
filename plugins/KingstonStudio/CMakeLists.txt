@@ -36,7 +36,7 @@ set(LIVE_SOURCES src/plugin/LiveRack.cpp src/plugin/RomWaves.cpp src/plugin/EmuS
 # el cliente del motor de Xtraker (separar pistas) es el de XStudio; dentro de XStudio ya esta
 set(XTRAKER_CLIENT ../../src/core/XtrakerEngine.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
-foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/PhattMachine RomStudio/src/core/Sh2Board RomStudio/src/core/TglChip RomStudio/src/core/TritonFx RomStudio/src/core/TritonMachine RomStudio/src/core/TritonAudio RomStudio/src/core/TritonExtras RomStudio/src/core/TritonWaves RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
+foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/plugin/Emulators RomStudio/src/core/EmuBank RomStudio/src/core/E2Bank RomStudio/src/core/E2Machine RomStudio/src/core/E3Audio RomStudio/src/core/E3Machine RomStudio/src/core/Ns32016 RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/PhattMachine RomStudio/src/core/Sh2Board RomStudio/src/core/TglChip RomStudio/src/core/TritonFx RomStudio/src/core/TritonMachine RomStudio/src/core/TritonAudio RomStudio/src/core/TritonExtras RomStudio/src/core/TritonWaves RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
@@ -159,3 +159,43 @@ target_sources(TritonStudio PRIVATE ../RomStudio/src/plugin/TritonVst.cpp src/pl
 target_include_directories(TritonStudio PRIVATE src ../RomStudio/src)
 target_compile_definitions(TritonStudio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(TritonStudio PRIVATE kingstoncore juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
+# la Emulator III (10 salidas: mezcla y cuatro grupos de canales)
+juce_add_plugin(Emulator3Studio
+    PRODUCT_NAME "EMULATOR III Studio"
+    COMPANY_NAME "XStudio Suite Project"
+    BUNDLE_ID "org.xstudio.emulator3"
+    PLUGIN_MANUFACTURER_CODE Xstd
+    PLUGIN_CODE XsE3
+    FORMATS VST3
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    VST3_CATEGORIES Instrument Synth
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+juce_generate_juce_header(Emulator3Studio)
+target_sources(Emulator3Studio PRIVATE ../RomStudio/src/plugin/Emulator3Vst.cpp src/plugin/RomWaves.cpp ${ROM_SOURCES})
+target_include_directories(Emulator3Studio PRIVATE src ../RomStudio/src)
+target_compile_definitions(Emulator3Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(Emulator3Studio PRIVATE kingstoncore juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
+# la Emulator II (10 salidas: mezcla y sus 8 canales por pares)
+juce_add_plugin(Emulator2Studio
+    PRODUCT_NAME "EMULATOR II Studio"
+    COMPANY_NAME "XStudio Suite Project"
+    BUNDLE_ID "org.xstudio.emulator2"
+    PLUGIN_MANUFACTURER_CODE Xstd
+    PLUGIN_CODE XsE2
+    FORMATS VST3
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    VST3_CATEGORIES Instrument Synth
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+juce_generate_juce_header(Emulator2Studio)
+target_sources(Emulator2Studio PRIVATE ../RomStudio/src/plugin/Emulator2Vst.cpp src/plugin/RomWaves.cpp ${ROM_SOURCES})
+target_include_directories(Emulator2Studio PRIVATE src ../RomStudio/src)
+target_compile_definitions(Emulator2Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(Emulator2Studio PRIVATE kingstoncore juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)

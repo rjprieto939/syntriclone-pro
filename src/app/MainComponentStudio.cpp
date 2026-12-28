@@ -7,7 +7,7 @@ namespace syntri
 {
 using namespace juce;
 
-static const int kFirstChannel[16] { 13, 14, 10, 9, 6, 7, 8, 2, 11, 12, 15, 4, 3, 5, 1, 16 };
+static const int kFirstChannel[18] { 13, 14, 10, 9, 6, 7, 8, 2, 11, 12, 15, 4, 3, 5, 1, 16, 1, 16 };      // hay 16 canales: la Emulator III comparte el 1 con la Planet Phatt y la II el 16 con la Triton
 MainComponent::Studio::Studio() { for (int i = 0; i < N; ++i) { slots[(size_t) i].channel = kFirstChannel[i]; slots[(size_t) i].in.ensureSize (8192); } keys.reset (44100); for (auto& t : liveAt) t = 0; }
 
 //============================================================ hilo de audio

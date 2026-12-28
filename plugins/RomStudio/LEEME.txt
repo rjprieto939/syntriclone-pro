@@ -27,6 +27,15 @@ Falta su ROM interna de 32 MB (425 multimuestras): mientras no este, las ondas s
 calculadas), colocadas en las direcciones y afinaciones de su tabla. Si algun dia pones un archivo .bin de 32 MB en la carpeta "korg triton", usa ese.
 No estan hechos: grabar muestras propias (SAMPLING), la placa MOSS y mover los efectos con modulacion dinamica. Como VST3: L/R, individuales 1/2 y 3/4.
 
+EMULATOR III: corre su sistema original (2.42, imagen del disquete EIIIOS242.img) sobre un NS32016 propio, con sus dos EPROM de arranque. MAME no tiene
+esta maquina en marcha: la placa, los 16 canales, los filtros, los envolventes, el bus SCSI y el muestreo se dedujeron aqui con el manual de servicio y viendo lo que hace el sistema.
+Tus discos .iso van puestos en las unidades D1, D3, D4 y D5 y solo se leen: lo que la maquina escriba en ellos va aparte. La D6 es un disco propio de 64 MB ya con formato.
+Como VST3: mezcla y cuatro grupos estereo de canales (1-4, 5-8, 9-12 y 13-16).
+
+EMULATOR II: corre su sistema original (3.1, EMUIIOS31.E2O) sobre dos Z80 (nucleo de floooh, zlib) con sus EPROM 2.1 y 3.1. 8 canales, 8 bits con compresion y 27,7 kHz.
+Los bancos de tus discos de Emulator III se pasan a su formato: un banco grande ocupa varios disquetes de 512 KB (DISCO < y >). Tambien acepta tus WAV y disquetes en imagen.
+Como VST3: mezcla y sus 8 canales por pares.
+
 U-110: corre su sistema original (2.03 o 2.00) sobre un 8097BH (instrucciones de MAME, mcs96, BSD-3, Olivier Galibert). El chip PCM parte de MAME (roland_lp, BSD-3,
 Valley Bell); sus rampas, interrupciones, coro, tremolo y salidas se dedujeron del propio sistema y de su manual de servicio. Con sus 4 ROM de sonido (IC18-IC21,
 512 KB cada una) usa sus tonos y ondas; sin ellas, los 99 tonos se montan en su mismo formato con otras grabaciones. Acepta volcados de tarjetas SN-U110 en las 4 ranuras.

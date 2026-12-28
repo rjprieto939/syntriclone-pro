@@ -1990,7 +1990,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewTape, cmd::viewConsole, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewRom7, cmd::viewRom8, cmd::viewRom9, cmd::viewRom10, cmd::viewTape, cmd::viewConsole, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -2040,7 +2040,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewXs81:           info.setInfo ("Maquinas de estudio: XS-81 (caja de ritmos de 1981)", "Maquinas: XS-81", "Vista", 0); info.addDefaultKeypress ('8', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 3); break;
         case cmd::viewXs50:           info.setInfo ("Maquinas de estudio: XS-50 (sintetizador lineal de 1987)", "Maquinas: XS-50", "Vista", 0); info.addDefaultKeypress ('9', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 4); break;
         case cmd::viewXs01:           info.setInfo ("Maquinas de estudio: XS-01 (sintetizador analogico de 1982)", "Maquinas: XS-01", "Vista", 0); info.addDefaultKeypress ('0', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 5); break;
-        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6:
+        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: case cmd::viewRom7: case cmd::viewRom8: case cmd::viewRom9: case cmd::viewRom10:
                                       info.setInfo ("Maquinas de estudio: " + String (romwaves::kIds[id - cmd::viewRom0]), "Maquinas: " + String (romwaves::kIds[id - cmd::viewRom0]), "Vista", 0); info.setTicked (romVisible() == id - cmd::viewRom0); break;
         case cmd::viewTape:           info.setInfo ("Maquinas de estudio: B-16 (grabadora de cinta de 16 pistas)", "Maquinas: B-16", "Vista", 0); info.setTicked (visibleMachine() == kTape); break;
         case cmd::viewConsole:        info.setInfo ("Maquinas de estudio: CONSOLA 1604", "Maquinas: CONSOLA 1604", "Vista", 0); info.setTicked (visibleMachine() == kDesk); break;
@@ -2199,7 +2199,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewXs50:        showXs50(); return true;
         case cmd::viewXs01:        showXs01(); return true;
         case cmd::viewKing:        showKing(); return true;
-        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: showRom (info.commandID - cmd::viewRom0); return true;
+        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: case cmd::viewRom7: case cmd::viewRom8: case cmd::viewRom9: case cmd::viewRom10: showRom (info.commandID - cmd::viewRom0); return true;
         case cmd::viewTape: showTape (false); return true;
         case cmd::viewConsole: showTape (true); return true;
         case cmd::viewBack:        goBackSection(); return true;

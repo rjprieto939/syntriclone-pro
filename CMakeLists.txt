@@ -162,6 +162,13 @@ target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/Recreate.cpp
     plugins/RomStudio/src/plugin/RomProcessors.cpp
     plugins/RomStudio/src/plugin/RomPanels.cpp
+    plugins/RomStudio/src/plugin/Emulators.cpp
+    plugins/RomStudio/src/core/EmuBank.cpp
+    plugins/RomStudio/src/core/E2Bank.cpp
+    plugins/RomStudio/src/core/E2Machine.cpp
+    plugins/RomStudio/src/core/E3Audio.cpp
+    plugins/RomStudio/src/core/E3Machine.cpp
+    plugins/RomStudio/src/core/Ns32016.cpp
     plugins/RomStudio/src/core/Hd6303.cpp
     plugins/RomStudio/src/core/Dx100Machine.cpp
     plugins/RomStudio/src/core/Tr707Machine.cpp

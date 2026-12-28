@@ -222,7 +222,7 @@ private:
         if (k.text.isNotEmpty())
         {
             const bool lit = k.lit && k.lit(); auto b = r.reduced (1); g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (b.translated (0, 2 * s), 3 * s); const auto base = juce::Colour (lit ? 0xffb8472a : 0xff4a4d52); g.setGradientFill (juce::ColourGradient (base.brighter (0.15f), 0, b.getY(), base.darker (0.5f), 0, b.getBottom(), false)); if (k.down) b.translate (0, 1.5f * s); g.fillRoundedRectangle (b, 3 * s);
-            g.setColour (juce::Colours::white.withAlpha (k.down ? 0.9f : 0.18f)); g.drawRoundedRectangle (b, 3 * s, k.down ? 1.6f * s : 1.0f); g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (juce::jmin (juce::jmax (11.0f * s, 10.5f), b.getHeight() * 0.5f), juce::Font::bold)); g.drawFittedText (k.text, b.reduced (2 * s, 0).toNearestInt(), juce::Justification::centred, 2, 0.6f); return;
+            g.setColour (juce::Colours::white.withAlpha (k.down ? 0.9f : 0.18f)); g.drawRoundedRectangle (b, 3 * s, k.down ? 1.6f * s : 1.0f); g.setColour (juce::Colours::white); g.setFont (juce::FontOptions (juce::jmin (juce::jmax (11.0f * s, 10.5f, juce::jmin (18.0f, b.getHeight() * 0.42f)), b.getHeight() * 0.5f), juce::Font::bold)); g.drawFittedText (k.text, b.reduced (2 * s, 0).toNearestInt(), juce::Justification::centred, 2, 0.6f); return;
         }
         if (k.down) { g.setColour (juce::Colours::black.withAlpha (0.38f)); g.fillRoundedRectangle (r, k.round * s); g.setColour (juce::Colours::white.withAlpha (k.latched ? 0.9f : 0.35f)); g.drawRoundedRectangle (r.reduced (0.7f), k.round * s, (k.latched ? 2.0f : 1.0f) * s); }
         if (over == &k) { g.setColour (juce::Colour (0xff27b7e8)); g.drawRoundedRectangle (r.expanded (2), k.round * s, 2.5f * s); }
@@ -238,6 +238,7 @@ private:
         const auto all = S ({ pn.x0, pn.top, pn.x1 - pn.x0, pn.bottom - pn.top }); if (! g.getClipBounds().toFloat().intersects (all)) return;
         for (int n = pn.first; n <= lastNote(); ++n) { if (! (pn.isOn ? pn.isOn (n) : n == mouseNote)) continue; auto r = S (keyArea (n)); if (black (n)) { g.setColour (juce::Colour (0xff39c5bb).withAlpha (0.55f)); g.fillRoundedRectangle (r.reduced (1.5f * s, 0), 2 * s); } else { juce::Path p; p.addRectangle (r.reduced (1 * s, 0)); juce::Graphics::ScopedSaveState st (g); for (int b : { n - 1, n + 1 }) if (b >= pn.first && b <= lastNote() && black (b)) g.excludeClipRegion (S (keyArea (b)).toNearestInt()); g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.28f), 0, r.getY(), juce::Colour (0xff39c5bb).withAlpha (0.45f), 0, r.getBottom(), false)); g.fillPath (p); } }
     }
+    juce::String lastWarning;
     void timerCallback() override
     {
         if (tick) tick(); for (auto& w : screens) if (const auto v = w.version(); v != w.shown) { w.shown = v; repaint (S (w.r).toNearestInt()); }
@@ -246,7 +247,7 @@ private:
         for (auto& w : turns) if (const float v = w.get(); std::abs (v - w.shown) > 0.002f) { w.shown = v; repaint (S (box (w.x, w.y, w.r * 2.4f, w.r * 2.4f)).toNearestInt()); }
         size_t i = 0; lits.resize (keys.size(), false); for (auto& k : keys) { const bool v = k.lit && k.lit(); if (v != lits[i]) { lits[i] = v; repaint (S (k.r.getUnion (k.ledAt.isEmpty() ? k.r : k.ledAt)).expanded (8).toNearestInt()); } ++i; }
         if (hasPiano && pn.isOn) { juce::BigInteger b; for (int n = pn.first; n <= lastNote(); ++n) if (pn.isOn (n)) b.setBit (n); if (b != shownNotes) { shownNotes = b; repaint (S ({ pn.x0, pn.top, pn.x1 - pn.x0, pn.bottom - pn.top }).toNearestInt().expanded (2)); } }
-        if (until != 0 && juce::Time::getMillisecondCounter() > until) { until = 0; repaint(); }
+        if (until != 0 && juce::Time::getMillisecondCounter() > until) { until = 0; repaint(); } if (warning) if (const auto w = warning(); w != lastWarning) { lastWarning = w; repaint(); }
     }
     juce::Image photo, clean, scaled; Rect view; float strip; std::deque<Key> keys; std::deque<Slide> slides; std::deque<Turn> turns; std::deque<Light> lights; std::deque<Screen> screens; std::deque<Wheel> wheels; std::deque<Label> labels; std::vector<bool> lits; bool hasPiano = false;
     bool panning = false; juce::Point<int> panFrom, panMouse; Key* held = nullptr; const Key* over = nullptr; Slide* slideAt = nullptr; Turn* turnAt = nullptr; Wheel* wheelAt = nullptr; float start = 0; int mouseNote = -1; std::set<int> typed; juce::BigInteger shownNotes; juce::String message; juce::uint32 until = 0;

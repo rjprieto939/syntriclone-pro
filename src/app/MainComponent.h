@@ -274,7 +274,7 @@ namespace syntri
         bool kingVisible() const;
         void hideKing();
         void layoutKing (juce::Rectangle<int> main);
-        // M1, TR-707, HR-16, MPC60, PROTEUS, U-110, DX100, PLANET PHATT y TRITON: de la pestana 7 en adelante, cada una con su sistema original (RomStudio)
+        // M1, TR-707, HR-16, MPC60, PROTEUS, U-110, DX100, PLANET PHATT, TRITON, EMULATOR III y II: de la pestana 7 en adelante, cada una con su sistema original (RomStudio)
         struct RomRoom
         {
             std::unique_ptr<RomProcessor> proc;

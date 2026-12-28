@@ -87,11 +87,15 @@ Source: "..\dist\Plugins\XS-50.exe"; DestDir: "{app}\Plugins"; Flags: ignorevers
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{app}\Plugins\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\PLANET PHATT Studio.vst3\*"; DestDir: "{app}\Plugins\PLANET PHATT Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\TRITON Studio.vst3\*"; DestDir: "{app}\Plugins\TRITON Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\EMULATOR III Studio.vst3\*"; DestDir: "{app}\Plugins\EMULATOR III Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\EMULATOR II Studio.vst3\*"; DestDir: "{app}\Plugins\EMULATOR II Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{app}\Plugins\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{app}\Plugins\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{commoncf64}\VST3\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\PLANET PHATT Studio.vst3\*"; DestDir: "{commoncf64}\VST3\PLANET PHATT Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\TRITON Studio.vst3\*"; DestDir: "{commoncf64}\VST3\TRITON Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\EMULATOR III Studio.vst3\*"; DestDir: "{commoncf64}\VST3\EMULATOR III Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\EMULATOR II Studio.vst3\*"; DestDir: "{commoncf64}\VST3\EMULATOR II Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{commoncf64}\VST3\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\XS-01.exe"; DestDir: "{app}\Plugins"; Flags: ignoreversion skipifsourcedoesntexist
@@ -110,6 +114,8 @@ Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestN
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "DX100 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "PLANET PHATT Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "TRITON Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "EMULATOR III Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "EMULATOR II Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Sonidos reales\*"; DestDir: "{app}\Plugins\Sonidos reales"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\*"; DestDir: "{app}\Plugins\MPC3000 Studio"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\MPC3000 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC3000 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
@@ -141,6 +147,8 @@ Name: "{group}\U-110 Studio"; Filename: "{app}\Plugins\U-110 Studio.exe"; Workin
 Name: "{group}\DX100 Studio"; Filename: "{app}\Plugins\DX100 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\DX100 Studio.exe'))
 Name: "{group}\PLANET PHATT Studio"; Filename: "{app}\Plugins\PLANET PHATT Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\PLANET PHATT Studio.exe'))
 Name: "{group}\TRITON Studio"; Filename: "{app}\Plugins\TRITON Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\TRITON Studio.exe'))
+Name: "{group}\EMULATOR III Studio"; Filename: "{app}\Plugins\EMULATOR III Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\EMULATOR III Studio.exe'))
+Name: "{group}\EMULATOR II Studio"; Filename: "{app}\Plugins\EMULATOR II Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\EMULATOR II Studio.exe'))
 Name: "{group}\MPC3000 Studio"; Filename: "{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe"; WorkingDir: "{app}\Plugins\MPC3000 Studio"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC3000 Studio\MPC3000 Studio.exe'))
 Name: "{autodesktop}\XS-10 (ASR10-Studio)"; Filename: "{app}\Plugins\ASR10-Studio.exe"; WorkingDir: "{app}\Plugins"; Tasks: xs10icon; Check: FileExists(ExpandConstant('{app}\Plugins\ASR10-Studio.exe'))
 
