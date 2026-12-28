@@ -1,5 +1,6 @@
 // Los riddims para las otras maquinas: que muestra de los discos del usuario se parece mas a cada sonido (medido: espectro, ataque y caida) y, si no hay ninguna, la grabacion del propio riddim
 #include "plugin/RomWaves.h"
+#include "RiddimPrograms.h"
 #include <cmath>
 #include <map>
 #include "KingstonData.h"
@@ -35,6 +36,12 @@ const kingston::Zone* nearest (const kingston::Sample& s, float note) { const ki
 static juce::StringArray& files() { static juce::StringArray f = [] { juce::StringArray r; for (int i = 0; i < KingstonData::namedResourceListSize; ++i) if (const juce::String n (KingstonData::originalFilenames[i]); n.endsWith (".json") && juce::CharacterFunctions::isDigit (n[0])) r.add (n); r.sort (false); return r; }(); return f; }
 bool riddim (int i, rid::Score& s) { if (! juce::isPositiveAndBelow (i, files().size())) return false; for (int k = 0; k < KingstonData::namedResourceListSize; ++k) if (files()[i] == KingstonData::originalFilenames[k]) { int n = 0; const auto* d = KingstonData::getNamedResource (KingstonData::namedResourceList[k], n); return rid::read (std::string (d, (size_t) n), s); } return false; }
 juce::StringArray riddimNames() { static const juce::StringArray all = [] { juce::StringArray r; for (int i = 0; i < files().size(); ++i) { rid::Score s; r.add (riddim (i, s) ? juce::String (juce::CharPointer_UTF8 (s.name.c_str())) : files()[i]); } return r; }(); return all; }
+std::string drumSound (const rid::Score& s, int c, int note, float& gain) { const auto& src = s.source[(size_t) c]; gain = 1; const bool perc = src == "REAL/Kit Percusion"; if (! perc && src != "REAL/Kit Bateria") return src; const kingston::KitHit* h = nullptr; for (const auto& x : kingston::kitHits (perc)) if (h == nullptr || std::abs (x.note - note) < std::abs (h->note - note)) h = &x; if (h == nullptr) return src; gain = h->gain; return std::string ("REAL/") + h->sound; }
+float soundLoudness (const std::string& source, float note) { recordings(); const auto x = original (source); const auto* z = x == nullptr ? nullptr : nearest (*x, note); return z == nullptr ? 0.1f : loud (fromZone (*z, "")); }
+std::array<float, 16> riddimLoudness (const rid::Score& s)
+{
+    recordings(); std::array<float, 16> o {}; for (int c = 0; c < rid::kChannels; ++c) { const auto [a, b] = rid::range (s, c); if (b < 0) continue; auto src = s.source[(size_t) c]; float hit = 1; int note = (a + b) / 2; if (src == "REAL/Kit Bateria" || src == "REAL/Kit Percusion") { const kingston::KitHit* h = nullptr; for (const auto& x : kingston::kitHits (src == "REAL/Kit Percusion")) if (h == nullptr || std::abs (x.note - note) < std::abs (h->note - note)) h = &x; if (h == nullptr) continue; src = std::string ("REAL/") + h->sound; hit = h->gain; note = 60; } const auto x = original (src); const auto* z = x == nullptr ? nullptr : nearest (*x, (float) note); if (z != nullptr) o[(size_t) c] = loud (fromZone (*z, "")) * hit * s.gain[(size_t) c]; } return o;
+}
 rid::Kit riddimKit (const rid::Score& score, const EmuFinder& find, int rate, double maxSeconds, const std::function<bool (int)>& go)
 {
     recordings(); rid::Kit kit; std::map<std::string, std::shared_ptr<emu::Bank>> banks; const auto bank = [&] (const char* n) -> const emu::Bank* { auto it = banks.find (n); if (it == banks.end()) { auto b = std::make_shared<emu::Bank>(); if (! find || ! find (n, *b)) b = nullptr; it = banks.emplace (n, b).first; } return it->second.get(); };

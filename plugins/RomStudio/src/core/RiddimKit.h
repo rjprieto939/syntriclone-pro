@@ -29,6 +29,8 @@ std::vector<uint8_t> emu3Riddim (const Score&, const Kit&);       // todo junto:
 //--- cajas de ritmos y MPC, que no afinan por nota: cada golpe, cada nota del bajo y cada acorde, ya mezclado, en su propia muestra
 struct Chop { std::string name; emu::Sample s; int channel = 0, key = 0; float gain = 1; bool drum = false; }; struct ChopHit { int tick, chop, vel, len; };
 struct Chopped { std::vector<Chop> chops; std::vector<std::vector<ChopHit>> parts; }; Chopped chop (const Score&, const Kit&, int rate, int most, double seconds); const char* channelName (int);
+//--- para las que leen MIDI estandar: una pista por canal, con su banco, programa, volumen y panorama
+struct SmfTrack { std::string name; int channel = 0, msb = -1, lsb = -1, program = 0, volume = 100, pan = 64; std::vector<Note> notes; }; std::vector<uint8_t> smf (const std::string& name, double bpm, int bars, const std::vector<SmfTrack>&, int ppq);
 //--- MPC60: el archivo ALL_SEQS.ALL (secuencias de 96 tics por negra, pistas con nombre, mezcla y cancion)
 struct Hit { int at, track, sound, vel, variation, len; }; struct Mpc60Seq { std::string name; int bars = 2; double bpm = 120; std::vector<std::string> tracks; std::vector<Hit> hits; std::array<uint8_t, 32> level {}, pan {}; };
 std::vector<uint8_t> mpc60All (const std::vector<Mpc60Seq>&, const std::vector<std::pair<int, int>>& song);

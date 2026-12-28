@@ -1,6 +1,7 @@
 #include "RomProcessors.h"
 #include "../core/RiddimKit.h"
 #include "plugin/RomWaves.h"
+#include "plugin/RiddimPrograms.h"
 using xstudio::MachineFiles; using Mpk = xstudio::MpkMini;
 
 //============================================================================== MPK mini: lo que hace cada perilla (K1-K8), el transporte y PROG CHANGE en cada maquina
@@ -220,6 +221,30 @@ bool TritonProcessor::internalRom()
 void TritonProcessor::saveNow() { std::vector<uint8_t> v; { const juce::ScopedLock l (lock); v = m.memory(); } memoryFile().getParentDirectory().createDirectory(); memoryFile().replaceWithData (v.data(), v.size()); }
 void TritonProcessor::saveMemory() { if (ok.load()) saveNow(); }
 void TritonProcessor::factory() { worker.reset(); { const juce::ScopedLock l (lock); if (! ok.load()) return; ok = false; m.loadSystem (parts); } renew = true; worker = std::make_unique<Worker> (*this); worker->startThread(); }
+// un trabajo con la maquina para ella sola, a camara rapida
+struct TritonProcessor::Job final : public juce::Thread { TritonProcessor& p; std::function<void (Job&)> f; Job (TritonProcessor& o, std::function<void (Job&)> g) : juce::Thread ("Triton"), p (o), f (std::move (g)) {} ~Job() override { stopThread (30000); } void run() override { const juce::ScopedLock l (p.lock); f (*this); } bool go (double s) { for (int i = 0; i < (int) (s * 100); ++i) { if (threadShouldExit()) return false; p.m.run (280000); } return true; } };
+// el riddim en su secuenciador: cada parte y la cancion entran por disquete como MIDI estandar, con un programa suyo por pista (16 pistas, 192 tics por negra)
+void TritonProcessor::playRiddim (int index)
+{
+    if (! ok.load() || preparing()) return; { const juce::ScopedLock l (lock); text = "La Triton carga el riddim en su secuenciador..."; } auto job = std::make_unique<Job> (*this, [this, index] (Job& j)
+    {
+        rid::Score s; if (! romwaves::riddim (index, s)) return; const auto loud = romwaves::riddimLoudness (s); const juce::String title (juce::CharPointer_UTF8 (s.name.c_str())); struct T { rid::SmfTrack t; float want = 0; int channel = 0; std::map<int, std::pair<int, float>> drum; int shift = 0; }; std::vector<T> tracks; float top = 0.0001f;
+        for (int c = 0; c < rid::kChannels; ++c)
+        {
+            const auto [a, b] = rid::range (s, c); if (b < 0) continue; T x; x.channel = c; x.t.name = rid::channelName (c); x.t.msb = 63; const auto role = romwaves::roleOf (s, c);
+            if (c < rid::Bass) { std::map<int, int> count; for (const auto& p : s.parts) for (const auto& n : p.n[(size_t) c]) ++count[n.note]; int program = -1, most = 0; std::map<int, int> votes; for (auto [n, k] : count) { float g = 1; if (const auto* d = romwaves::drumOf (false, romwaves::drumSound (s, c, n, g))) if ((votes[d->program] += k) > most) { most = votes[d->program]; program = d->program; } } if (program < 0) continue;
+                for (auto [n, k] : count) { juce::ignoreUnused (k); float g = 1; const auto sound = romwaves::drumSound (s, c, n, g); if (const auto* d = romwaves::drumOf (false, sound)) { const float want = romwaves::soundLoudness (sound, 60) * g * s.gain[(size_t) c]; x.drum[n] = { d->note, want / d->loud }; if (d->program != program) { T y = x; y.drum.clear(); y.drum[n] = x.drum[n]; x.drum.erase (n); y.t.lsb = d->program / 128; y.t.program = d->program % 128; y.want = want / d->loud; if (tracks.size() < 14) tracks.push_back (std::move (y)); } } } if (x.drum.empty()) continue; for (auto& [n, q] : x.drum) { juce::ignoreUnused (n); x.want = std::max (x.want, q.second); } x.t.lsb = program / 128; x.t.program = program % 128; }
+            else { const auto& p = romwaves::kTritonPrograms[(int) role]; x.t.lsb = p.bank; x.t.program = p.number; x.want = loud[(size_t) c] / p.loud; }
+            top = std::max (top, x.want); if (tracks.size() < 16) tracks.push_back (std::move (x));
+        }
+        { std::vector<float> w; for (const auto& x : tracks) w.push_back (x.want); std::sort (w.begin(), w.end()); if (! w.empty()) top = std::max (0.0001f, w[w.size() * 55 / 100]); } volume = 1.0f;      // las que suenan flojas de por si van al tope: si no, todo lo demas quedaria muy bajo
+        for (size_t i = 0; i < tracks.size(); ++i) { tracks[i].t.channel = (int) i; tracks[i].t.volume = juce::jlimit (12, 127, juce::roundToInt (127 * std::sqrt (tracks[i].want / top))); }
+        const auto fill = [&] (const rid::Part& p, int from) { for (auto& x : tracks) { const int c = x.channel, g = rid::grid (s, p, c, 192); for (const auto& n : p.n[(size_t) c]) { rid::Note o { from + rid::place (s, n.tick, 192, g), n.len, n.note, n.vel }; if (c < rid::Bass) { const auto it = x.drum.find (n.note); if (it == x.drum.end()) continue; o.note = it->second.first; o.vel = juce::jlimit (1, 127, juce::roundToInt ((float) n.vel * std::min (1.0f, std::sqrt (it->second.second / std::max (0.0001f, x.want))))); o.len = std::max (o.len, 60); } x.t.notes.push_back (o); } } };
+        const auto load = [&] (const juce::String& name, int bars, int number) { std::vector<rid::SmfTrack> t; for (auto& x : tracks) { t.push_back (x.t); x.t.notes.clear(); } std::vector<std::string> left; m.fdc.disk = rom90::Fdc::makeDisk ({ { "RIDDIM.MID", rid::smf (name.toStdString(), s.bpm, bars, t, 192) } }, left); m.fdc.changed = true; m.type (M::Disk, 2300); m.tapAt (298, 9, 800); m.tapAt (190, 91, 1500); m.type (number == 0 ? M::N0 : number > 9 ? M::N1 : number == 1 ? M::N1 : number == 2 ? M::N2 : number == 3 ? M::N3 : number == 4 ? M::N4 : number == 5 ? M::N5 : number == 6 ? M::N6 : number == 7 ? M::N7 : number == 8 ? M::N8 : M::N9, 150); if (number > 9) m.type (M::N0, 150); m.type (M::Enter, 700); m.tapAt (217, 157, 100); while (m.busy()) if (! j.go (0.2)) return false; return j.go (2.5 + bars * 0.03); };
+        const auto keep = m.fdc.disk; int number = 1; m.type (M::Seq, 800); int bars = 0; for (auto [i, times] : s.song) for (int r = 0; r < times && i >= 0 && i < (int) s.parts.size(); ++r) { fill (s.parts[(size_t) i], bars * 768); bars += s.parts[(size_t) i].bars; } if (bars > 0 && ! load (title, bars, 0)) return;
+        for (const auto& p : s.parts) { if (number > 10) break; fill (p, 0); if (! load (juce::String (p.name), p.bars, number++)) return; } m.fdc.disk = keep; m.fdc.changed = true; m.type (M::Seq, 900); m.type (M::N0, 150); m.type (M::Enter, 900); m.type (M::Locate, 300); while (m.busy()) if (! j.go (0.2)) return; m.midiOut.clear(); text = "Riddim " + title + ": START/STOP toca la cancion (S000); S001 a S0" + juce::String (number - 1).paddedLeft ('0', 2) + ", cada parte";
+    }); job->startThread(); worker = std::move (job);
+}
 bool TritonProcessor::knob (int k, float v)      // volumen, rueda, perillas 1-4 de la Triton, VALUE, sonido
 {
     switch (k) { case 0: volume = v; break; case 1: if (const int n = mpk.nudge (1, v, 64); n != 0) turn (n); break; case 2: pot (M::Knob1, v); break; case 3: pot (M::Knob2, v); break; case 4: pot (M::Knob3, v); break; case 5: pot (M::Knob4, v); break; case 6: pot (M::Value, v); break; default: if (const int n = juce::roundToInt (v * 127); n != shown % 1000 % 128) sound (shown % 1000 / 128, n, shown >= 1000); } return true;

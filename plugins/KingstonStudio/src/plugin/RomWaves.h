@@ -18,5 +18,6 @@ std::shared_ptr<const kingston::Sample> m1Piano();
 juce::StringArray riddimNames(); bool riddim (int index, rid::Score&);
 using EmuFinder = std::function<bool (const juce::String& bank, emu::Bank&)>;      // abre un banco de sus discos por su nombre
 rid::Kit riddimKit (const rid::Score&, const EmuFinder&, int rate, double maxSeconds, const std::function<bool (int done)>& go = {});
+std::array<float, 16> riddimLoudness (const rid::Score&);      // lo fuerte que suena cada canal en la Kingston
 std::unique_ptr<RomProcessor> make (int machine, const juce::String& memory = " estudio");      // memory: nombre de su memoria con pila
 }
