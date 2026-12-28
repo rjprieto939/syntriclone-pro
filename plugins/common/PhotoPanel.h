@@ -46,6 +46,7 @@ public:
     }
     juce::PopupMenu::Options menuAt (Rect r) { return juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (S (r).toNearestInt())); }
     void screen (Rect r, std::function<uint32_t()> version, std::function<void (juce::Graphics&, Rect)> draw, std::function<void (juce::Point<float>)> click = {}) { screens.push_back ({ r, std::move (draw), std::move (version), std::move (click) }); }
+    void bigScreen (Rect r) { auto w = screens.back(); w.r = r; screens.push_back (std::move (w)); }      // la misma pantalla de la foto, en grande en la franja
     void wheel (Rect r, bool spring, std::function<void (float)> set) { wheels.push_back ({ r, spring, std::move (set), spring ? 0.5f : 0.0f }); }
     void label (Rect r, const juce::String& t, float size = 9, juce::Colour c = juce::Colour (0xffd9d9d6)) { labels.push_back ({ r, t, size, c }); }
     // teclado de la foto: de x0 a x1 caben 'whites' teclas blancas desde la nota 'first' (tiene que ser blanca)

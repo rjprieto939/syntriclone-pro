@@ -40,13 +40,13 @@ struct MainComponent::MachineTabs : public Component
             g.setColour (i == active ? Colours::white : Colour (0xffc8ccd4));
             auto txt = r.reduced (10, 2);
             g.setFont (FontOptions (13.5f, Font::bold));
-            g.drawText (names[i], txt.removeFromTop (txt.getHeight() * 0.56f), Justification::centredLeft);
+            g.setFont (FontOptions (r.getWidth() > 150 ? 13.5f : 12.5f, Font::bold)); g.drawText (names[i], txt.removeFromTop (txt.getHeight() * 0.56f), Justification::centredLeft);
             g.setColour (c.withAlpha (i == active ? 1.0f : 0.7f));
             g.setFont (FontOptions (9.0f, Font::bold));
-            g.drawText (subs[i], txt, Justification::centredLeft);
+            g.drawFittedText (subs[i], txt.toNearestInt().expanded (4, 0), Justification::centredLeft, 1, 0.7f);
             g.setColour (Colour (0xff6d727c));
             g.setFont (FontOptions (9.5f));
-            if (i < 7) g.drawText (i == 6 ? String ("Ctrl+May+0") : "Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
+            if (i < 7 && r.getWidth() > 150) g.drawText (i == 6 ? String ("Ctrl+May+0") : "Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
         }
     }
     int hit (Point<int> p) const { for (int i = 0; i < n; ++i) if (tab (i).contains (p)) return i; return -1; }

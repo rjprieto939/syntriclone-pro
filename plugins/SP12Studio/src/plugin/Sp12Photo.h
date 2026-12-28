@@ -7,7 +7,7 @@
 inline xstudio::PhotoPanel* makeSp12Photo (Sp12Processor& proc)
 {
     using namespace sp12keys; using Q = xstudio::PhotoPanel; const auto im = xstudio::MachineFiles::picture ("sp12"); if (! im.isValid()) return nullptr;
-    auto* p = new Q (proc, im, { 53, 35, 1008, 823 }); auto* m = &proc; using KP = juce::KeyPress;
+    auto* p = new Q (proc, im, { 53, 35, 1008, 823 }, 112); auto* m = &proc; using KP = juce::KeyPress;
     auto key = [p, m] (Sp12Key k, float x, float y, float s, const char* tip, int code = 0) -> Q::Key& { auto& b = p->key (Q::box (x, y, s, s), [m, k] (bool d) { d ? m->keyDown (k) : m->keyUp (k); }, tip, code); return b; };
     key (setup, 181, 233, 26, "SET-UP"); key (cassette, 349, 233, 26, "CASSETTE/DISK"); key (sp12keys::sync, 526, 233, 26, "SYNC"); key (sample, 612, 233, 26, "SAMPLE");
     key (songSeg, 181, 389, 26, "SONG / SEGMENT"); const Sp12Key pr[8] = { trigger, repeat, subsong, sp12keys::end, insert, del, tempoChange, mixChange }; const float px[8] = { 280, 340, 400, 459, 518, 578, 638, 698 };
@@ -31,6 +31,7 @@ inline xstudio::PhotoPanel* makeSp12Photo (Sp12Processor& proc)
         const auto q = m->panel(); g.setGradientFill (juce::ColourGradient (juce::Colour (0xffb4cf2e), 0, r.getY(), juce::Colour (0xff93b01c), 0, r.getBottom(), false)); g.fillRect (r); if (! q.displayOn && m->running()) return;
         Q::dots (g, r.reduced (r.getWidth() * 0.045f, r.getHeight() * 0.14f), 16, 2, juce::Colour (0xff20280a), juce::Colour (0x0c000000), [&] (int x, int y, int l) { const uint8_t c = q.ddram[(size_t) ((y ? 0x40 : 0) + x)]; return c < 8 ? (uint8_t) (q.cgram[(size_t) (c * 8 + l)] & 31) : c >= 32 && c < 127 && l < 7 ? sp12::kFont5x7[c - 32][l] : (uint8_t) 0; });
     });
+    p->bigScreen ({ 257, p->stripY() + 10, 600, 92 });
     // ERASE con el raton: grabando queda hundida, y cada pad que se toca queda sostenido borrando sus golpes
     auto recording = [m] { return m->running() && ! (m->panel().led90 & 1); };
     p->onClick = [p, erase, pads8, recording] (Q::Key& k)
