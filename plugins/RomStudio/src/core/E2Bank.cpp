@@ -43,8 +43,17 @@ static void voice (uint8_t* v, uint32_t self, const Preset& pre, const Zone& z, 
     if (vs < 255) { pace (emu::longTime (z.vca.d) * 0.6f + emu::shortTime (z.vca.h), (float) (255 - vs), n, d); seg (0xa5, n, -d, 255, vs, 0xac); } else seg (0xa5, 255, 0, 255, 7, 0xac); seg (0xac, 255, 0, vs, 0, -1); pace (std::max (0.06f, emu::longTime (z.vca.r)) * 0.7f, 248, n, d); seg (0xb3, n, -d, 7, 0, -1);
     std::string name = s.name; name.resize (12, ' '); std::memcpy (v + 0xba, name.data(), 12); v[0xc6] = (uint8_t) (0x20 | (loop ? 4 : 0)); put24 (v + 0xc7, at); put24 (v + 0xca, len); put24 (v + 0xcd, at + ls); put24 (v + 0xd0, ll); put24 (v + 0xd3, at); put24 (v + 0xd6, len); (void) orig; (void) pre;
 }
-std::vector<uint8_t> makeDisk (const std::vector<uint8_t>& system, const Bank& b, const Bank2& which)
+// los sucesos: tiempo desde el anterior, velocidad (0 = la mas fuerte) con la pista en el nibble alto, y tecla (bit 7 = pulsa); f0 00 = nada (para esperas largas y el final)
+static std::vector<uint8_t> events (const Sequence& q)
 {
+    struct X { int at; bool on; int key, vel, track; }; std::vector<X> x; const int total = q.bars * 96; for (const auto& n : q.notes) { const int a = std::clamp (n.at, 0, total - 1), z = std::clamp (n.at + std::max (1, n.len), a + 1, total); x.push_back ({ a, true, n.key, n.vel, n.track }); x.push_back ({ z, false, n.key, 0, n.track }); }
+    std::stable_sort (x.begin(), x.end(), [] (const X& a, const X& b) { return a.at != b.at ? a.at < b.at : ! a.on && b.on; }); std::vector<uint8_t> o; int now = 0; const auto wait = [&] (int to) { while (to - now > 254) { o.push_back (255); o.push_back (0xf0); o.push_back (0); now += 255; } o.push_back ((uint8_t) (to - now)); now = to; };
+    for (const auto& e : x) { wait (e.at); o.push_back ((uint8_t) (e.track << 4 | (e.on ? std::clamp ((127 - e.vel) / 8, 0, 15) : 0))); o.push_back ((uint8_t) (std::clamp (e.key, 0, 60) | (e.on ? 0x80 : 0))); } wait (total); o.push_back (0xf0); o.push_back (0); return o;
+}
+std::vector<uint8_t> makeDisk (const std::vector<uint8_t>& system, const Bank& b, const Bank2& which, const std::vector<Sequence>& seqs)
+{
+    std::vector<uint8_t> tail; std::vector<size_t> heads; for (const auto& q : seqs) { const auto e = events (q); const size_t data = tail.size(); tail.insert (tail.end(), e.begin(), e.end()); heads.push_back (tail.size()); std::vector<uint8_t> h (42, 0); std::string n = q.name; n.resize (12, ' '); std::memcpy (h.data(), n.data(), 12); for (size_t i = 0; i < 8; ++i) h[12 + i] = (uint8_t) q.preset[i]; put24 (h.data() + 20, (uint32_t) data); h[23] = (uint8_t) e.size(); h[24] = (uint8_t) (e.size() >> 8); h[26] = 4; h[27] = 24; h[28] = (uint8_t) (q.bars >> 8); h[29] = (uint8_t) q.bars; h[30] = (uint8_t) std::clamp ((int) std::lround (q.bpm) - 40, 0, 255); tail.insert (tail.end(), h.begin(), h.end()); }
+    const uint32_t kTop = seqs.empty() ? e2::kTop : 0x80000u - (uint32_t) tail.size();
     std::vector<uint8_t> d = system; d.resize (160 * 0xe00); std::vector<uint8_t> mem (0x80000); uint8_t* m = mem.data(); m[0x8800] = 1; std::fill (m + 0x882a, m + 0x88b2, 0xff); m[0x88b4] = 0x7a; m[0x88b5] = 0x01; std::memset (m + 0x897b, 32, 12); std::string bank = which.name; bank.resize (12, ' '); std::memcpy (m + 0x897b, bank.data(), 12); m[0x8987] = 0x16; m[0x8988] = 0x88;
     // preset actual vacio (la maquina lo rellena al elegir uno)
     static const uint8_t head[] = { 0x01, 0x04, 0, 0, 0, 0, 0x02, 0x03, 0x89 }; std::memset (m + 0x9600, 32, 12); for (int k = 0; k < 61; ++k) m[0x9686 + k] = m[0x973d + k] = (uint8_t) k, m[0x9831 + k] = 0x0f; m[0x9831] = 0x0f;
@@ -64,6 +73,8 @@ std::vector<uint8_t> makeDisk (const std::vector<uint8_t>& system, const Bank& b
     m[0x9ac0] = (uint8_t) at; m[0x9ac1] = (uint8_t) (at >> 8); std::map<int, uint32_t> where; std::map<int, uint32_t> size;
     for (size_t i = 0; i < voices.size(); ++i) { const auto& s = b.samples[(size_t) voices[i].sample]; if (where.count (voices[i].sample) == 0) { const uint32_t room = kTop > at + 16 ? kTop - at - 16 : 0, n = std::min ((uint32_t) s.l.size(), room); where[voices[i].sample] = at; size[voices[i].sample] = n; for (uint32_t k = 0; k < n; ++k) m[at + k] = toMu (s.l[k]); at += n; m[at] = m[at + 1] = m[at + 2] = 0; at += 4; }
         auto t = emu::Sample {}; t.name = s.name; t.loop = s.loop && (uint32_t) s.loopEnd < size[voices[i].sample]; t.loopStart = s.loopStart; t.loopEnd = s.loopEnd; const auto& p = b.presets[(size_t) voices[i].preset]; const uint32_t self = 0x9b00 + (uint32_t) i * 0x100; voice (m + self, self, p, p.zones[(size_t) voices[i].zone], t, where[voices[i].sample], std::max (2u, size[voices[i].sample]), 0); }
-    put24 (m + 0x9ac2, at); m[0x9ac7] = 0x08; for (uint32_t a = 0x8800, t = 21; a < at + 0xe00 && t < 160; a += 0xe00, ++t) for (uint32_t k = 0; k < 0xe00 && a + k < 0x80000; ++k) d[t * 0xe00 + k] = m[a + k]; return d;
+    put24 (m + 0x9ac2, at); m[0x9ac7] = 0x08;
+    if (! tail.empty()) { for (size_t i = 0; i < heads.size() && i < 99; ++i) { const uint32_t h = kTop + (uint32_t) heads[i], data = kTop + (uint32_t) (tail[heads[i] + 20] | tail[heads[i] + 21] << 8 | tail[heads[i] + 22] << 16); put24 (&tail[heads[i] + 20], data); m[0x99f8 + i * 2] = (uint8_t) h; m[0x99f9 + i * 2] = (uint8_t) (h >> 8); } std::copy (tail.begin(), tail.end(), m + kTop); put24 (m + 0x9ac5, kTop); }
+    for (uint32_t a = 0x8800, t = 21; (a < at + 0xe00 || ! tail.empty()) && t < 160; a += 0xe00, ++t) for (uint32_t k = 0; k < 0xe00 && a + k < 0x80000; ++k) d[t * 0xe00 + k] = m[a + k]; return d;
 }
 }

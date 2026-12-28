@@ -4,7 +4,7 @@
 #include "../../../RomStudio/src/core/ProteusWaves.h"
 #include "../core/Samples.h"
 
-class RomProcessor;
+class RomProcessor; namespace rid { struct Score; struct Kit; } namespace emu { struct Bank; }
 namespace romwaves
 {
 enum { M1 = 0, Tr707, Hr16, Mpc60, Proteus, U110, Dx100, Phatt, Triton, Emulator3, Emulator2, kMachines };
@@ -14,5 +14,9 @@ bool recordings();                                               // deja puestas
 bool proteusSound (const std::string& name, float key, float note, bool tone, std::vector<float>& out);
 rom90::ProteusSource m1Sounds (std::shared_ptr<const kingston::Sample> piano);
 std::shared_ptr<const kingston::Sample> m1Piano();
+//--- los riddims de la Kingston para las otras maquinas: sus partes, y sus sonidos buscados en los discos del usuario (samplers)
+juce::StringArray riddimNames(); bool riddim (int index, rid::Score&);
+using EmuFinder = std::function<bool (const juce::String& bank, emu::Bank&)>;      // abre un banco de sus discos por su nombre
+rid::Kit riddimKit (const rid::Score&, const EmuFinder&, int rate, double maxSeconds, const std::function<bool (int done)>& go = {});
 std::unique_ptr<RomProcessor> make (int machine, const juce::String& memory = " estudio");      // memory: nombre de su memoria con pila
 }

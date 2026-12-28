@@ -158,12 +158,14 @@ target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/KingstonProcessor.cpp
     plugins/KingstonStudio/src/plugin/LiveRack.cpp
     plugins/KingstonStudio/src/plugin/RomWaves.cpp
+    plugins/KingstonStudio/src/plugin/RiddimSounds.cpp
     plugins/KingstonStudio/src/plugin/EmuSounds.cpp
     plugins/KingstonStudio/src/plugin/Recreate.cpp
     plugins/RomStudio/src/plugin/RomProcessors.cpp
     plugins/RomStudio/src/plugin/RomPanels.cpp
     plugins/RomStudio/src/plugin/Emulators.cpp
     plugins/RomStudio/src/core/EmuBank.cpp
+    plugins/RomStudio/src/core/RiddimKit.cpp
     plugins/RomStudio/src/core/E2Bank.cpp
     plugins/RomStudio/src/core/E2Machine.cpp
     plugins/RomStudio/src/core/E3Audio.cpp

@@ -1,5 +1,6 @@
 #include "Emulators.h"
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "plugin/RomWaves.h"
 using Mpk = xstudio::MpkMini; using MachineFiles = xstudio::MachineFiles;
 //============================================================================== discos
 bool EmulatorDisks::open (const juce::File& f, Volume& v)
@@ -31,8 +32,8 @@ EmulatorProcessor::EmulatorProcessor (const juce::String& n, const juce::StringA
 void EmulatorProcessor::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer& midi)
 {
     if (isNonRealtime()) for (int i = 0; i < 9000 && busy(); ++i) juce::Thread::sleep (10); std::array<float*, 10> to {}; for (int bus = 0; bus < juce::jmin (5, getBusCount (false)); ++bus) if (auto* q = getBus (false, bus); q != nullptr && q->isEnabled()) for (int c = 0; c < 2; ++c) if (const int ch = getChannelIndexInProcessBlockBuffer (false, bus, juce::jmin (c, q->getNumberOfChannels() - 1)); ch < b.getNumChannels()) to[(size_t) (bus * 2 + c)] = b.getWritePointer (ch);
-    if (to[0] == nullptr || to[1] == nullptr) { b.clear(); midi.clear(); return; } const bool mono = name == "EMULATOR II";      // como en las originales: el canal que sale por su par deja la mezcla
-    render (b, midi, eight, [&to, mono] (float* o, int i, juce::AudioBuffer<float>&) { for (size_t k = 0; k < 8; ++k) { if (to[k + 2] != nullptr) to[k + 2][i] += o[k]; else if (mono) { to[0][i] += o[k]; to[1][i] += o[k]; } else to[k & 1][i] += o[k]; } });
+    if (to[0] == nullptr || to[1] == nullptr) { b.clear(); midi.clear(); return; } const int frames = b.getNumSamples(); const bool mono = name == "EMULATOR II";      // como en las originales: el canal que sale por su par deja la mezcla
+    render (b, midi, eight, [&to, mono] (float* o, int i, juce::AudioBuffer<float>&) { for (size_t k = 0; k < 8; ++k) { if (to[k + 2] != nullptr) to[k + 2][i] += o[k]; else if (mono) { to[0][i] += o[k]; to[1][i] += o[k]; } else to[k & 1][i] += o[k]; } }); for (int c = 0; c < 2; ++c) for (int i = 0; i < frames; ++i) { float& x = to[(size_t) c][i]; if (std::abs (x) > 0.85f) x = (x < 0 ? -1.0f : 1.0f) * (0.85f + 0.14f * std::tanh ((std::abs (x) - 0.85f) / 0.14f)); }
 }
 void EmulatorProcessor::midiOut (juce::MidiBuffer& out, int n) { auto& v = sent(); for (uint8_t b : v) if (b != 0xfe) outBytes->push (b, out, juce::jmax (0, n - 1)); v.clear(); }
 void EmulatorProcessor::addDisk (const juce::File& f) { worker.add ([this, f] { EmulatorDisks::Volume v; if (! EmulatorDisks::open (f, v)) { say ("Ese archivo no es un disco de Emulator III"); return; } { const juce::ScopedLock l (listLock); for (const auto& x : list) if (x.file == f) return; list.push_back (v); } say (v.name + ": " + juce::String ((int) v.banks.size()) + " bancos"); }); }
@@ -42,6 +43,8 @@ juce::PopupMenu EmulatorProcessor::bankMenu()
     juce::PopupMenu q; const auto v = volumes(); auto* p = this; if (v.empty()) { q.addItem (busy() ? "Buscando tus discos..." : "No encuentro discos .iso de Emulator III (carpeta EMULATOR del escritorio)", false, false, [] {}); return q; }
     for (int i = 0; i < (int) v.size(); ++i) { juce::PopupMenu u; int count = 0; for (int e = 0; e < (int) v[(size_t) i].banks.size(); ++e) { const auto& b = v[(size_t) i].banks[(size_t) e]; if (b.bytes < 2048) continue; if (count > 0 && count % 34 == 0) u.addColumnBreak(); ++count; u.addItem (juce::String (b.number).paddedLeft ('0', 2) + "  " + juce::String (b.name).trim(), [p, i, e] { p->loadBank (i, e); }); } q.addSubMenu (v[(size_t) i].name + "  (" + juce::String (count) + ")", u); } return q;
 }
+juce::PopupMenu EmulatorProcessor::riddimMenu() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); auto* p = this; for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [p, i] { p->loadRiddim (i); }); } return q; }
+bool EmulatorProcessor::findBank (const juce::String& name, emu::Bank& b) const { for (const auto& v : volumes()) for (const auto& e : v.banks) if (juce::String (e.name).trim() == name) return EmulatorDisks::bank (v, e, b); return false; }
 juce::PopupMenu EmulatorProcessor::presetMenu() { juce::PopupMenu q; const auto s = presets(); auto* p = this; if (s.isEmpty()) q.addItem ("Carga antes un banco", false, false, [] {}); for (int i = 0; i < s.size(); ++i) { if (i > 0 && i % 30 == 0) q.addColumnBreak(); if (s[i].isNotEmpty()) q.addItem ("P" + juce::String (i).paddedLeft ('0', 2) + "  " + s[i], true, i == shown, [p, i] { p->preset (i); }); } return q; }
 void EmulatorProcessor::pack (juce::ValueTree& t, const char* id, const std::vector<uint8_t>& v) { juce::MemoryBlock b; { juce::MemoryOutputStream o (b, false); juce::GZIPCompressorOutputStream z (o, 1); z.write (v.data(), v.size()); } t.setProperty (id, juce::var (b), nullptr); }
 std::vector<uint8_t> EmulatorProcessor::unpack (const juce::ValueTree& t, const char* id) { const auto* b = t[id].getBinaryData(); if (b == nullptr) return {}; juce::MemoryInputStream in (*b, false); juce::GZIPDecompressorInputStream z (in); juce::MemoryBlock raw; z.readIntoMemoryBlock (raw); const auto* q = static_cast<const uint8_t*> (raw.getData()); return { q, q + raw.getSize() }; }
@@ -73,6 +76,7 @@ void Emulator3Processor::connect()
         else { d.blocks = 131072; slotNames[4] = "XStudio"; tag = 1ull << 63 >> 1; }
         d.read = [this, in, tag] (uint64_t at, uint8_t* to, size_t n) { if (in != nullptr) { if (! in->setPosition ((juce::int64) at * 512) || in->read (to, (int) (n * 512)) != (int) (n * 512)) return false; } else std::fill (to, to + n * 512, (uint8_t) 0); if (! written.empty()) for (size_t i = 0; i < n; ++i) if (const auto it = written.find (tag | (at + i)); it != written.end()) std::copy (it->second.begin(), it->second.end(), to + i * 512); return true; };
         d.write = [this, tag] (uint64_t at, const uint8_t* from, size_t n) { for (size_t i = 0; i < n; ++i) std::copy (from + i * 512, from + i * 512 + 512, written[tag | (at + i)].begin()); dirty = true; return true; };
+        if (s == 4) { auto& r = m.scsi.dev[7]; r = {}; if (riddimDisk.empty()) riddimDisk = rid::emu3Disk (rid::emu3Bank ("Elige un riddim", {}, {}, {}, 1), "Elige un riddim", 1); { r.blocks = 131072; r.read = [this] (uint64_t at, uint8_t* to, size_t n) { std::fill (to, to + n * 512, (uint8_t) 0); const size_t from = (size_t) at * 512; if (from < riddimDisk.size()) std::copy_n (riddimDisk.begin() + (std::ptrdiff_t) from, std::min (n * 512, riddimDisk.size() - from), to); return true; }; } }
         if (s == 4 && written.count (tag) == 0)      // disco propio ya con formato: lo que escribe FORMAT DISK en uno vacio de 64 MB
         {
             static constexpr uint16_t runs[][3] = { { 0, 1, 69 }, { 1, 1, 77 }, { 2, 1, 85 }, { 3, 1, 51 }, { 5, 1, 255 }, { 6, 1, 1 }, { 8, 1, 6 }, { 12, 1, 1 }, { 16, 1, 7 }, { 20, 1, 79 }, { 24, 1, 2 }, { 28, 1, 4 }, { 32, 1, 86 }, { 36, 1, 253 }, { 37, 1, 3 }, { 40, 2, 1 }, { 42, 2, 255 }, { 44, 1, 1 }, { 50, 1, 2 }, { 51, 1, 13 }, { 510, 1, 84 }, { 511, 1, 146 }, { 512, 1, 8 }, { 516, 508, 128 }, { 1025, 1, 128 }, { 1026, 1, 255 }, { 1027, 1, 127 }, { 3069, 1, 128 }, { 3071, 1, 128 }, { 3072, 1, 88 }, { 3073, 1, 83 }, { 3074, 1, 116 }, { 3075, 1, 117 }, { 3076, 1, 100 }, { 3077, 1, 105 }, { 3078, 1, 111 }, { 3079, 9, 32 }, { 3089, 1, 64 }, { 3090, 1, 7 }, { 3092, 12, 255 } };
@@ -94,9 +98,27 @@ void Emulator3Processor::loadBank (int v, int e, int)
     {
         EmulatorDisks::Volume vol; { const juce::ScopedLock l (listLock); if (v < 0 || v >= (int) list.size() || e < 0 || e >= (int) list[(size_t) v].banks.size()) return; vol = list[(size_t) v]; } int slot = -1; for (int s = 0; s < 4; ++s) if (slots[(size_t) s] == v) slot = s; const auto& b = vol.banks[(size_t) e];
         if (slot < 0) { slot = 3; slots[3] = v; connect(); type ({ Preset, Master, kDigit[5], kDigit[3], Enter }, 700); type ({ Preset }, 2500); }
-        auto info = std::make_shared<emu::Bank>(); const bool known = EmulatorDisks::bank (vol, b, *info); say ("Cargando " + juce::String (b.name).trim() + "..."); { const juce::ScopedLock l (lock); m.type (Preset, 250); m.type (Load, 500); m.type (Up, 250); m.type (kDigit[kIds[slot]], 350); m.type (Enter, 500); if (b.number > 99) m.type (kDigit[b.number / 100], 150); m.type (kDigit[b.number / 10 % 10], 150); m.type (kDigit[b.number % 10], 350); m.type (Enter, 1500); }
-        for (int i = 0; i < 400 && ! closing; ++i) { juce::Thread::sleep (50); const juce::ScopedLock l (lock); if (! power.load() || (! m.typing() && m.lcd.row (3).find ("Load") == std::string::npos && m.lcd.row (0).substr (0, 1) == "P")) break; }
+        auto info = std::make_shared<emu::Bank>(); const bool known = EmulatorDisks::bank (vol, b, *info); loadFrom (kIds[slot], b.number, juce::String (b.name).trim());
         setBank (juce::String (b.name).trim() + "  -  " + vol.name, vol.file, b.number, known ? info : nullptr); shown = 0; if (info->presets.empty() || juce::String (info->presets[0].name).trim().isEmpty()) {} else type ({ Preset, kDigit[0], kDigit[0] }, 200); say ("Sistema original 2.42  -  " + juce::String (b.name).trim());
+    });
+}
+// las teclas de LOAD BANK: unidad, banco y ENTER, y se espera a que termine
+void Emulator3Processor::loadFrom (int id, int number, const juce::String& what)
+{
+    say ("Cargando " + what + "..."); const auto wait = [this] (int ms, const std::function<bool()>& ok2) { for (int i = 0; i < ms / 10 && ! closing; ++i) { juce::Thread::sleep (10); const juce::ScopedLock l (lock); if (! power.load() || (! m.typing() && ok2())) return true; } return false; }; const juce::String drive = "D" + juce::String (id);
+    for (int turn = 0; turn < 3 && ! closing; ++turn)      // si la unidad no contesta a tiempo, se repite
+    {
+        { const juce::ScopedLock l (lock); m.type (Preset, 250); m.type (Load, 900); m.type (Up, 1100 + 500 * turn); m.type (kDigit[id], 900 + 500 * turn); } if (! wait (15000, [this, &drive] { return juce::String (m.lcd.row (1)).startsWith (drive); })) continue;
+        { const juce::ScopedLock l (lock); m.type (Enter, 900); m.type (kDigit[number / 10 % 10], 200); m.type (kDigit[number % 10], 500); m.type (Enter, 1500); } if (wait (30000, [this] { return m.lcd.row (3).find ("Load") == std::string::npos && m.lcd.row (0).substr (0, 1) == "P"; })) break;
+    }
+}
+// el riddim entero en su formato: 10 segmentos, la cancion, un preset y una pista por instrumento y la mezcla; entra por la unidad D7 con LOAD BANK
+void Emulator3Processor::loadRiddim (int i)
+{
+    worker.add ([this, i]
+    {
+        rid::Score s; if (! romwaves::riddim (i, s)) return; const juce::String n (juce::CharPointer_UTF8 (s.name.c_str())); say ("Preparando " + n + " con sonidos de tus discos..."); auto kit = romwaves::riddimKit (s, [this] (const juce::String& b, emu::Bank& to) { return findBank (b, to); }, 44100, 4.0, [this] (int) { return ! closing.load(); }); if (closing) return; rid::sustain (s, kit); const auto bytes = rid::emu3Riddim (s, kit); auto info = std::make_shared<emu::Bank>(); emu::parse (bytes, *info);
+        { const juce::ScopedLock l (lock); riddimDisk = rid::emu3Disk (bytes, s.name, 1); } connect(); loadFrom (7, 1, n); if (lamp (3)) type ({ Song }, 300); setBank (n + "  -  Riddims", {}, -1, info); shown = 0; say ("Riddim " + n + ": PLAY toca la cancion; SONG/SEG y su numero, cada parte");
     });
 }
 juce::StringArray Emulator3Processor::presets() const { juce::StringArray s; if (const auto b = bank()) for (const auto& p : b->presets) s.add (juce::String (p.name).trim()); return s; }
@@ -108,7 +130,7 @@ bool Emulator3Processor::knob (int k, float v)      // volumen, DATA, modulacion
 }
 bool Emulator3Processor::button (int b)
 {
-    if (b == Mpk::Play) { if (! playing()) push (Play); } else if (b == Mpk::Stop) { if (playing()) push (Stop); } else if (b == Mpk::Rewind) push (playing() || lamp (3) ? Back : Left); else if (b == Mpk::Forward) push (playing() || lamp (3) ? Forward : Right); else if (b == Mpk::Record) { if (! lamp (3)) { push (Song); juce::Timer::callAfterDelay (500, [w = std::weak_ptr<bool> (alive), this] { if (! w.expired()) push (Rec); }); } else push (Rec); } return true;
+    if (b == Mpk::Play) { if (! playing()) push (Play); } else if (b == Mpk::Stop) { if (playing()) push (Stop); } else if (b == Mpk::Rewind) push (playing() || lamp (3) ? Back : Left); else if (b == Mpk::Forward) push (playing() || lamp (3) ? Forward : Right); else if (b == Mpk::Record) worker.add ([this] { for (int k = 0; k < 3 && ! lamp (3) && ! closing; ++k) { type ({ Song }, 200); for (int i = 0; i < 60 && ! lamp (3); ++i) juce::Thread::sleep (10); } type ({ Rec }, 100); }); return true;
 }
 void Emulator3Processor::key (const Ev& e)
 {
@@ -162,6 +184,16 @@ void Emulator2Processor::loadBank (int v, int e, int which)
         EmulatorDisks::Volume vol; { const juce::ScopedLock l (listLock); if (v < 0 || v >= (int) list.size() || e < 0 || e >= (int) list[(size_t) v].banks.size()) return; vol = list[(size_t) v]; } const auto& entry = vol.banks[(size_t) e]; const auto n = juce::String (entry.name).trim();
         if (v != volumeNow || e != entryNow || thin == nullptr) { say ("Pasando " + n + " al formato de la Emulator II..."); emu::Bank full; if (! EmulatorDisks::bank (vol, entry, full)) { say (n + ": no puedo leer ese banco"); return; } thin = std::make_shared<emu::Bank> (emu::vintage (full)); plan = e2::plan (*thin); volumeNow = v; entryNow = e; } if (plan.empty()) { say (n + ": ese banco no tiene sonidos"); return; }
         part = juce::jlimit (0, (int) plan.size() - 1, which); partCount = (int) plan.size(); const auto& q = plan[(size_t) part]; auto d = e2::makeDisk (os, *thin, q); { const juce::ScopedLock l (listLock); names.clear(); for (int i : q.presets) names.add (juce::String (thin->presets[(size_t) i].name).trim()); } const auto t = n + (plan.size() > 1 ? "  (disco " + juce::String (part + 1) + " de " + juce::String ((int) plan.size()) + ")" : juce::String()); setBank (t + "  -  " + vol.name, vol.file, entry.number, thin); insert (std::move (d), t, true);
+    });
+}
+// el riddim en un disquete suyo: 8 bits y 27,7 kHz, 8 voces, 8 pistas a 24 tics por negra, y los segundos que caben en 512 KB
+void Emulator2Processor::loadRiddim (int i)
+{
+    worker.add ([this, i]
+    {
+        rid::Score s; if (! romwaves::riddim (i, s)) return; const juce::String n (juce::CharPointer_UTF8 (s.name.c_str())); say ("Preparando " + n + " con sonidos de tus discos, a 8 bits..."); rid::Kit kit; for (double longest : { 1.6, 1.1, 0.8, 0.55, 0.4 }) { kit = romwaves::riddimKit (s, [this] (const juce::String& b, emu::Bank& to) { return findBank (b, to); }, 27778, longest, [this] (int) { return ! closing.load(); }); if (closing) return; size_t all = 0; for (const auto& c : kit.v) for (const auto& x : c) all += x.s.l.size() + 8; if (all < 420000) break; }
+        rid::sustain (s, kit); std::vector<std::string> p; auto d = rid::emu2Riddim (os, s, kit, p); auto info = std::make_shared<emu::Bank>(); info->samples.emplace_back(); for (auto& c : kit.v) for (auto& x : c) info->samples.push_back (x.s); { const juce::ScopedLock l (listLock); names.clear(); for (const auto& x : p) names.add (juce::String (x)); } partCount = 0; volumeNow = entryNow = -1; thin = nullptr; setBank (n + "  -  Riddims", {}, -1, info); insert (std::move (d), n, true);
+        { const juce::ScopedLock l (lock); if (s.song.size() > 0) { const int k = (int) s.parts.size() + 1; m.type (Select, 300); m.type (k / 10, 90); m.type (k % 10, 300); m.type (Enter, 400); } } for (int k = 0; k < 400 && ! closing; ++k) { juce::Thread::sleep (10); const juce::ScopedLock l (lock); if (! power.load() || ! m.typing()) break; } say ("Riddim " + n + ": PLAY toca la cancion; SELECT y 01-" + juce::String ((int) s.parts.size()).paddedLeft ('0', 2) + ", cada parte");
     });
 }
 void Emulator2Processor::nextPart (int s) { if (volumeNow >= 0 && partCount.load() > 1) loadBank (volumeNow, entryNow, (part + s + partCount.load()) % partCount.load()); }
