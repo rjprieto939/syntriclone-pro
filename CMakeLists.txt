@@ -159,7 +159,7 @@ target_sources(SyntriClonePro PRIVATE
     plugins/KingstonStudio/src/plugin/LiveRack.cpp
     plugins/KingstonStudio/src/plugin/RomWaves.cpp
     plugins/KingstonStudio/src/plugin/RiddimSounds.cpp
-    plugins/KingstonStudio/src/plugin/RiddimPrograms.cpp plugins/KingstonStudio/src/plugin/SamplerRiddims.cpp plugins/KingstonStudio/src/plugin/MpcDisk.cpp
+    plugins/KingstonStudio/src/plugin/RiddimPrograms.cpp plugins/KingstonStudio/src/plugin/SamplerRiddims.cpp plugins/KingstonStudio/src/plugin/AsrRiddim.cpp plugins/KingstonStudio/src/plugin/MpcDisk.cpp
     plugins/KingstonStudio/src/plugin/EmuSounds.cpp
     plugins/KingstonStudio/src/plugin/Recreate.cpp
     plugins/RomStudio/src/plugin/RomProcessors.cpp

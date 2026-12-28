@@ -92,6 +92,7 @@ public:
     void sampleIn (const float* l, const float* r, int n);      // hilo de audio
     void transport (bool play, bool record);                    // RUN/STOP, o RECORD y RUN
     bool running() const noexcept { return machineReady.load(); }
+    bool snapshot (std::vector<uint16_t>& sound, std::vector<uint8_t>& memory); void putMemory (const std::vector<uint8_t>&, const juce::String& text);      // un riddim: la memoria entera
 
     // ---- Studio Bridge ----
     xstudio::BridgeRecorder recorder;

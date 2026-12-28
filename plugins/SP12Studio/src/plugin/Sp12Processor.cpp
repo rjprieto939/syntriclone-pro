@@ -569,6 +569,21 @@ void Sp12Processor::setStateInformation (const void* data, int size)
     if (machine.loadMemory (v)) { machine.reset(); macro.clear(); machineTime = 0.0; }
 }
 
+bool Sp12Processor::snapshot (std::vector<uint16_t>& sound, std::vector<uint8_t>& memory)
+{
+    if (! machineReady.load()) return false; const juce::ScopedLock sl (machineLock); sound.assign (machine.soundMem.begin(), machine.soundMem.begin() + 0x20000); memory = machine.saveMemory(); return true;
+}
+void Sp12Processor::putMemory (const std::vector<uint8_t>& v, const juce::String& text)
+{
+    {
+        const juce::ScopedLock sl (machineLock); if (! machineReady.load() || ! machine.loadMemory (v)) return;
+        // los sonidos de usuario son ahora los del riddim: fuera los WAV que se soltaron en ese banco
+        for (auto i = machine.replacements.begin(); i != machine.replacements.end();) i = (i->first >> 16) >= 6 ? machine.replacements.erase (i) : std::next (i);
+        machine.reset(); macro.clear(); machineTime = 0.0; statusText = text;
+    }
+    imported.erase (std::remove_if (imported.begin(), imported.end(), [] (const Imported& i) { return (i.key >> 16) >= 6; }), imported.end()); saveImported(); saveMemoryToDisk();
+}
+
 juce::AudioProcessorEditor* Sp12Processor::createEditor() { return makeSp12Editor (*this); }
 
 #if ! defined (XS12_EMBEDDED)
