@@ -6,7 +6,7 @@ namespace syntri
 using namespace juce;
 
 // ============================================================================
-IconButton::IconButton (const String& name, Icon i, Colour c) : Button (name), icon (i), colour (c)
+IconButton::IconButton (const String& name, Icon i, Colour& c) : Button (name), icon (i), themeColour (c)
 {
     setTooltip (name);
 }
@@ -15,9 +15,7 @@ void IconButton::paintButton (Graphics& g, bool highlighted, bool down)
 {
     auto r = getLocalBounds();
     const bool on = getToggleState();
-    g.setColour (on ? Colour (0xff22303f) : (highlighted ? theme::panelLight : theme::panel));
-    g.fillRect (r);
-    theme::drawBevel (g, r, down || on);
+    theme::drawPill (g, r.toFloat(), on ? colour() : theme::bevelLight, on, highlighted, down);
 
     auto a = r.reduced (jmin (r.getWidth(), r.getHeight()) / 4).toFloat();
     if (down)
@@ -29,7 +27,7 @@ void IconButton::paintButton (Graphics& g, bool highlighted, bool down)
         if (right) p.addTriangle (b.getX(), b.getY(), b.getRight(), b.getCentreY(), b.getX(), b.getBottom());
         else       p.addTriangle (b.getRight(), b.getY(), b.getX(), b.getCentreY(), b.getRight(), b.getBottom());
     };
-    const auto col = isEnabled() ? (on || highlighted ? colour.brighter (0.3f) : colour) : theme::textDim;
+    const auto col = isEnabled() ? (on || highlighted ? colour().brighter (0.3f) : colour()) : theme::textDim;
     g.setColour (col);
 
     switch (icon)
@@ -90,12 +88,15 @@ void IconButton::paintButton (Graphics& g, bool highlighted, bool down)
 void TimeDisplay::paint (Graphics& g)
 {
     auto r = getLocalBounds();
-    g.setColour (theme::lcdBg);
-    g.fillRect (r);
-    theme::drawBevel (g, r, true, 2);
-    g.setColour (theme::lcdText);
+    const auto rf = r.toFloat().reduced (0.5f);
+    g.setGradientFill (ColourGradient (theme::lcdBg.interpolatedWith (theme::wave, 0.14f), rf.getCentreX(), rf.getCentreY(), theme::lcdBg, rf.getX(), rf.getY(), true));
+    g.fillRoundedRectangle (rf, 7.0f);
+    g.setColour (theme::wave.withAlpha (0.5f)); g.drawRoundedRectangle (rf, 7.0f, 1.0f);
     g.setFont (theme::monoFont ((float) r.getHeight() * 0.62f, true));
-    g.drawText (text, r.reduced (8, 0), Justification::centredRight);
+    g.setColour (theme::wave.withAlpha (0.18f));
+    for (int d : { -2, 2 }) { g.drawText (text, r.reduced (10, 0).translated (d, 0), Justification::centredRight); g.drawText (text, r.reduced (10, 0).translated (0, d), Justification::centredRight); }
+    g.setColour (theme::lcdText);
+    g.drawText (text, r.reduced (10, 0), Justification::centredRight);
     g.setFont (theme::uiFont (10.0f));
     g.setColour (theme::waveDim);
     g.drawText (state, r.reduced (6, 3), Justification::topLeft);
@@ -131,9 +132,8 @@ void RangeDisplay::paint (Graphics& g)
         for (int c = 0; c < 3; ++c)
         {
             Rectangle<int> cell (labelW + c * colW + 1, rowH * (row + 1) + 1, colW - 2, rowH - 2);
-            g.setColour (theme::lcdBg);
-            g.fillRect (cell);
-            theme::drawBevel (g, cell, true);
+            g.setColour (theme::lcdBg); g.fillRoundedRectangle (cell.toFloat(), 4.0f);
+            g.setColour (theme::bevelLight); g.drawRoundedRectangle (cell.toFloat().reduced (0.5f), 4.0f, 1.0f);
             g.setColour (theme::lcdText);
             g.setFont (theme::monoFont (11.0f));
             g.drawText (v[row * 3 + c], cell.reduced (3, 0), Justification::centredRight);
@@ -195,7 +195,7 @@ void LevelMeter::paint (Graphics& g)
         for (int x = 0; x < bar.getWidth(); x += 3)
         {
             const float db = minDb + (float) x / w * -minDb;
-            const auto c = db > -3.0f ? theme::meterRed : db > -12.0f ? theme::meterYellow : theme::meterGreen;
+            const auto c = db > -3.0f ? theme::hot : db > -12.0f ? theme::amber.interpolatedWith (theme::hot, (db + 12.0f) / 9.0f) : theme::waveDim.interpolatedWith (theme::wave, (db - minDb) / (-12.0f - minDb));
             const bool lit = (float) x <= dbToX (peakDb[ch], w);
             const bool rmsLit = (float) x <= dbToX (rmsDb[ch], w);
             g.setColour (lit ? (rmsLit ? c : c.withAlpha (0.55f)) : c.withAlpha (0.10f));
@@ -227,16 +227,16 @@ void LevelMeter::paint (Graphics& g)
 // ============================================================================
 TransportBar::TransportBar (ApplicationCommandManager& cm, AudioEngine& e)
     : commands (cm), engine (e),
-      stopBtn ("Detener (Espacio)", IconButton::Icon::stop, Colour (0xff4da6ff)),
-      playBtn ("Reproducir (Espacio)", IconButton::Icon::play, theme::wave),
-      pauseBtn ("Pausa", IconButton::Icon::pause, theme::meterYellow),
-      playEndBtn ("Reproducir hasta el final", IconButton::Icon::playToEnd, theme::wave),
-      loopBtn ("Reproducir en bucle (L)", IconButton::Icon::loop, theme::wave),
-      toStartBtn ("Ir al inicio (Home)", IconButton::Icon::toStart, Colour (0xff4da6ff)),
-      rewBtn ("Retroceder", IconButton::Icon::rewind, Colour (0xff4da6ff)),
-      fwdBtn ("Avanzar", IconButton::Icon::forward, Colour (0xff4da6ff)),
-      toEndBtn ("Ir al final (End)", IconButton::Icon::toEnd, Colour (0xff4da6ff)),
-      recBtn ("Grabar (Ctrl+Espacio)", IconButton::Icon::record, theme::meterRed),
+      stopBtn ("Detener (Espacio)", IconButton::Icon::stop, theme::wave),
+      playBtn ("Reproducir (Espacio)", IconButton::Icon::play, theme::green),
+      pauseBtn ("Pausa", IconButton::Icon::pause, theme::amber),
+      playEndBtn ("Reproducir hasta el final", IconButton::Icon::playToEnd, theme::green),
+      loopBtn ("Reproducir en bucle (L)", IconButton::Icon::loop, theme::green),
+      toStartBtn ("Ir al inicio (Home)", IconButton::Icon::toStart, theme::wave),
+      rewBtn ("Retroceder", IconButton::Icon::rewind, theme::wave),
+      fwdBtn ("Avanzar", IconButton::Icon::forward, theme::wave),
+      toEndBtn ("Ir al final (End)", IconButton::Icon::toEnd, theme::wave),
+      recBtn ("Grabar (Ctrl+Espacio)", IconButton::Icon::record, theme::red),
       zInBtn ("Zoom horizontal +", IconButton::Icon::zoomIn, theme::text),
       zOutBtn ("Zoom horizontal -", IconButton::Icon::zoomOut, theme::text),
       zFullBtn ("Ver todo", IconButton::Icon::zoomFull, theme::text),
@@ -282,36 +282,29 @@ void TransportBar::timerCallback()
 void TransportBar::paint (Graphics& g)
 {
     g.fillAll (theme::background);
-    g.setColour (theme::text);
-    g.setFont (theme::uiFont (11.0f));
-    g.drawText ("Transporte", 6, 2, 100, 12, Justification::centredLeft);
-    g.drawText ("Zoom", 6 + 5 * 34 + 10, 2, 60, 12, Justification::centredLeft);
+    theme::drawGroup (g, groupT, "TRANSPORTE");
+    theme::drawGroup (g, groupZ, "ZOOM");
+    theme::drawGroup (g, groupR, "SELECCION");
 }
 
 void TransportBar::resized()
 {
     auto r = getLocalBounds().reduced (4, 2);
-    r.removeFromTop (12);
-    const int b = 32;
-    auto transport = r.removeFromLeft (5 * (b + 2));
-    auto row1 = transport.removeFromTop (transport.getHeight() / 2);
-    for (auto* btn : { &stopBtn, &playBtn, &pauseBtn, &playEndBtn, &loopBtn })
-        btn->setBounds (row1.removeFromLeft (b + 2).reduced (1));
-    for (auto* btn : { &toStartBtn, &rewBtn, &fwdBtn, &toEndBtn, &recBtn })
-        btn->setBounds (transport.removeFromLeft (b + 2).reduced (1));
-
-    r.removeFromLeft (10);
-    auto zoom = r.removeFromLeft (3 * (b + 2));
-    auto z1 = zoom.removeFromTop (zoom.getHeight() / 2);
-    for (auto* btn : { &zInBtn, &zOutBtn, &zFullBtn })
-        btn->setBounds (z1.removeFromLeft (b + 2).reduced (1));
-    for (auto* btn : { &zSelBtn, &zVInBtn, &zVOutBtn })
-        btn->setBounds (zoom.removeFromLeft (b + 2).reduced (1));
-
-    r.removeFromLeft (10);
-    auto rd = r.removeFromRight (jmin (340, r.getWidth() / 2));
-    rangeDisplay.setBounds (rd.withTrimmedTop (-10));
-    r.removeFromRight (8);
-    timeDisplay.setBounds (r.withTrimmedTop (-10));
+    const int b = 34, pad = 8;
+    auto place = [] (Rectangle<int> row, std::initializer_list<IconButton*> bs) { const int w = row.getWidth() / (int) bs.size(); for (auto* x : bs) x->setBounds (row.removeFromLeft (w).reduced (2)); };
+    auto inner = [] (Rectangle<int> g) { return g.withTrimmedTop (15).reduced (pad - 2, 0).withTrimmedBottom (4); };
+    groupT = r.removeFromLeft (5 * b + 2 * pad);
+    r.removeFromLeft (6);
+    groupZ = r.removeFromLeft (3 * b + 2 * pad);
+    r.removeFromLeft (6);
+    auto t = inner (groupT), z = inner (groupZ);
+    place (t.removeFromTop (t.getHeight() / 2), { &stopBtn, &playBtn, &pauseBtn, &playEndBtn, &loopBtn });
+    place (t, { &toStartBtn, &rewBtn, &fwdBtn, &toEndBtn, &recBtn });
+    place (z.removeFromTop (z.getHeight() / 2), { &zInBtn, &zOutBtn, &zFullBtn });
+    place (z, { &zSelBtn, &zVInBtn, &zVOutBtn });
+    groupR = r.removeFromRight (jmin (360, r.getWidth() / 2));
+    rangeDisplay.setBounds (groupR.withTrimmedTop (13).reduced (8, 3));
+    r.removeFromRight (6);
+    timeDisplay.setBounds (r);
 }
 }

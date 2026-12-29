@@ -219,10 +219,11 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
             idx->trackAudible.push_back (ti >= cur.tracks.size() || (! cur.tracks[ti].mute && (! anySolo || cur.tracks[ti].solo)));
         for (auto& c : song.clips)
         {
-            if (! isPositiveAndBelow (c.sequence, (int) sequences.size()) || (isPositiveAndBelow (c.track, (int) song.trackMute.size()) && song.trackMute[(size_t) c.track]))
+            if (! isPositiveAndBelow (c.sequence, (int) sequences.size()) || ! song.audible (c.track))
                 continue;
             const auto& sq = sequences[(size_t) c.sequence];
             const int64 plen = std::max<int64> (1, sq.lengthTicks());
+            const float trackVol = song.volumeOf (c.track);
             const int64 start = c.start, end = jmin ((int64) c.end(), idx->length);
             const int64 firstRep = start - ((int64) jmax (0, c.offset) % plen);
             for (int64 rep = firstRep; rep < end; rep += plen)
@@ -236,8 +237,12 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
                     {
                         if (c.note >= 0 && n.note != c.note) continue;
                         const int64 t = rep + n.tick;
-                        if (t >= start && t < end)
-                            placeNote (*idx, rep, n, (int) ti, -1, tr.program, gs);
+                        if (t < start || t >= end) continue;
+                        if (trackVol >= 0.999f && trackVol <= 1.001f) { placeNote (*idx, rep, n, (int) ti, -1, tr.program, gs); continue; }
+                        if (trackVol < 0.005f) continue;
+                        Note scaled = n;
+                        scaled.velocity = jlimit (1, 127, roundToInt ((float) n.velocity * trackVol));
+                        placeNote (*idx, rep, scaled, (int) ti, -1, tr.program, gs);
                     }
                 }
                 addAutos (*idx, sq.automation, c.channel, rep, jmax (rep, start), jmin (end, rep + plen));
@@ -1473,6 +1478,13 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     {
         dest.copyFrom (ch, 0, mix, jmin (ch, 1), 0, n);
         dest.applyGain (ch, 0, n, g);
+    }
+    for (int c = 0; c < 2; ++c) { const float pk = mix.getMagnitude (c, 0, n) * g; if (pk > masterPeak[(size_t) c].load()) masterPeak[(size_t) c] = pk; }
+    {
+        const auto *l = mix.getReadPointer (0), *r = mix.getReadPointer (1);
+        int at = scopePos.load();
+        for (int i = 0; i < n; ++i) { scope[(size_t) at] = (l[i] + r[i]) * 0.5f * g; at = (at + 1) & 1023; }
+        scopePos = at;
     }
     clk.advance (n);
 

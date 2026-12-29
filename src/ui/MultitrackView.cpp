@@ -137,13 +137,14 @@ void TrackHeader::paint (Graphics& g)
     auto r = getLocalBounds();
     const auto& tracks = owner.getSession().getState().tracks;
     const bool sel = owner.getSession().selectedTrack == index;
-    g.setColour (sel ? theme::panelLight : theme::panel);
+    g.setGradientFill (ColourGradient::vertical (sel ? theme::panel.interpolatedWith (theme::wave, 0.22f) : theme::panelLight.interpolatedWith (theme::panel, 0.55f), 0.0f, theme::panel, (float) getHeight()));
     g.fillRect (r);
-    theme::drawBevel (g, r, false);
+    g.setColour (sel ? theme::wave : theme::background);
+    if (sel) g.drawRect (r); else g.fillRect (r.withTop (r.getBottom() - 1));
     if (isPositiveAndBelow (index, (int) tracks.size()))
     {
         g.setColour (Colour (tracks[(size_t) index].colour));
-        g.fillRect (2, 2, 4, getHeight() - 4);
+        g.fillRoundedRectangle (3.0f, 5.0f, 4.0f, (float) getHeight() - 10.0f, 2.0f);
     }
     // medidor de pico
     auto m = r.removeFromRight (8).reduced (1, 3);
@@ -151,7 +152,9 @@ void TrackHeader::paint (Graphics& g)
     g.fillRect (m);
     const float db = Decibels::gainToDecibels (shownPeak, -60.0f);
     const int h = (int) ((db + 60.0f) / 60.0f * m.getHeight());
-    g.setColour (db > -3 ? theme::meterRed : db > -12 ? theme::meterYellow : theme::meterGreen);
+    ColourGradient mg = ColourGradient::vertical (theme::hot, (float) m.getY(), theme::green, (float) m.getBottom());
+    mg.addColour (0.2, theme::amber); mg.addColour (0.45, theme::green);
+    g.setGradientFill (mg);
     g.fillRect (m.getX(), m.getBottom() - h, m.getWidth(), h);
     if (isMidi && output.isVisible())
     {
@@ -212,7 +215,8 @@ MultitrackView::MultitrackView (Session& s, AudioFormatManager& fm, ApplicationC
     for (auto* b : { &volEnvBtn, &panEnvBtn, &editEnvBtn, &addTrackBtn, &addMidiBtn, &addBusBtn, &busMixBtn, &insertBtn, &mixdownBtn, &autoBtn })
         addAndMakeVisible (b);
     addMidiBtn.setTooltip ("Nueva pista MIDI con instrumento (VST3 o sinte nativo de XStudio): toca, dibuja y graba notas");
-    addMidiBtn.setColour (TextButton::textColourOffId, Colour (0xffc9a6ff));
+    addMidiBtn.setColour (TextButton::buttonColourId, Colour (0xff6a3aa8));
+    mixdownBtn.setColour (TextButton::buttonColourId, Colour (0xff8a5a12));
     addMidiBtn.onClick = [this] { if (onAddMidiTrack) onAddMidiTrack(); };
     autoBtn.setTooltip ("Muestra y edita los carriles de automatizacion de las pistas (clic = punto, arrastrar = mover, clic derecho = borrar)");
     autoBtn.onClick = [this] { showAutoMenu(); };
@@ -220,8 +224,6 @@ MultitrackView::MultitrackView (Session& s, AudioFormatManager& fm, ApplicationC
         b->setClickingTogglesState (true);
     volEnvBtn.setToggleState (showVolume, dontSendNotification);
     panEnvBtn.setToggleState (showPan, dontSendNotification);
-    volEnvBtn.setColour (TextButton::textColourOnId, Colour (0xff7dff9a));
-    panEnvBtn.setColour (TextButton::textColourOnId, Colour (0xff6ab8ff));
     volEnvBtn.onClick = [this] { showVolume = volEnvBtn.getToggleState(); repaint(); };
     panEnvBtn.onClick = [this] { showPan = panEnvBtn.getToggleState(); repaint(); };
     editEnvBtn.onClick = [this] { editEnvelopes = editEnvBtn.getToggleState(); if (editEnvelopes && ! showVolume && ! showPan) volEnvBtn.triggerClick(); repaint(); };
@@ -453,6 +455,7 @@ void MultitrackView::timerCallback()
 void MultitrackView::paint (Graphics& g)
 {
     g.fillAll (theme::background);
+    theme::drawPanelTop (g, { 0, 0, getWidth(), toolbarH });
     auto lanes = lanesArea();
     auto ruler = rulerArea();
 
@@ -510,8 +513,10 @@ void MultitrackView::paint (Graphics& g)
     if (session.hasTimeSelection())
     {
         const float x0 = timeToX (session.selStart), x1 = timeToX (session.selEnd);
-        g.setColour (Colours::white.withAlpha (0.16f));
+        g.setColour (theme::selection);
         g.fillRect (x0, (float) lanes.getY(), x1 - x0, (float) lanes.getHeight());
+        g.setColour (theme::hot);
+        g.fillRect (x0, (float) lanes.getY(), 1.5f, (float) lanes.getHeight()); g.fillRect (x1 - 1.5f, (float) lanes.getY(), 1.5f, (float) lanes.getHeight());
     }
     // Cursor
     {
@@ -524,8 +529,8 @@ void MultitrackView::paint (Graphics& g)
     if (isPlaying && isPlaying() && getPlayPosition)
     {
         const float x = timeToX ((double) getPlayPosition() / session.getSampleRate());
-        g.setColour (theme::playhead);
-        g.drawVerticalLine ((int) x, (float) lanes.getY(), (float) lanes.getBottom());
+        g.setColour (theme::playhead.withAlpha (0.25f)); g.fillRect (x - 2.0f, (float) lanes.getY(), 5.0f, (float) lanes.getHeight());
+        g.setColour (theme::playhead); g.fillRect (x, (float) lanes.getY(), 1.5f, (float) lanes.getHeight());
     }
     if (st.tracks.empty() || session.getLengthSeconds() <= 0.0)
     {
@@ -551,12 +556,9 @@ void MultitrackView::drawClip (Graphics& g, int track, const Clip& c, Rectangle<
     const bool sel = c.id == session.selectedClip;
     const Colour col (tr.colour);
 
-    g.setColour (col.withAlpha (c.muted ? 0.06f : 0.13f));
-    g.fillRect (r);
+    theme::drawBlock (g, r, col, 14.0f, sel, c.muted);
     auto title = r.removeFromTop (14.0f);
-    g.setColour (col.withAlpha (c.muted ? 0.3f : 0.75f));
-    g.fillRect (title);
-    g.setColour (Colours::black);
+    g.setColour (Colours::white.withAlpha (c.muted ? 0.5f : 0.95f));
     g.setFont (theme::uiFont (11.0f, true));
     const String clipName = c.midi != nullptr ? (c.midi->name.isNotEmpty() ? c.midi->name : String ("MIDI")) + "  (" + String ((int) c.midi->notes.size()) + " notas)"
                                               : (c.audio ? c.audio->name : String ("?"));
@@ -566,8 +568,6 @@ void MultitrackView::drawClip (Graphics& g, int track, const Clip& c, Rectangle<
     if (c.midi != nullptr)
     {
         drawMidiNotes (g, c, r, col);
-        g.setColour (sel ? Colours::white : col.withAlpha (0.8f));
-        g.drawRect (r.withTop (r.getY() - 14.0f), sel ? 2.0f : 1.0f);
         return;
     }
 
@@ -610,8 +610,6 @@ void MultitrackView::drawClip (Graphics& g, int track, const Clip& c, Rectangle<
     if (showVolume) drawEnvelope (g, c, false, r);
     if (showPan)    drawEnvelope (g, c, true, r);
 
-    g.setColour (sel ? Colours::white : col.withAlpha (0.8f));
-    g.drawRect (r.withTop (r.getY() - 14.0f), sel ? 2.0f : 1.0f);
 }
 
 void MultitrackView::drawMidiNotes (Graphics& g, const Clip& c, Rectangle<float> r, Colour col)
@@ -663,7 +661,7 @@ float MultitrackView::yToEnvValue (bool isPan, float y, Rectangle<float> r) cons
 void MultitrackView::drawEnvelope (Graphics& g, const Clip& c, bool isPan, Rectangle<float> r)
 {
     const auto& env = isPan ? c.pan : c.volume;
-    const Colour col = isPan ? Colour (0xff6ab8ff) : Colour (0xff7dff9a);
+    const Colour col = isPan ? theme::violet.brighter (0.4f) : Colours::white;
     Path p;
     if (env.points.empty())
     {

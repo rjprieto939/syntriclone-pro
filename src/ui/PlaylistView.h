@@ -8,7 +8,7 @@ namespace syntri
 
     /** Playlist (modo cancion, estilo FL Studio): bloques de patrones en pistas, arreglos por canal,
         rejilla con cuantizacion y carriles de automatizacion de la cancion. */
-    class PlaylistView : public juce::Component, private juce::Timer
+    class PlaylistView : public juce::Component, public juce::FileDragAndDropTarget, public juce::DragAndDropTarget, private juce::Timer
     {
     public:
         PlaylistView (seq::SequencerEngine&, CreateView&);
@@ -21,6 +21,10 @@ namespace syntri
         void mouseMove (const juce::MouseEvent&) override;
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
         void syncSongButton();
+        bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
+        void filesDropped (const juce::StringArray& f, int, int) override { for (auto& x : f) addAudioPattern (juce::File (x)); }
+        bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("sample:"); }
+        void itemDropped (const SourceDetails& d) override { addAudioPattern (juce::File (d.description.toString().substring (7))); }
 
         /** Rejilla en ticks (384 = compas). */
         int snapTicks() const;
@@ -34,7 +38,30 @@ namespace syntri
     private:
         seq::SequencerEngine& engine;
         CreateView& owner;
+        std::unique_ptr<juce::FileChooser> chooser;
         juce::ComboBox snapBox;
+        /** Lista de la izquierda: patrones, audio (canales con una muestra) o automatizacion. */
+        juce::TextButton pickTabs[3] { juce::TextButton ("Patrones"), juce::TextButton ("Audio"), juce::TextButton ("Autom.") };
+        juce::TextButton toolBtns[5];   // lapiz, brocha, goma, corte, lupa
+        int pickTab = 0, tool = 0, pickScroll = 0, pickChannel = -1, volTrack = -1;
+        struct PickItem { int sequence, channel; juce::String name; juce::Colour colour; };
+        std::vector<PickItem> pickItems() const;
+        juce::Rectangle<int> pickRect (int i) const { return { 6, toolH + 32 + i * 44 - pickScroll, pickW() - 13, 40 }; }
+        void pickMenu (const PickItem&);
+        void drawPicker (juce::Graphics&);
+        void drawNotes (juce::Graphics&, juce::Rectangle<int>, const seq::Sequence&, int channel, int note, juce::Colour) const;
+        void drawTool (juce::Graphics&, juce::Rectangle<float>, int, juce::Colour) const;
+        void applyTool (const juce::MouseEvent&, bool dragging);
+        void paintClip (int track, int start);
+        void addAudioPattern (const juce::File&);
+        void paintOverChildren (juce::Graphics&) override;
+        juce::Colour clipColour (int sequence, int channel) const;
+        int pickW() const { return getWidth() >= 820 ? 152 : 0; }
+        int gx() const { return pickW() + headerW; }
+        juce::Rectangle<int> trackHeader (int t) const { return { pickW(), tracksTop() + (t - scrollTrack) * trackH, headerW - 1, trackH - 1 }; }
+        juce::Rectangle<int> ledR (juce::Rectangle<int> h) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 5, h.getBottom() - 21, 16, 16) : juce::Rectangle<int> (h.getX() + 3, h.getY() + 4, 14, 16); }
+        juce::Rectangle<int> msR (juce::Rectangle<int> h, int i) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 24 + i * 21, h.getBottom() - 21, 18, 17) : juce::Rectangle<int> (h.getX() + 66 + i * 19, h.getY() + 4, 17, 17); }
+        juce::Rectangle<int> volR (juce::Rectangle<int> h) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 72, h.getBottom() - 21, h.getWidth() - 82, 17) : juce::Rectangle<int> (h.getX() + 107, h.getY() + 4, h.getWidth() - 112, 17); }
         juce::TextButton songBtn { "MODO CANCION" }, playSongBtn { "PLAY CANCION" }, stopSongBtn { "STOP" }, recSongBtn { "REC" }, quantBtn { "Cuantizar" }, autoBtn { "+ Automatizacion" },
                          splitBtn { "Dividir por canales" }, exportBtn { "Canales -> Multipista" },
                          grooveBtn { "Groove" }, structBtn { "Estructura" };
@@ -44,8 +71,8 @@ namespace syntri
         void showSectionMenu (int section, int bar);
 
         double barW = 48.0;              // pixeles por compas
-        int trackH = 26, scrollTick = 0, scrollTrack = 0, selectedId = -1;
-        static constexpr int headerW = 150, toolH = 30, rulerH = 20, laneH = 54;
+        int trackH = 46, scrollTick = 0, scrollTrack = 0, selectedId = -1;
+        static constexpr int headerW = 150, toolH = 34, rulerH = 20, laneH = 54;
 
         // arrastre
         enum class Drag { none, move, resize, autoPoint } drag = Drag::none;
@@ -53,8 +80,8 @@ namespace syntri
         int dragLane = -1, dragPoint = -1;
 
         double pxPerTick() const { return barW / seq::ticksPerBar4_4; }
-        int tickToX (juce::int64 t) const { return headerW + (int) std::floor ((double) (t - scrollTick) * pxPerTick()); }
-        int xToTick (int x) const { return juce::jmax (0, (int) std::floor ((x - headerW) / pxPerTick()) + scrollTick); }
+        int tickToX (juce::int64 t) const { return gx() + (int) std::floor ((double) (t - scrollTick) * pxPerTick()); }
+        int xToTick (int x) const { return juce::jmax (0, (int) std::floor ((x - gx()) / pxPerTick()) + scrollTick); }
         int snap (int tick) const { const int g = snapTicks(); return (int) (std::floor ((double) tick / g + 0.5) * g); }
         int snapDown (int tick) const { const int g = snapTicks(); return (tick / g) * g; }
         int tracksTop() const { return toolH + rulerH + sectionsH(); }
@@ -73,10 +100,5 @@ namespace syntri
         void showClipMenu (int clipId);
         void showAddLaneMenu();
         void timerCallback() override { if (engine.isPlaying() && engine.songMode.load()) repaint(); }
-        static juce::Colour colourFor (int seq, int channel)
-        {
-            const double h = seq * 0.13 + (channel >= 0 ? channel * 0.071 : 0.0);
-            return juce::Colour::fromHSV ((float) (h - std::floor (h)), channel >= 0 ? 0.45f : 0.55f, 0.85f, 1.0f);
-        }
     };
 }

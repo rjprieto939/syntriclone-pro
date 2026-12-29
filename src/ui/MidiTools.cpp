@@ -137,7 +137,7 @@ void MidiMonitor::paintListBoxItem (int row, Graphics& g, int w, int h, bool sel
     g.drawText (e.source, 84, 0, 150, h, Justification::centredLeft, true);
     g.setColour (Colour (0xffffd060));
     g.drawText (String::toHexString (e.msg.getRawData(), jmin (e.msg.getRawDataSize(), 8)).toUpperCase(), 240, 0, 110, h, Justification::centredLeft, true);
-    g.setColour (Colour (0xff00ff66));
+    g.setColour (theme::wave);
     g.drawText (describe (e.msg), 356, 0, w - 360, h, Justification::centredLeft, true);
 }
 
@@ -215,7 +215,7 @@ SurfaceSimulator::SurfaceSimulator (seq::SequencerEngine& s, Hooks h) : sequence
     play.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
     recB.setColour (TextButton::buttonColourId, Colour (0xff7a2020));
     activity.setFont (theme::monoFont (13.0f, true));
-    activity.setColour (Label::textColourId, Colour (0xff7dff9a));
+    activity.setColour (Label::textColourId, theme::lcdText);
     clockTitle.setText ("Reloj externo simulado (como una MPC o la Model 12 enviando MIDI Clock)", dontSendNotification);
     clockTitle.setFont (theme::uiFont (13.0f, true));
     bpm.setRange (40.0, 240.0, 0.1);

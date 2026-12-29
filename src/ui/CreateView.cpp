@@ -1,4 +1,5 @@
 #include <set>
+#include "ui/ColourPanel.h"
 #include "ui/CreateView.h"
 #include "seq/SampleChannel.h"
 #include "ui/FillGenerator.h"
@@ -47,8 +48,6 @@ using namespace syntri::seq;
 
 namespace
 {
-    const Colour lcdBg (0xff9db26b), lcdInk (0xff1f2a14), lcdDim (0xff5d6e3c);
-    const Colour stepOnA (0xffff8a3d), stepOnB (0xffffb15d), stepOffA (0xff3a4350), stepOffB (0xff4b5563);
 
     String bankLetter (int b) { return String::charToString ((juce_wchar) ('A' + jlimit (0, 3, b))); }
 }
@@ -59,12 +58,11 @@ namespace
 void MpcLcd::paint (Graphics& g)
 {
     auto r = getLocalBounds();
-    g.setColour (theme::bevelDark);
-    g.fillRect (r);
-    auto lcd = r.reduced (4);
-    g.setColour (lcdBg);
-    g.fillRect (lcd);
-    theme::drawBevel (g, lcd, true, 2);
+    const auto lcd = r.reduced (1);
+    const Colour lcdInk = theme::lcdText.brighter (0.25f), lcdDim = theme::lcdText.withMultipliedBrightness (0.7f);
+    g.setGradientFill (ColourGradient (theme::lcdBg.interpolatedWith (theme::wave, 0.16f), lcd.getCentreX(), lcd.getCentreY(), theme::lcdBg, 0.0f, 0.0f, true));
+    g.fillRoundedRectangle (lcd.toFloat(), 7.0f);
+    g.setColour (theme::wave.withAlpha (0.5f)); g.drawRoundedRectangle (lcd.toFloat().reduced (0.5f), 7.0f, 1.0f);
 
     const auto& seqs = engine.getSequences();
     const auto& sq = seqs[(size_t) engine.getCurrentSequence()];
@@ -92,8 +90,8 @@ void MpcLcd::paint (Graphics& g)
         Time::getMillisecondCounter() < flashUntil ? ">> " + flashText
                                                    : "MOTOR:" + spec.name + "  VOCES:" + String (voices) + "/" + String (spec.voices),
     };
-    g.setFont (theme::monoFont ((float) jmin (16, (lcd.getHeight() - 8) / 5 - 2), true));
-    auto text = lcd.reduced (10, 6);
+    g.setFont (theme::monoFont (jmin (15.0f, (float) ((lcd.getHeight() - 8) / 5 - 2), (float) (lcd.getWidth() - 20) / 27.5f), true));   // caben 45 letras
+    auto text = lcd.reduced (12, 6);
     const int lh = text.getHeight() / lines.size();
     for (int i = 0; i < lines.size(); ++i)
     {
@@ -148,8 +146,6 @@ void PadGrid::timerCallback()
 
 void PadGrid::paint (Graphics& g)
 {
-    g.fillAll (theme::panel);
-    theme::drawBevel (g, getLocalBounds(), false);
     const int bank = engine.padBank.load();
     auto& sampler = engine.getDrumSampler();
     for (int i = 0; i < 16; ++i)
@@ -157,15 +153,23 @@ void PadGrid::paint (Graphics& g)
         const int pad = bank * 16 + i;
         auto r = padRect (i);
         const float gl = glow[(size_t) pad];
-        g.setColour (Colour (0xff2a2f36).interpolatedWith (Colour (0xffff9a3c), gl));
-        g.fillRoundedRectangle (r.toFloat(), 5.0f);
-        g.setColour (pad == engine.sixteenLevelsPad.load() ? theme::wave : Colour (0xff12161b));
-        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 5.0f, 2.0f);
+        const Colour pc = engine.padColour[(size_t) pad] != 0 ? Colour (engine.padColour[(size_t) pad]) : theme::palette ((pad / 4) % 4);
+        const auto rf = r.toFloat().reduced (0.5f);
+        const bool active = pad == engine.sixteenLevelsPad.load();
+        g.setGradientFill (ColourGradient::vertical (theme::panelLight, rf.getY(), theme::panel, rf.getBottom()));
+        g.fillRoundedRectangle (rf, 7.0f);
+        if (gl > 0.01f)
+        {
+            g.setGradientFill (ColourGradient (pc.interpolatedWith (Colours::white, 0.5f).withAlpha (gl), rf.getCentreX(), rf.getCentreY(), pc.withAlpha (gl), rf.getX(), rf.getY(), true));
+            g.fillRoundedRectangle (rf, 7.0f);
+            g.setColour (pc.withAlpha (0.35f * gl)); g.drawRoundedRectangle (rf.expanded (1.5f), 8.0f, 3.0f);
+        }
+        g.setColour (active ? pc : pc.withAlpha (0.45f));
+        g.drawRoundedRectangle (rf, 7.0f, active ? 2.0f : 1.0f);
         if (engine.liveHitChannel.load() == 0 && engine.liveHitPad.load() == pad)
         {
             // ultimo pad tocado desde el controlador (el sonido con el que se trabaja)
-            g.setColour (Colour (0xffff9a3c));
-            g.drawRoundedRectangle (r.toFloat().reduced (3.0f), 4.0f, 2.0f);
+            g.setColour (theme::text);
             Path tri; const float tx = (float) r.getRight() - 14, ty = (float) r.getBottom() - 14;
             tri.addTriangle (tx, ty, tx, ty + 9, tx + 8, ty + 4.5f);
             g.fillPath (tri);
@@ -174,7 +178,7 @@ void PadGrid::paint (Graphics& g)
         g.setFont (theme::monoFont (12.0f, true));
         g.drawText (padLabel (pad), r.reduced (6, 4), Justification::topLeft);
         g.setFont (theme::uiFont (11.0f));
-        g.setColour (theme::textDim);
+        g.setColour (gl > 0.4f ? Colours::white : theme::textDim.brighter (0.2f));
         const auto name = sampler.getPad (pad).name;
         g.drawFittedText (name, r.reduced (6, 4), Justification::bottomLeft, 2);
         if (engine.sixteenLevels.load() != 0)
@@ -267,17 +271,14 @@ std::vector<ChannelRack::Row> ChannelRack::rows() const
 
 Colour ChannelRack::rowColour (const Row& row) const
 {
-    // paleta de colores del rack (como los canales de FL Studio)
-    static const uint32 palette[] = { 0xff5fb3ff, 0xffff7a5c, 0xff7ee07a, 0xffffc94a, 0xffc78bff, 0xff4fe0d0, 0xffff6fb5, 0xffa8d65a,
-                                      0xffff9a3c, 0xff6f8dff, 0xffe8e06a, 0xff58c8a0, 0xffd98cff, 0xffff5a5a, 0xff8fd3ff, 0xffb7a07a };
     if (row.isPad)
     {
-        const int pad = row.note - PadSampler::baseNote;
-        return Colour (palette[(size_t) ((pad % 16) / 4 + 8) % 16]);   // pads: un color por fila de 4 pads
+        const int pad = (row.note - PadSampler::baseNote) & 63;
+        return engine.padColour[(size_t) pad] != 0 ? Colour (engine.padColour[(size_t) pad]) : theme::palette (pad % 16);
     }
     if (isPositiveAndBelow (row.channel, SequencerEngine::maxChannels) && engine.channelColour[(size_t) row.channel] != 0)
         return Colour (engine.channelColour[(size_t) row.channel]);
-    return Colour (palette[(size_t) jmax (0, row.channel) % 16]);
+    return theme::palette (jmax (0, row.channel - 1));
 }
 
 void ChannelRack::showColourMenu (int channel)
@@ -310,70 +311,109 @@ void ChannelRack::showColourMenu (int channel)
 
 Rectangle<int> ChannelRack::btnRect (int y, int which) const
 {
-    static const int xs[] = { headerW - 150, headerW - 132, headerW - 113, headerW - 74, headerW - 172 };
-    static const int ws[] = { 16, 16, 37, 20, 19 };
-    return { xs[which], y + 3, ws[which], rowH - 8 };
+    static const int xs[] = { 286, 304, 322, 360, 266 };   // < > EDIT menu, piano roll
+    static const int ws[] = { 16, 16, 36, 18, 18 };
+    return { xs[which], y + 6, ws[which], rowH - 14 };
 }
 
 // ============================================================================
 // Selector de patrones (FL Studio 4)
 // ============================================================================
+int PatternStrip::rightWidth() const { return 236 + 104 + (getWidth() >= 1000 ? 240 : 0); }
+
 int PatternStrip::visibleCount() const
 {
-    return jmax (1, (getWidth() - 330) / (btnW + 2));
+    return jmax (1, (getWidth() - patX0 - 60 - rightWidth()) / (btnW + 3));
+}
+
+PatternStrip::PatternStrip (seq::SequencerEngine& e, CreateView& o) : engine (e), owner (o)
+{
+    addAndMakeVisible (colours);
+    colours.setColour (TextButton::buttonColourId, Colour (0xff0e7a9a));
+    colours.setTooltip ("Tema, color de los pasos y color del canal o pad elegido");
+    colours.onClick = [this] { ColourPanel::show (engine, engine.selectedChannel.load() == 0 ? padLabel (engine.sixteenLevelsPad.load()) : owner.channelName (engine.selectedChannel.load()), colours); };
+    addAndMakeVisible (swing); addAndMakeVisible (grid);
+    swing.setRange (50, 75, 1);
+    swing.setTooltip ("Swing (el mismo de Timing Correct)");
+    swing.onValueChange = [this] { owner.setSwing ((int) swing.getValue()); };
+    grid.addItemList ({ "OFF", "1/4", "1/8", "1/8(3)", "1/16", "1/16(3)", "1/32", "1/32(3)" }, 1);
+    grid.setTooltip ("Rejilla (la misma de Timing Correct)");
+    grid.onChange = [this] { owner.setGrid (grid.getSelectedItemIndex()); };
+    syncTiming();
+}
+
+void PatternStrip::syncTiming()
+{
+    if (! swing.isMouseButtonDown()) swing.setValue (engine.timingCorrect.swing, dontSendNotification);
+    if (! grid.isPopupActive()) grid.setSelectedItemIndex ((int) engine.timingCorrect.division, dontSendNotification);
+}
+
+void PatternStrip::resized()
+{
+    auto r = getLocalBounds().reduced (8, 5);
+    colours.setBounds (r.removeFromRight (92));
+    r.removeFromRight (8 + 236);
+    const bool wide = getWidth() >= 1000;
+    swing.setVisible (wide); grid.setVisible (wide);
+    if (wide) { grid.setBounds (r.removeFromRight (72)); r.removeFromRight (8); swing.setBounds (r.removeFromRight (110)); }
 }
 
 void PatternStrip::paint (Graphics& g)
 {
-    g.fillAll (theme::panel.darker (0.25f));
-    auto r = getLocalBounds().reduced (2);
-    g.setFont (theme::uiFont (11.0f, true));
-    g.setColour (theme::textDim);
-    g.drawText ("PATRON", r.removeFromLeft (52), Justification::centredLeft);
+    {
+        Path clip; clip.addRoundedRectangle (0.0f, 0.0f, (float) getWidth(), (float) getHeight() + 10.0f, 8.0f);
+        Graphics::ScopedSaveState ss (g); g.reduceClipRegion (clip);
+        theme::drawPanelTop (g, getLocalBounds());
+    }
+    auto r = getLocalBounds().reduced (8, 6);
+    g.setColour (theme::text);
+    g.setFont (theme::uiFont (13.0f, true).withExtraKerningFactor (0.06f));
+    g.drawText ("CHANNEL RACK", r.removeFromLeft (patX0 - 8 - 28), Justification::centredLeft);
     const auto& seqs = engine.getSequences();
     const int cur = engine.getCurrentSequence();
-    auto btn = [&] (Rectangle<int> b, const String& t, bool on, bool hot = false) {
-        g.setColour (on ? Colour (0xff1e5c37) : hot ? theme::panelLight : theme::panel);
-        g.fillRect (b);
-        theme::drawBevel (g, b, on);
-        g.setColour (on ? Colour (0xff7dff9a) : theme::text);
+    auto btn = [&] (Rectangle<int> b, const String& t, bool on, Colour edge) {
+        theme::drawPill (g, b.toFloat(), edge, on);
+        g.setColour (on ? Colours::white : theme::text);
+        g.setFont (theme::uiFont (12.0f, true));
         g.drawText (t, b, Justification::centred);
     };
-    prevArea = r.removeFromLeft (22);
-    btn (prevArea, "<", false);
-    r.removeFromLeft (2);
+    prevArea = r.removeFromLeft (24);
+    btn (prevArea, "<", false, theme::bevelLight);
+    r.removeFromLeft (4);
     const int vis = visibleCount();
     for (int i = first; i < jmin ((int) seqs.size(), first + vis); ++i)
     {
         auto b = r.removeFromLeft (btnW);
-        r.removeFromLeft (2);
+        r.removeFromLeft (3);
         const bool hasNotes = std::any_of (seqs[(size_t) i].tracks.begin(), seqs[(size_t) i].tracks.end(), [] (const Track& t) { return ! t.notes.empty(); });
-        btn (b, String (i + 1), i == cur, hasNotes);
+        btn (b, String (i + 1), i == cur, i == cur ? theme::wave : hasNotes ? theme::wave.withAlpha (0.6f) : theme::bevelLight);
     }
     addArea = r.removeFromLeft (26);
-    btn (addArea, "+", false);
-    r.removeFromLeft (2);
-    nextArea = r.removeFromLeft (22);
-    btn (nextArea, ">", false);
+    btn (addArea, "+", false, theme::green);
+    r.removeFromLeft (3);
+    nextArea = r.removeFromLeft (24);
+    btn (nextArea, ">", false, theme::bevelLight);
+    if (swing.isVisible()) { g.setColour (theme::textDim); g.setFont (theme::uiFont (12.0f)); g.drawText ("Swing", swing.getBounds().withWidth (44).translated (-46, 0), Justification::centredRight); }
     // derecha: compas y numero de compases
-    auto right = getLocalBounds().reduced (2).removeFromRight (230);
-    sigArea = right.removeFromRight (48);
+    auto right = getLocalBounds().reduced (8, 6).withTrimmedRight (100).removeFromRight (230);
+    sigArea = right.removeFromRight (44);
     const int bpb = cur < (int) seqs.size() ? seqs[(size_t) cur].beatsPerBar : 4;
-    btn (sigArea, String (bpb) + "/4", false);
-    right.removeFromRight (8);
-    barsPlus = right.removeFromRight (22);
-    btn (barsPlus, "+", false);
-    barsArea = right.removeFromRight (78);
-    g.setColour (Colours::black);
-    g.fillRect (barsArea);
-    g.setColour (Colour (0xff00ff66));
+    btn (sigArea, String (bpb) + "/4", false, theme::bevelLight);
+    right.removeFromRight (6);
+    barsPlus = right.removeFromRight (24);
+    btn (barsPlus, "+", false, theme::bevelLight);
+    right.removeFromRight (3);
+    barsArea = right.removeFromRight (62);
+    g.setColour (theme::lcdBg); g.fillRoundedRectangle (barsArea.toFloat(), 5.0f);
+    g.setColour (theme::bevelLight); g.drawRoundedRectangle (barsArea.toFloat().reduced (0.5f), 5.0f, 1.0f);
+    g.setColour (theme::lcdText);
     g.setFont (theme::monoFont (12.0f, true));
     g.drawText (String (seqs[(size_t) cur].bars) + " COMP", barsArea, Justification::centred);
-    barsMinus = right.removeFromRight (22);
-    g.setFont (theme::uiFont (11.0f, true));
-    btn (barsMinus, "-", false);
-    g.setColour (theme::textDim);
-    g.drawText ("COMPASES", right, Justification::centredRight);
+    right.removeFromRight (3);
+    barsMinus = right.removeFromRight (24);
+    btn (barsMinus, "-", false, theme::bevelLight);
+    g.setColour (theme::textDim); g.setFont (theme::uiFont (12.0f));
+    g.drawText ("Compases", right.withTrimmedRight (5), Justification::centredRight);
 }
 
 void PatternStrip::mouseDown (const MouseEvent& e)
@@ -415,10 +455,8 @@ void PatternStrip::mouseDown (const MouseEvent& e)
         return;
     }
     // botones de patron
-    auto r = getLocalBounds().reduced (2);
-    r.removeFromLeft (52 + 22 + 2);
-    const int idx = (p.x - r.getX()) / (btnW + 2) + first;
-    if (p.x >= r.getX() && idx < jmin (n, first + visibleCount()))
+    const int idx = (p.x - patX0 - 8) / (btnW + 3) + first;
+    if (p.x >= patX0 + 8 && idx < jmin (n, first + visibleCount()))
     {
         if (e.mods.isPopupMenu())
         {
@@ -545,8 +583,10 @@ bool ChannelRack::isRollRow (const Row& row) const
 
 void ChannelRack::drawMiniRoll (Graphics& g, Rectangle<int> r, const Track& t, int first, int vis, Colour c) const
 {
-    g.setColour (Colour (0xff141a20));
-    g.fillRoundedRectangle (r.toFloat(), 2.0f);
+    g.setColour (theme::waveBg);
+    g.fillRoundedRectangle (r.toFloat(), 4.0f);
+    g.setColour (theme::grid.withAlpha (0.7f));
+    for (int yy = r.getY() + 5; yy < r.getBottom() - 2; yy += 5) g.drawHorizontalLine (yy, (float) r.getX(), (float) r.getRight());
     const double px = (double) r.getWidth() / (vis * 24);
     for (int s = 4; s < vis; s += 4)
     {
@@ -564,16 +604,18 @@ void ChannelRack::drawMiniRoll (Graphics& g, Rectangle<int> r, const Track& t, i
         const double x = (double) (n.tick - (int64) first * 24) * px, w = jmax (2.0, n.length * px - 1.0);
         if (x + w < 0 || x > r.getWidth()) continue;
         const float y = hi == lo ? (float) r.getCentreY() - h * 0.5f : (float) r.getY() + 2.0f + (in - h) * (float) (hi - n.note) / span;
-        g.setColour (n.muted ? Colours::grey : c.brighter (0.15f).withMultipliedBrightness (0.6f + 0.4f * (float) n.velocity / 127.0f));
-        g.fillRect ((float) (r.getX() + x), y, (float) w, h);
+        const Colour nc = n.muted ? Colours::grey : theme::notesByPitch ? theme::palette (n.note % 12) : c;
+        g.setColour (nc.withAlpha (0.22f)); g.fillRoundedRectangle ((float) (r.getX() + x) - 1.0f, y - 1.0f, (float) w + 2.0f, h + 2.0f, 2.0f);
+        g.setColour (nc.brighter (0.15f).withMultipliedBrightness (0.6f + 0.4f * (float) n.velocity / 127.0f));
+        g.fillRoundedRectangle ((float) (r.getX() + x), y, (float) w, h, jmin (1.5f, h * 0.5f));
     }
-    g.setColour (c.withAlpha (0.45f));
-    g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 2.0f, 1.0f);
+    g.setColour (theme::bevelLight.withAlpha (0.8f));
+    g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 4.0f, 1.0f);
 }
 
 void ChannelRack::paint (Graphics& g)
 {
-    g.fillAll (theme::background);
+    g.fillAll (theme::panel.interpolatedWith (theme::background, 0.4f));
     const auto rs = rows();
     const auto& sq = engine.getSequences()[(size_t) engine.getCurrentSequence()];
     const int ns = numSteps();
@@ -583,198 +625,99 @@ void ChannelRack::paint (Graphics& g)
     if (playStep >= 0 && vis < ns && (playStep < firstStep() || playStep >= firstStep() + vis))
         stepPage = playStep / vis;   // la pagina sigue a la reproduccion
     const int first = firstStep();
-
-    // regla de pasos
-    g.setColour (theme::panel);
-    g.fillRect (0, 0, getWidth(), 22);
-    g.setFont (theme::monoFont (10.0f));
-    for (int s = first; s < first + vis; s += 4)
-    {
-        g.setColour (s % 16 == 0 ? theme::text : theme::textDim);
-        g.drawText (String (s / 16 + 1) + "." + String ((s % 16) / 4 + 1), headerW + (int) ((s - first) * sw) + 2, 4, 40, 14, Justification::centredLeft);
-    }
-    if (vis < ns)
-    {
-        // paginas de compases: < >  y cual se ve
-        for (int b = 0; b < 2; ++b)
-        {
-            const auto pr = pageRect (b);
-            g.setColour (theme::panelLight);
-            g.fillRect (pr);
-            theme::drawBevel (g, pr, false);
-            g.setColour (theme::text);
-            g.setFont (theme::uiFont (12.0f, true));
-            g.drawText (b == 0 ? "<" : ">", pr, Justification::centred);
-        }
-        g.setColour (Colour (0xff7dff9a));
-        g.setFont (theme::monoFont (10.0f, true));
-        g.drawText ("COMP " + String (first / 16 + 1) + "-" + String ((first + vis - 1) / 16 + 1) + "/" + String ((ns + 15) / 16),
-                    pageRect (0).getX() - 110, 4, 106, 14, Justification::centredRight);
-    }
-    g.setColour (theme::text);
-    g.setFont (theme::uiFont (11.0f, true));
-    g.drawText ("CHANNEL RACK", 6, 2, headerW - 150, 18, Justification::centredLeft);
-    {   // boton discreto para anadir un instrumento en un canal nuevo (como el "+" de FL)
-        const auto pr = plusRect();
-        g.setColour (theme::panelLight);
-        g.fillRect (pr);
-        theme::drawBevel (g, pr, false);
-        g.setColour (theme::wave);
-        g.setFont (theme::uiFont (14.0f, true));
-        g.drawText ("+", pr, Justification::centred);
-    }
-    // herramientas de pasos: ACENTO y SLIDE (tambien Mayus+clic / Alt+clic)
-    for (int t = 0; t < 2; ++t)
-    {
-        const auto tr = toolRect (t);
-        const bool on = stepTool == t + 1;
-        g.setColour (on ? (t == 0 ? Colour (0xffff7a1a) : Colour (0xff4aa8ff)) : theme::panelLight);
-        g.fillRect (tr);
-        theme::drawBevel (g, tr, on);
-        g.setColour (on ? Colours::black : theme::text);
-        g.setFont (theme::uiFont (10.5f, true));
-        g.drawText (t == 0 ? "ACENTO" : "SLIDE", tr, Justification::centred);
-    }
+    auto pill = [&g] (Rectangle<int> r, const String& t, Colour edge, bool on, float size) {
+        theme::drawPill (g, r.toFloat(), edge, on);
+        g.setColour (on ? Colours::white : edge == theme::bevelLight ? theme::text : edge.interpolatedWith (Colours::white, 0.45f));
+        g.setFont (theme::uiFont (size, true));
+        g.drawText (t, r, Justification::centred);
+    };
 
     for (size_t i = 0; i < rs.size(); ++i)
     {
         const int y = 24 + (int) i * rowH - scroll;
         if (y + rowH < 22 || y > getHeight()) continue;
         const auto& row = rs[i];
-        if (row.channel == -2)
-        {
-            auto addR = Rectangle<int> (2, y, getWidth() - 10, rowH - 2);
-            g.setColour (Colour (0xff1f3a2a));
-            g.fillRect (addR);
-            g.setColour (theme::wave.withAlpha (0.7f));
-            g.drawRect (addR);
-            g.setFont (theme::uiFont (12.0f, true));
-            g.drawText (row.name, addR.reduced (10, 0), Justification::centredLeft);
-            continue;
-        }
-        const bool sel = engine.selectedChannel.load() == row.channel && (! row.isPad || engine.sixteenLevelsPad.load() == row.note - PadSampler::baseNote);
-        Rectangle<int> hdr (2, y, headerW - 6, rowH - 2);
-        g.setColour (sel ? theme::panelLight : theme::panel);
-        g.fillRect (hdr);
-        theme::drawBevel (g, hdr, false);
-        const bool live = isLiveRow (row.channel, row.isPad, row.note);
-        if (live)
-        {
-            // sonido tocado desde el controlador: brilla al golpear y queda marcado (como el pad activo de la MPC)
-            g.setColour (Colour (0xffff9a3c).withAlpha (0.10f + 0.35f * hitGlow));
-            g.fillRect (hdr);
-            g.setColour (Colour (0xffff9a3c));
-            g.drawRect (hdr, 2);
-        }
-        {
-            // medidor de nivel del canal (o del pad) debajo del nombre
-            const float pk = row.isPad ? padLvl[(size_t) ((row.note - PadSampler::baseNote) & 63)]
-                                       : (isPositiveAndBelow (row.channel, 64) ? chLvl[(size_t) row.channel] : 0.0f);
-            const auto mr = Rectangle<int> (52, y + rowH - 7, (row.isPad ? hdr.getRight() - 54 : hdr.getRight() - 154) - 52, 3);
-            g.setColour (Colour (0xff0d1014));
-            g.fillRect (mr);
-            if (pk > 0.0f)
-            {
-                const float db = Decibels::gainToDecibels (pk, -60.0f);
-                const float norm = jlimit (0.0f, 1.0f, (db + 60.0f) / 63.0f);
-                const int w = (int) std::round (mr.getWidth() * norm);
-                ColourGradient gr (Colour (0xff3fdc6a), (float) mr.getX(), 0, Colour (0xffff4a3a), (float) mr.getRight(), 0, false);
-                gr.addColour (0.80, Colour (0xffffd23a));
-                g.setGradientFill (gr);
-                g.fillRect (mr.withWidth (w));
-                if (pk >= 0.99f) { g.setColour (Colour (0xffff3030)); g.fillRect (mr.withLeft (mr.getRight() - 4)); }
-            }
-        }
         const Colour rc = rowColour (row);
+        const int pad = (row.note - PadSampler::baseNote) & 63;
+        const bool known = isPositiveAndBelow (row.channel, SequencerEngine::maxChannels);
+        const bool sel = engine.selectedChannel.load() == row.channel && (! row.isPad || engine.sixteenLevelsPad.load() == row.note - PadSampler::baseNote);
+        const bool muted = row.isPad ? engine.getDrumSampler().padMute[(size_t) pad].load() : known && engine.channelMute[(size_t) row.channel].load();
+        const bool soloed = row.isPad ? engine.getDrumSampler().padSolo[(size_t) pad].load() : known && engine.channelSolo[(size_t) row.channel].load();
+        const Rectangle<int> bar (2, y, getWidth() - 6, rowH - 3);
+        g.setGradientFill (ColourGradient::vertical (theme::panelLight.interpolatedWith (theme::panel, 0.45f), (float) y, theme::panel, (float) bar.getBottom()));
+        g.fillRoundedRectangle (bar.toFloat(), 6.0f);
+        const bool live = isLiveRow (row.channel, row.isPad, row.note);
+        if (live) { g.setColour (rc.withAlpha (0.08f + 0.30f * hitGlow)); g.fillRoundedRectangle (bar.toFloat(), 6.0f); }
+        g.setColour (sel ? theme::wave : live ? rc.withAlpha (0.8f) : theme::bevelLight.withAlpha (0.55f));
+        g.drawRoundedRectangle (bar.toFloat().reduced (0.5f), 6.0f, sel ? 1.4f : 1.0f);
+
+        // luz de encendido (clic = mute), M y S
         {
-            // franja de color del canal (clic = cambiar color)
-            auto cr = colourRect (y).toFloat();
-            g.setColour (rc);
-            g.fillRoundedRectangle (cr, 2.0f);
-            g.setColour (Colours::black.withAlpha (0.4f));
-            g.drawRoundedRectangle (cr, 2.0f, 0.8f);
+            const auto led = ledRect (y).toFloat().withSizeKeepingCentre (9.0f, 9.0f);
+            const Colour lc = muted ? theme::bevelLight : theme::green;
+            if (! muted) { g.setColour (lc.withAlpha (0.25f)); g.fillEllipse (led.expanded (3.0f)); }
+            g.setColour (lc); g.fillEllipse (led);
         }
+        pill (msRect (y, 0), "M", muted ? theme::amber : theme::bevelLight, muted, 10.0f);
+        pill (msRect (y, 1), "S", soloed ? theme::green : theme::bevelLight, soloed, 10.0f);
+        if (! row.isPad && known)
         {
-            // botones M (mute) y S (solo)
-            const bool muted = row.isPad ? engine.getDrumSampler().padMute[(size_t) ((row.note - PadSampler::baseNote) & 63)].load()
-                                         : isPositiveAndBelow (row.channel, SequencerEngine::maxChannels) && engine.channelMute[(size_t) row.channel].load();
-            const bool soloed = row.isPad ? engine.getDrumSampler().padSolo[(size_t) ((row.note - PadSampler::baseNote) & 63)].load()
-                                          : isPositiveAndBelow (row.channel, SequencerEngine::maxChannels) && engine.channelSolo[(size_t) row.channel].load();
-            for (int b = 0; b < 2; ++b)
-            {
-                const auto mr = msRect (y, b);
-                const bool on = b == 0 ? muted : soloed;
-                g.setColour (on ? (b == 0 ? Colour (0xffffa020) : Colour (0xff3fdc6a)) : Colour (0xff2a3038));
-                g.fillRoundedRectangle (mr.toFloat(), 2.0f);
-                g.setColour (on ? Colours::black : theme::textDim);
-                g.setFont (theme::uiFont (10.0f, true));
-                g.drawText (b == 0 ? "M" : "S", mr, Justification::centred);
-            }
-        }
-        g.setColour (row.isPad && engine.getDrumSampler().padMute[(size_t) ((row.note - PadSampler::baseNote) & 63)].load() ? theme::textDim : theme::text);
-        g.setFont (theme::uiFont (12.0f));
-        g.drawText (row.name, hdr.withTrimmedLeft (52).withTrimmedRight (row.isPad ? 54 : 176), Justification::centredLeft, true);
-        if (! row.isPad)
-        {
-            // botones del canal: preset anterior / siguiente, editar sonido, cambiar instrumento
-            const char* labels[] = { "<", ">", "EDIT", "\xe2\x96\xbe" };
-            for (int b = 0; b < 4; ++b)
-            {
-                const auto br = btnRect (y, b);
-                g.setColour (b == 2 ? Colour (0xff2c5a3a) : theme::panelLight);
-                g.fillRect (br);
-                theme::drawBevel (g, br, false);
-                g.setColour (theme::text);
-                g.setFont (theme::uiFont (b == 2 ? 10.0f : 11.0f, true));
-                g.drawText (String (CharPointer_UTF8 (labels[b])), br, Justification::centred);
-            }
-            // boton del piano roll grande (ventana aparte): mini teclado dibujado
-            {
-                const auto pr = btnRect (y, 4);
-                g.setColour (Colour (0xff23384f));
-                g.fillRect (pr);
-                theme::drawBevel (g, pr, false);
-                auto k = pr.reduced (3, 3).toFloat();
-                g.setColour (Colour (0xffe8ecf0));
-                g.fillRect (k);
-                const float kw = k.getWidth() / 3.0f;
-                g.setColour (Colour (0xff23384f));
-                for (int i = 1; i < 3; ++i) g.drawVerticalLine ((int) (k.getX() + i * kw), k.getY(), k.getBottom());
-                g.setColour (Colour (0xff111111));
-                for (int i = 1; i < 3; ++i) g.fillRect (k.getX() + i * kw - kw * 0.28f, k.getY(), kw * 0.56f, k.getHeight() * 0.58f);
-            }
-        }
-        if (row.channel >= 0 && row.channel < SequencerEngine::maxChannels && engine.channelGroove[(size_t) row.channel].groove >= 0
-            && (! row.isPad || row.note == PadSampler::baseNote + engine.padBank.load() * 16))
-        {
-            // indicador de groove activo en el canal
-            auto gr = Rectangle<int> (row.isPad ? hdr.getRight() - 18 : btnRect (y, 0).getX() - 18, y + 4, 14, rowH - 10);
-            g.setColour (Colour (0xff8a5cff));
-            g.fillRect (gr);
-            g.setColour (Colours::white);
-            g.setFont (theme::uiFont (10.0f, true));
-            g.drawText ("G", gr, Justification::centred);
-        }
-        if (! row.isPad && row.channel < SequencerEngine::maxChannels)
-        {
-            drawKnob (g, knobRect (y, 0), SequencerEngine::normFromVol (engine.channelVolume[(size_t) row.channel].load()), false, Colour (0xff7dff9a));
-            drawKnob (g, knobRect (y, 1), engine.channelPan[(size_t) row.channel].load() * 0.5f + 0.5f, true, Colour (0xff6ab8ff));
+            drawKnob (g, knobRect (y, 0), SequencerEngine::normFromVol (engine.channelVolume[(size_t) row.channel].load()), false, theme::wave);
+            drawKnob (g, knobRect (y, 1), engine.channelPan[(size_t) row.channel].load() * 0.5f + 0.5f, true, theme::wave);
         }
         else if (row.isPad)
         {
-            const auto pd = engine.getDrumSampler().getPad ((row.note - PadSampler::baseNote) & 63);
-            drawKnob (g, knobRect (y, 0), pd.level, false, Colour (0xff7dff9a));
-            drawKnob (g, knobRect (y, 1), pd.pan * 0.5f + 0.5f, true, Colour (0xff6ab8ff));
+            const auto pd = engine.getDrumSampler().getPad (pad);
+            drawKnob (g, knobRect (y, 0), pd.level, false, theme::wave);
+            drawKnob (g, knobRect (y, 1), pd.pan * 0.5f + 0.5f, true, theme::wave);
+        }
+        // nombre, en el color del canal
+        {
+            const auto nr = nameRect (y, row.isPad).toFloat();
+            const float k = muted ? 0.45f : 1.0f;
+            g.setGradientFill (ColourGradient::vertical (theme::panel.interpolatedWith (rc, 0.45f * k), nr.getY(), theme::panel.interpolatedWith (rc, 0.22f * k), nr.getBottom()));
+            g.fillRoundedRectangle (nr, 5.0f);
+            if (sel) { g.setColour (rc.withAlpha (0.3f)); g.drawRoundedRectangle (nr.expanded (1.0f), 6.0f, 2.0f); }
+            g.setColour (rc.withMultipliedAlpha (k)); g.drawRoundedRectangle (nr.reduced (0.5f), 5.0f, 1.3f);
+            g.setColour (muted ? theme::textDim : Colours::white);
+            g.setFont (theme::uiFont (12.5f));
+            g.drawFittedText (row.name, nr.toNearestInt().reduced (6, 0), Justification::centred, 1, 0.75f);
+        }
+        if (! row.isPad)
+        {
+            // botones del canal: piano roll, preset anterior / siguiente, editar sonido, cambiar instrumento
+            const char* labels[] = { "<", ">", "EDIT", "\xe2\x96\xbe" };
+            for (int b = 0; b < 4; ++b) pill (btnRect (y, b), String (CharPointer_UTF8 (labels[b])), b == 2 ? theme::green : theme::bevelLight, false, b == 2 ? 10.0f : 11.0f);
+            const auto pr = btnRect (y, 4);
+            pill (pr, {}, theme::bevelLight, false, 10.0f);
+            const auto k = pr.toFloat().reduced (3.5f, 4.5f);
+            g.setColour (theme::text); g.fillRect (k);
+            g.setColour (theme::panel);
+            for (int q = 1; q < 3; ++q) { const float x = k.getX() + (float) q * k.getWidth() / 3.0f; g.fillRect (x - 0.5f, k.getY(), 1.0f, k.getHeight()); g.fillRect (x - 1.5f, k.getY(), 3.0f, k.getHeight() * 0.55f); }
+        }
+        if (known && engine.channelGroove[(size_t) row.channel].groove >= 0 && (! row.isPad || row.note == PadSampler::baseNote + engine.padBank.load() * 16))
+        {
+            const auto nr = nameRect (y, row.isPad);   // groove activo en el canal
+            pill ({ nr.getRight() - 17, nr.getY() + 5, 14, nr.getHeight() - 10 }, "G", theme::violet, true, 9.5f);
+        }
+        // medidor vertical con el color del canal (clic = cambiar el color)
+        {
+            const float pk = row.isPad ? padLvl[(size_t) pad] : (isPositiveAndBelow (row.channel, 64) ? chLvl[(size_t) row.channel] : 0.0f);
+            const auto mr = colourRect (y).toFloat();
+            g.setColour (theme::lcdBg); g.fillRoundedRectangle (mr, 3.0f);
+            const float norm = pk > 0.0f ? jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (pk, -60.0f) + 60.0f) / 63.0f) : 0.0f;
+            g.setColour (rc.withAlpha (0.35f)); g.drawRoundedRectangle (mr.reduced (0.5f), 3.0f, 1.0f);
+            if (norm > 0.0f) { g.setColour (pk >= 0.99f ? theme::red : rc.brighter (0.2f)); g.fillRoundedRectangle (mr.withTop (mr.getBottom() - mr.getHeight() * norm), 3.0f); }
         }
 
         const Track* t = isPositiveAndBelow (row.channel, (int) sq.tracks.size()) ? &sq.tracks[(size_t) row.channel] : nullptr;
         if (t != nullptr && isRollRow (row))
         {
-            const Rectangle<int> lane (headerW + 1, y + 1, (int) (vis * sw) - 2, rowH - 4);
-            drawMiniRoll (g, lane, *t, first, vis, Colour (0xffb4ec9c));
+            const Rectangle<int> lane (headerW + 1, y + 3, (int) (vis * sw) - 2, rowH - 9);
+            drawMiniRoll (g, lane, *t, first, vis, rc);
             if (playStep >= first && playStep < first + vis)
             {
-                g.setColour (Colours::white.withAlpha (0.75f));
+                g.setColour (Colours::white.withAlpha (0.8f));
                 g.fillRect ((float) headerW + (float) (playStep - first) * sw, (float) lane.getY(), 1.5f, (float) lane.getHeight());
             }
             continue;
@@ -787,41 +730,56 @@ void ChannelRack::paint (Graphics& g)
             if (t != nullptr)
                 for (auto& n : t->notes)
                     if (n.note == row.note && n.tick >= s * 24 && n.tick < (s + 1) * 24) { on = true; vel = n.velocity; len = n.length; break; }
-            const bool beatA = (s / 4) % 2 == 0;
-            auto cell = Rectangle<float> (headerW + (s - first) * sw + 1.0f, (float) y + 2.0f, sw - 2.0f, (float) rowH - 6.0f);
+            const bool beatB = (s / 4) % 2 != 0;
+            const float x = (float) headerW + (float) (s - first) * sw;
+            if (beatB) { g.setColour (theme::hot.withAlpha (0.07f)); g.fillRect (x, (float) y + 2.0f, sw, (float) rowH - 7.0f); }
+            const auto cell = Rectangle<float> (x + 1.5f, (float) y + 3.0f, sw - 3.0f, (float) rowH - 9.0f);
+            const float cr = jmin (4.0f, cell.getWidth() * 0.25f);
             const bool accent = on && vel >= 110;
-            g.setColour (on ? (beatA ? rc : rc.darker (0.25f)).withMultipliedBrightness (0.55f + 0.45f * vel / 127.0f) : (beatA ? stepOffA : stepOffB));
-            g.fillRoundedRectangle (cell, 2.0f);
             if (on)
             {
-                g.setColour (Colours::white.withAlpha (0.22f));
-                g.fillRoundedRectangle (cell.withHeight (cell.getHeight() * 0.4f), 2.0f);
+                const Colour c = (accent ? theme::stepAccent : theme::stepOn).withMultipliedBrightness (0.55f + 0.45f * jmin (1.0f, (float) vel / 100.0f));
+                g.setColour (c.withAlpha (0.28f)); g.fillRoundedRectangle (cell.expanded (1.8f), cr + 1.5f);
+                g.setGradientFill (ColourGradient (c.interpolatedWith (Colours::white, 0.45f), cell.getCentreX(), cell.getCentreY(), c, cell.getX(), cell.getY(), true));
+                g.fillRoundedRectangle (cell, cr);
+                g.setColour (c.brighter (0.5f)); g.drawRoundedRectangle (cell.reduced (0.5f), cr, 1.0f);
             }
-            if (accent)
+            else
             {
-                // acento bien visible: celda naranja intensa, brillo y letra A
-                g.setColour (Colour (0xffff6a00).withAlpha (0.45f));
-                g.fillRoundedRectangle (cell.expanded (1.5f), 3.0f);
-                g.setColour (Colour (0xffff8c1a));
-                g.fillRoundedRectangle (cell, 2.0f);
-                g.setColour (Colour (0xffffe0a0));
-                g.drawRoundedRectangle (cell.reduced (0.5f), 2.0f, 1.6f);
-                g.setColour (Colours::black);
-                g.setFont (theme::uiFont (11.0f, true));
-                g.drawText ("A", cell, Justification::centred);
+                const auto a = theme::panelLight.interpolatedWith (theme::hot, beatB ? 0.16f : 0.0f).brighter (0.10f);
+                g.setGradientFill (ColourGradient::vertical (a, cell.getY(), a.darker (0.35f), cell.getBottom()));
+                g.fillRoundedRectangle (cell, cr);
             }
+            g.setColour (theme::bevelDark.withAlpha (on ? 0.55f : 0.8f));
+            g.fillRoundedRectangle (cell.getCentreX() - cell.getWidth() * 0.24f, cell.getY() + 4.0f, cell.getWidth() * 0.48f, 2.0f, 1.0f);
             if (on && len > 24)
             {
                 // slide / legato: flecha hacia el paso siguiente
-                g.setColour (Colours::white.withAlpha (0.8f));
-                g.drawLine (cell.getCentreX(), cell.getBottom() - 3, cell.getRight() + 2, cell.getBottom() - 3, 2.0f);
+                g.setColour (Colours::white.withAlpha (0.9f));
+                g.drawLine (cell.getCentreX(), cell.getBottom() - 4, cell.getRight() + 2, cell.getBottom() - 4, 2.0f);
             }
-            if (s == playStep)
-            {
-                g.setColour (Colours::white.withAlpha (0.35f));
-                g.fillRoundedRectangle (cell, 2.0f);
-            }
+            if (s == playStep) { g.setColour (Colours::white.withAlpha (0.35f)); g.fillRoundedRectangle (cell, cr); }
         }
+    }
+
+    // cabecera: anadir canal, acento, slide y regla de pasos (encima de las filas al desplazar)
+    g.setColour (theme::panel);
+    g.fillRect (0, 0, getWidth(), 23);
+    pill (plusRect(), "+  ANADIR CANAL", theme::green, false, 10.5f);
+    for (int t = 0; t < 2; ++t) pill (toolRect (t), t == 0 ? "ACENTO" : "SLIDE", stepTool == t + 1 ? (t == 0 ? theme::stepAccent : theme::wave) : theme::bevelLight, stepTool == t + 1, 10.5f);
+    g.setFont (theme::monoFont (10.5f));
+    for (int s = first; s < first + vis; s += 4)
+    {
+        g.setColour (s % 16 == 0 ? theme::text : theme::textDim);
+        g.drawText (String (s / 16 + 1) + "." + String ((s % 16) / 4 + 1), headerW + (int) ((s - first) * sw) + 3, 4, 40, 14, Justification::centredLeft);
+    }
+    if (vis < ns)
+    {
+        for (int b = 0; b < 2; ++b) pill (pageRect (b), b == 0 ? "<" : ">", theme::bevelLight, false, 12.0f);   // paginas de compases
+        const auto box = Rectangle<int> (pageRect (0).getX() - 104, 2, 100, 18);
+        g.setColour (theme::panel); g.fillRect (box);
+        g.setColour (theme::lcdText); g.setFont (theme::monoFont (10.0f, true));
+        g.drawText ("COMP " + String (first / 16 + 1) + "-" + String ((first + vis - 1) / 16 + 1) + "/" + String ((ns + 15) / 16), box, Justification::centredRight);
     }
 }
 
@@ -865,23 +823,25 @@ void ChannelRack::toggleStep (const Row& row, int step, int forceMode, int speci
 
 Rectangle<int> ChannelRack::knobRect (int y, int type) const
 {
-    return { headerW - 50 + type * 22, y + 2, 20, rowH - 6 };
+    return { type == 0 ? 98 : 66, y + 2, 30, rowH - 7 };   // paneo y luego volumen
 }
 
 void ChannelRack::drawKnob (Graphics& g, Rectangle<int> r, float v, bool bipolar, Colour c)
 {
-    const auto b = r.toFloat().withSizeKeepingCentre (18.0f, 18.0f);
-    g.setColour (Colour (0xff1a1f24));
-    g.fillEllipse (b);
+    const auto b = r.toFloat().withSizeKeepingCentre (25.0f, 25.0f);
+    const auto c0 = b.getCentre();
     const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f;
     const float av = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, v);
-    Path arc;
+    Path back, arc;
+    back.addCentredArc (c0.x, c0.y, 11.0f, 11.0f, 0.0f, a0, a1, true);
+    g.setColour (theme::bevelDark); g.strokePath (back, PathStrokeType (2.6f));
     const float from = bipolar ? (a0 + a1) * 0.5f : a0;
-    arc.addCentredArc (b.getCentreX(), b.getCentreY(), 7.5f, 7.5f, 0.0f, jmin (from, av), jmax (from, av), true);
-    g.setColour (c);
-    g.strokePath (arc, PathStrokeType (2.2f));
+    arc.addCentredArc (c0.x, c0.y, 11.0f, 11.0f, 0.0f, jmin (from, av), jmax (from, av), true);
+    g.setColour (c); g.strokePath (arc, PathStrokeType (2.3f));
+    g.setGradientFill (ColourGradient::vertical (theme::panelLight.brighter (0.12f), c0.y - 8.0f, theme::panel, c0.y + 8.0f));
+    g.fillEllipse (c0.x - 8.2f, c0.y - 8.2f, 16.4f, 16.4f);
     g.setColour (Colours::white);
-    g.drawLine (b.getCentreX(), b.getCentreY(), b.getCentreX() + 6.0f * std::sin (av), b.getCentreY() - 6.0f * std::cos (av), 1.5f);
+    g.drawLine (c0.x + 2.0f * std::sin (av), c0.y - 2.0f * std::cos (av), c0.x + 7.2f * std::sin (av), c0.y - 7.2f * std::cos (av), 1.6f);
 }
 
 void ChannelRack::mouseUp (const MouseEvent&)
@@ -927,7 +887,7 @@ void ChannelRack::mouseDown (const MouseEvent& e)
             const int y = 24 + i0 * rowH - scroll;
             const int pad = (r0.note - PadSampler::baseNote) & 63;
             for (int b = 0; b < 2; ++b)
-                if (msRect (y, b).contains (e.getPosition()))
+                if (msRect (y, b).contains (e.getPosition()) || (b == 0 && ledRect (y).contains (e.getPosition())))
                 {
                     auto& smp = engine.getDrumSampler();
                     if (r0.isPad)
@@ -952,9 +912,12 @@ void ChannelRack::mouseDown (const MouseEvent& e)
                     repaint();
                     return;
                 }
-            if (colourRect (y).expanded (2, 0).contains (e.getPosition()) && ! r0.isPad)
+            if (colourRect (y).expanded (3, 0).contains (e.getPosition()))
             {
-                showColourMenu (r0.channel);
+                owner.selectChannel (r0.channel);
+                if (r0.isPad) engine.sixteenLevelsPad = pad;
+                if (r0.isPad) ColourPanel::show (engine, r0.name, *this);
+                else showColourMenu (r0.channel);
                 return;
             }
             if (r0.isPad)
@@ -1266,7 +1229,7 @@ void PianoRoll::paint (Graphics& g)
         if (y > grid.getBottom()) break;
         const bool black = MidiMessage::isMidiNoteBlack (n);
         const bool scaleRow = engine.scaleLock.load() && inScale (n, engine.scaleRoot.load(), engine.scaleIndex.load());
-        g.setColour (scaleRow ? Colour (0xff10261a) : black ? Colour (0xff070a07) : Colour (0xff0c120c));
+        g.setColour (scaleRow ? theme::waveBg.interpolatedWith (theme::wave, 0.12f) : black ? theme::waveBg.darker (0.35f) : theme::waveBg);
         g.fillRect (grid.getX(), y, grid.getWidth(), keyH);
         g.setColour (theme::grid);
         g.drawHorizontalLine (y, (float) grid.getX(), (float) grid.getRight());
@@ -1284,7 +1247,7 @@ void PianoRoll::paint (Graphics& g)
         {
             const int pad = n - PadSampler::baseNote;
             const auto pd = engine.getDrumSampler().getPad (pad);
-            g.setColour (pd.hasSound() ? Colour (0xff9fe8b8) : Colour (0xff4a5a4f));
+            g.setColour (pd.hasSound() ? theme::lcdText : theme::textDim.withAlpha (0.6f));
             g.setFont (theme::uiFont ((float) jmin (11, keyH - 1)));
             const bool named = pd.name.isNotEmpty() && pd.name != padLabel (pad);
             g.drawText (padLabel (pad) + (named ? "  " + pd.name : String()), grid.getX() + 4, y, 220, keyH, Justification::centredLeft, true);
@@ -1328,7 +1291,7 @@ void PianoRoll::paint (Graphics& g)
         g.setFont (theme::uiFont (11.0f, true));
         const int w = jmin (getWidth() / 2, GlyphArrangement::getStringWidthInt (g.getCurrentFont(), nm) + 16);
         auto r = Rectangle<int> (getWidth() - w - 4, 1, w, 16);
-        g.setColour (Colour (0xff1e5a34));
+        g.setColour (theme::panel.interpolatedWith (theme::wave, 0.35f));
         g.fillRect (r);
         g.setColour (Colours::white);
         g.drawText (nm, r.reduced (6, 0), Justification::centredLeft, true);
@@ -1343,10 +1306,10 @@ void PianoRoll::paint (Graphics& g)
         {
             Rectangle<int> r (tickToX (n.tick), noteToY (n.note), jmax (4, (int) (n.length * ppt)), keyH);
             const bool isSel = sel.count (n.id) > 0;
-            g.setColour (n.muted ? Colour (0xff3a4a3f) : (isSel ? Colour (0xffff5a7a) : Colour (0xff00ff66)).withMultipliedBrightness (0.45f + 0.55f * n.velocity / 127.0f));
-            g.fillRect (r.reduced (0, 1));
+            g.setColour (n.muted ? theme::bevelLight : (isSel ? theme::hot : theme::wave).withMultipliedBrightness (0.45f + 0.55f * n.velocity / 127.0f));
+            g.fillRoundedRectangle (r.reduced (0, 1).toFloat(), jmin (3.0f, keyH * 0.25f));
             g.setColour (isSel ? Colours::white : Colours::black.withAlpha (0.6f));
-            g.drawRect (r.reduced (0, 1));
+            g.drawRoundedRectangle (r.reduced (0, 1).toFloat().reduced (0.5f), jmin (3.0f, keyH * 0.25f), 1.0f);
             if (keyH >= 11 && r.getWidth() > 26 && ! n.muted)
             {
                 g.setColour (Colours::black.withAlpha (0.75f));
@@ -1374,7 +1337,7 @@ void PianoRoll::paint (Graphics& g)
         g.restoreState();
         // carril inferior: velocidad o automatizacion
         auto va = velArea();
-        g.setColour (Colour (0xff0b0f0b));
+        g.setColour (theme::waveBg);
         g.fillRect (va);
         g.setColour (theme::gridStrong);
         g.drawHorizontalLine (va.getY(), (float) va.getX(), (float) va.getRight());
@@ -1385,7 +1348,7 @@ void PianoRoll::paint (Graphics& g)
                 const int x = tickToX (n.tick);
                 if (x < keysW || x > getWidth()) continue;
                 const int h = (int) (n.velocity / 127.0f * (va.getHeight() - 6));
-                g.setColour (n.velocity >= 110 ? Colour (0xffff7a1a) : theme::meterYellow);
+                g.setColour (n.velocity >= 110 ? theme::stepAccent : theme::wave);
                 g.fillRect (x, va.getBottom() - h, 3, h);
             }
         }
@@ -1406,7 +1369,7 @@ void PianoRoll::paint (Graphics& g)
                 g.setColour (col); g.drawEllipse (x - 3.5f, y - 3.5f, 7, 7, 1.4f);
             }
         }
-        g.setColour (Colour (0xff1d2733));
+        g.setColour (theme::panel);
         g.fillRect (0, va.getY(), keysW - 1, va.getHeight());
         g.setColour (autoParam.isEmpty() ? theme::textDim : Colour (0xffffb347));
         g.setFont (theme::uiFont (9.5f, true));
@@ -2057,7 +2020,7 @@ CreateView::CreateView (SequencerEngine& e)
     noteVar.setTooltip ("NOTE VARIATION (como la MPC 2000XL): afina los pads en vivo (+-12 st, se graba con la nota) o ajusta decay/attack/filtro del pad activo. Doble clic = centro");
     noteVarLabel.setJustificationType (Justification::centred);
     noteVarLabel.setFont (theme::monoFont (10.0f, true));
-    noteVarLabel.setColour (Label::textColourId, Colour (0xff7dff9a));
+    noteVarLabel.setColour (Label::textColourId, theme::lcdText);
     auto updateNv = [this] {
         static const char* names[] = { "TUNE", "DECAY", "ATTCK", "FILTR" };
         const int m = engine.noteVarMode.load();
@@ -2123,7 +2086,7 @@ CreateView::CreateView (SequencerEngine& e)
     masterFader.setColour (Slider::trackColourId, Colour (0xffd23a2e));
     masterLabel.setJustificationType (Justification::centred);
     masterLabel.setFont (theme::monoFont (10.0f, true));
-    masterLabel.setColour (Label::textColourId, Colour (0xffff6a5a));
+    masterLabel.setColour (Label::textColourId, theme::hot);
     masterLabel.setText ("MASTER", dontSendNotification);
     masterFader.onValueChange = [this] {
         engine.masterLevel = (float) masterFader.getValue();
@@ -2140,8 +2103,8 @@ CreateView::CreateView (SequencerEngine& e)
         addAndMakeVisible (b);
     addAndMakeVisible (octLbl);
     octLbl.setJustificationType (Justification::centred);
-    octLbl.setColour (Label::backgroundColourId, Colours::black);
-    octLbl.setColour (Label::textColourId, Colour (0xff00ff66));
+    octLbl.setColour (Label::backgroundColourId, theme::lcdBg);
+    octLbl.setColour (Label::textColourId, theme::lcdText);
     octLbl.setFont (theme::monoFont (13.0f, true));
     auto showOct = [this] { const int o = engine.keyOctave.load(); octLbl.setText ("OCT " + String (o > 0 ? "+" : "") + String (o), dontSendNotification); };
     showOct();
@@ -2217,9 +2180,16 @@ CreateView::CreateView (SequencerEngine& e)
         addAndMakeVisible (b);
     for (auto* b : { &overdubBtn, &latchBtn, &metroBtn, &loopBtn, &followBtn })
         b->setClickingTogglesState (true);
-    recBtn.setColour (TextButton::textColourOffId, theme::meterRed);
-    playBtn.setColour (TextButton::textColourOffId, theme::wave);
-    playStartBtn.setColour (TextButton::textColourOffId, theme::wave);
+    recBtn.setColour (TextButton::buttonColourId, Colour (0xffc02a36));
+    playBtn.setColour (TextButton::buttonColourId, Colour (0xff1f9a52));
+    playStartBtn.setColour (TextButton::buttonColourId, Colour (0xff1f9a52));
+    hideEngineBtn.setTooltip ("Esconde PATRON Y MOTOR. No apaga nada: solo hace sitio");
+    showEngineTab.setTooltip ("Vuelve a mostrar PATRON Y MOTOR");
+    addAndMakeVisible (hideEngineBtn);
+    addChildComponent (showEngineTab);
+    engineHidden = UiPrefs::get().getBoolValue ("engineHidden", false);
+    hideEngineBtn.onClick = [this] { engineHidden = true; UiPrefs::set ("engineHidden", true); resized(); repaint(); };
+    showEngineTab.onClick = [this] { engineHidden = false; UiPrefs::set ("engineHidden", false); resized(); repaint(); };
 
     // transporte de patrones: siempre toca el patron (la Playlist tiene su propio transporte)
     playStartBtn.onClick = [this] { if (engine.songMode.load()) setSongMode (false); if (onPlayStart) onPlayStart(); };
@@ -2339,13 +2309,15 @@ CreateView::CreateView (SequencerEngine& e)
     tempo.setValue (engine.getTempo(), dontSendNotification);
     tempo.onValueChange = [this] { engine.setTempo (tempo.getValue()); };
     for (auto* s : { &swing, &strength })
-        s->setTextBoxStyle (Slider::TextBoxRight, false, 52, 18);
+        s->setTextBoxStyle (Slider::TextBoxRight, false, 40, 18);
     for (auto* s : { &swing, &strength, &tempo })
         addAndMakeVisible (s);
     tempo.setTextBoxStyle (Slider::TextBoxLeft, false, 60, 20);
     for (auto* l : { &swingLbl, &tempoLbl, &strengthLbl })
     {
-        l->setFont (theme::uiFont (11.0f, true));
+        l->setFont (theme::uiFont (11.0f));
+        l->setBorderSize ({ 0, 1, 0, 1 });
+        l->setColour (Label::textColourId, theme::textDim);
         addAndMakeVisible (l);
     }
 
@@ -2434,7 +2406,8 @@ CreateView::CreateView (SequencerEngine& e)
     for (int b = 0; b < 4; ++b)
     {
         auto& btn = bankBtns[(size_t) b];
-        btn.setButtonText ("BANK " + bankLetter (b));
+        btn.setButtonText (bankLetter (b));
+        btn.setTooltip ("Banco de pads " + bankLetter (b));
         btn.setRadioGroupId (77);
         btn.setClickingTogglesState (true);
         btn.onClick = [this, b] { engine.padBank = b; pads.repaint(); rack.repaint(); };
@@ -2485,8 +2458,9 @@ CreateView::CreateView (SequencerEngine& e)
     arpDivBox.onChange = [this] { engine.arpDivision = arpDivBox.getSelectedItemIndex() + 1; };
     arpGate.setRange (5, 100, 1);
     arpGate.setValue (50, dontSendNotification);
-    arpGate.setTextValueSuffix ("% gate");
-    arpGate.setTextBoxStyle (Slider::TextBoxRight, false, 64, 18);
+    arpGate.setTextValueSuffix ("%");
+    arpGate.setTooltip ("GATE: largo de las notas del arpegio");
+    arpGate.setTextBoxStyle (Slider::TextBoxRight, false, 38, 18);
     arpGate.onValueChange = [this] { engine.arpGate = (int) arpGate.getValue(); };
     scaleBtn.setTooltip ("Corrige a la escala las notas que entran por el teclado");
     scaleBtn.onClick = [this] { engine.scaleLock = scaleBtn.getToggleState(); roll.repaint(); };
@@ -3856,6 +3830,7 @@ void CreateView::timerCallback()
 {
     if (rollPanel.isShowing()) rollPanel.syncChannels();
     lcd.repaint();
+    patternStrip.syncTiming();
     rack.tickMeters();
     {
         // golpe en el controlador: la pantalla dice que sonido es y los pads marcan el pad
@@ -3982,122 +3957,145 @@ bool CreateView::keyStateChanged (bool)
     return handled;
 }
 
+void CreateView::setSwing (int v) { swing.setValue (v); }
+void CreateView::setGrid (int index) { tcBox.setSelectedItemIndex (index); }
+
 void CreateView::paint (Graphics& g)
 {
     g.fillAll (theme::background);
-    g.setColour (theme::textDim);
-    g.setFont (theme::uiFont (11.0f));
-    g.drawText ("Pads: clic o teclado (Z X C V / A S D F / Q W E R / 1 2 3 4). Espacio = Play/Stop. Ctrl+Espacio = Grabar.",
-                pads.getBounds().withY (pads.getBottom()).withHeight (16), Justification::centredLeft);
+    for (auto& [r, title] : groups) theme::drawGroup (g, r, title);
+    if (! padPanel.isEmpty())
+    {
+        g.setColour (theme::panel); g.fillRoundedRectangle (padPanel.toFloat(), 8.0f);
+        {
+            Path clip; clip.addRoundedRectangle (padPanel.toFloat(), 8.0f);
+            Graphics::ScopedSaveState ss (g); g.reduceClipRegion (clip);
+            theme::drawPanelTop (g, padPanel.withHeight (34));
+        }
+        g.setColour (theme::text); g.setFont (theme::uiFont (13.0f, true).withExtraKerningFactor (0.06f));
+        g.drawText ("PADS", padPanel.withHeight (34).reduced (10, 0), Justification::centredLeft);
+        g.setColour (theme::bevelLight.withAlpha (0.8f)); g.drawRoundedRectangle (padPanel.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    }
 }
 
 void CreateView::resized()
 {
+    groups.clear();
     auto r = getLocalBounds().reduced (4);
-    auto top = r.removeFromTop (150);
-    lcd.setBounds (top.removeFromLeft (jmin (560, top.getWidth() / 2)));
+    // reparte el ancho de la fila entre sus controles (con el ancho ideal de cada uno, encoge o crece un poco)
+    auto flow = [] (Rectangle<int> row, std::initializer_list<std::pair<Component*, int>> items, float maxGrow = 1.35f) {
+        int total = 0;
+        for (auto& [c, w] : items) total += w;
+        const int gaps = 4 * ((int) items.size() - 1);
+        const float k = jmin (maxGrow, (float) (row.getWidth() - gaps) / (float) jmax (1, total));
+        for (auto& [c, w] : items) { c->setBounds (row.removeFromLeft (jmax (4, (int) ((float) w * k)))); row.removeFromLeft (4); }
+    };
+    auto group = [this] (Rectangle<int> a, const char* title) { groups.push_back ({ a, title }); return a.withTrimmedTop (16).reduced (8, 0).withTrimmedBottom (6); };
+
+    // ---- arriba: pantalla, transporte, tiempo, patron y motor (este se puede esconder)
+    auto top = r.removeFromTop (116);
+    lcd.setBounds (top.removeFromLeft (jlimit (300, 440, top.getWidth() * 27 / 100)));
     top.removeFromLeft (6);
-    const int rowH = 26;
-    auto row1 = top.removeFromTop (rowH);
-    top.removeFromTop (4);
-    auto row2 = top.removeFromTop (rowH);
-    top.removeFromTop (4);
-    auto row3 = top.removeFromTop (rowH);
-    top.removeFromTop (4);
-    auto row4 = top.removeFromTop (rowH);
-    auto place = [] (Rectangle<int>& row, Component& c, int w) { c.setBounds (row.removeFromLeft (w).reduced (1, 0)); row.removeFromLeft (2); };
-
-    place (row1, playStartBtn, 84); place (row1, playBtn, 56); place (row1, stopBtn, 56); place (row1, recBtn, 50);
-    place (row1, overdubBtn, 76); place (row1, eraseBtn, 60); place (row1, metroBtn, 86); place (row1, metroVol, 26); place (row1, metroRecBtn, 66); place (row1, loopBtn, 60);
-    place (row1, countInBox, row1.getWidth());
-
-    place (row2, tcBox, 90); place (row2, swingLbl, 46); place (row2, swing, 150); place (row2, strengthLbl, 52);
-    place (row2, strength, 140); place (row2, shuffleBtn, 86); place (row2, quantizeBtn, row2.getWidth());
-
-    place (row3, repeatBtn, 104); place (row3, latchBtn, 56); place (row3, followBtn, 46); place (row3, repeatBox, 80);
-    place (row3, levelsBox, 150); place (row3, velBox, 116); place (row3, tempoLbl, 30); place (row3, tempo, 110); place (row3, tapBtn, row3.getWidth());
-
-    place (row4, songBtn, 54); place (row4, seqBox, 150); place (row4, newSeqBtn, 26); place (row4, barsBox, 96); place (row4, engineBox, 200); place (row4, colourSlider, 84);
-    place (row4, mapBox, row4.getWidth());
+    if (engineHidden) { showEngineTab.setBounds (top.removeFromRight (26)); top.removeFromRight (6); }
+    showEngineTab.setVisible (engineHidden);
+    hideEngineBtn.setVisible (! engineHidden);
+    for (Component* c : { (Component*) &songBtn, (Component*) &seqBox, (Component*) &newSeqBtn, (Component*) &barsBox, (Component*) &engineBox, (Component*) &colourSlider, (Component*) &mapBox, (Component*) &velBox })
+        c->setVisible (! engineHidden);
+    const int tw = top.getWidth();
+    auto gT = top.removeFromLeft (engineHidden ? tw / 2 : tw * 38 / 100);
+    top.removeFromLeft (6);
+    auto gQ = engineHidden ? top : top.removeFromLeft (tw * 35 / 100);
+    auto third = [] (Rectangle<int> a, int i) { const int h = a.getHeight() / 3; return a.withHeight (h).translated (0, i * h).reduced (0, 2); };
+    {
+        const auto a = group (gT, "TRANSPORTE");
+        flow (third (a, 0), { { &playStartBtn, 88 }, { &playBtn, 58 }, { &stopBtn, 54 }, { &recBtn, 48 }, { &overdubBtn, 74 }, { &eraseBtn, 56 } });
+        flow (third (a, 1), { { &metroBtn, 92 }, { &metroVol, 26 }, { &metroRecBtn, 74 }, { &loopBtn, 56 }, { &countInBox, 118 } });
+        flow (third (a, 2), { { &tempoLbl, 30 }, { &tempo, 130 }, { &tapBtn, 70 } });
+        const auto b = group (gQ, "TIEMPO Y REPETICION");
+        flow (third (b, 0), { { &tcBox, 66 }, { &swingLbl, 40 }, { &swing, 126 }, { &strengthLbl, 46 }, { &strength, 126 } });
+        flow (third (b, 1), { { &shuffleBtn, 90 }, { &quantizeBtn, 130 } });
+        flow (third (b, 2), { { &repeatBtn, 104 }, { &latchBtn, 52 }, { &followBtn, 42 }, { &repeatBox, 70 }, { &levelsBox, 120 } });
+    }
+    if (! engineHidden)
+    {
+        top.removeFromLeft (6);
+        const auto a = group (top, "PATRON Y MOTOR");
+        hideEngineBtn.setBounds (top.getRight() - 76, top.getY() + 2, 70, 15);
+        flow (third (a, 0), { { &songBtn, 46 }, { &seqBox, 118 }, { &newSeqBtn, 24 }, { &barsBox, 84 } });
+        flow (third (a, 1), { { &engineBox, 180 }, { &colourSlider, 92 } });
+        flow (third (a, 2), { { &mapBox, 160 }, { &velBox, 112 } });
+    }
 
     r.removeFromTop (6);
     if (dockedBrowser != nullptr && dockedBrowser->isVisible())
     {
-        dockedBrowser->setBounds (r.removeFromLeft (jlimit (240, 320, r.getWidth() / 5)));
-        r.removeFromLeft (4);
+        dockedBrowser->setBounds (r.removeFromLeft (jlimit (230, 280, r.getWidth() / 6)));
+        r.removeFromLeft (6);
     }
-    auto bottom = r.removeFromBottom (bottomOpen ? jmax (200, r.getHeight() * 2 / 5) : 54);
-    auto tools = bottom.removeFromTop (28);
-    bottom.removeFromTop (4);
-    auto tabs = bottom.removeFromTop (22);
-    rollTab.setBounds (tabs.removeFromLeft (120).reduced (1, 0));
-    playlistTab.setBounds (tabs.removeFromLeft (170).reduced (1, 0));
-    windowsBtn.setBounds (tabs.removeFromLeft (90).reduced (1, 0));
-    browserBtn.setBounds (tabs.removeFromLeft (80).reduced (1, 0));
+    const bool wide = r.getWidth() >= 1500;   // en pantallas anchas los pads ocupan todo el alto, como en el diseno
+    Rectangle<int> right;
+    auto takeRight = [&] { right = r.removeFromRight (jlimit (300, 380, r.getWidth() / 4)); r.removeFromRight (6); };
+    if (wide) takeRight();
+    auto bottom = r.removeFromBottom (bottomOpen ? jmax (250, r.getHeight() * 46 / 100) : 78);
+    {
+        // ---- arpegio, escala, ideas y octava
+        auto tools = bottom.removeFromTop (46);
+        const int w = tools.getWidth() - 18;
+        auto part = [&] (int pct, const char* title) { auto a = tools.removeFromLeft (w * pct / 100); tools.removeFromLeft (6); return group (a, title).withTrimmedBottom (-2); };
+        flow (part (31, "ARPEGIO"), { { &arpBtn, 42 }, { &arpLatchBtn, 50 }, { &arpModeBox, 72 }, { &arpOctBox, 60 }, { &arpDivBox, 62 }, { &arpGate, 96 } });
+        flow (part (26, "ESCALA"), { { &scaleBtn, 58 }, { &rootBox, 54 }, { &scaleBox, 80 }, { &fixScaleBtn, 62 }, { &chordFixBtn, 104 } });
+        flow (part (24, "IDEAS Y MEZCLA"), { { &generateBtn, 78 }, { &cloneMenuBtn, 68 }, { &grooveBtn, 78 }, { &mixerBtn, 62 } });
+        flow (group (tools, "OCTAVA").withTrimmedBottom (-2), { { &octDownBtn, 46 }, { &octLbl, 52 }, { &octUpBtn, 46 }, { &trDownBtn, 46 }, { &trUpBtn, 46 } });
+    }
+    bottom.removeFromTop (5);
+    {
+        auto tabs = bottom.removeFromTop (26);
+        for (auto& [b, w] : std::initializer_list<std::pair<Component*, int>> { { &rollTab, 116 }, { &playlistTab, 166 }, { &windowsBtn, 96 }, { &browserBtn, 86 } })
+        {
+            b->setBounds (tabs.removeFromLeft (w));
+            tabs.removeFromLeft (6);
+        }
+    }
+    bottom.removeFromTop (5);
     // deshacer / rehacer estan en la barra del estudio (sirven para la sala activa)
     undoBtn.setVisible (false);
     redoBtn.setVisible (false);
-    trUpBtn.setBounds (tabs.removeFromRight (62).reduced (1, 0));
-    trDownBtn.setBounds (tabs.removeFromRight (62).reduced (1, 0));
-    tabs.removeFromRight (12);
-    octUpBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
-    octLbl.setBounds (tabs.removeFromRight (62).reduced (1, 0));
-    octDownBtn.setBounds (tabs.removeFromRight (56).reduced (1, 0));
     bottomArea = bottom;
     if (! bottomOpen) { rollTab.setToggleState (false, dontSendNotification); playlistTab.setToggleState (false, dontSendNotification); }
     if (! isDetached (1)) { rollPanel.setBounds (bottom); if (! bottomOpen) rollPanel.setVisible (false); }
     if (! isDetached (2)) { playlist.setBounds (bottom); if (! bottomOpen) playlist.setVisible (false); }
-    place (tools, arpBtn, 42); place (tools, arpLatchBtn, 50); place (tools, arpModeBox, 104); place (tools, arpOctBox, 56);
-    place (tools, arpDivBox, 62); place (tools, arpGate, 120); tools.removeFromLeft (6);
-    place (tools, scaleBtn, 60); place (tools, rootBox, 58); place (tools, scaleBox, 120); place (tools, fixScaleBtn, 70);
-    place (tools, chordFixBtn, 112); tools.removeFromLeft (6);
-    tools.removeFromLeft (6);
-    place (tools, generateBtn, 92); place (tools, cloneMenuBtn, 86); tools.removeFromLeft (6);
-    place (tools, grooveBtn, 84); place (tools, mixerBtn, 70);
     r.removeFromBottom (6);
-    auto right = r.removeFromRight (jmin (360, r.getWidth() / 3));
-    auto bankRow = right.removeFromTop (26);
-    const int bw = bankRow.getWidth() / 4;
-    for (auto& b : bankBtns)
-        b.setBounds (bankRow.removeFromLeft (bw).reduced (1, 0));
-    right.removeFromTop (4);
-    auto extra = right.removeFromBottom (28);
+    if (! wide) takeRight();
+
+    // ---- pads
+    padPanel = right;
     {
-        // fila de la MPC: programas y muestreo
-        auto mpcRow = right.removeFromBottom (26);
-        right.removeFromBottom (2);
-        const int tw = mpcRow.getWidth() / 3;
-        programsBtn.setBounds (mpcRow.removeFromLeft (tw).reduced (1, 0));
-        kitBuilderBtn.setBounds (mpcRow.removeFromLeft (tw).reduced (1, 0));
-        sampleRecBtn.setBounds (mpcRow.reduced (1, 0));
+        auto bank = right.removeFromTop (34).reduced (8, 5).withTrimmedLeft (52);
+        const int bw = bank.getWidth() / 4;
+        for (auto& b : bankBtns) b.setBounds (bank.removeFromLeft (bw).reduced (2, 0));
     }
-    const int ew = extra.getWidth() / 5;
-    padMuteBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
-    projectBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
-    addChannelBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
-    chopBtn.setBounds (extra.removeFromLeft (ew).reduced (1, 0));
-    renderBtn.setBounds (extra.reduced (1, 0));
-    right.removeFromBottom (18);
+    right = right.reduced (6, 5);
+    flow (right.removeFromBottom (24), { { &padMuteBtn, 70 }, { &projectBtn, 70 }, { &addChannelBtn, 62 }, { &chopBtn, 52 }, { &renderBtn, 82 } }, 2.0f);
+    right.removeFromBottom (4);
+    flow (right.removeFromBottom (24), { { &programsBtn, 90 }, { &kitBuilderBtn, 84 }, { &sampleRecBtn, 84 } }, 3.0f);
+    right.removeFromBottom (5);
     {
         // volumen general (MASTER) y fader NOTE VARIATION con su boton APLICAR
-        auto mf = right.removeFromRight (40);
-        masterLabel.setBounds (mf.removeFromBottom (16));
-        mf.removeFromTop (22);
-        masterFader.setBounds (mf.reduced (0, 2));
-        right.removeFromRight (4);
-        auto nv = right.removeFromRight (58);
-        noteVarModeBtn.setBounds (nv.removeFromTop (22).reduced (1, 0));
-        noteVarApplyBtn.setBounds (nv.removeFromBottom (22).reduced (1, 0));
-        noteVarLabel.setBounds (nv.removeFromBottom (16));
-        noteVar.setBounds (nv.reduced (0, 2));
-        right.removeFromRight (4);
+        auto mf = right.removeFromRight (42);
+        masterLabel.setBounds (mf.removeFromBottom (18));
+        masterFader.setBounds (mf.reduced (0, 8));
+        auto nv = right.removeFromRight (54);
+        noteVarModeBtn.setBounds (nv.removeFromTop (20).reduced (2, 0));
+        noteVarApplyBtn.setBounds (nv.removeFromBottom (20).reduced (1, 0));
+        noteVarLabel.setBounds (nv.removeFromBottom (15));
+        noteVar.setBounds (nv.reduced (0, 6));
     }
-    pads.setBounds (right);
-    r.removeFromRight (6);
-    patternStrip.setBounds (r.removeFromTop (26));
-    r.removeFromTop (2);
-    rackScroll.setBounds (r.removeFromRight (14));
-    rack.setBounds (r);
+    pads.setBounds (right.withTrimmedRight (2));
+
+    // ---- rack
+    patternStrip.setBounds (r.removeFromTop (36));
+    rackScroll.setBounds (r.removeFromRight (12));
+    if (! isDetached (0)) rack.setBounds (r);
     rackScroll.setRangeLimits (0, jmax (rack.getIdealHeight(), r.getHeight()));
     rackScroll.setCurrentRange (rack.scroll, r.getHeight());
 }
@@ -4607,7 +4605,7 @@ PopupMenu CreateView::grooveMenuForChannel (int channel)
 
 void CreateView::showMpcMixer()
 {
-    ToolWindow::show ("Mixer de la MPC", new MpcMixer (engine, *this), this);
+    ToolWindow::show ("Consola de Crear", new MpcMixer (engine, *this), this);
 }
 
 void CreateView::notify (const String& text)

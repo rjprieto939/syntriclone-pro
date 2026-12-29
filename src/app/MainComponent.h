@@ -93,6 +93,7 @@ namespace syntri
 
         juce::MenuBarComponent menuBar;
         juce::TextButton waveModeBtn { "Onda" }, multiModeBtn { "Multipista" }, createModeBtn { "Crear" }, spectralBtn { "Espectral" },
+                         coloursBtn { "COLORES" }, waveViewBtn { "Onda" }, specViewBtn { "Espectral" },
                          undoBtn { juce::CharPointer_UTF8 ("\xe2\x86\xb6 Deshacer") }, redoBtn { juce::CharPointer_UTF8 ("\xe2\x86\xb7 Rehacer") };
         WaveformView waveView;
         Session session;

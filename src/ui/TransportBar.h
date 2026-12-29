@@ -11,12 +11,13 @@ namespace syntri
         enum class Icon { play, stop, pause, record, loop, toStart, toEnd, rewind, forward, playToEnd,
                           zoomIn, zoomOut, zoomFull, zoomSel, zoomVIn, zoomVOut };
 
-        IconButton (const juce::String& name, Icon i, juce::Colour c);
+        IconButton (const juce::String& name, Icon i, juce::Colour& c);
         void paintButton (juce::Graphics&, bool highlighted, bool down) override;
 
     private:
         Icon icon;
-        juce::Colour colour;
+        juce::Colour& themeColour;   // referencia al color del tema: cambia con el
+        juce::Colour colour() const { return themeColour; }
     };
 
     /** Pantalla LCD grande del tiempo (estilo Cool Edit). */
@@ -71,6 +72,7 @@ namespace syntri
 
         TimeDisplay timeDisplay;
         RangeDisplay rangeDisplay;
+        juce::Rectangle<int> groupT, groupZ, groupR;
         std::function<void()> onTick;
         void setLoopState (bool on) { loopBtn.setToggleState (on, juce::dontSendNotification); }
 

@@ -1,3 +1,4 @@
+#include "ui/ColourPanel.h"
 #include "app/MainComponent.h"
 #include "app/MachineTabs.h"
 #include "seq/DawExport.h"
@@ -42,8 +43,8 @@ void StatusBar::paint (Graphics& g)
     for (int i = 0; i < texts.size(); ++i)
     {
         auto cell = Rectangle<int> (i * w, 0, i == n - 1 ? r.getWidth() - i * w : w, r.getHeight()).reduced (1);
-        theme::drawBevel (g, cell, true);
-        g.setColour (theme::text);
+        if (i > 0) { g.setColour (theme::bevelLight.withAlpha (0.5f)); g.fillRect (cell.getX(), 5, 1, r.getHeight() - 10); }
+        g.setColour (theme::textDim);
         g.drawText (texts[i], cell.reduced (6, 0), i == 0 ? Justification::centredLeft : Justification::centred);
     }
 }
@@ -123,8 +124,14 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createModeBtn.onClick = [this] { setCreateMode (true); };
     createModeBtn.setTooltip ("Crear: secuenciador por pasos, pads, piano roll (F7)");
     spectralBtn.onClick = [this] { commands.invokeDirectly (cmd::viewSpectral, true); };
-    for (auto* b : { &undoBtn, &redoBtn })
+    for (auto* b : { &undoBtn, &redoBtn, &coloursBtn })
         addAndMakeVisible (b);
+    coloursBtn.setColour (TextButton::buttonColourId, Colour (0xff0e7a9a));
+    coloursBtn.setTooltip ("Tema y colores de toda la aplicacion, de los pasos y de cada canal");
+    coloursBtn.onClick = [this] { ColourPanel::show (sequencer, createView->channelName (sequencer.selectedChannel.load()), coloursBtn); };
+    for (auto* b : { &waveViewBtn, &specViewBtn }) addChildComponent (b);
+    waveViewBtn.onClick = [this] { if (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral) commands.invokeDirectly (cmd::viewSpectral, true); };
+    specViewBtn.onClick = [this] { if (waveView.getDisplayMode() != WaveformView::DisplayMode::spectral) commands.invokeDirectly (cmd::viewSpectral, true); };
     undoBtn.setTooltip ("Deshacer (Ctrl+Z) - en la vista activa: onda, multipista o Crear");
     redoBtn.setTooltip ("Rehacer (Ctrl+Y)");
     undoBtn.onClick = [this] { commands.invokeDirectly (cmd::editUndo, true); };
@@ -240,6 +247,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     createView->onEditChannelInWave = [this] (int ch) { editChannelInWave (ch); };
     createView->onXtraker = [this] (const File& f, bool clone) { showXtraker (f, clone); };
     createView->onOpenChannelFx = [this] (int idx) { openChannelFx (idx); };
+    createView->fxRackFor = [this] (int idx) { return channelFxRack (idx, false); };
     padReturnBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
     padReturnBtn.onClick = [this] { returnPadFromWave (true); };
     padCancelBtn.onClick = [this] { returnPadFromWave (false); };
@@ -489,7 +497,15 @@ MainComponent::~MainComponent()
 void MainComponent::paint (Graphics& g)
 {
     g.fillAll (theme::background);
-    juce::ignoreUnused (g);
+    if (waveViewBtn.isVisible())
+    {
+        const auto h = waveView.getBounds().withY (waveView.getY() - 30).withHeight (30);
+        theme::drawPanelTop (g, h);
+        g.setColour (theme::text); g.setFont (theme::uiFont (13.0f, true).withExtraKerningFactor (0.06f));
+        g.drawText ("ONDA", h.reduced (12, 0), Justification::centredLeft);
+        g.setColour (theme::textDim); g.setFont (theme::uiFont (13.0f));
+        g.drawText (doc.getFile() == File() ? String (doc.isEmpty() ? "Archivo vacio" : "Sin guardar") : doc.getFile().getFileName(), h.reduced (12, 0).withTrimmedLeft (60).withTrimmedRight (180), Justification::centredLeft, true);
+    }
 }
 
 void MainComponent::resized()
@@ -509,6 +525,8 @@ void MainComponent::resized()
     undoBtn.setBounds (toolbar.removeFromLeft (100));
     toolbar.removeFromLeft (2);
     redoBtn.setBounds (toolbar.removeFromLeft (92));
+    toolbar.removeFromLeft (12);
+    coloursBtn.setBounds (toolbar.removeFromLeft (jmin (96, jmax (0, toolbar.getWidth()))));
 
     status.setBounds (r.removeFromBottom (22));
     // en XTRAKER y en CREAR el transporte es el suyo: la barra de transporte y el medidor de la Onda / Multipista se ocultan
@@ -518,10 +536,13 @@ void MainComponent::resized()
     if (! xt)
     {
         meter.setBounds (r.removeFromBottom (34).reduced (4, 2));
-        transport.setBounds (r.removeFromBottom (84));
+        transport.setBounds (r.removeFromBottom (96));
     }
     auto main = r.reduced (4, 2);
-    waveView.setBounds (main);
+    const bool waveHdr = ! xt && ! multitrackMode;
+    waveViewBtn.setVisible (waveHdr); specViewBtn.setVisible (waveHdr);
+    waveView.setBounds (waveHdr ? main.withTrimmedTop (30) : main);
+    if (waveHdr) { auto h = main.withHeight (30).reduced (8, 4); specViewBtn.setBounds (h.removeFromRight (84)); h.removeFromRight (5); waveViewBtn.setBounds (h.removeFromRight (64)); }
     multiView->setBounds (main);
     createView->setBounds (main);
     if (xtrakerOwner != nullptr) xtrakerOwner->setBounds (main);
@@ -906,12 +927,14 @@ void MainComponent::exportPlaylistTracksToMultitrack()
     std::vector<int> used;
     for (int t = 0; t < song.numTracks; ++t)
     {
-        const bool muted = isPositiveAndBelow (t, (int) song.trackMute.size()) && song.trackMute[(size_t) t];
+        const bool muted = ! song.audible (t);
         bool has = false;
         for (auto& c : song.clips) has = has || c.track == t;
         if (has && ! muted) used.push_back (t);
     }
     const auto savedMutes = song.trackMute;
+    const auto savedSolos = song.trackSolo;   // cada pista se renderiza sola: el solo se aparta mientras tanto
+    std::fill (song.trackSolo.begin(), song.trackSolo.end(), false);
     const bool savedMode = sequencer.songMode.load();
     sequencer.songMode = true;
     MouseCursor::showWaitCursor();
@@ -926,6 +949,7 @@ void MainComponent::exportPlaylistTracksToMultitrack()
         rendered.push_back ({ session.makeAudio (std::move (buf), sequencer.getSourceSampleRate(), name), name });
     }
     song.trackMute = savedMutes;
+    song.trackSolo = savedSolos;
     sequencer.songMode = savedMode;
     sequencer.commit();
     setMultitrackMode (true);
@@ -964,7 +988,7 @@ void MainComponent::exportChannelsToMultitrack (bool splitPads)
     {
         for (auto& c : sequencer.getSong().clips)
             if (isPositiveAndBelow (c.sequence, (int) seqs.size())
-                && ! (isPositiveAndBelow (c.track, (int) sequencer.getSong().trackMute.size()) && sequencer.getSong().trackMute[(size_t) c.track]))
+                && sequencer.getSong().audible (c.track))
                 collect (seqs[(size_t) c.sequence], c.channel, c.note);
     }
     else
@@ -2213,6 +2237,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             waveView.setDisplayMode (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral
                                          ? WaveformView::DisplayMode::waveform : WaveformView::DisplayMode::spectral);
             spectralBtn.setToggleState (waveView.getDisplayMode() == WaveformView::DisplayMode::spectral, dontSendNotification);
+            specViewBtn.setToggleState (spectralBtn.getToggleState(), dontSendNotification); waveViewBtn.setToggleState (! spectralBtn.getToggleState(), dontSendNotification);
             commands.commandStatusChanged();
             return true;
         case cmd::viewZoomIn:        if (multitrackMode) multiView->zoomIn(); else waveView.zoomIn(); return true;

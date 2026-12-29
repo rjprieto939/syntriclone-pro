@@ -130,6 +130,7 @@ namespace syntri::seq
         int beatsPerBar = 4;    // compas x/4
         double bpm = 90.0;
         bool loop = true;
+        juce::uint32 colour = 0;   // color del patron en la Playlist (0 = automatico)
         std::vector<Track> tracks;
         juce::int64 lengthTicks() const { return (juce::int64) bars * beatsPerBar * PPQ; }
     };
@@ -170,6 +171,17 @@ namespace syntri::seq
         std::vector<SeqAutomation> automation;
         int numTracks = 16;
         std::vector<bool> trackMute = std::vector<bool> (64, false);
+        std::vector<bool> trackSolo = std::vector<bool> (64, false);
+        /** Volumen de la pista de la Playlist (0..1.27): escala la fuerza de las notas de sus bloques. */
+        std::vector<float> trackVol = std::vector<float> (64, 1.0f);
+        bool audible (int track) const
+        {
+            if (track < 0 || track >= (int) trackMute.size()) return true;
+            if (trackMute[(size_t) track]) return false;
+            for (size_t i = 0; i < trackSolo.size(); ++i) if (trackSolo[i]) return trackSolo[(size_t) track];
+            return true;
+        }
+        float volumeOf (int track) const { return track >= 0 && track < (int) trackVol.size() ? trackVol[(size_t) track] : 1.0f; }
         std::vector<juce::String> trackNames = std::vector<juce::String> (64);
         bool loop = false;
         int lengthTicks() const

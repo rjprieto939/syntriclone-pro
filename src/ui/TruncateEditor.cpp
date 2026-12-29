@@ -26,7 +26,7 @@ TruncateEditor::TruncateEditor (SequencerEngine& e, CreateView& o, int p) : engi
     fade.setTextValueSuffix (" ms de fundido");
     fade.setTextBoxStyle (Slider::TextBoxLeft, false, 0, 0);
     info.setFont (theme::monoFont (12.0f, true));
-    info.setColour (Label::textColourId, Colour (0xff7dff9a));
+    info.setColour (Label::textColourId, theme::lcdText);
     applyBtn.setColour (TextButton::buttonColourId, Colour (0xff6a1e1e));
     playBtn.onClick = [this] {
         if (end <= start) return;

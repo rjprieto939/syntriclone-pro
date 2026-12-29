@@ -972,6 +972,7 @@ int main()
         a.editSong().clips = { mkClip (0, 0, 0, 2, 1), mkClip (1, 2, 2, 4, 2) };
         a.editSong().clips[1].channel = 2; a.editSong().clips[1].start = 2 * 384 + 96; a.editSong().clips[1].offset = 48;
         a.editSong().trackNames[2] = "Bajo FM";
+        a.editSong().trackVol[2] = 0.5f; a.editSong().trackSolo[2] = true; a.padColour[3] = 0xff112233; a.edit()[1].colour = 0xffa259ff;
         { SeqAutomation sa; sa.channel = 2; sa.param = "pan"; sa.points = { { 0, 0.25f }, { 768, 0.75f } }; a.editSong().automation = { sa }; }
         { auto gg = swingGroove ("Mi groove analizado", 61.0f, 16, 0); gg.factory = false; a.grooves.push_back (gg);
           a.channelGroove[2] = { (int) a.grooves.size() - 1, 0.8f, 0.3f }; a.editSong().clips[1].groove = -1; }
@@ -1001,6 +1002,27 @@ int main()
         check (b.getSong().clips[1].channel == 2 && b.getSong().clips[1].start == 2 * 384 + 96 && b.getSong().clips[1].offset == 48
                    && b.getSong().trackNames[2] == "Bajo FM" && b.getSong().automation.size() == 1 && b.getSong().automation[0].points.size() == 2,
                "Proyecto: bloques por canal, posicion fina, nombres de pista y automatizacion de la cancion");
+        check (std::abs (b.getSong().trackVol[2] - 0.5f) < 1e-3f && b.getSong().trackSolo[2] && ! b.getSong().audible (1) && b.getSong().audible (2)
+                   && b.padColour[3] == 0xff112233 && b.getSequences()[1].colour == 0xffa259ff, "Proyecto: volumen y solo de pista, color de pad y de patron");
+        {
+            // el volumen y el solo de la pista se oyen de verdad en modo cancion
+            SequencerEngine q; q.prepare (sr, 512); q.ensureTracks(); q.metronome = false;
+            for (int i = 0; i < 8; ++i) { Note z; z.tick = i * 96; z.note = 36; z.velocity = 120; z.id = q.nextNoteId(); q.currentSequence().tracks[0].notes.push_back (z); }
+            q.editSong().clips = { mkClip (0, 0, 0, 2, 1) };
+            q.songMode = true;
+            auto level = [&] {
+                q.commit(); q.start (0, false);
+                AudioBuffer<float> x (2, 512); double e = 0;
+                for (int i = 0; i < 150; ++i) { x.clear(); q.renderBlock (x, 512, 0); e += x.getRMSLevel (0, 0, 512); }
+                q.stop();
+                for (int i = 0; i < 150; ++i) q.renderIdle (x, 512);
+                return e / 150;
+            };
+            const double full = level();
+            q.editSong().trackVol[0] = 0.4f; const double low = level();
+            q.editSong().trackVol[0] = 1.0f; q.editSong().trackSolo[1] = true; const double other = level();
+            check (full > 1e-4 && low < full * 0.75 && low > full * 0.02 && other < full * 0.02, "Playlist: volumen y solo de pista (" + String (full, 4) + " / " + String (low, 4) + " / " + String (other, 5) + ")");
+        }
         check (isPositiveAndBelow (b.channelGroove[2].groove, (int) b.grooves.size()) && b.grooves[(size_t) b.channelGroove[2].groove].name == "Mi groove analizado"
                    && std::abs (b.channelGroove[2].amount - 0.8f) < 1e-4f && b.getSong().clips[1].groove == -1
                    && std::abs (b.grooves[(size_t) b.channelGroove[2].groove].swingPercent() - 61.0f) < 0.01f,

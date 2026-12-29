@@ -129,6 +129,9 @@ namespace syntri::seq
         /** Ajusta la afinacion en vivo del pad activo segun el fader NOTE VARIATION. */
         void updateLiveTune();
         std::atomic<float> masterLevel { 0.8f };
+        std::array<std::atomic<float>, 2> masterPeak {};      // picos de la salida, para la consola
+        std::array<float, 1024> scope {};                       // ultimas muestras de la salida (solo para dibujar)
+        std::atomic<int> scopePos { 0 };
         /** Salida de MIDI Clock (24 PPQN) + Start/Stop/SPP mientras suena el secuenciador. La crea y destruye la ventana principal. */
         std::atomic<juce::MidiOutput*> clockOutput { nullptr };
         std::atomic<double> clockLatencyMs { 0.0 };
@@ -177,6 +180,7 @@ namespace syntri::seq
         std::array<std::atomic<bool>, maxChannels> channelMute {}, channelSolo {};
         /** Color del canal en el rack (ARGB; 0 = color automatico). */
         std::array<juce::uint32, maxChannels> channelColour {};
+        std::array<juce::uint32, 64> padColour {};   // color de cada pad en el rack y en los pads (0 = automatico)
         struct ChannelEq
         {
             std::atomic<float> lowDb { 0.0f }, midDb { 0.0f }, midHz { 1000.0f }, highDb { 0.0f };

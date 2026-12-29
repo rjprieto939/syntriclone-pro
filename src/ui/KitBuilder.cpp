@@ -21,7 +21,7 @@ KitBuilder::KitBuilder (SequencerEngine& e, CreateView& o, AudioFormatManager& f
     kitName.setText ("Mi kit");
     kitName.setTooltip ("Nombre del kit");
     saveBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
-    status.setColour (Label::textColourId, Colour (0xff7dff9a));
+    status.setColour (Label::textColourId, theme::lcdText);
     status.setFont (theme::uiFont (12.0f, true));
     for (int b = 0; b < 4; ++b)
     {

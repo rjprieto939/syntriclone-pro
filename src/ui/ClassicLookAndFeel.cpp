@@ -5,7 +5,9 @@ namespace syntri
 {
 using namespace juce;
 
-ClassicLookAndFeel::ClassicLookAndFeel()
+ClassicLookAndFeel::ClassicLookAndFeel() { applyTheme(); }
+
+void ClassicLookAndFeel::applyTheme()
 {
     LookAndFeel_V4::ColourScheme scheme (
         theme::background,   // windowBackground
@@ -15,14 +17,14 @@ ClassicLookAndFeel::ClassicLookAndFeel()
         theme::text,         // defaultText
         theme::panelLight,   // defaultFill
         Colours::white,      // highlightedText
-        Colour (0xff3a6ea5), // highlightedFill
+        theme::panel.interpolatedWith (theme::wave, 0.45f), // highlightedFill
         theme::text);        // menuText
     setColourScheme (scheme);
 
     setColour (ResizableWindow::backgroundColourId, theme::background);
     setColour (DocumentWindow::textColourId, theme::text);
     setColour (TextButton::buttonColourId, theme::panel);
-    setColour (TextButton::buttonOnColourId, Colour (0xff22303f));
+    setColour (TextButton::buttonOnColourId, theme::panel.interpolatedWith (theme::wave, 0.25f));
     setColour (TextButton::textColourOffId, theme::text);
     setColour (TextButton::textColourOnId, theme::wave);
     setColour (Label::textColourId, theme::text);
@@ -36,7 +38,7 @@ ClassicLookAndFeel::ClassicLookAndFeel()
     setColour (Slider::rotarySliderOutlineColourId, theme::bevelDark);
     setColour (TextEditor::backgroundColourId, theme::lcdBg);
     setColour (TextEditor::textColourId, theme::lcdText);
-    setColour (TextEditor::highlightColourId, Colour (0xff3a6ea5));
+    setColour (TextEditor::highlightColourId, theme::panel.interpolatedWith (theme::wave, 0.45f));
     setColour (TextEditor::outlineColourId, theme::bevelDark);
     setColour (ComboBox::backgroundColourId, theme::panel);
     setColour (ComboBox::textColourId, theme::text);
@@ -44,13 +46,14 @@ ClassicLookAndFeel::ClassicLookAndFeel()
     setColour (ComboBox::arrowColourId, theme::text);
     setColour (PopupMenu::backgroundColourId, theme::panel);
     setColour (PopupMenu::textColourId, theme::text);
-    setColour (PopupMenu::highlightedBackgroundColourId, Colour (0xff3a6ea5));
+    setColour (PopupMenu::highlightedBackgroundColourId, theme::panel.interpolatedWith (theme::wave, 0.45f));
     setColour (PopupMenu::highlightedTextColourId, Colours::white);
-    setColour (ListBox::backgroundColourId, Colour (0xff1d232b));
+    setColour (ListBox::backgroundColourId, theme::waveBg);
     setColour (ListBox::textColourId, theme::text);
     setColour (ScrollBar::thumbColourId, theme::panelLight);
     setColour (ScrollBar::trackColourId, theme::bevelDark);
     setColour (GroupComponent::outlineColourId, theme::bevelLight);
+    setColour (PopupMenu::headerTextColourId, theme::wave);
     setColour (GroupComponent::textColourId, theme::text);
     setColour (ToggleButton::textColourId, theme::text);
     setColour (ToggleButton::tickColourId, theme::wave);
@@ -64,50 +67,68 @@ ClassicLookAndFeel::ClassicLookAndFeel()
     setColour (TableHeaderComponent::highlightColourId, theme::panelLight);
     setColour (ProgressBar::backgroundColourId, theme::lcdBg);
     setColour (ProgressBar::foregroundColourId, theme::waveDim);
-    setColour (TooltipWindow::backgroundColourId, Colour (0xfffff8c8));
-    setColour (TooltipWindow::textColourId, Colours::black);
-    setColour (TooltipWindow::outlineColourId, Colours::black);
+    setColour (TooltipWindow::backgroundColourId, theme::panelLight);
+    setColour (TooltipWindow::textColourId, theme::text);
+    setColour (TooltipWindow::outlineColourId, theme::wave);
     setColour (CaretComponent::caretColourId, theme::wave);
 }
 
-void ClassicLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colour& bg, bool highlighted, bool down)
+// Un boton con color propio (REC, GENERAR...) lleva ese color en el borde y en el texto; los demas, los del tema.
+static Colour edgeOf (Button& b, bool on)
 {
-    auto r = b.getLocalBounds();
-    const bool on = b.getToggleState();
-    auto base = on ? findColour (TextButton::buttonOnColourId) : bg;
-    if (highlighted && ! down)
-        base = base.brighter (0.12f);
-    if (! b.isEnabled())
-        base = base.withMultipliedSaturation (0.4f).darker (0.2f);
+    const bool own = b.isColourSpecified (on ? TextButton::buttonOnColourId : TextButton::buttonColourId) || b.isColourSpecified (TextButton::buttonColourId);
+    if (own)
+    {
+        const auto c = b.findColour (on && b.isColourSpecified (TextButton::buttonOnColourId) ? TextButton::buttonOnColourId : TextButton::buttonColourId);
+        const bool neutral = c == theme::panel || c == theme::panelLight || c == theme::background;
+        if (! neutral && c.getSaturation() > 0.25f) return c.withSaturation (jlimit (0.0f, 0.78f, c.getSaturation())).withBrightness (0.95f).withAlpha (1.0f);
+    }
+    return on ? theme::wave : theme::bevelLight;
+}
 
-    g.setColour (base);
-    g.fillRect (r);
-    theme::drawBevel (g, r, down || on, 1);
+void ClassicLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colour&, bool highlighted, bool down)
+{
+    Graphics::ScopedSaveState ss (g);
+    if (! b.isEnabled()) g.setOpacity (0.55f);
+    theme::drawPill (g, b.getLocalBounds().toFloat(), edgeOf (b, b.getToggleState()).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f), b.getToggleState(), highlighted, down);
+}
+
+void ClassicLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool)
+{
+    const bool on = b.getToggleState();
+    const auto edge = edgeOf (b, on);
+    auto c = edge != theme::bevelLight ? edge.interpolatedWith (Colours::white, 0.45f) : theme::text;
+    if (b.isColourSpecified (on ? TextButton::textColourOnId : TextButton::textColourOffId)) c = b.findColour (on ? TextButton::textColourOnId : TextButton::textColourOffId);
+    g.setColour (c.withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.45f));
+    g.setFont (getTextButtonFont (b, b.getHeight()));
+    const int m = jmin (6, b.getWidth() / 10);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (m, 1), Justification::centred, b.getHeight() > 40 ? 2 : 1, 0.6f);
+}
+
+void ClassicLookAndFeel::positionComboBoxText (ComboBox& b, Label& l) { l.setBounds (4, 1, b.getWidth() - 20, b.getHeight() - 2); l.setFont (theme::uiFont (jmin (13.0f, (float) b.getHeight() * 0.62f))); }
+
+void ClassicLookAndFeel::drawPopupMenuBackground (Graphics& g, int w, int h)
+{
+    g.fillAll (theme::panel);
+    g.setColour (theme::wave.withAlpha (0.55f)); g.drawRect (0, 0, w, h);
 }
 
 void ClassicLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool highlighted, bool)
 {
-    const int box = jmin (14, b.getHeight() - 4);
-    Rectangle<int> tick (2, (b.getHeight() - box) / 2, box, box);
-    g.setColour (theme::lcdBg);
-    g.fillRect (tick);
-    theme::drawBevel (g, tick, true, 1);
-    if (b.getToggleState())
-    {
-        g.setColour (b.isEnabled() ? theme::wave : theme::textDim);
-        g.fillRect (tick.reduced (3));
-    }
-    g.setColour (b.findColour (ToggleButton::textColourId).withAlpha (b.isEnabled() ? 1.0f : 0.5f));
-    if (highlighted)
-        g.setColour (Colours::white);
+    const int box = jmin (15, b.getHeight() - 4);
+    const auto tick = Rectangle<int> (2, (b.getHeight() - box) / 2, box, box).toFloat();
+    const bool on = b.getToggleState();
+    g.setColour (theme::lcdBg); g.fillRoundedRectangle (tick, 3.5f);
+    g.setColour (on ? theme::wave : theme::bevelLight); g.drawRoundedRectangle (tick.reduced (0.5f), 3.5f, 1.0f);
+    if (on) { g.setColour (b.isEnabled() ? theme::wave : theme::textDim); g.fillRoundedRectangle (tick.reduced (3.5f), 2.0f); }
+    g.setColour (highlighted ? Colours::white : b.findColour (ToggleButton::textColourId).withAlpha (b.isEnabled() ? 1.0f : 0.5f));
     g.setFont (theme::uiFont (13.0f));
-    g.drawFittedText (b.getButtonText(), tick.getRight() + 6, 0, b.getWidth() - tick.getRight() - 6,
-                      b.getHeight(), Justification::centredLeft, 1);
+    g.drawFittedText (b.getButtonText(), (int) tick.getRight() + 6, 0, b.getWidth() - (int) tick.getRight() - 6, b.getHeight(), Justification::centredLeft, 1);
 }
 
 Font ClassicLookAndFeel::getTextButtonFont (TextButton&, int h)
 {
-    return theme::uiFont (jmin (14.0f, (float) h * 0.6f));
+    return theme::uiFont (jmin (12.5f, (float) h * 0.6f));
 }
 
 void ClassicLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float minPos,
@@ -115,51 +136,74 @@ void ClassicLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int
 {
     if (style == Slider::LinearBar || style == Slider::LinearBarVertical)
     {
-        LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, minPos, maxPos, style, s);
+        const auto r = Rectangle<int> (x, y, w, h).toFloat();
+        g.setColour (theme::lcdBg); g.fillRoundedRectangle (r, 5.0f);
+        g.setColour (theme::wave.withAlpha (0.35f));
+        if (style == Slider::LinearBar) g.fillRoundedRectangle (r.withWidth (jmax (0.0f, pos - (float) x)), 5.0f);
+        else g.fillRoundedRectangle (r.withTop (pos), 5.0f);
+        g.setColour (theme::wave.withAlpha (0.7f)); g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
         return;
     }
+    if (s.isTwoValue() || s.isThreeValue()) { LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, minPos, maxPos, style, s); return; }
 
-    const bool vertical = s.isVertical();
-    Rectangle<int> track = vertical ? Rectangle<int> (x + w / 2 - 2, y, 4, h)
-                                    : Rectangle<int> (x, y + h / 2 - 2, w, 4);
-    g.setColour (theme::lcdBg);
-    g.fillRect (track);
-    theme::drawBevel (g, track, true, 1);
-
-    Rectangle<int> thumb = vertical ? Rectangle<int> (x + w / 2 - 10, (int) pos - 5, 20, 10)
-                                    : Rectangle<int> ((int) pos - 5, y + h / 2 - 10, 10, 20);
-    g.setColour (theme::panelLight);
-    g.fillRect (thumb);
-    theme::drawBevel (g, thumb, false, 1);
-    g.setColour (theme::wave.withAlpha (0.8f));
-    if (vertical)
-        g.fillRect (thumb.getX() + 3, thumb.getCentreY(), thumb.getWidth() - 6, 1);
-    else
-        g.fillRect (thumb.getCentreX(), thumb.getY() + 3, 1, thumb.getHeight() - 6);
+    const float k = s.isEnabled() ? 1.0f : 0.4f;
+    if (s.isVertical())
+    {
+        const float cx = (float) x + (float) w * 0.5f;
+        g.setColour (theme::lcdBg); g.fillRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f);
+        g.setGradientFill (ColourGradient::vertical (theme::hot.withAlpha (k), (float) y, theme::wave.withAlpha (k), (float) (y + h)));
+        g.fillRoundedRectangle (cx - 1.5f, pos, 3.0f, (float) (y + h) - pos, 1.5f);
+        if (s.getProperties().contains ("metal"))
+        {
+            // fader de consola: tapa metalica con la linea del color del canal
+            const auto col = s.isColourSpecified (Slider::trackColourId) ? s.findColour (Slider::trackColourId) : theme::wave;
+            g.setColour (theme::lcdBg); g.fillRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f);
+            g.setColour (col); g.fillRoundedRectangle (cx - 1.5f, pos, 3.0f, (float) (y + h) - pos, 1.5f);
+            const auto cap = Rectangle<float> (jmin (24.0f, (float) w), 34.0f).withCentre ({ cx, pos });
+            g.setColour (Colours::black.withAlpha (0.4f)); g.fillRoundedRectangle (cap.translated (0, 2.5f), 4.0f);
+            ColourGradient m = ColourGradient::vertical (Colour (0xffe4e9ee), cap.getY(), Colour (0xff8b949e), cap.getBottom());
+            m.addColour (0.45, Colour (0xffa9b2bc)); m.addColour (0.5, Colour (0xff59626c)); m.addColour (0.56, Colour (0xffd4dae0));
+            g.setGradientFill (m); g.fillRoundedRectangle (cap, 4.0f);
+            g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (cap.reduced (0.5f), 4.0f, 1.0f);
+            g.setColour (col); g.fillRect (cap.getX() + 2, pos - 1.0f, cap.getWidth() - 4, 2.0f);
+            return;
+        }
+        const auto t = Rectangle<float> (jmin (28.0f, (float) w - 2.0f), 13.0f).withCentre ({ cx, pos });
+        theme::drawPill (g, t, s.isColourSpecified (Slider::trackColourId) ? theme::hot : theme::wave, false);
+        g.setColour (theme::text.withAlpha (0.8f)); g.fillRect (t.withSizeKeepingCentre (t.getWidth() - 10.0f, 1.0f));
+        return;
+    }
+    const float cy = (float) y + (float) h * 0.5f, rad = jmin (6.5f, (float) h * 0.42f);
+    g.setColour (theme::lcdBg); g.fillRoundedRectangle ((float) x, cy - 2.5f, (float) w, 5.0f, 2.5f);
+    g.setColour (theme::bevelLight.withAlpha (0.5f)); g.drawRoundedRectangle ((float) x, cy - 2.5f, (float) w, 5.0f, 2.5f, 0.6f);
+    g.setGradientFill (ColourGradient::horizontal (theme::wave.withAlpha (k), (float) x, theme::hot.withAlpha (k), (float) (x + w)));
+    g.fillRoundedRectangle ((float) x, cy - 1.75f, jmax (0.0f, pos - (float) x), 3.5f, 1.75f);
+    g.setColour (theme::background); g.fillEllipse (pos - rad, cy - rad, rad * 2, rad * 2);
+    g.setColour (theme::wave.interpolatedWith (Colours::white, 0.35f).withAlpha (k)); g.drawEllipse (pos - rad + 0.6f, cy - rad + 0.6f, rad * 2 - 1.2f, rad * 2 - 1.2f, 1.2f);
+    g.setColour (theme::wave.withAlpha (k)); g.fillEllipse (pos - rad + 2.4f, cy - rad + 2.4f, rad * 2 - 4.8f, rad * 2 - 4.8f);
 }
 
 void ClassicLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float start,
-                                           float end, Slider&)
+                                           float end, Slider& s)
 {
-    auto bounds = Rectangle<int> (x, y, w, h).toFloat().reduced (4.0f);
-    const float radius = jmin (bounds.getWidth(), bounds.getHeight()) / 2.0f;
-    const auto centre = bounds.getCentre();
+    const auto bounds = Rectangle<int> (x, y, w, h).toFloat().reduced (2.0f);
+    const float radius = jmin (bounds.getWidth(), bounds.getHeight()) / 2.0f, ar = radius - 1.5f;
+    const auto c = bounds.getCentre();
     const float angle = start + pos * (end - start);
-
-    g.setColour (theme::bevelDark);
-    g.fillEllipse (Rectangle<float> (radius * 2, radius * 2).withCentre (centre));
-    g.setColour (theme::panelLight);
-    g.fillEllipse (Rectangle<float> (radius * 2 - 4, radius * 2 - 4).withCentre (centre));
-
-    Path arc;
-    arc.addCentredArc (centre.x, centre.y, radius - 1, radius - 1, 0.0f, start, angle, true);
-    g.setColour (theme::wave);
-    g.strokePath (arc, PathStrokeType (2.0f));
-
-    Path p;
-    p.addRectangle (-1.5f, -radius + 4, 3.0f, radius * 0.55f);
+    // las perillas de paneo (y todo lo que va de - a +) se llenan desde el centro
+    const bool bipolar = s.getMinimum() < 0.0 && std::abs (s.getMinimum() + s.getMaximum()) < 1.0e-6;
+    const float from = bipolar ? (start + end) * 0.5f : start;
+    Path back, arc;
+    back.addCentredArc (c.x, c.y, ar, ar, 0.0f, start, end, true);
+    g.setColour (theme::lcdBg); g.strokePath (back, PathStrokeType (2.8f));
+    arc.addCentredArc (c.x, c.y, ar, ar, 0.0f, jmin (from, angle), jmax (from, angle), true);
+    const auto ring = s.isColourSpecified (Slider::rotarySliderFillColourId) ? s.findColour (Slider::rotarySliderFillColourId) : theme::wave;
+    g.setColour (ring.withAlpha (s.isEnabled() ? 1.0f : 0.35f)); g.strokePath (arc, PathStrokeType (2.4f));
+    const float br = radius - 4.0f;
+    g.setGradientFill (ColourGradient::vertical (theme::panelLight.brighter (0.12f), c.y - br, theme::panel, c.y + br));
+    g.fillEllipse (c.x - br, c.y - br, br * 2, br * 2);
     g.setColour (theme::text);
-    g.fillPath (p, AffineTransform::rotation (angle).translated (centre));
+    g.drawLine (c.x + std::sin (angle) * br * 0.25f, c.y - std::cos (angle) * br * 0.25f, c.x + std::sin (angle) * br * 0.9f, c.y - std::cos (angle) * br * 0.9f, 1.8f);
 }
 
 void ClassicLookAndFeel::drawMenuBarBackground (Graphics& g, int w, int h, bool, MenuBarComponent&)
@@ -172,6 +216,7 @@ void ClassicLookAndFeel::drawMenuBarBackground (Graphics& g, int w, int h, bool,
 
 Font ClassicLookAndFeel::getMenuBarFont (MenuBarComponent&, int, const String&) { return theme::uiFont (14.0f); }
 Font ClassicLookAndFeel::getPopupMenuFont() { return theme::uiFont (14.0f); }
+int ClassicLookAndFeel::getSliderThumbRadius (Slider& s) { return s.getProperties().contains ("metal") ? 17 : s.isVertical() ? 8 : 7; }
 Font ClassicLookAndFeel::getLabelFont (Label& l) { return l.getFont(); }
 
 void ClassicLookAndFeel::drawGroupComponentOutline (Graphics& g, int w, int h, const String& text,
@@ -198,15 +243,12 @@ void ClassicLookAndFeel::drawGroupComponentOutline (Graphics& g, int w, int h, c
 void ClassicLookAndFeel::drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int w, int h, bool vertical,
                                         int thumbStart, int thumbSize, bool over, bool)
 {
-    g.setColour (Colour (0xff1d232b));
-    g.fillRect (x, y, w, h);
+    g.setColour (theme::waveBg); g.fillRect (x, y, w, h);
     if (thumbSize <= 0)
         return;
-    Rectangle<int> t = vertical ? Rectangle<int> (x, thumbStart, w, thumbSize)
-                                : Rectangle<int> (thumbStart, y, thumbSize, h);
-    g.setColour (over ? theme::panelLight.brighter (0.1f) : theme::panelLight);
-    g.fillRect (t);
-    theme::drawBevel (g, t, false, 1);
+    const auto t = (vertical ? Rectangle<int> (x, thumbStart, w, thumbSize) : Rectangle<int> (thumbStart, y, thumbSize, h)).toFloat().reduced (3.0f);
+    g.setColour (over ? theme::wave.withAlpha (0.8f) : theme::bevelLight);
+    g.fillRoundedRectangle (t, jmin (t.getWidth(), t.getHeight()) * 0.5f);
 }
 
 void ClassicLookAndFeel::fillTextEditorBackground (Graphics& g, int w, int h, TextEditor& e)
@@ -215,25 +257,22 @@ void ClassicLookAndFeel::fillTextEditorBackground (Graphics& g, int w, int h, Te
     g.fillRect (0, 0, w, h);
 }
 
-void ClassicLookAndFeel::drawTextEditorOutline (Graphics& g, int w, int h, TextEditor&)
+void ClassicLookAndFeel::drawTextEditorOutline (Graphics& g, int w, int h, TextEditor& e)
 {
-    theme::drawBevel (g, { 0, 0, w, h }, true, 1);
+    g.setColour (e.hasKeyboardFocus (true) ? theme::wave : theme::bevelLight);
+    g.drawRect (0, 0, w, h);
 }
 
 void ClassicLookAndFeel::drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box)
 {
-    g.setColour (box.findColour (ComboBox::backgroundColourId));
-    g.fillRect (0, 0, w, h);
-    theme::drawBevel (g, { 0, 0, w, h }, true, 1);
-    Rectangle<int> arrowZone (w - 18, 2, 16, h - 4);
-    g.setColour (theme::panelLight);
-    g.fillRect (arrowZone);
-    theme::drawBevel (g, arrowZone, false, 1);
+    const auto r = Rectangle<int> (0, 0, w, h).toFloat().reduced (0.5f);
+    const float k = box.isEnabled() ? 1.0f : 0.45f;
+    g.setColour (theme::lcdBg.interpolatedWith (theme::panel, 0.35f)); g.fillRoundedRectangle (r, jmin (5.0f, h * 0.25f));
+    g.setColour ((box.isMouseOver (true) ? theme::wave : theme::bevelLight).withMultipliedAlpha (k)); g.drawRoundedRectangle (r, jmin (5.0f, h * 0.25f), 1.0f);
     Path p;
-    const auto c = arrowZone.getCentre().toFloat();
-    p.addTriangle (c.x - 4, c.y - 2, c.x + 4, c.y - 2, c.x, c.y + 3);
-    g.setColour (theme::text);
-    g.fillPath (p);
+    const Point<float> c ((float) w - 11.0f, (float) h * 0.5f);
+    p.addTriangle (c.x - 3.5f, c.y - 1.8f, c.x + 3.5f, c.y - 1.8f, c.x, c.y + 2.6f);
+    g.setColour (theme::textDim.withMultipliedAlpha (k)); g.fillPath (p);
 }
 
 AlertWindow* ClassicLookAndFeel::createAlertWindow (const String& title, const String& message, const String& b1, const String& b2,

@@ -267,17 +267,17 @@ void SampleBrowser::FolderModel::paintListBoxItem (int row, Graphics& g, int w, 
     if (e.kind == 1)
     {
         // titulo de seccion
-        g.fillAll (Colour (0xff161b21));
-        g.setColour (e.count < 0 ? theme::textDim : Colour (0xffff9a3c));
+        g.fillAll (theme::panel);
+        g.setColour (e.count < 0 ? theme::textDim : theme::amber);
         g.setFont (e.count < 0 ? theme::uiFont (10.5f) : theme::uiFont (11.0f, true));
         g.drawText (e.label + (e.count > 0 ? "  (" + String (e.count) + ")" : String()), 6, 0, w - 8, h, Justification::centredLeft, true);
         return;
     }
-    if (sel) g.fillAll (Colour (0xff1d3a26));
+    if (sel) g.fillAll (theme::waveBg.interpolatedWith (theme::wave, 0.22f));
     if (e.kind == 2)
     {
         // expansion de MPC: icono naranja y numero de sonidos
-        g.setColour (Colour (0xffff9a3c));
+        g.setColour (theme::amber);
         g.fillRoundedRectangle (10.0f, h * 0.5f - 4.0f, 8.0f, 8.0f, 2.0f);
         g.setColour (theme::text);
         g.setFont (theme::uiFont (12.0f));
@@ -287,7 +287,7 @@ void SampleBrowser::FolderModel::paintListBoxItem (int row, Graphics& g, int w, 
         g.drawText (String (e.count), w - 46, 0, 40, h, Justification::centredRight);
         return;
     }
-    g.setColour (row == 0 ? theme::cursor : theme::wave);
+    g.setColour (sel || row == 0 ? theme::wave : theme::text);
     g.setFont (theme::uiFont (12.0f, row == 0));
     g.drawText (e.label, e.kind == 3 ? 14 : 8, 0, w - 16, h, Justification::centredLeft, true);
 }
@@ -296,8 +296,8 @@ void SampleBrowser::paintListBoxItem (int row, Graphics& g, int w, int h, bool s
 {
     if (! isPositiveAndBelow (row, (int) shown.size())) return;
     const auto& f = shown[(size_t) row];
-    if (selected) g.fillAll (Colour (0xff1d3a26));
-    g.setColour (theme::wave);
+    if (selected) g.fillAll (theme::waveBg.interpolatedWith (theme::wave, 0.22f));
+    g.setColour (selected ? theme::wave.brighter (0.4f) : theme::text);
     g.setFont (theme::uiFont (12.5f));
     g.drawText (f.getFileNameWithoutExtension(), 8, 0, w * 3 / 5, h, Justification::centredLeft, true);
     g.setColour (theme::textDim);

@@ -14,7 +14,7 @@ using namespace seq;
 namespace
 {
     const char* kindNames[] = { "Expansion MPC (.xpm)", "Programa propio", "Carpeta de kit", "Kit nativo", "Paquete .xpn (instalar)" };
-    const Colour kindColours[] = { Colour (0xffff9a3c), Colour (0xff7dff9a), Colour (0xff6ab8ff), Colour (0xffc78bff), Colour (0xffffe14d) };
+    const Colour kindColours[] = { Colour (0xffff9a3c), theme::lcdText, Colour (0xff6ab8ff), Colour (0xffc78bff), Colour (0xffffe14d) };
     bool isAudio (const File& f) { return f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg"); }
 }
 
@@ -130,7 +130,7 @@ ProgramBrowser::ProgramBrowser (SequencerEngine& e, CreateView& o, AudioFormatMa
     loadBtn.onClick = [this] { loadSelected(); };
     listenBtn.onClick = [this] { listenSelected(); };
     status.setFont (theme::monoFont (12.0f, true));
-    status.setColour (Label::textColourId, Colour (0xff7dff9a));
+    status.setColour (Label::textColourId, theme::lcdText);
     loadCache();
     if (all.empty()) startScan();
     setSize (820, 600);

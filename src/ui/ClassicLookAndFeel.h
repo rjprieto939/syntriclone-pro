@@ -3,12 +3,17 @@
 
 namespace syntri
 {
-    /** Look & Feel que imita la interfaz clasica de Cool Edit Pro 2.1:
-        paneles gris azulado, botones biselados 3D y textos claros. */
+    /** Look & Feel de la aplicacion: controles redondeados con los colores del tema (theme::skins). */
     class ClassicLookAndFeel : public juce::LookAndFeel_V4
     {
     public:
         ClassicLookAndFeel();
+        /** Vuelve a poner los colores del tema elegido (theme::setSkin) en todos los controles. */
+        void applyTheme();
+        int getSliderThumbRadius (juce::Slider&) override;
+        void drawButtonText (juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
+        void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+        void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
 
         void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour& backgroundColour,
                                    bool highlighted, bool down) override;

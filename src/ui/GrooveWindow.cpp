@@ -14,7 +14,7 @@ GrooveWindow::GrooveWindow (SequencerEngine& e, CreateView& o, AudioFormatManage
     info.setFont (theme::uiFont (12.0f));
     info.setJustificationType (Justification::topLeft);
     report.setFont (theme::monoFont (12.0f));
-    report.setColour (Label::textColourId, Colour (0xff7dff9a));
+    report.setColour (Label::textColourId, theme::lcdText);
     report.setJustificationType (Justification::topLeft);
     current.setFont (theme::uiFont (12.0f));
     current.setColour (Label::textColourId, theme::textDim);
@@ -194,7 +194,7 @@ void GrooveWindow::paintListBoxItem (int row, Graphics& g, int w, int h, bool se
     if (! isPositiveAndBelow (row, (int) engine.grooves.size())) return;
     const auto& gr = engine.grooves[(size_t) row];
     if (sel) g.fillAll (Colour (0xff1e5a34));
-    g.setColour (gr.factory ? theme::text : Colour (0xff7dff9a));
+    g.setColour (gr.factory ? theme::text : theme::lcdText);
     g.setFont (theme::uiFont (12.0f, ! gr.factory));
     g.drawText (gr.name, 6, 0, w - 8, h, Justification::centredLeft, true);
 }
@@ -232,7 +232,7 @@ void GrooveWindow::paint (Graphics& g)
         const float off = k < (int) gr.offset.size() ? gr.offset[(size_t) k] : 0.0f;
         const float x = top.getX() + k * stepW;
         const float y = top.getCentreY() - (float) (off / half) * top.getHeight() * 0.5f;
-        g.setColour (Colour (0xff00ff66));
+        g.setColour (theme::wave);
         g.drawLine (x, (float) top.getCentreY(), x, y, 2.0f);
         g.fillEllipse (x - 4, y - 4, 8, 8);
         if (std::abs (off) > 0.05f)

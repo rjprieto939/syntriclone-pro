@@ -201,7 +201,7 @@ void StylesWindow::resized()
 
 void StylesWindow::FamilyModel::paintListBoxItem (int row, Graphics& g, int width, int height, bool sel)
 {
-    if (sel) g.fillAll (Colour (0xff1d3a26));
+    if (sel) g.fillAll (theme::waveBg.interpolatedWith (theme::wave, 0.22f));
     int n = 0;
     for (auto& s : genreStyles()) if (s.family == w->families[row]) ++n;
     g.setColour (sel ? theme::wave : theme::text);
@@ -216,7 +216,7 @@ void StylesWindow::StyleModel::paintListBoxItem (int row, Graphics& g, int width
 {
     if (! isPositiveAndBelow (row, (int) w->visible.size())) return;
     const auto& s = genreStyles()[(size_t) w->visible[(size_t) row]];
-    if (sel) g.fillAll (Colour (0xff1d3a26));
+    if (sel) g.fillAll (theme::waveBg.interpolatedWith (theme::wave, 0.22f));
     g.setColour (sel ? theme::wave : theme::text);
     g.setFont (theme::uiFont (13.0f, sel));
     g.drawText (s.name, 8, 0, width - 60, height, Justification::centredLeft, true);

@@ -1,4 +1,5 @@
 #include "ui/StudioNav.h"
+#include "ui/Theme.h"
 
 namespace syntri
 {
@@ -6,7 +7,6 @@ using namespace juce;
 
 namespace
 {
-    const Colour sectionCol[StudioNav::numSections] = { Colour (0xffff9a2e), Colour (0xffff4a3a), Colour (0xff3ec8ff), Colour (0xff3ddc8a), Colour (0xffcfa968) };
     const char* titles[StudioNav::numSections] = { "CREAR", "MULTIPISTA", "ONDA", "XTRAKER", "MAQUINAS" };
     const char* subs[StudioNav::numSections] = { "PRODUCCION", "GRABACION", "EDICION", "STEMS CON IA", "DE ESTUDIO" };
     const char* keys[StudioNav::numSections] = { "Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5" };
@@ -121,64 +121,43 @@ void StudioNav::drawLamp (Graphics& g, Rectangle<float> r, int state, float glow
 
 void StudioNav::paint (Graphics& g)
 {
-    // panel de aluminio oscuro cepillado
     auto b = getLocalBounds().toFloat();
-    g.setGradientFill (ColourGradient::vertical (Colour (0xff2c2f34), 0, Colour (0xff181a1d), b.getHeight()));
+    g.setGradientFill (ColourGradient::vertical (theme::panelLight.interpolatedWith (theme::panel, 0.55f), 0, theme::panel.interpolatedWith (theme::background, 0.35f), b.getHeight()));
     g.fillRect (b);
-    Random rnd (7);
-    for (int i = 0; i < 60; ++i) { g.setColour (Colours::white.withAlpha (0.012f + rnd.nextFloat() * 0.015f)); g.drawHorizontalLine ((int) (rnd.nextFloat() * b.getHeight()), 0, b.getWidth()); }
-    g.setColour (Colours::white.withAlpha (0.12f)); g.drawHorizontalLine (0, 0, b.getWidth());
-    g.setColour (Colours::black.withAlpha (0.6f)); g.drawHorizontalLine (getHeight() - 1, 0, b.getWidth());
+    g.setColour (theme::bevelLight.withAlpha (0.7f)); g.drawHorizontalLine (getHeight() - 1, 0, b.getWidth());
 
     // boton volver
     {
         auto r = backBtn.toFloat();
-        g.setColour (Colours::black.withAlpha (0.6f)); g.fillEllipse (r.translated (0, 1.5f));
-        g.setGradientFill (ColourGradient::vertical (canBack ? Colour (0xff5a5d63) : Colour (0xff35373b), r.getY(), Colour (0xff1e2023), r.getBottom()));
-        g.fillEllipse (r);
-        g.setColour (Colours::white.withAlpha (0.2f)); g.drawEllipse (r.reduced (0.5f), 0.8f);
+        theme::drawPill (g, r, theme::bevelLight, false, hover == 100, pressed == 100);
         Path a; const auto c = r.getCentre();
-        a.addTriangle (c.x - 5, c.y, c.x + 3, c.y - 6, c.x + 3, c.y + 6);
-        g.setColour (canBack ? (hover == 100 ? Colours::white : Colour (0xffd8dce2)) : Colour (0xff5a5d63));
+        a.addTriangle (c.x - 5, c.y, c.x + 4, c.y - 6, c.x + 4, c.y + 6);
+        g.setColour (canBack ? (hover == 100 ? Colours::white : theme::text) : theme::textDim.withAlpha (0.4f));
         g.fillPath (a);
     }
 
     // selector de salas
     for (int i = 0; i < numSections; ++i)
     {
-        auto r = btn[(size_t) i].toFloat();
+        const auto r = btn[(size_t) i].toFloat().reduced (1.0f);
         const bool on = i == section, down = pressed == i, hot = hover == i;
-        g.setColour (Colours::black.withAlpha (0.7f)); g.fillRoundedRectangle (r.expanded (1.5f), 5);
-        auto cap = r.translated (0, down ? 1.0f : 0.0f);
-        const Colour sc = sectionCol[i];
-        if (on)
-        {
-            g.setGradientFill (ColourGradient::vertical (sc.withMultipliedBrightness (0.55f).withSaturation (0.7f), cap.getY(), sc.withMultipliedBrightness (0.22f), cap.getBottom()));
-            g.fillRoundedRectangle (cap, 4);
-            g.setGradientFill (ColourGradient (sc.withAlpha (0.35f), cap.getCentreX(), cap.getBottom(), sc.withAlpha (0.0f), cap.getCentreX(), cap.getY(), false));
-            g.fillRoundedRectangle (cap, 4);
-        }
-        else
-        {
-            g.setGradientFill (ColourGradient::vertical (hot ? Colour (0xff4a4d53) : Colour (0xff3a3d42), cap.getY(), Colour (0xff1f2124), cap.getBottom()));
-            g.fillRoundedRectangle (cap, 4);
-        }
-        g.setColour (Colours::white.withAlpha (on ? 0.35f : 0.16f));
-        g.drawLine (cap.getX() + 4, cap.getY() + 0.8f, cap.getRight() - 4, cap.getY() + 0.8f, 1.0f);
-        // LED de la sala
+        const auto edge = on ? theme::wave : theme::bevelLight;
+        if (on) { g.setColour (theme::wave.withAlpha (0.16f)); g.drawRoundedRectangle (r.expanded (1.0f), 7.0f, 3.0f); }
+        g.setGradientFill (ColourGradient::vertical (on ? theme::panel.interpolatedWith (theme::wave, 0.18f) : theme::panelLight.interpolatedWith (theme::panel, hot ? 0.3f : 0.7f), r.getY(), theme::panel, r.getBottom()));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (edge); g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, on ? 1.4f : 1.0f);
+        if (on) g.fillRoundedRectangle (r.withHeight (2.5f).reduced (6.0f, 0.0f), 1.2f);
+        const auto cap = r.translated (0, down ? 1.0f : 0.0f);
         const Point<float> led (cap.getX() + 12, cap.getCentreY());
-        if (on) { g.setColour (sc.withAlpha (0.5f)); g.fillEllipse (led.x - 6, led.y - 6, 12, 12); }
-        g.setColour (on ? sc.brighter (0.4f) : sc.darker (1.6f));
-        g.fillEllipse (led.x - 3, led.y - 3, 6, 6);
-        g.setColour (Colours::white.withAlpha (on ? 0.6f : 0.15f)); g.fillEllipse (led.x - 1.8f, led.y - 2.2f, 1.8f, 1.4f);
-        // rotulos
-        g.setColour (on ? Colours::white : Colour (0xffc9ced6));
-        g.setFont (Font (FontOptions (13.5f, Font::bold)).withExtraKerningFactor (0.08f));
+        if (on) { g.setColour (theme::wave.withAlpha (0.35f)); g.fillEllipse (led.x - 6, led.y - 6, 12, 12); }
+        g.setColour (on ? theme::wave.brighter (0.3f) : theme::bevelLight); g.fillEllipse (led.x - 3.5f, led.y - 3.5f, 7, 7);
+        g.setColour (on ? Colours::white : theme::text);
+        g.setFont (Font (FontOptions (13.0f, Font::bold)).withExtraKerningFactor (0.05f));
         g.drawText (titles[i], cap.withTrimmedLeft (22).withTrimmedBottom (cap.getHeight() * 0.42f).translated (0, 2), Justification::centredLeft);
-        g.setColour (on ? sc.brighter (0.5f) : Colour (0xff7d838c));
-        g.setFont (Font (FontOptions (8.5f, Font::bold)).withExtraKerningFactor (0.14f));
+        g.setColour (on ? theme::wave.brighter (0.4f) : theme::textDim);
+        g.setFont (Font (FontOptions (8.5f, Font::bold)).withExtraKerningFactor (0.08f));
         g.drawText (subs[i], cap.withTrimmedLeft (22).withTrimmedTop (cap.getHeight() * 0.55f).translated (0, -2), Justification::centredLeft);
-        g.setColour (Colour (0xff6a7078));
+        g.setColour (theme::textDim.withAlpha (0.6f));
         g.setFont (Font (FontOptions (7.5f)));
         g.drawText (keys[i], cap.withTrimmedRight (6).withTrimmedTop (cap.getHeight() * 0.55f).translated (0, -2), Justification::centredRight);
     }

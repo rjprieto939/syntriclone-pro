@@ -27,25 +27,25 @@ struct MainComponent::MachineTabs : public Component
     }
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff14161b));
+        g.fillAll (theme::background);
         g.setColour (Colour (0xffcfa968));
         g.setFont (FontOptions (15.0f, Font::bold));
         for (int i = 0; i < n; ++i)
         {
             auto r = tab (i).toFloat();
             const auto c = Colour (cols[i]);
-            g.setColour (i == active ? c.withAlpha (0.22f) : Colour (hover == i ? 0xff262a33 : 0xff1d2027));
+            g.setColour (i == active ? c.withAlpha (0.22f) : (hover == i ? theme::panelLight : theme::panel));
             g.fillRoundedRectangle (r, 5.0f);
             g.setColour (i == active ? c : c.withAlpha (0.35f));
             g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, i == active ? 2.0f : 1.0f);
-            g.setColour (i == active ? Colours::white : Colour (0xffc8ccd4));
+            g.setColour (i == active ? Colours::white : theme::text);
             auto txt = r.reduced (10, 2);
             g.setFont (FontOptions (13.5f, Font::bold));
             g.setFont (FontOptions (r.getWidth() > 150 ? 13.5f : 12.5f, Font::bold)); g.drawText (names[i], txt.removeFromTop (txt.getHeight() * 0.56f), Justification::centredLeft);
             g.setColour (c.withAlpha (i == active ? 1.0f : 0.7f));
             g.setFont (FontOptions (9.0f, Font::bold));
             g.drawFittedText (subs[i], txt.toNearestInt().expanded (4, 0), Justification::centredLeft, 1, 0.7f);
-            g.setColour (Colour (0xff6d727c));
+            g.setColour (theme::textDim);
             g.setFont (FontOptions (9.5f));
             if (i < 7 && r.getWidth() > 150) g.drawText (i == 6 ? String ("Ctrl+May+0") : "Ctrl+" + String ((5 + i) % 10), r.reduced (10, 3), Justification::topRight);
         }

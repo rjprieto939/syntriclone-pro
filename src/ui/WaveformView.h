@@ -78,7 +78,10 @@ namespace syntri
         std::unique_ptr<SpectralRenderer> spectral;
         juce::int64 lastPlayPos = -1;
 
-        juce::Rectangle<int> rulerArea() const;
+        juce::Rectangle<int> rulerArea() const, overviewArea() const;   // vista general de todo el archivo
+        void drawOverview (juce::Graphics&);
+        void moveOverview (int x);
+        bool draggingOverview = false;
         juce::Rectangle<int> waveArea() const;
         juce::Rectangle<int> ampRulerArea() const;
         juce::Rectangle<int> laneArea (int ch) const;

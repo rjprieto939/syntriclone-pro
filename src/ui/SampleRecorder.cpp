@@ -47,7 +47,7 @@ SampleRecorder::SampleRecorder (SequencerEngine& e, CreateView& o) : engine (e),
         status.setText ("Guardado en el pad " + padLabel (pad) + ". Clic en el pad del rack para editar inicio y final.", dontSendNotification);
     };
     status.setFont (theme::monoFont (12.0f, true));
-    status.setColour (Label::textColourId, Colour (0xff7dff9a));
+    status.setColour (Label::textColourId, theme::lcdText);
     status.setText ("Elige la fuente y pulsa GRABAR.", dontSendNotification);
     setSize (720, 360);
     startTimerHz (30);
@@ -154,7 +154,7 @@ void SampleRecorder::paint (Graphics& g)
 {
     g.fillAll (theme::background);
     auto r = getLocalBounds().reduced (10).withTrimmedTop (112).withTrimmedBottom (80);
-    g.setColour (Colour (0xff0b1014));
+    g.setColour (theme::waveBg);
     g.fillRect (r);
     if (recordedLen > 0)
     {

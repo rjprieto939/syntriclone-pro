@@ -22,8 +22,9 @@ using xtk::Engine;
 
 namespace
 {
-    const Colour bg (0xff101317), panelC (0xff181c22), panel2 (0xff20262e), line (0xff2c343e), accent (0xff22d3ee), accent2 (0xfff472b6),
-                 good (0xff34d399), warn (0xfffbbf24), bad (0xfff87171);
+    // colores del tema de la aplicacion (referencias: cambian con el boton COLORES)
+    const Colour &bg = theme::background, &panelC = theme::panel, &panel2 = theme::panelLight, &line = theme::bevelLight, &accent = theme::wave, &accent2 = theme::hot,
+                 &good = theme::green, &warn = theme::amber, &bad = theme::red;
     const char* pcNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 
     var obj (std::initializer_list<std::pair<const char*, var>> kv)
@@ -328,7 +329,7 @@ public:
             const int pc = ((p % 12) + 12) % 12;
             const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
             const bool inScale = scale.contains (var ((pc - tonic + 12) % 12));
-            g.setColour (inScale ? Colour (0xff1b2430) : (black ? Colour (0xff0c0f13) : bg));
+            g.setColour (inScale ? theme::waveBg.interpolatedWith (theme::wave, 0.10f) : (black ? theme::waveBg.darker (0.25f) : theme::waveBg));
             g.fillRect ((float) keysW, y, (float) getWidth() - keysW, rowH());
             g.setColour (black ? Colour (0xff222831) : Colour (0xffd9dde2));
             g.fillRect (0.0f, y, (float) keysW - 2, rowH() - 0.5f);
@@ -608,7 +609,7 @@ public:
         g.drawFittedText (stem() != nullptr ? stem()->name : String ("MASTER"), r.removeFromTop (20).reduced (4, 0), Justification::centred, 1);
         // efectos
         auto fxArea = fxBox();
-        g.setColour (Colour (0xff0d1014));
+        g.setColour (theme::waveBg);
         g.fillRect (fxArea);
         g.setFont (theme::uiFont (10.5f));
         if (auto* a = fxChain().getArray())
@@ -631,7 +632,7 @@ public:
         // medidor
         const float m = index >= 0 ? st.player.meter (index) : jmax (st.player.masterMeter (0), st.player.masterMeter (1));
         auto meter = fader.getBounds().withX (fader.getRight() + 2).withWidth (8).reduced (0, 4).toFloat();
-        g.setColour (Colour (0xff070809));
+        g.setColour (theme::waveBg);
         g.fillRect (meter);
         const float db = Decibels::gainToDecibels (m, -60.0f);
         const float h = jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f) * meter.getHeight();
@@ -823,9 +824,8 @@ XtrakerStudio::XtrakerStudio (SequencerEngine& e, CreateView& o, AudioEngine* a,
     for (auto* t : { &tabTracks, &tabConsole })
     {
         t->setClickingTogglesState (false);
-        t->setColour (TextButton::buttonColourId, Colour (0xff14161b));
-        t->setColour (TextButton::buttonOnColourId, Colour (0xff23262f));
-        t->setColour (TextButton::textColourOffId, Colour (0xff8a90a2));
+        t->setColour (TextButton::buttonColourId, theme::panel);
+        t->setColour (TextButton::buttonOnColourId, theme::panelLight);
         t->setColour (TextButton::textColourOnId, Colours::white);
     }
     tabTracks.onClick = [this] { showConsoleTab (false); };
@@ -2087,8 +2087,7 @@ void XtrakerStudio::paint (Graphics& g)
 {
     g.fillAll (bg);
     // cabecera
-    g.setColour (panelC);
-    g.fillRect (headerArea);
+    theme::drawPanelTop (g, headerArea);
     g.setColour (accent);
     g.setFont (Font (FontOptions (24.0f, Font::bold)).withExtraKerningFactor (0.12f));
     g.drawText ("XTRAKER", headerArea.withWidth (150).withTrimmedLeft (12), Justification::centredLeft);
@@ -2096,7 +2095,7 @@ void XtrakerStudio::paint (Graphics& g)
     g.setColour (Colours::white.withAlpha (0.55f));
     g.drawText ("stems con IA dentro de XStudio", headerArea.withWidth (190).withTrimmedLeft (12).withTrimmedTop (34), Justification::topLeft);
     // estado / progreso
-    g.setColour (Colour (0xff0b0d10));
+    g.setColour (theme::waveBg);
     g.fillRect (statusArea);
     const bool working = busyCall != -1;
     if (working)

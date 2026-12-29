@@ -35,7 +35,7 @@ std::map<int, std::vector<Note>> flattenArrangement (const SequencerEngine& eng,
         for (auto& c : song.clips)
         {
             if (! isPositiveAndBelow (c.sequence, (int) seqs.size())) continue;
-            if (isPositiveAndBelow (c.track, (int) song.trackMute.size()) && song.trackMute[(size_t) c.track]) continue;
+            if (! song.audible (c.track)) continue;
             addFrom (seqs[(size_t) c.sequence], c.start, c.length, c.offset, c.channel, c.note);
         }
     }

@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-    constexpr int scrollH = 14;
+    constexpr int scrollH = 36;
     constexpr int rulerH = 22;
     constexpr int ampW = 46;
     constexpr int bottomRulerH = 0;
@@ -225,7 +225,7 @@ void WaveformView::timerCallback()
 // ============================================================================
 void WaveformView::resized()
 {
-    hScroll.setBounds (ampW, 0, getWidth() - ampW, scrollH);
+    hScroll.setBounds (0, 0, 0, 0);   // el desplazamiento se ve y se mueve en la vista general de arriba
     if (firstLayout && getWidth() > 0)
     {
         firstLayout = false;
@@ -261,6 +261,7 @@ void WaveformView::paint (Graphics& g)
     if (peakVersion != doc.getDataVersion())
         rebuildPeaks();
 
+    drawOverview (g);
     drawRuler (g);
     drawAmplitudeRuler (g);
 
@@ -275,6 +276,42 @@ void WaveformView::paint (Graphics& g)
             drawLane (g, ch);
 
     drawOverlays (g);
+}
+
+Rectangle<int> WaveformView::overviewArea() const { return { 4, 4, getWidth() - 8, scrollH - 8 }; }
+
+void WaveformView::drawOverview (Graphics& g)
+{
+    const auto r = overviewArea().toFloat();
+    g.setColour (theme::waveBg); g.fillRoundedRectangle (r, 5.0f);
+    const int len = doc.getBuffer().getNumSamples();
+    if (len > 0 && ! peaks.empty())
+    {
+        const auto& p = peaks[0];
+        const int w = (int) r.getWidth();
+        g.setColour (theme::wave.withAlpha (0.55f));
+        for (int x = 0; x < w; ++x)
+        {
+            float pk = 0.0f;
+            const auto a = (size_t) ((int64) p.size() * x / w), b = (size_t) jmax ((int64) a + 1, (int64) p.size() * (x + 1) / w);
+            for (size_t i = a; i < jmin (b, p.size()); ++i) pk = jmax (pk, -p[i].first, p[i].second);
+            const float h = jmax (1.0f, jmin (1.0f, pk) * (r.getHeight() - 4.0f));
+            g.fillRect (r.getX() + (float) x, r.getCentreY() - h * 0.5f, 1.0f, h);
+        }
+        const auto xOf = [&] (double s) { return r.getX() + (float) (jlimit (0.0, 1.0, s / len)) * r.getWidth(); };
+        if (doc.hasSelection()) { g.setColour (theme::selection); g.fillRect (Rectangle<float>::leftTopRightBottom (xOf ((double) doc.getSelectionStart()), r.getY(), xOf ((double) doc.getSelectionEnd()), r.getBottom())); }
+        const auto view = Rectangle<float>::leftTopRightBottom (xOf (viewStart), r.getY(), jmax (xOf (viewStart) + 6.0f, xOf (viewStart + waveArea().getWidth() * spp)), r.getBottom());
+        g.setColour (theme::wave.withAlpha (0.12f)); g.fillRoundedRectangle (view, 5.0f);
+        g.setColour (theme::wave); g.drawRoundedRectangle (view.reduced (0.5f), 5.0f, 1.4f);
+    }
+    g.setColour (theme::bevelLight.withAlpha (0.8f)); g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
+}
+
+void WaveformView::moveOverview (int x)
+{
+    const auto r = overviewArea();
+    const double len = doc.getBuffer().getNumSamples();
+    hScroll.setCurrentRangeStart (jmax (0.0, (double) (x - r.getX()) / jmax (1, r.getWidth()) * len - waveArea().getWidth() * spp * 0.5));
 }
 
 void WaveformView::drawRuler (Graphics& g)
@@ -376,6 +413,9 @@ void WaveformView::drawLane (Graphics& g, int ch)
         {
             g.setColour (theme::selection);
             g.fillRect (selX0, (float) lane.getY(), jmax (1.0f, selX1 - selX0), (float) lane.getHeight());
+            g.setColour (theme::hot);
+            g.fillRect (selX0, (float) lane.getY(), 1.5f, (float) lane.getHeight());
+            g.fillRect (selX1 - 1.5f, (float) lane.getY(), 1.5f, (float) lane.getHeight());
         }
     }
 
@@ -400,6 +440,14 @@ void WaveformView::drawLane (Graphics& g, int ch)
 
     auto colourFor = [&] (float x) { return (x >= selX0 && x < selX1) ? theme::selWave : theme::wave; };
     auto yOf = [&] (float v) { return jlimit ((float) lane.getY(), (float) lane.getBottom() - 1.0f, cy - v * half * vZoom); };
+
+    // la onda va del color principal (centro) al segundo color en los picos altos
+    auto fillFor = [&] (Colour base) {
+        ColourGradient gr = ColourGradient::vertical (theme::hot, cy - half, theme::hot, cy + half);
+        gr.addColour (0.16, base); gr.addColour (0.5, base.brighter (0.45f)); gr.addColour (0.84, base);
+        return FillType (gr);
+    };
+    const FillType waveFill = fillFor (theme::wave), selFill = fillFor (theme::selWave);
 
     if (spp >= 1.0)
     {
@@ -427,9 +475,9 @@ void WaveformView::drawLane (Graphics& g, int ch)
                 mx = r.getEnd();
             }
             const float px = (float) (lane.getX() + x);
-            g.setColour (colourFor (px));
+            g.setFillType (px >= selX0 && px < selX1 ? selFill : waveFill);
             const float y0 = yOf (mx), y1 = yOf (mn);
-            g.drawVerticalLine (lane.getX() + x, y0, jmax (y0 + 1.0f, y1 + 1.0f));
+            g.fillRect (px, y0, 1.0f, jmax (1.0f, y1 + 1.0f - y0));
         }
     }
     else
@@ -518,8 +566,11 @@ void WaveformView::drawOverlays (Graphics& g)
         g.setColour (theme::marker);
         const float dashes[] = { 4.0f, 3.0f };
         g.drawDashedLine (Line<float> (x, (float) wa.getY(), x, (float) wa.getBottom()), dashes, 2, 1.0f);
-        g.setFont (theme::uiFont (11.0f));
-        g.drawText (m.name, (int) x + 3, wa.getY() + 2, 120, 12, Justification::centredLeft);
+        g.setFont (theme::uiFont (11.0f, true));
+        const auto tag = Rectangle<int> ((int) x, wa.getY(), jmin (140, GlyphArrangement::getStringWidthInt (g.getCurrentFont(), m.name) + 12), 16);
+        g.fillRect (tag);
+        g.setColour (theme::background);
+        g.drawText (m.name, tag, Justification::centred);
     }
 
     // Cursor de edicion (amarillo discontinuo)
@@ -569,6 +620,8 @@ void WaveformView::mouseDown (const MouseEvent& e)
         return;
     }
 
+    draggingOverview = e.y < scrollH;
+    if (draggingOverview) { moveOverview (e.x); return; }
     if (rulerArea().contains (e.getPosition()))
     {
         draggingMarker = markerAt (e.getPosition());
@@ -598,6 +651,7 @@ void WaveformView::mouseDown (const MouseEvent& e)
 
 void WaveformView::mouseDrag (const MouseEvent& e)
 {
+    if (draggingOverview) { moveOverview (e.x); return; }
     if (draggingMarker >= 0)
     {
         auto& ms = const_cast<std::vector<Marker>&> (doc.getMarkers());

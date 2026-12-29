@@ -117,7 +117,7 @@ namespace syntri
         void paint (juce::Graphics& g) override
         {
             auto r = getLocalBounds();
-            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.setColour (theme::wave.withAlpha (0.45f));
             g.drawRect (r, 1);
             g.setColour (theme::background);
             g.fillRect (r.reduced (1));

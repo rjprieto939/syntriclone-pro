@@ -8,6 +8,7 @@
 namespace syntri
 {
     class AudioEngine;
+    class PluginRack;
     class CreateView;
 
     /** Etiqueta de pad estilo MPC (A01..D16). */
@@ -83,11 +84,13 @@ namespace syntri
         CreateView& owner;
         int paintMode = 0; // al arrastrar: 1 = activar pasos, -1 = borrar
         int stepTool = 0;  // 0 = pasos normales, 1 = ACENTO, 2 = SLIDE (botones de la cabecera)
-        juce::Rectangle<int> toolRect (int which) const { return { headerW - 142 + which * 70, 2, 66, 18 }; }
-        juce::Rectangle<int> plusRect() const { return { headerW - 168, 2, 22, 18 }; }
+        juce::Rectangle<int> toolRect (int which) const { return { headerW - 146 + which * 70, 2, 66, 18 }; }
+        juce::Rectangle<int> plusRect() const { return { 6, 2, 120, 18 }; }
+        juce::Rectangle<int> ledRect (int rowY) const { return { 7, rowY + 6, 15, rowH - 14 }; }
+        juce::Rectangle<int> nameRect (int rowY, bool pad) const { return { 133, rowY + 4, pad ? 245 : 130, rowH - 11 }; }
         int knobChannel = -1, knobPad = -1, knobType = 0, knobY0 = 0; float knobV0 = 0;   // perillas de volumen/paneo del canal o pad
-        juce::Rectangle<int> msRect (int rowY, int which) const { return { 13 + which * 19, rowY + 3, 17, rowH - 8 }; }   // 0 = M, 1 = S
-        juce::Rectangle<int> colourRect (int rowY) const { return { 3, rowY + 2, 7, rowH - 6 }; }
+        juce::Rectangle<int> msRect (int rowY, int which) const { return { 24 + which * 20, rowY + 6, 18, rowH - 14 }; }   // 0 = M, 1 = S
+        juce::Rectangle<int> colourRect (int rowY) const { return { 385, rowY + 4, 8, rowH - 11 }; }
         juce::Rectangle<int> knobRect (int rowY, int type) const;
         static void drawKnob (juce::Graphics&, juce::Rectangle<int>, float norm, bool bipolar, juce::Colour);
     public:
@@ -102,7 +105,7 @@ namespace syntri
         std::vector<Row> rows() const;
         juce::Colour rowColour (const Row&) const;
         void showColourMenu (int channel);
-        static constexpr int rowH = 24, headerW = 372;
+        static constexpr int rowH = 34, headerW = 402;
         juce::Rectangle<int> btnRect (int rowY, int which) const; // 0 preset <, 1 preset >, 2 EDIT, 3 cambiar instrumento
         /** Canal con notas grabadas (otras alturas, largas o acordes): ensena su mini piano roll, no los pasos (como FL). */
         bool isRollRow (const Row&) const;
@@ -121,18 +124,23 @@ namespace syntri
     class PatternStrip : public juce::Component
     {
     public:
-        PatternStrip (seq::SequencerEngine& e, CreateView& o) : engine (e), owner (o) {}
+        PatternStrip (seq::SequencerEngine&, CreateView&);
+        void resized() override;
+        void syncTiming();   // swing y rejilla tambien se cambian arriba
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent&) override;
         void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
-        static constexpr int btnW = 34;
+        static constexpr int btnW = 32, patX0 = 152;
         int first = 0;   // primer patron visible
 
     private:
         seq::SequencerEngine& engine;
         CreateView& owner;
         juce::Rectangle<int> prevArea, nextArea, addArea, barsMinus, barsPlus, barsArea, sigArea;
-        int visibleCount() const;
+        int visibleCount() const, rightWidth() const;
+        juce::TextButton colours { "COLORES" };
+        juce::Slider swing { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+        juce::ComboBox grid;
     };
 
     /** Piano roll de precision (96 PPQ) del canal seleccionado. */
@@ -288,6 +296,8 @@ namespace syntri
         std::function<void (int channel)> onEditChannelInWave;
         /** Abre los efectos (VST3 / nativos) de un canal: 0 pads, 1..63 canales, 64 salida maestra. */
         std::function<void (int index)> onOpenChannelFx;
+        /** Cadena de efectos de un canal (64 = maestro), o nullptr si no tiene. */
+        std::function<PluginRack* (int index)> fxRackFor;
         /** Cargar un VSTi en un canal existente (cambiar el instrumento del canal). */
         std::function<void (int channel)> onReplaceWithVsti;
         void showInstrumentPicker (int channel);   // channel = -1: canal nuevo
@@ -347,6 +357,8 @@ namespace syntri
         std::function<void (float)> onCalibrated;   // ms de ajuste medidos (positivo = las notas llegaban tarde)
     private:
     public:
+        void setSwing (int);
+        void setGrid (int index);
         void selectSequence (int index);
         void newSequence (bool cloneCurrent);
         void setBars (int bars);
@@ -387,6 +399,24 @@ namespace syntri
         void attachPanel (int which);
         bool isDetached (int which) const { return detached[(size_t) which] != nullptr; }
     private:
+        /** Pestana vertical que queda al esconder PATRON Y MOTOR. */
+        struct SideTab : public juce::Button
+        {
+            SideTab() : juce::Button ("PATRON Y MOTOR") {}
+            void paintButton (juce::Graphics& g, bool over, bool down) override
+            {
+                theme::drawPill (g, getLocalBounds().toFloat(), theme::wave, false, over, down);
+                g.setColour (theme::wave.interpolatedWith (theme::text, 0.3f));
+                g.setFont (theme::uiFont (10.5f, true));
+                juce::Graphics::ScopedSaveState ss (g);
+                g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, 0, 0).translated (0.0f, (float) getHeight()));
+                g.drawText ("PATRON Y MOTOR", 0, 0, getHeight(), getWidth(), juce::Justification::centred);
+            }
+        } showEngineTab;
+        juce::TextButton hideEngineBtn { "ESCONDER >" };
+        bool engineHidden = false;
+        std::vector<std::pair<juce::Rectangle<int>, juce::String>> groups;   // marcos con titulo
+        juce::Rectangle<int> padPanel;
         void layoutRack (juce::Rectangle<int>);
         void updateDockedPanels();
         juce::Rectangle<int> rackArea, bottomArea;
@@ -436,7 +466,7 @@ namespace syntri
         juce::Slider swing { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight },
                      tempo { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft },
                      strength { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
-        juce::Label swingLbl { {}, "SWING" }, tempoLbl { {}, "BPM" }, strengthLbl { {}, "FUERZA" };
+        juce::Label swingLbl { {}, "Swing" }, tempoLbl { {}, "BPM" }, strengthLbl { {}, "Fuerza" };
         std::vector<double> taps;
         bool wasRecording = false, autoDirty = false;
         int lastLiveHits = 0; juce::String lastLiveWhat;

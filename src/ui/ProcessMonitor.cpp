@@ -45,7 +45,7 @@ void ProcessMonitor::paint (Graphics& g)
     auto r = getLocalBounds().reduced (12);
     r.removeFromBottom (36);
     const auto li = engine.getLatencyInfo();
-    auto colourFor = [] (float l) { return l < 0.5f ? Colour (0xff00ff66) : l < 0.8f ? Colour (0xffffd040) : Colour (0xffff4040); };
+    auto colourFor = [] (float l) { return l < 0.5f ? theme::wave : l < 0.8f ? Colour (0xffffd040) : Colour (0xffff4040); };
 
     // cifras principales
     auto top = r.removeFromTop (92);
@@ -55,9 +55,9 @@ void ProcessMonitor::paint (Graphics& g)
     std::vector<Box> boxes {
         { "CPU DEL AUDIO", String (lastLoad * 100.0f, 1) + " %", "pico " + String (roundToInt (peakHold * 100.0f)) + " %", colourFor (lastLoad) },
         { "BLOQUES TARDE", String (engine.getOverruns()), xr >= 0 ? "cortes del driver: " + String (xr) : String ("(cortes del driver: n/d)"),
-          engine.getOverruns() == 0 && xr <= 0 ? Colour (0xff00ff66) : Colour (0xffff4040) },
+          engine.getOverruns() == 0 && xr <= 0 ? theme::wave : Colour (0xffff4040) },
         { "LATENCIA SALIDA", String (outMs, 1) + " ms", String (li.bufferSamples) + " muestras / " + String ((int) li.sampleRate) + " Hz",
-          outMs < 12 ? Colour (0xff00ff66) : outMs < 25 ? Colour (0xffffd040) : Colour (0xffff4040) },
+          outMs < 12 ? theme::wave : outMs < 25 ? Colour (0xffffd040) : Colour (0xffff4040) },
         { "MEMORIA", memMB >= 0 ? String (roundToInt (memMB)) + " MB" : String ("n/d"), memMB >= 0 && startMB >= 0 ? "al abrir: " + String (roundToInt (startMB)) + " MB" : String(),
           Colour (0xff7dd3ff) },
     };
@@ -105,7 +105,7 @@ void ProcessMonitor::paint (Graphics& g)
         }
         g.setColour (Colour (0x55ffd040));
         g.strokePath (pp, PathStrokeType (1.0f));
-        g.setColour (Colour (0xff00ff66));
+        g.setColour (theme::wave);
         g.strokePath (pl, PathStrokeType (1.8f));
     }
     g.setColour (theme::textDim);

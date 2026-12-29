@@ -114,7 +114,7 @@ void FillGenerator::paintListBoxItem (int row, Graphics& g, int w, int h, bool s
 {
     if (! isPositiveAndBelow (row, (int) presets.size())) return;
     const auto& p = presets[(size_t) row];
-    if (selected) g.fillAll (Colour (0xff1d3a26));
+    if (selected) g.fillAll (theme::waveBg.interpolatedWith (theme::wave, 0.22f));
     g.setColour (Colours::grey);
     g.setFont (theme::uiFont (11.0f));
     g.drawText (p.style, 6, 0, 120, h, Justification::centredLeft);

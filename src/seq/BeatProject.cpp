@@ -325,7 +325,7 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     for (auto& s : eng.getSequences())
     {
         auto* x = seqs->createNewChildElement ("SEQUENCE");
-        x->setAttribute ("name", s.name); x->setAttribute ("bars", s.bars); x->setAttribute ("bpb", s.beatsPerBar);
+        x->setAttribute ("name", s.name); x->setAttribute ("bars", s.bars); x->setAttribute ("bpb", s.beatsPerBar); if (s.colour != 0) x->setAttribute ("colour", String::toHexString ((int) s.colour));
         x->setAttribute ("bpm", s.bpm); x->setAttribute ("loop", s.loop);
         for (auto& t : s.tracks)
         {
@@ -408,6 +408,13 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
     String mutes;
     for (bool m : eng.getSong().trackMute) mutes << (m ? "1" : "0");
     song->setAttribute ("mutes", mutes);
+    String solos, vols, padCols;
+    for (bool m : eng.getSong().trackSolo) solos << (m ? "1" : "0");
+    for (float v : eng.getSong().trackVol) vols << String (v, 3) << " ";
+    for (auto c : eng.padColour) padCols << String::toHexString ((int) c) << " ";
+    song->setAttribute ("solos", solos);
+    song->setAttribute ("vols", vols.trim());
+    song->setAttribute ("padColours", padCols.trim());
     StringArray names;
     for (auto& n : eng.getSong().trackNames) names.add (n.replace ("|", "/"));
     song->setAttribute ("names", names.joinIntoString ("|"));
@@ -565,7 +572,7 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
         for (auto* x : seqs->getChildIterator())
         {
             Sequence s;
-            s.name = x->getStringAttribute ("name"); s.bars = x->getIntAttribute ("bars", 2); s.beatsPerBar = x->getIntAttribute ("bpb", 4);
+            s.name = x->getStringAttribute ("name"); s.bars = x->getIntAttribute ("bars", 2); s.beatsPerBar = x->getIntAttribute ("bpb", 4); s.colour = (uint32) x->getStringAttribute ("colour", "0").getHexValue32();
             s.bpm = x->getDoubleAttribute ("bpm", 90.0); s.loop = x->getBoolAttribute ("loop", true);
             for (auto* ax : x->getChildWithTagNameIterator ("AUTO"))
             {
@@ -689,6 +696,11 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
         }
         const auto m = sx->getStringAttribute ("mutes");
         for (int i = 0; i < m.length() && i < (int) song.trackMute.size(); ++i) song.trackMute[(size_t) i] = m[i] == '1';
+        const auto so = sx->getStringAttribute ("solos");
+        for (int i = 0; i < so.length() && i < (int) song.trackSolo.size(); ++i) song.trackSolo[(size_t) i] = so[i] == '1';
+        const auto vl = StringArray::fromTokens (sx->getStringAttribute ("vols"), " ", {}), pc = StringArray::fromTokens (sx->getStringAttribute ("padColours"), " ", {});
+        for (int i = 0; i < vl.size() && i < (int) song.trackVol.size(); ++i) song.trackVol[(size_t) i] = jlimit (0.0f, 1.27f, vl[i].getFloatValue());
+        for (int i = 0; i < 64; ++i) eng.padColour[(size_t) i] = i < pc.size() ? (uint32) pc[i].getHexValue32() : 0u;
         StringArray names;
         names.addTokens (sx->getStringAttribute ("names"), "|", {});
         for (int i = 0; i < names.size() && i < (int) song.trackNames.size(); ++i) song.trackNames[(size_t) i] = names[i];

@@ -1,4 +1,5 @@
 #include "ui/PlaylistView.h"
+#include "seq/SampleChannel.h"
 #include "ui/InAppWindow.h"
 #include "ui/CreateView.h"
 #include "seq/NativeSynths.h"
@@ -14,6 +15,25 @@ using namespace syntri::seq;
 namespace
 {
     const int snapValues[] = { ticksPerBar4_4, ticksPerBar4_4 / 2, PPQ, PPQ / 2, PPQ / 4, 1 };
+}
+
+/** Onda de la muestra de un canal Sampler dentro de un bloque (x0..x1 visible; full = pixeles de la nota entera). */
+static void drawWave (Graphics& g, const SampleChannel& sc, int x0, int x1, double full, Rectangle<int> r, int)
+{
+    const auto a = sc.getSample();
+    if (a == nullptr || a->getNumSamples() < 2 || full < 1.0) return;
+    const int n = a->getNumSamples(), ch = a->getNumChannels();
+    const auto clip = g.getClipBounds();
+    for (int x = jmax (x0, clip.getX()); x < jmin (x1, clip.getRight()); ++x)
+    {
+        const int s0 = (int) ((double) (x - x0) / full * n), s1 = jmin (n, (int) ((double) (x + 1 - x0) / full * n) + 1);
+        if (s0 >= n) break;
+        float pk = 0.0f;
+        const int st = jmax (1, (s1 - s0) / 48);
+        for (int c = 0; c < ch; ++c) { const auto* d = a->getReadPointer (c); for (int s = s0; s < s1; s += st) pk = jmax (pk, std::abs (d[s])); }
+        const float h = jmax (1.0f, jmin (1.0f, pk) * (float) r.getHeight());
+        g.fillRect ((float) x, (float) r.getCentreY() - h * 0.5f, 1.0f, h);
+    }
 }
 
 PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), owner (o)
@@ -114,6 +134,24 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
         addAndMakeVisible (c);
     for (Component* c : { (Component*) &grooveBtn, (Component*) &snapBox, (Component*) &songBtn, (Component*) &quantBtn, (Component*) &autoBtn, (Component*) &splitBtn, (Component*) &exportBtn, (Component*) &structBtn })
         addAndMakeVisible (c);
+    static const char* tips[] = { "Lapiz: pinta, mueve y alarga bloques", "Brocha: arrastra para pintar bloques seguidos", "Goma: clic o arrastrar para borrar bloques", "Corte: parte el bloque donde haces clic", "Lupa: clic acerca, clic derecho aleja" };
+    for (int i = 0; i < 5; ++i)
+    {
+        toolBtns[i].setTooltip (tips[i]);
+        toolBtns[i].setClickingTogglesState (true);
+        toolBtns[i].setRadioGroupId (92);
+        toolBtns[i].onClick = [this, i] { tool = i; repaint(); };
+        addAndMakeVisible (toolBtns[i]);
+    }
+    toolBtns[0].setToggleState (true, dontSendNotification);
+    for (int i = 0; i < 3; ++i)
+    {
+        pickTabs[i].setClickingTogglesState (true);
+        pickTabs[i].setRadioGroupId (93);
+        pickTabs[i].onClick = [this, i] { pickTab = i; pickScroll = 0; repaint(); };
+        addAndMakeVisible (pickTabs[i]);
+    }
+    pickTabs[0].setToggleState (true, dontSendNotification);
     syncSongButton();
     startTimerHz (25);
 }
@@ -312,33 +350,235 @@ void PlaylistView::showSectionMenu (int index, int bar)
 
 void PlaylistView::resized()
 {
-    auto r = getLocalBounds().removeFromTop (toolH).reduced (2, 2);
-    playSongBtn.setBounds (r.removeFromLeft (110));
-    r.removeFromLeft (2);
-    stopSongBtn.setBounds (r.removeFromLeft (50));
-    r.removeFromLeft (2);
-    recSongBtn.setBounds (r.removeFromLeft (44));
-    r.removeFromLeft (8);
-    snapBox.setBounds (r.removeFromLeft (190));
-    r.removeFromLeft (4);
-    quantBtn.setBounds (r.removeFromLeft (90));
-    r.removeFromLeft (10);
-    autoBtn.setBounds (r.removeFromLeft (130));
-    r.removeFromLeft (4);
-    splitBtn.setBounds (r.removeFromLeft (150));
-    r.removeFromLeft (4);
-    exportBtn.setBounds (r.removeFromLeft (170));
-    r.removeFromLeft (4);
-    grooveBtn.setBounds (r.removeFromLeft (80));
-    r.removeFromLeft (4);
-    structBtn.setBounds (r.removeFromLeft (100));
+    trackH = getHeight() >= 330 ? 46 : 28;
+    auto r = getLocalBounds().removeFromTop (toolH).reduced (8, 5);
+    r.removeFromLeft (76);   // titulo
+    std::vector<std::pair<Component*, int>> items { { &playSongBtn, 112 }, { &stopSongBtn, 50 }, { &recSongBtn, 44 }, { nullptr, 6 } };
+    for (auto& b : toolBtns) items.push_back ({ &b, 27 });
+    for (auto& [c, w] : std::initializer_list<std::pair<Component*, int>> { { nullptr, 6 }, { &snapBox, 150 }, { &quantBtn, 78 }, { &autoBtn, 118 }, { &splitBtn, 126 }, { &exportBtn, 146 }, { &grooveBtn, 62 }, { &structBtn, 78 } })
+        items.push_back ({ c, w });
+    int total = 0;
+    for (auto& [c, w] : items) total += w;
+    const float k = jmin (1.15f, (float) (r.getWidth() - 4 * (int) items.size()) / (float) total);
+    for (auto& [c, w] : items) { const auto b = r.removeFromLeft (jmax (3, (int) ((float) w * k))); if (c != nullptr) c->setBounds (b); r.removeFromLeft (4); }
+    for (int i = 0; i < 3; ++i) { pickTabs[i].setVisible (pickW() > 0); pickTabs[i].setBounds (4 + i * 48, toolH + 5, 46, 21); }
+}
+
+// ============================================================================
+Colour PlaylistView::clipColour (int sequence, int channel) const
+{
+    const auto& seqs = engine.getSequences();
+    if (channel > 0 && channel < SequencerEngine::maxChannels) return engine.channelColour[(size_t) channel] != 0 ? Colour (engine.channelColour[(size_t) channel]) : theme::palette (channel - 1);
+    if (isPositiveAndBelow (sequence, (int) seqs.size()) && seqs[(size_t) sequence].colour != 0) return Colour (seqs[(size_t) sequence].colour);
+    static const int order[] = { 1, 2, 4, 3, 6, 5, 0, 7 };
+    return theme::palette (order[jmax (0, sequence) % 8]);
+}
+
+std::vector<PlaylistView::PickItem> PlaylistView::pickItems() const
+{
+    std::vector<PickItem> v;
+    const auto& seqs = engine.getSequences();
+    auto onlySampler = [this] (const Sequence& sq) {
+        int found = -1;   // patron de audio: todas sus notas son de un solo canal Sampler
+        for (auto& t : sq.tracks)
+            if (! t.notes.empty())
+            {
+                if (found >= 0 || dynamic_cast<SampleChannel*> (engine.getInstrument (t.program)) == nullptr) return -1;
+                found = t.program;
+            }
+        return found;
+    };
+    for (int i = 0; i < (int) seqs.size(); ++i)
+    {
+        const int audio = onlySampler (seqs[(size_t) i]);
+        if (pickTab == 0) v.push_back ({ i, -1, String (i + 1).paddedLeft ('0', 2) + " " + seqs[(size_t) i].name, clipColour (i, -1) });
+        else if (pickTab == 1 && audio >= 0) v.push_back ({ i, audio, dynamic_cast<SampleChannel*> (engine.getInstrument (audio))->sampleName, clipColour (i, audio) });
+    }
+    if (pickTab == 1) v.push_back ({ -1, -1, "+ Archivo de audio...", theme::green });
+    if (pickTab == 2)
+    {
+        for (auto& a : engine.getSong().automation) v.push_back ({ -2, a.channel, laneTitle (a), theme::violet });
+        v.push_back ({ -1, -1, "+ Automatizacion...", theme::violet });
+    }
+    return v;
+}
+
+void PlaylistView::drawNotes (Graphics& g, Rectangle<int> r, const Sequence& sq, int channel, int note, Colour c) const
+{
+    int lo = 127, hi = 0;
+    for (auto& t : sq.tracks)
+        if (channel < 0 || t.program == channel)
+            for (auto& n : t.notes) if (note < 0 || n.note == note) { lo = jmin (lo, n.note); hi = jmax (hi, n.note); }
+    if (hi < lo) return;
+    const int span = jmax (8, hi - lo + 1);
+    const double k = (double) r.getWidth() / (double) std::max<int64> (1, sq.lengthTicks());
+    g.setColour (c);
+    for (auto& t : sq.tracks)
+        if (channel < 0 || t.program == channel)
+            for (auto& n : t.notes)
+                if (note < 0 || n.note == note) g.fillRect ((float) (r.getX() + n.tick * k), (float) r.getY() + (float) (hi - n.note) * (float) (r.getHeight() - 3) / (float) span, (float) jmax (2.0, n.length * k - 0.5), 2.5f);
+}
+
+void PlaylistView::drawPicker (Graphics& g)
+{
+    if (pickW() == 0) return;
+    const Rectangle<int> area (0, toolH, pickW() - 1, getHeight() - toolH);
+    g.setColour (theme::panel); g.fillRect (area);
+    g.setColour (theme::bevelLight.withAlpha (0.6f)); g.fillRect (area.withLeft (area.getRight() - 1));
+    Graphics::ScopedSaveState ss (g);
+    g.reduceClipRegion (area.withTrimmedTop (30));
+    const auto items = pickItems();
+    for (int i = 0; i < (int) items.size(); ++i)
+    {
+        const auto& it = items[(size_t) i];
+        const auto r = pickRect (i);
+        if (r.getBottom() < area.getY() || r.getY() > area.getBottom()) continue;
+        const bool on = it.sequence >= 0 && it.sequence == engine.getCurrentSequence();
+        g.setColour (theme::panel.interpolatedWith (it.colour, on ? 0.40f : 0.22f)); g.fillRoundedRectangle (r.toFloat(), 6.0f);
+        if (on) { g.setColour (it.colour.withAlpha (0.35f)); g.drawRoundedRectangle (r.toFloat().expanded (1.0f), 7.0f, 3.0f); }
+        g.setColour (it.colour); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 6.0f, on ? 1.6f : 1.0f);
+        g.setColour (Colours::white); g.setFont (theme::uiFont (11.5f));
+        if (it.sequence < 0) { g.drawFittedText (it.name, r.reduced (6, 2), Justification::centredLeft, 2); continue; }
+        g.drawText (it.name, r.reduced (7, 3).withHeight (14), Justification::centredLeft, true);
+        drawNotes (g, r.reduced (7, 0).withTrimmedTop (19).withTrimmedBottom (4), engine.getSequences()[(size_t) it.sequence], it.channel, -1, it.colour.brighter (0.2f));
+    }
+}
+
+void PlaylistView::drawTool (Graphics& g, Rectangle<float> r, int which, Colour c) const
+{
+    r = r.withSizeKeepingCentre (14.0f, 14.0f);
+    const float x = r.getX(), y = r.getY();
+    g.setColour (c);
+    Path p;
+    switch (which)
+    {
+        case 0: p.addQuadrilateral (x + 10, y, x + 14, y + 4, x + 5, y + 13, x + 1, y + 9); p.addTriangle (x, y + 14, x + 0.6f, y + 10, x + 4, y + 13.4f); break;
+        case 1: p.addQuadrilateral (x + 11, y, x + 14, y + 3, x + 7, y + 10, x + 4, y + 7); p.addEllipse (x, y + 8, 6.5f, 6.0f); break;
+        case 2: p.addQuadrilateral (x + 6, y + 1, x + 13, y + 8, x + 8, y + 13, x + 1, y + 6); g.strokePath (p, PathStrokeType (1.5f)); p.clear(); p.addQuadrilateral (x + 3.5f, y + 3.5f, x + 10.5f, y + 10.5f, x + 8, y + 13, x + 1, y + 6); break;
+        case 3: g.drawLine (x + 7, y, x + 7, y + 14, 1.4f); p.addTriangle (x + 5, y + 7, x + 1, y + 4, x + 1, y + 10); p.addTriangle (x + 9, y + 7, x + 13, y + 4, x + 13, y + 10); break;
+        default: g.drawEllipse (x + 0.5f, y + 0.5f, 9.0f, 9.0f, 1.6f); g.drawLine (x + 8.5f, y + 8.5f, x + 13.5f, y + 13.5f, 2.2f); break;
+    }
+    g.fillPath (p);
+}
+
+void PlaylistView::paintOverChildren (Graphics& g)
+{
+    for (int i = 0; i < 5; ++i) drawTool (g, toolBtns[i].getBounds().toFloat(), i, tool == i ? Colours::white : theme::textDim);
+}
+
+void PlaylistView::paintClip (int track, int start)
+{
+    auto& song = engine.editSong();
+    PlaylistClip nc;
+    nc.sequence = engine.getCurrentSequence();
+    nc.track = jlimit (0, song.numTracks - 1, track);
+    nc.start = start;
+    nc.length = (int) engine.getSequences()[(size_t) nc.sequence].lengthTicks();
+    for (auto& o : song.clips)
+    {
+        if (o.track != nc.track) continue;
+        if (o.start < nc.start + nc.length && o.end() > nc.start) return;   // ya hay un bloque ahi
+        nc.channel = o.channel; nc.note = o.note;
+    }
+    nc.id = engine.nextClipId();
+    song.clips.push_back (nc);
+    selectedId = nc.id;
+    if (! engine.songMode.load()) owner.setSongMode (true);
+    owner.edited();
+    repaint();
+}
+
+void PlaylistView::applyTool (const MouseEvent& e, bool dragging)
+{
+    if (e.x < gx() || e.y < tracksTop() || e.y >= tracksBottom()) return;
+    auto& song = engine.editSong();
+    bool edge = false;
+    if (tool == 1)
+    {
+        const int len = (int) std::max<int64> (1, engine.currentSequence().lengthTicks());
+        const int t = snapDown (xToTick (e.x));
+        if (! dragging) { dragStart0 = t; dragTrack0 = trackAt (e.y); }
+        paintClip (trackAt (e.y), dragStart0 + (int) std::floor ((double) (t - dragStart0) / len) * len < 0 ? 0 : dragStart0 + (int) std::floor ((double) (t - dragStart0) / len) * len);
+    }
+    else if (tool == 2)
+    {
+        if (auto* c = clipAt (e.getPosition(), edge))
+        {
+            const int id = c->id;
+            song.clips.erase (std::remove_if (song.clips.begin(), song.clips.end(), [id] (auto& x) { return x.id == id; }), song.clips.end());
+            owner.edited(); repaint();
+        }
+    }
+    else if (tool == 3 && ! dragging)
+    {
+        if (auto* c = clipAt (e.getPosition(), edge))
+        {
+            const int at = snap (xToTick (e.x));
+            if (at <= c->start || at >= c->end()) return;
+            auto b = *c;
+            b.start = at; b.length = c->end() - at; b.offset = c->offset + (at - c->start); b.id = engine.nextClipId();
+            c->length = at - c->start;
+            song.clips.push_back (b);
+            owner.edited(); repaint();
+        }
+    }
+    else if (tool == 4 && ! dragging)
+    {
+        const int anchor = xToTick (e.x);
+        barW = jlimit (8.0, 600.0, barW * (e.mods.isPopupMenu() ? 1.0 / 1.4 : 1.4));
+        scrollTick = jmax (0, anchor - (int) ((e.x - gx()) / pxPerTick()));
+        repaint();
+    }
+}
+
+void PlaylistView::addAudioPattern (const File& f)
+{
+    // un audio en la Playlist = canal Sampler nuevo con el archivo + un patron con esa muestra entera
+    if (! f.existsAsFile() || owner.formats == nullptr) return;
+    double seconds = 4.0;
+    if (std::unique_ptr<AudioFormatReader> r { owner.formats->createReaderFor (f) }) seconds = (double) r->lengthInSamples / jmax (1.0, r->sampleRate);
+    else return;
+    const int ch = owner.newSamplerChannel (f);
+    if (ch < 1) return;
+    owner.newSequence (false);
+    auto& sq = engine.currentSequence();
+    engine.ensureTracks();
+    sq.name = f.getFileNameWithoutExtension().substring (0, 24);
+    const int ticks = jmax (24, (int) std::ceil (seconds * engine.getTempo() / 60.0 * PPQ));
+    sq.bars = jlimit (1, 256, (ticks + sq.beatsPerBar * PPQ - 1) / (sq.beatsPerBar * PPQ));
+    Note n;
+    n.note = 60; n.length = ticks; n.velocity = 100; n.id = engine.nextNoteId();
+    sq.tracks[(size_t) ch].notes.push_back (n);
+    owner.edited();
+    owner.refreshAll();
+    pickTab = 1; pickTabs[1].setToggleState (true, dontSendNotification);
+    repaint();
+}
+
+void PlaylistView::pickMenu (const PickItem& it)
+{
+    PopupMenu m, cols;
+    m.addSectionHeader (it.name);
+    static const char* names[] = { "Rojo", "Azul claro", "Violeta", "Ambar", "Rosa", "Azul", "Verde", "Amarillo", "Turquesa", "Lila", "Rosa claro", "Celeste", "Lima", "Naranja", "Gris", "Arena" };
+    auto set = [this, it] (uint32 c) {
+        if (it.channel > 0) engine.channelColour[(size_t) it.channel] = c;
+        else engine.edit()[(size_t) it.sequence].colour = c;
+        owner.edited(); repaint();
+    };
+    for (int i = 0; i < 16; ++i) { PopupMenu::Item x (names[i]); x.colour = theme::palette (i); x.action = [set, i] { set (theme::palette (i).getARGB()); }; cols.addItem (x); }
+    cols.addSeparator();
+    cols.addItem ("Automatico", [set] { set (0); });
+    m.addSubMenu ("Color", cols);
+    m.addItem ("Editar el patron", [this, it] { owner.selectSequence (it.sequence); if (it.channel > 0) owner.selectChannel (it.channel); owner.refreshAll(); });
+    m.showMenuAsync ({});
 }
 
 void PlaylistView::paint (Graphics& g)
 {
-    g.fillAll (Colour (0xff1e242b));
-    g.setColour (theme::panel);
-    g.fillRect (0, 0, getWidth(), toolH);
+    g.fillAll (theme::waveBg.interpolatedWith (theme::panel, 0.35f));
+    theme::drawPanelTop (g, { 0, 0, getWidth(), toolH });
+    g.setColour (theme::text); g.setFont (theme::uiFont (13.0f, true).withExtraKerningFactor (0.06f));
+    g.drawText ("PLAYLIST", 10, 0, 76, toolH, Justification::centredLeft);
     const auto& song = engine.getSong();
     const auto& seqs = engine.getSequences();
     const int grid = snapTicks();
@@ -353,7 +593,7 @@ void PlaylistView::paint (Graphics& g)
     for (int b = firstBar; tickToX ((int64) b * ticksPerBar4_4) < getWidth(); ++b)
     {
         const int x = tickToX ((int64) b * ticksPerBar4_4);
-        if (x < headerW) continue;
+        if (x < gx()) continue;
         g.setColour (b % 4 == 0 ? theme::text : theme::textDim);
         g.drawText (String (b + 1), x + 2, toolH + 2, 30, 16, Justification::centredLeft);
     }
@@ -364,17 +604,17 @@ void PlaylistView::paint (Graphics& g)
             for (int64 t = (scrollTick / grid) * grid; tickToX (t) < getWidth(); t += grid)
             {
                 const int x = tickToX (t);
-                if (x < headerW) continue;
+                if (x < gx()) continue;
                 const bool isBar = t % ticksPerBar4_4 == 0, isBeat = t % PPQ == 0;
-                g.setColour (isBar ? ((t / ticksPerBar4_4) % 4 == 0 ? Colour (0xff4a5868) : Colour (0xff36414d)) : isBeat ? Colour (0xff2c353f) : Colour (0xff252d35));
+                g.setColour (isBar ? ((t / ticksPerBar4_4) % 4 == 0 ? theme::gridStrong : theme::gridStrong.withAlpha (0.55f)) : isBeat ? theme::grid : theme::grid.withAlpha (0.6f));
                 g.drawVerticalLine (x, (float) top, (float) endY);
             }
         else
             for (int b = firstBar; tickToX ((int64) b * ticksPerBar4_4) < getWidth(); ++b)
             {
                 const int x = tickToX ((int64) b * ticksPerBar4_4);
-                if (x < headerW) continue;
-                g.setColour (b % 4 == 0 ? Colour (0xff4a5868) : Colour (0xff36414d));
+                if (x < gx()) continue;
+                g.setColour (b % 4 == 0 ? theme::gridStrong : theme::gridStrong.withAlpha (0.55f));
                 g.drawVerticalLine (x, (float) top, (float) endY);
             }
     }
@@ -382,26 +622,26 @@ void PlaylistView::paint (Graphics& g)
     if (const int sh = sectionsH(); sh > 0)
     {
         const int y0 = toolH + rulerH;
-        g.setColour (Colour (0xff181d22));
-        g.fillRect (headerW, y0, getWidth() - headerW, sh);
+        g.setColour (theme::panel);
+        g.fillRect (gx(), y0, getWidth() - gx(), sh);
         g.setColour (theme::textDim);
         g.setFont (theme::uiFont (10.0f));
-        g.drawText ("Estructura: " + song.structure, 4, y0, headerW - 8, sh, Justification::centredLeft, true);
+        g.drawText ("Estructura: " + song.structure, pickW() + 6, y0, gx() - pickW() - 10, sh, Justification::centredLeft, true);
         g.saveState();
-        g.reduceClipRegion (headerW, y0, getWidth() - headerW, endY - y0);
+        g.reduceClipRegion (gx(), y0, getWidth() - gx(), endY - y0);
         for (auto& sec : song.sections)
         {
             const int x0 = tickToX ((int64) sec.startBar * ticksPerBar4_4), x1 = tickToX ((int64) (sec.startBar + sec.bars) * ticksPerBar4_4);
-            if (x1 < headerW || x0 > getWidth()) continue;
+            if (x1 < gx() || x0 > getWidth()) continue;
             const auto col = sectionColour (sec.name);
             g.setColour (col.withAlpha (0.07f));
             g.fillRect (x0, y0 + sh, x1 - x0, endY - y0 - sh);
-            g.setColour (col.withAlpha (0.85f));
-            g.fillRect (x0 + 1, y0 + 1, jmax (1, x1 - x0 - 2), sh - 2);
+            g.setColour (theme::panelLight.interpolatedWith (col, 0.35f));
+            g.fillRoundedRectangle ((float) x0 + 1, (float) y0 + 1, (float) jmax (1, x1 - x0 - 2), (float) sh - 2, 3.0f);
             g.setColour (col.brighter (0.3f).withAlpha (0.6f));
             g.drawVerticalLine (x0, (float) y0, (float) endY);
-            g.setColour (Colours::black);
-            g.setFont (theme::uiFont (11.0f));
+            g.setColour (Colours::white);
+            g.setFont (theme::uiFont (11.0f, true));
             g.drawText (sec.name + "  (" + String (sec.bars) + ")", x0 + 4, y0, jmax (0, x1 - x0 - 6), sh, Justification::centredLeft, true);
         }
         g.restoreState();
@@ -410,47 +650,59 @@ void PlaylistView::paint (Graphics& g)
     for (int t = scrollTrack; t < scrollTrack + visibleTracks() && t < song.numTracks; ++t)
     {
         const int y = top + (t - scrollTrack) * trackH;
-        Rectangle<int> hdr (0, y, headerW - 2, trackH - 1);
+        const auto hdr = trackHeader (t);
         const bool muted = isPositiveAndBelow (t, (int) song.trackMute.size()) && song.trackMute[(size_t) t];
-        g.setColour (theme::panel);
+        const bool solo = isPositiveAndBelow (t, (int) song.trackSolo.size()) && song.trackSolo[(size_t) t], audible = song.audible (t);
+        if ((t & 1) != 0) { g.setColour (Colours::white.withAlpha (0.012f)); g.fillRect (gx(), y, getWidth() - gx(), trackH); }
+        g.setGradientFill (ColourGradient::vertical (theme::panelLight.interpolatedWith (theme::panel, 0.55f), (float) y, theme::panel, (float) hdr.getBottom()));
         g.fillRect (hdr);
-        theme::drawBevel (g, hdr, false);
-        g.setColour (muted ? theme::textDim : theme::text);
-        g.setFont (theme::uiFont (11.0f));
+        g.setColour (theme::bevelLight.withAlpha (0.5f)); g.fillRect (hdr.withLeft (hdr.getRight() - 1));
+        g.setColour (audible ? theme::text : theme::textDim);
+        g.setFont (theme::uiFont (12.0f, true));
         const String nm = isPositiveAndBelow (t, (int) song.trackNames.size()) && song.trackNames[(size_t) t].isNotEmpty() ? song.trackNames[(size_t) t] : "Pista " + String (t + 1);
-        g.drawText (nm, hdr.reduced (6, 0).withTrimmedRight (22), Justification::centredLeft, true);
-        auto mb = Rectangle<int> (hdr.getRight() - 22, hdr.getY() + 4, 18, hdr.getHeight() - 8);
-        g.setColour (muted ? theme::meterYellow : theme::panelLight);
-        g.fillRect (mb);
-        g.setColour (Colours::black);
-        g.drawText ("M", mb, Justification::centred);
-        g.setColour (Colour (0xff2a323b));
-        g.drawHorizontalLine (y + trackH - 1, (float) headerW, (float) getWidth());
+        g.drawText (nm, trackH >= 40 ? hdr.reduced (8, 4).withHeight (16) : hdr.withTrimmedLeft (19).withWidth (46), Justification::centredLeft, true);
+        const auto led = ledR (hdr).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
+        if (audible) { g.setColour (theme::green.withAlpha (0.25f)); g.fillEllipse (led.expanded (2.5f)); }
+        g.setColour (audible ? theme::green : theme::bevelLight); g.fillEllipse (led);
+        for (int b = 0; b < 2; ++b)
+        {
+            const bool on = b == 0 ? muted : solo;
+            theme::drawPill (g, msR (hdr, b).toFloat(), on ? (b == 0 ? theme::amber : theme::green) : theme::bevelLight, on);
+            g.setColour (on ? Colours::white : theme::textDim); g.setFont (theme::uiFont (10.0f, true)); g.drawText (b == 0 ? "M" : "S", msR (hdr, b), Justification::centred);
+        }
+        {
+            const auto vr = volR (hdr).toFloat();
+            const float x = vr.getX() + vr.getWidth() * jlimit (0.0f, 1.0f, song.volumeOf (t) / 1.27f), cy = vr.getCentreY();
+            g.setColour (theme::lcdBg); g.fillRoundedRectangle (vr.getX(), cy - 2.0f, vr.getWidth(), 4.0f, 2.0f);
+            g.setGradientFill (ColourGradient::horizontal (theme::wave, vr.getX(), theme::hot, vr.getRight())); g.fillRoundedRectangle (vr.getX(), cy - 1.5f, x - vr.getX(), 3.0f, 1.5f);
+            g.setColour (theme::text); g.fillRoundedRectangle (x - 3.0f, cy - 6.0f, 6.0f, 12.0f, 2.0f);
+        }
+        g.setColour (theme::grid);
+        g.drawHorizontalLine (y + trackH - 1, (float) gx(), (float) getWidth());
     }
     // bloques
     g.saveState();
-    g.reduceClipRegion (headerW, top, getWidth() - headerW, bottom - top);
+    g.reduceClipRegion (gx(), top, getWidth() - gx(), bottom - top);
     for (auto& c : song.clips)
     {
         if (c.track < scrollTrack || c.track >= scrollTrack + visibleTracks()) continue;
         const auto r = clipRect (c);
-        if (r.getRight() < headerW || r.getX() > getWidth()) continue;
-        const bool muted = isPositiveAndBelow (c.track, (int) song.trackMute.size()) && song.trackMute[(size_t) c.track];
-        auto col = colourFor (c.sequence, c.channel).withAlpha (muted ? 0.3f : 1.0f);
-        g.setColour (col.darker (0.55f));
-        g.fillRect (r.reduced (1));
-        g.setColour (col);
-        g.fillRect (r.reduced (1).removeFromTop (12));
-        if (c.id == selectedId)
-        {
-            g.setColour (Colours::white);
-            g.drawRect (r, 2);
-        }
+        if (r.getRight() < gx() || r.getX() > getWidth()) continue;
+        const bool muted = ! song.audible (c.track);
+        const auto col = clipColour (c.sequence, c.channel).withMultipliedAlpha (muted ? 0.45f : 1.0f);
+        theme::drawBlock (g, r.toFloat().reduced (0.5f), clipColour (c.sequence, c.channel), 13.0f, c.id == selectedId, muted);
         if (isPositiveAndBelow (c.sequence, (int) seqs.size()))
         {
             const auto& sq = seqs[(size_t) c.sequence];
             const int64 plen = std::max<int64> (1, sq.lengthTicks());
-            g.setColour (col.brighter (0.4f));
+            // un canal Sampler ensena su onda
+            const SampleChannel* wave = nullptr;
+            {
+                int only = c.channel, used = 0;
+                if (only < 0) for (auto& t : sq.tracks) if (! t.notes.empty()) { only = t.program; ++used; }
+                if (used <= 1 && only > 0) wave = dynamic_cast<SampleChannel*> (engine.getInstrument (only));
+            }
+            g.setColour (col.brighter (0.25f));
             // miniatura de las notas que suenan en este bloque
             int lo = 127, hi = 0;
             for (auto& t : sq.tracks)
@@ -468,8 +720,9 @@ void PlaylistView::paint (Graphics& g)
                         const int64 tt = rep + n.tick;
                         if (tt < c.start || tt >= c.end()) continue;
                         const int x = tickToX (tt);
-                        const int y = r.getY() + 13 + (hi - n.note) * (trackH - 16) / span;
-                        g.fillRect (x, y, jmax (1, (int) (n.length * pxPerTick())), 2);
+                        if (wave != nullptr) { drawWave (g, *wave, x, jmin (tickToX (tt + n.length), tickToX (c.end())), n.length * pxPerTick(), r.withTrimmedTop (14).withTrimmedBottom (3), n.length); continue; }
+                        const int y = r.getY() + 13 + (hi - n.note) * (trackH - 18) / span;
+                        g.fillRect (x, y + 1, jmax (2, (int) (n.length * pxPerTick()) - 1), trackH >= 40 ? 3 : 2);
                     }
                 }
             // marcas de repeticion del patron
@@ -477,9 +730,9 @@ void PlaylistView::paint (Graphics& g)
             for (int64 rep = c.start - (c.offset % plen) + plen; rep < c.end(); rep += plen)
                 if (rep > c.start) g.drawVerticalLine (tickToX (rep), (float) r.getY() + 12, (float) r.getBottom() - 1);
         }
-        g.setColour (Colours::black);
-        g.setFont (theme::uiFont (10.0f, true));
-        g.drawText (clipLabel (c), r.reduced (3, 0).removeFromTop (12), Justification::centredLeft, true);
+        g.setColour (Colours::white.withAlpha (muted ? 0.5f : 1.0f));
+        g.setFont (theme::uiFont (10.5f, true));
+        g.drawText (clipLabel (c), r.reduced (5, 0).removeFromTop (12), Justification::centredLeft, true);
     }
     g.restoreState();
 
@@ -488,8 +741,8 @@ void PlaylistView::paint (Graphics& g)
     {
         const auto& a = song.automation[(size_t) l];
         const auto lr = laneRect (l);
-        Rectangle<int> hdr (0, lr.getY(), headerW - 2, laneH - 1);
-        g.setColour (Colour (0xff3a3550));
+        Rectangle<int> hdr (pickW(), lr.getY(), headerW - 1, laneH - 1);
+        g.setColour (theme::panel.interpolatedWith (theme::violet, 0.18f));
         g.fillRect (hdr);
         theme::drawBevel (g, hdr, false);
         g.setColour (theme::text);
@@ -498,21 +751,27 @@ void PlaylistView::paint (Graphics& g)
         g.setColour (theme::textDim);
         g.setFont (theme::uiFont (9.5f));
         g.drawText ("clic der.: borrar", hdr.reduced (6, 2), Justification::bottomLeft);
-        auto area = lr.withTrimmedLeft (headerW).reduced (0, 4);
-        g.setColour (Colour (0xff181c22));
+        auto area = lr.withTrimmedLeft (gx()).reduced (0, 4);
+        g.setColour (theme::waveBg);
         g.fillRect (area);
-        g.setColour (Colour (0xff2a323b));
+        g.setColour (theme::grid);
         g.drawHorizontalLine (lr.getBottom() - 1, 0.0f, (float) getWidth());
         if (a.points.empty()) continue;
         Path p;
         auto yOf = [&] (float v) { return (float) area.getBottom() - v * (float) area.getHeight(); };
-        p.startNewSubPath ((float) headerW, yOf (a.points.front().second));
+        p.startNewSubPath ((float) gx(), yOf (a.points.front().second));
         for (auto& [t, v] : a.points) p.lineTo ((float) tickToX (t), yOf (v));
         p.lineTo ((float) getWidth(), yOf (a.points.back().second));
         g.saveState();
         g.reduceClipRegion (area);
-        g.setColour (Colour (0xffc58bff));
-        g.strokePath (p, PathStrokeType (1.6f));
+        g.setColour (theme::violet.brighter (0.25f));
+        {
+            Path f (p); f.lineTo ((float) getWidth(), (float) area.getBottom()); f.lineTo ((float) gx(), (float) area.getBottom()); f.closeSubPath();
+            g.setGradientFill (ColourGradient::vertical (theme::violet.withAlpha (0.35f), (float) area.getY(), theme::violet.withAlpha (0.05f), (float) area.getBottom()));
+            g.fillPath (f);
+            g.setColour (theme::violet.brighter (0.25f));
+        }
+        g.strokePath (p, PathStrokeType (1.8f));
         for (auto& [t, v] : a.points)
             g.fillEllipse ((float) tickToX (t) - 3.5f, yOf (v) - 3.5f, 7.0f, 7.0f);
         g.restoreState();
@@ -523,10 +782,11 @@ void PlaylistView::paint (Graphics& g)
     {
         const int64 len = std::max<int64> (1, engine.getPlayLength());
         const int x = tickToX (engine.getCurrentTick() % len);
-        if (x >= headerW)
+        if (x >= gx())
         {
-            g.setColour (theme::playhead);
-            g.drawVerticalLine (x, (float) toolH, (float) endY);
+            g.setColour (theme::playhead.withAlpha (0.25f)); g.fillRect (x - 2, toolH, 5, endY - toolH);
+            g.setColour (theme::playhead); g.fillRect ((float) x, (float) toolH, 1.5f, (float) (endY - toolH));
+            Path h; h.addTriangle ((float) x - 6, (float) toolH, (float) x + 7, (float) toolH, (float) x + 0.5f, (float) toolH + 9); g.fillPath (h);
         }
     }
     if (song.clips.empty())
@@ -535,15 +795,16 @@ void PlaylistView::paint (Graphics& g)
         g.setFont (theme::uiFont (13.0f));
         g.drawFittedText ("Clic: pinta el patron seleccionado (en una pista con bloques de un canal, pinta ese canal) - arrastrar: mover - borde: alargar\n"
                           "Mayus + arrastrar: copiar - clic derecho: menu (canal, dividir, borrar) - doble clic: editar el patron - Ctrl + rueda: zoom",
-                          Rectangle<int> (headerW, top, getWidth() - headerW, jmax (40, bottom - top)), Justification::centred, 3);
+                          Rectangle<int> (gx(), top, getWidth() - gx(), jmax (40, bottom - top)), Justification::centred, 3);
     }
+    drawPicker (g);
 }
 
 // ============================================================================
 int PlaylistView::pointAt (int lane, Point<int> p) const
 {
     const auto& a = engine.getSong().automation[(size_t) lane];
-    const auto area = laneRect (lane).withTrimmedLeft (headerW).reduced (0, 4);
+    const auto area = laneRect (lane).withTrimmedLeft (gx()).reduced (0, 4);
     for (int i = 0; i < (int) a.points.size(); ++i)
     {
         const int x = tickToX (a.points[(size_t) i].first);
@@ -555,7 +816,7 @@ int PlaylistView::pointAt (int lane, Point<int> p) const
 
 float PlaylistView::laneValueAt (int lane, int y) const
 {
-    const auto area = laneRect (lane).withTrimmedLeft (headerW).reduced (0, 4);
+    const auto area = laneRect (lane).withTrimmedLeft (gx()).reduced (0, 4);
     return jlimit (0.0f, 1.0f, (float) (area.getBottom() - y) / (float) jmax (1, area.getHeight()));
 }
 
@@ -563,8 +824,34 @@ void PlaylistView::mouseDown (const MouseEvent& e)
 {
     drag = Drag::none;
     dragId = -1;
+    volTrack = -1;
     auto& song = engine.editSong();
-    if (const int sh = sectionsH(); sh > 0 && e.y >= toolH + rulerH && e.y < toolH + rulerH + sh && e.x >= headerW)
+    if (e.x < pickW())
+    {
+        if (e.y < toolH + 30) return;
+        const auto items = pickItems();
+        for (int i = 0; i < (int) items.size(); ++i)
+            if (pickRect (i).contains (e.getPosition()))
+            {
+                const auto it = items[(size_t) i];
+                if (it.sequence >= 0)
+                {
+                    if (e.mods.isPopupMenu()) { pickMenu (it); return; }
+                    owner.selectSequence (it.sequence);
+                    if (it.channel > 0) owner.selectChannel (it.channel);
+                    repaint();
+                }
+                else if (it.sequence == -1 && pickTab == 2) showAddLaneMenu();
+                else if (it.sequence == -1)
+                {
+                    chooser = std::make_unique<FileChooser> ("Audio para la Playlist", File::getSpecialLocation (File::userMusicDirectory), owner.formats != nullptr ? owner.formats->getWildcardForAllFormats() : String ("*.wav"));
+                    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c) { addAudioPattern (c.getResult()); });
+                }
+                return;
+            }
+        return;
+    }
+    if (const int sh = sectionsH(); sh > 0 && e.y >= toolH + rulerH && e.y < toolH + rulerH + sh && e.x >= gx())
     {
         const int bar = xToTick (e.x) / ticksPerBar4_4;
         showSectionMenu (sectionAtBar (song, bar), bar);
@@ -576,7 +863,7 @@ void PlaylistView::mouseDown (const MouseEvent& e)
     if (const int lane = laneAt (e.y); lane >= 0)
     {
         auto& pts = song.automation[(size_t) lane].points;
-        if (e.x < headerW)
+        if (e.x < gx())
         {
             if (e.mods.isPopupMenu())
             {
@@ -610,18 +897,32 @@ void PlaylistView::mouseDown (const MouseEvent& e)
     }
 
     // cabecera de pista: mute
-    if (e.x < headerW)
+    if (e.x < gx())
     {
         const int t = trackAt (e.y);
-        if (isPositiveAndBelow (t, (int) song.trackMute.size()) && e.x > headerW - 26)
+        if (! isPositiveAndBelow (t, (int) song.trackMute.size())) return;
+        const auto h = trackHeader (t);
+        const auto p = e.getPosition();
+        if (ledR (h).contains (p) || msR (h, 0).contains (p)) song.trackMute[(size_t) t] = ! song.trackMute[(size_t) t];
+        else if (msR (h, 1).contains (p))
         {
-            song.trackMute[(size_t) t] = ! song.trackMute[(size_t) t];
-            owner.edited();
-            repaint();
+            const bool on = ! song.trackSolo[(size_t) t];
+            if (! e.mods.isCtrlDown()) std::fill (song.trackSolo.begin(), song.trackSolo.end(), false);   // Ctrl: varias pistas en solo
+            song.trackSolo[(size_t) t] = on;
         }
+        else if (volR (h).expanded (4, 0).contains (p))
+        {
+            volTrack = t;
+            if (e.getNumberOfClicks() > 1) { song.trackVol[(size_t) t] = 1.0f; volTrack = -1; }
+            else { const auto v = volR (h); song.trackVol[(size_t) t] = jlimit (0.0f, 1.27f, 1.27f * (float) (p.x - v.getX()) / (float) v.getWidth()); repaint(); return; }
+        }
+        else return;
+        owner.edited();
+        repaint();
         return;
     }
     if (e.y >= tracksBottom()) return;
+    if (tool != 0) { applyTool (e, false); return; }
 
     bool edge = false;
     auto* c = clipAt (e.getPosition(), edge);
@@ -677,6 +978,14 @@ void PlaylistView::mouseDrag (const MouseEvent& e)
         repaint();
         return;
     }
+    if (volTrack >= 0)
+    {
+        const auto v = volR (trackHeader (volTrack));
+        engine.editSong().trackVol[(size_t) volTrack] = jlimit (0.0f, 1.27f, 1.27f * (float) (e.x - v.getX()) / (float) v.getWidth());
+        repaint();
+        return;
+    }
+    if (tool != 0 && dragId < 0) { if (e.getMouseDownX() >= gx()) applyTool (e, true); return; }
     if (dragId < 0) return;
     auto* c = findClip (dragId);
     if (c == nullptr) return;
@@ -693,17 +1002,21 @@ void PlaylistView::mouseDrag (const MouseEvent& e)
 
 void PlaylistView::mouseUp (const MouseEvent&)
 {
-    if (drag != Drag::none)
+    if (drag != Drag::none || volTrack >= 0)
         owner.edited();
+    volTrack = -1;
     drag = Drag::none;
     dragId = -1;
 }
 
 void PlaylistView::mouseDoubleClick (const MouseEvent& e)
 {
-    if (e.x < headerW && e.y >= tracksTop() && e.y < tracksBottom() && e.x < headerW - 26)
+    if (e.x < pickW()) return;
+    if (e.x < gx() && e.y >= tracksTop() && e.y < tracksBottom())
     {
         const int t = trackAt (e.y);
+        const auto h = trackHeader (t);
+        if (volR (h).expanded (4, 0).contains (e.getPosition()) || msR (h, 0).contains (e.getPosition()) || msR (h, 1).contains (e.getPosition()) || ledR (h).contains (e.getPosition())) return;
         if (! isPositiveAndBelow (t, (int) engine.getSong().trackNames.size())) return;
         auto* w = new InAppAlert ("Nombre de la pista", {}, MessageBoxIconType::NoIcon);
         w->addTextEditor ("name", engine.getSong().trackNames[(size_t) t], "Nombre:");
@@ -731,22 +1044,29 @@ void PlaylistView::mouseDoubleClick (const MouseEvent& e)
 void PlaylistView::mouseMove (const MouseEvent& e)
 {
     bool edge = false;
-    if (const int lane = laneAt (e.y); lane >= 0 && e.x > headerW)
+    if (tool != 0 && e.x > gx()) { setMouseCursor (MouseCursor::CrosshairCursor); return; }
+    if (const int lane = laneAt (e.y); lane >= 0 && e.x > gx())
     {
         setMouseCursor (pointAt (lane, e.getPosition()) >= 0 ? MouseCursor::DraggingHandCursor : MouseCursor::CrosshairCursor);
         return;
     }
-    auto* c = e.x > headerW ? clipAt (e.getPosition(), edge) : nullptr;
+    auto* c = e.x > gx() ? clipAt (e.getPosition(), edge) : nullptr;
     setMouseCursor (c == nullptr ? MouseCursor::NormalCursor : edge ? MouseCursor::LeftRightResizeCursor : MouseCursor::DraggingHandCursor);
 }
 
 void PlaylistView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 {
+    if (e.x < pickW())
+    {
+        pickScroll = jlimit (0, jmax (0, (int) pickItems().size() * 44 + 36 - (getHeight() - toolH)), pickScroll - (int) (w.deltaY * 160.0f));
+        repaint();
+        return;
+    }
     if (e.mods.isCtrlDown())
     {
         const int anchor = xToTick (e.x);
         barW = jlimit (8.0, 600.0, barW * (w.deltaY > 0 ? 1.2 : 1.0 / 1.2));
-        scrollTick = jmax (0, anchor - (int) ((e.x - headerW) / pxPerTick()));
+        scrollTick = jmax (0, anchor - (int) ((e.x - gx()) / pxPerTick()));
     }
     else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
         scrollTick = jmax (0, scrollTick - (int) ((w.deltaY + w.deltaX) * 4.0 * ticksPerBar4_4 * 48.0 / barW));

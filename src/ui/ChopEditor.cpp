@@ -38,7 +38,7 @@ ChopEditor::ChopEditor (SequencerEngine& e, CreateView& o, AudioFormatManager& f
     setTempo.setToggleState (true, dontSendNotification);
     zeroSnap.setToggleState (true, dontSendNotification);
     info.setFont (theme::monoFont (12.0f, true));
-    info.setColour (Label::textColourId, Colour (0xff7dff9a));
+    info.setColour (Label::textColourId, theme::lcdText);
     sliceLbl.setFont (theme::monoFont (12.0f, true));
     sliceLbl.setColour (Label::textColourId, theme::cursor);
 
@@ -332,8 +332,8 @@ void ChopEditor::paint (Graphics& g)
         for (size_t i = 0; i < cuts.size(); ++i)
         {
             const float x0 = sampleToX (cuts[i]), x1 = sampleToX (sliceEnd ((int) i));
-            Colour c = (i % 2 == 0 ? Colour (0xff0d2016) : Colour (0xff081410));
-            if ((int) i == selected) c = Colour (0xff1d3a26);
+            Colour c = (i % 2 == 0 ? theme::waveBg : theme::waveBg);
+            if ((int) i == selected) c = theme::waveBg.interpolatedWith (theme::wave, 0.22f);
             g.setColour (c);
             g.fillRect (x0, (float) r.getY(), x1 - x0, (float) r.getHeight());
         }

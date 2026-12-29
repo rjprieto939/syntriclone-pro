@@ -49,7 +49,7 @@ LoopResynthWindow::LoopResynthWindow (SequencerEngine& e, CreateView& o, AudioFo
     setTempo.setToggleState (true, dontSendNotification);
     addReverb.setToggleState (true, dontSendNotification);
     status.setFont (theme::monoFont (12.0f, true));
-    status.setColour (Label::textColourId, Colour (0xff7dff9a));
+    status.setColour (Label::textColourId, theme::lcdText);
     status.setText ("Carga o arrastra un loop (mezcla completa: bateria, bajo, acordes, melodia).", dontSendNotification);
     analyseBtn.setColour (TextButton::buttonColourId, Colour (0xff2a4f7a));
     playAll.setColour (TextButton::buttonColourId, Colour (0xff2a4f7a));
@@ -381,7 +381,7 @@ void LoopResynthWindow::paint (Graphics& g)
     g.fillAll (theme::background);
     // mini mapa de notas de cada parte (piano roll en miniatura)
     auto area = getLocalBounds().reduced (10).withTrimmedTop (76).withHeight (150);
-    g.setColour (Colour (0xff0b1014));
+    g.setColour (theme::waveBg);
     g.fillRect (area);
     if (result.parts.empty()) return;
     const int64 total = (int64) result.bars * 4 * PPQ;

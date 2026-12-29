@@ -76,3 +76,22 @@ Perillas K1 a K8:
   XS-50, XS-01   corte, resonancia y envolventes (ver su LEEME)
   KINGSTON  4 mandos del sonido, volumen, delay, reverb, efectos
   B-16      volumen de las pistas 1 a 8        CONSOLA   faders 1 a 8
+
+MAQUINAS VST3 EN CREAR
+En Crear pulsa "+ ANADIR CANAL" y elige "Maquinas de estudio (VST3)": salen las maquinas sin escanear nada. Tambien salen en F10 y al crear una pista
+MIDI en el multipista. Dentro de la Kingston: menu "En vivo...".
+
+TR-707
+  START/STOP      toca. Trae 16 ritmos en el grupo A; se eligen con las teclas 1 a 16.
+  SCALE           cambia la escala, parada o tocando.
+  EDIT            programar por pasos: INST SELECT elige el sonido y las teclas 1 a 16 ponen o quitan pasos.
+  GRABAR          graba lo que toques en los pads o en las teclas mientras gira el patron.
+  PATTERN         vuelve a tocar. OPTION: volver a cargar los 16 ritmos.
+
+COLORES Y PANTALLA NUEVA
+  COLORES         6 temas para toda la aplicacion, y color de los pasos, de los acentos, de cada canal y de cada pad.
+  CHANNEL RACK    los canales con notas grabadas ensenan su mini piano roll al lado; los de bateria, sus pasos. Clic en el mini piano roll: lo abre.
+  PATRON Y MOTOR  ESCONDER lo quita de la vista; la pestana de la derecha lo devuelve.
+  PLAYLIST        a la izquierda, patrones, audio y automatizacion. Lapiz, brocha, goma, corte y lupa. Cada pista tiene M, S y volumen
+                  (el volumen cambia la fuerza de las notas de sus bloques). Ctrl + S: varias pistas en solo. Arrastra un audio para anadirlo.
+  MIXER           maestro, una tira por canal o por pad, y a la derecha los efectos y el ecualizador del canal elegido.

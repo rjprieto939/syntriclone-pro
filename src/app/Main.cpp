@@ -1,3 +1,4 @@
+#include "ui/ColourPanel.h"
 #include "app/MainComponent.h"
 #include "ui/ClassicLookAndFeel.h"
 #include "app/Translations.h"
@@ -114,6 +115,8 @@ public:
         }
         juce::SystemStats::setApplicationCrashHandler (xstudioCrashHandler);
         installSpanishTranslations();
+        ColourPanel::load();      // tema de colores elegido
+        lnf.applyTheme();
         juce::LookAndFeel::setDefaultLookAndFeel (&lnf);
         commandManager = std::make_unique<juce::ApplicationCommandManager>();
         mainWindow = std::make_unique<MainWindow> ("XStudio Suite", *commandManager);

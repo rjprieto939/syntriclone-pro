@@ -39,7 +39,7 @@ DrumCloner::DrumCloner (SequencerEngine& e, CreateView& o, AudioFormatManager& f
     keepOrig.setToggleState (true, dontSendNotification);
     setTempo.setToggleState (true, dontSendNotification);
     info.setFont (theme::monoFont (12.0f, true));
-    info.setColour (Label::textColourId, Colour (0xff7dff9a));
+    info.setColour (Label::textColourId, theme::lcdText);
     createBtn.setColour (TextButton::buttonColourId, Colour (0xff1e5a2a));
 
     const auto names = cloneRoleNames();
