@@ -345,8 +345,11 @@ void MainComponent::showBusMixer()
     console->isPlaying = [this] { return engine.isPlaying() && multitrackMode; };
     console->playTime = [this] { return (double) engine.getPosition() / session.getSampleRate(); };
 
+    console->onPlay = [this] { if (! multitrackMode) setMultitrackMode (true); doPlay (false); };
+    console->onStop = [this] { doStop(); };
+
     auto* w = new InAppWindow ("Consola de mezcla", console, true, this, true);
-    w->setResizeLimits (400, 460);
+    w->setResizeLimits (720, 560);
     if (auto* par = w->getParentComponent())
         w->setBounds (par->getLocalBounds().reduced (30).withHeight (jmin (par->getHeight() - 60, 720)));
     mixerWindow = w;
@@ -858,7 +861,7 @@ void MainComponent::runUiSnapshots (const File& dir)
         session.addTrack();
         session.addTrack();
         std::unique_ptr<MixerConsole> mc (new MixerConsole (session, *pluginHost));
-        mc->setSize (900, 700);
+        mc->setSize (1300, 700);
         save (*mc, "mixer_consola");
     }
     // las cuatro salas del estudio con la barra de navegacion (ventana completa)

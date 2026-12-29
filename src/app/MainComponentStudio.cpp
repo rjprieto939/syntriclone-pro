@@ -63,18 +63,19 @@ bool MainComponent::Studio::process (int front, AudioBuffer<float>& out, int n, 
         }
         m.in.clear();
     }
-    bus.clear (0, n); busLength = n; const AudioBuffer<float>* extra[N] {}; float gains[N] {}; int extras = 0;
+    bus.clear (0, n); busLength = n; const AudioBuffer<float>* extra[N] {}; float gains[N] {}; int ids[N] {}, extras = 0;
     for (int i = 0; i < N; ++i)
     {
         auto& s = slots[(size_t) i]; if (i == M || ! (s.on.load() || i == front || s.release.load()) || ! ready (i)) { s.fromMaster.clear(); continue; }
         s.in.clear(); if (i == front) collect (i); if (! s.fromMaster.isEmpty()) { s.in.addEvents (s.fromMaster, 0, n, 0); s.fromMaster.clear(); }
         if (s.release.exchange (false) || closing) { const int c = i == 10 ? 16 : 1; for (int k = 0; k < 128; ++k) if (s.held[(size_t) k]) { s.in.addEvent (MidiMessage::noteOff (c, k), n - 1); s.held[(size_t) k] = false; } }
         render (s, nullptr, n, r); auto& v = s.host != nullptr ? s.host_->tmp : s.aux->tmp; const float g = s.level.load() * s.level.load() * 1.5625f; s.peak = jmax (s.peak.load() * 0.9f, v.getMagnitude (0, 0, n) * g);      // 0,8 = tal cual
-        for (int c = 0; c < 2; ++c) bus.addFrom (c, 0, v, jmin (c, v.getNumChannels() - 1), 0, n, g); extra[extras] = &v; gains[extras++] = g;
+        for (int c = 0; c < 2; ++c) bus.addFrom (c, 0, v, jmin (c, v.getNumChannels() - 1), 0, n, g); extra[extras] = &v; ids[extras] = i; gains[extras++] = g;
     }
     if (closing) active = false;
     auto& m = slots[(size_t) M]; const bool ok = ready (M); const auto* mv = ! ok ? nullptr : m.host != nullptr ? &m.host_->tmp : &m.aux->tmp;
     if (mv != nullptr) m.peak = jmax (m.peak.load() * 0.9f, mv->getMagnitude (0, 0, n));
+    if (auto* k = takeLink.load()) k->push (mv != nullptr ? *mv : silence, m.aux != nullptr ? m.aux->proc : nullptr, n, extra, gains, ids, extras);
     if (auto* t = tapeLink.load(); t != nullptr && t->pass (mv != nullptr ? *mv : silence, m.aux != nullptr ? m.aux->proc : nullptr, out, n, r, extra, gains, extras)) return true;
     for (int c = 0; c < jmin (2, out.getNumChannels()); ++c) { if (mv != nullptr) out.addFrom (c, 0, *mv, jmin (c, mv->getNumChannels() - 1), 0, n); out.addFrom (c, 0, bus, c, 0, n); }
     return true;

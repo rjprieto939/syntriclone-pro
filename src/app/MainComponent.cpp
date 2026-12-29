@@ -102,7 +102,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     nav.onSection = [this] (int s) { setSection (s); };
     nav.onBack = [this] { goBackSection(); };
     nav.lampState = [this] {
-        if (engine.isRecording() || sequencer.isRecording() || midiRecording) return 2;
+        if (engine.isRecording() || sequencer.isRecording() || midiRecording || take.active()) return 2;
         auto* xs = dynamic_cast<XtrakerStudio*> (xtrakerOwner.get());
         if (engine.isPlaying() || sequencer.isPlaying() || (xs != nullptr && xs->isPlayingAudio())) return 1;
         return 0;
@@ -160,6 +160,20 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         return d != nullptr ? d->getActiveInputChannels().countNumberOfSetBits() : 2;
     };
     multiView->getInputNames = [this] { return engine.getActiveInputNames(); };
+    multiView->liveTake = [this] (Graphics* g, int track, Rectangle<int> lane, double pps) -> double {
+        if (! take.active() || take.isWaiting()) return 0.0;
+        const double len = take.seconds();
+        if (g != nullptr)
+            for (size_t i = 0; i < takeTracks.size(); ++i)
+                if (takeTracks[i] == track)
+                {
+                    const auto r = Rectangle<float> ((float) (lane.getX() + takeStart * pps), (float) lane.getY() + 1.0f, (float) jmax (2.0, len * pps), (float) lane.getHeight() - 2.0f);
+                    theme::drawBlock (*g, r, theme::red, 14.0f, false, false);
+                    g->setColour (Colours::white); g->setFont (theme::uiFont (11.0f, true)); g->drawText ("GRABANDO  " + take.source ((int) i).name, r.withHeight (14.0f).reduced (5.0f, 0.0f), Justification::centredLeft);
+                    g->setColour (theme::red); take.draw (*g, (int) i, r.withTrimmedTop (15.0f).withTrimmedBottom (1.0f), pps);
+                }
+        return len;
+    };
     multiView->onOpenRack = [this] (int t) { openTrackRack (t); };
     multiView->onAddMidiTrack = [this] { showAddMidiTrackMenu(); };
     multiView->onEditMidiClip = [this] (int id) { openMidiClipEditor (id); };
@@ -1143,6 +1157,7 @@ int MainComponent::currentSection() const
 void MainComponent::noteSectionChange (int previous)
 {
     const int now = currentSection();
+    keepTake();
     nav.setSection (now);
     refreshDeskButton();
     if (previous != now && ! navigatingBack)
@@ -1343,6 +1358,7 @@ void MainComponent::Xs12Aux::addTo (juce::AudioBuffer<float>& out, int numSample
     if (midiIn != nullptr) midiIn->removeNextBlockOfMessages (midi, numSamples);
     render (midi, nullptr, numSamples, deviceRate);
     juce::AudioBuffer<float> view (tmp.getArrayOfWritePointers(), tmp.getNumChannels(), numSamples);
+    if (auto* k = takeLink.load()) k->push (view, proc, numSamples);
     if (auto* t = tapeLink.load(); t != nullptr && t->pass (view, proc, out, numSamples, deviceRate)) return;
     out.addFrom (0, 0, view, 0, 0, numSamples);
     out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, view, 1, 0, numSamples);
@@ -2712,6 +2728,7 @@ void MainComponent::doPlay (bool toEnd)
 void MainComponent::doStop()
 {
     pausedAt = -1;
+    if (take.active() && visibleMachine() < 0) finishTake();
     if (midiRecording)
         finishMidiRecording();
     if (createMode)

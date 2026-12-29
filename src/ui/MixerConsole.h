@@ -2,11 +2,13 @@
 #include "core/Session.h"
 #include "core/PluginHost.h"
 #include "ui/Theme.h"
-#include "ui/HardwareLook.h"
 
 namespace syntri
 {
     class MixerConsole;
+
+    /** El ecualizador de la consola es un insert nativo de la cadena ("EQ de canal"): se crea solo al mover un mando. */
+    struct ConsoleEq { static int find (const PluginRack*); static float get (const PluginRack*, int param); };
 
     /** Tira de canal de la consola (pista, bus o maestro). */
     class ChannelStrip : public juce::Component
@@ -22,6 +24,11 @@ namespace syntri
 
         Kind kind;
         int index;
+        int insertKey() const;
+        juce::String title() const;
+        juce::Colour colour() const;
+        float level() const { return juce::jmax (hold[0], hold[1]); }
+        void syncEq();
 
     private:
         MixerConsole& owner;
@@ -38,17 +45,18 @@ namespace syntri
     private:
         juce::Slider pan { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
         juce::Slider fader { juce::Slider::LinearVertical, juce::Slider::NoTextBox };
-        juce::TextButton solo { "S" }, mute { "M" }, arm { "R" };
+        juce::Slider lo { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox }, hi { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
+        juce::TextButton solo { "S" }, mute { "M" }, arm { "R" }, fx { "FX" };
         juce::Label name;
         float peak[2] {}, hold[2] {};
         int holdTicks[2] {};
         bool clip = false;
-        juce::Rectangle<int> insertArea, meterArea, scaleArea, readoutArea;
-        int insertKey() const;
-        juce::String title() const;
+        juce::Rectangle<int> insertArea, meterArea, readoutArea;
+        juce::Rectangle<int> slotRect (int i) const { const int w = insertArea.getWidth() / 5; return { insertArea.getX() + i * w, insertArea.getY(), w - 2, insertArea.getHeight() }; }
     };
 
-    /** Mesa de mezcla de estetica analogica (estilo consola / ventana Mix de Pro Tools). */
+    /** Consola del Multipista, igual que la de Crear: maestro a la izquierda, una tira por pista y por bus con su color,
+        y a la derecha los efectos y el ecualizador de la elegida. */
     class MixerConsole : public juce::Component, private juce::Timer, private juce::ChangeListener
     {
     public:
@@ -60,24 +68,37 @@ namespace syntri
         std::function<void (int key, const juce::String& name)> openRack;
         std::function<bool()> isPlaying;
         std::function<double()> playTime;   // segundos de la sesion bajo el cabezal
+        std::function<void()> onPlay, onStop;
 
         Session& getSession() noexcept { return session; }
         PluginHost& getHost() noexcept { return host; }
         void resized() override;
         void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
         void rebuild();
+        int selectedKey() const noexcept { return selected; }
+        void select (int key);
+        /** Mueve un mando del EQ de una tira (crea el EQ si aun no esta). */
+        void setEq (int key, const juce::String& name, int param, float value);
 
-        static constexpr int stripW = 92;
+        static constexpr int stripW = 94;
 
-        hw::Skin skin { hw::skinFor ("mixer") };
     private:
-        hw::Look look { skin };
         Session& session;
         PluginHost& host;
         juce::Viewport viewport;
         juce::Component content;
         juce::OwnedArray<ChannelStrip> strips;
-        int lastTracks = -1, lastBuses = -1;
+        juce::TextButton playBtn { "PLAY" }, trackBtn { "+ Pista" }, busBtn { "+ Bus" }, resetBtn { "Mixer a cero" }, addFxBtn { "+ EFECTO / ABRIR LA CADENA" };
+        juce::Slider eq[4];
+        juce::Rectangle<int> sideArea, headArea, curveArea;
+        int selected = Session::masterInsertKey;
+        std::array<float, 1024> scope {}; std::array<float, 40> bands {}; juce::dsp::FFT fft { 10 };
+        ChannelStrip* chosen() const;
+        PluginRack* chosenRack (bool create = false) const;
+        void syncEq();
+        juce::Rectangle<int> fxRect (int i) const { return { sideArea.getX() + 10, sideArea.getY() + 34 + i * 27, sideArea.getWidth() - 20, 24 }; }
+        int lastTracks = -1, lastBuses = -1, ticks = 0;
         bool wasPlaying = false, wroteAutomation = false;
     public:
         void noteAutomationWritten() { if (! wroteAutomation) { wroteAutomation = true; session.beginGesture(); } }

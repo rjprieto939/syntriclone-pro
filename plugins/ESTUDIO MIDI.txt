@@ -95,3 +95,14 @@ COLORES Y PANTALLA NUEVA
   PLAYLIST        a la izquierda, patrones, audio y automatizacion. Lapiz, brocha, goma, corte y lupa. Cada pista tiene M, S y volumen
                   (el volumen cambia la fuerza de las notas de sus bloques). Ctrl + S: varias pistas en solo. Arrastra un audio para anadirlo.
   MIXER           maestro, una tira por canal o por pad, y a la derecha los efectos y el ecualizador del canal elegido.
+
+GRABAR LAS MAQUINAS EN EL MULTIPISTA
+En la barra GRABAR, bajo las pestanas de las maquinas, elige donde: "En el MULTIPISTA" o "En la cinta B-16".
+Y como: "Una pista estereo", "Una pista mono" o "Por canales". Por canales, cada salida separada de la maquina va a su pista (la Kingston, 16)
+y, con el ESTUDIO MIDI encendido, cada maquina va ademas a la suya. Las que no tienen salidas separadas graban su mezcla estereo.
+Pulsa GRABAR y toca: empieza con el primer sonido, en el punto donde este el cursor del multipista. VER MULTIPISTA ensena la onda
+creciendo mientras sigue grabando. PARAR cierra la toma; un solo Deshacer la quita entera. Las pistas en las que no sono nada quedan vacias.
+
+CONSOLA DEL MULTIPISTA (F6)
+Igual que la de Crear: maestro a la izquierda, una tira por pista y por bus, y a la derecha los efectos y el ecualizador de la elegida.
+Al mover GRAVES, MEDIOS, FREC. o AGUDOS se anade solo un "EQ de canal" a la cadena de efectos.

@@ -420,6 +420,7 @@ void MultitrackView::changeListenerCallback (ChangeBroadcaster*)
 
 void MultitrackView::timerCallback()
 {
+    if (liveTake && liveTake (nullptr, 0, {}, 0) > 0) repaint (lanesArea());
     const bool playing = isPlaying && isPlaying();
     for (auto* h : headers)
     {
@@ -508,6 +509,15 @@ void MultitrackView::paint (Graphics& g)
         if (autoTarget.isNotEmpty())
             drawAutomation (g, t, lane);
     }
+
+    // lo que se esta grabando de las maquinas, en vivo
+    if (liveTake && liveTake (nullptr, 0, {}, 0) > 0)
+        for (int t = 0; t < (int) st.tracks.size(); ++t)
+        {
+            const auto lane = laneRect (t);
+            if (lane.getBottom() < lanes.getY() || lane.getY() > lanes.getBottom()) continue;
+            liveTake (&g, t, lane.withX ((int) timeToX (0.0)), pps);
+        }
 
     // Seleccion de tiempo
     if (session.hasTimeSelection())

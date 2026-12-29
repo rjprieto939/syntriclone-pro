@@ -226,6 +226,9 @@ namespace syntri
         std::array<std::atomic<float>, maxTracks> trackPeaks;
         std::array<std::atomic<float>, 16> busPeaks;
         std::array<std::atomic<float>, 2> masterPeaks;
+    public:
+        std::array<std::atomic<float>, 1024> scope {}; std::atomic<int> scopePos { 0 };      // ultimas muestras de la salida, para dibujarla en la consola
+    private:
 
         // MIDI: continuidad por pista (si el bloque no sigue al anterior se apagan las notas)
         std::array<juce::int64, maxTracks> midiNextPos {};

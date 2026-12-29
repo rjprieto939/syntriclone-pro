@@ -629,6 +629,12 @@ void Session::mixInto (AudioBuffer<float>& dest, int n, int64 start, bool realti
             const float pk = masterMix.getMagnitude (ch, 0, n) * mg;
             if (pk > masterPeaks[(size_t) ch].load()) masterPeaks[(size_t) ch] = pk;
         }
+    if (realtime)
+    {
+        int at = scopePos.load(std::memory_order_relaxed); const float* l = masterMix.getReadPointer (0); const float* r = masterMix.getReadPointer (1);
+        for (int i = 0; i < n; ++i) { scope[(size_t) at].store ((l[i] + r[i]) * 0.5f * mg, std::memory_order_relaxed); at = (at + 1) & 1023; }
+        scopePos = at;
+    }
     if (dest.getNumChannels() == 1)
     {
         dest.copyFrom (0, 0, masterMix, 0, 0, n);

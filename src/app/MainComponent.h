@@ -1,4 +1,5 @@
 #pragma once
+#include "app/MachineTake.h"
 #include "gui/Asr10Studio.h"
 #include "plugin/Sp12Editor.h"
 #include "plugin/Xs81Editor.h"
@@ -126,6 +127,9 @@ namespace syntri
         void hideXtrakerSection();
         std::unique_ptr<asr10::Asr10Host> asrHost;          // sala XS-10 (emulador con las EPROM del usuario)
         std::unique_ptr<asr10::Asr10Studio> asrRoom;
+        static inline std::atomic<MachineTake*> takeLink { nullptr };      // la toma de las maquinas hacia el multipista
+        MachineTake take; std::vector<int> takeTracks; double takeStart = 0; int takesSaving = 0; AuxSource* takeAux = nullptr;
+        std::vector<MachineTake::Source> takeSources (int mode) const; juce::String startTake (int mode); void finishTake(); void keepTake();
         static bool passToTape (const juce::AudioBuffer<float>& machine, juce::AudioBuffer<float>& out, int n, double rate);
         struct Studio; static inline std::atomic<Studio*> studioLink { nullptr };
         static bool studioTakes (int index, juce::AudioBuffer<float>& out, int n, double rate);      // el estudio MIDI hace sonar a todas a la vez
@@ -140,6 +144,7 @@ namespace syntri
                 if (host == nullptr || out.getNumChannels() < 1) return;
                 if (tmp.getNumSamples() < numSamples) return;   // se prepara fuera del hilo de audio
                 host->renderAudio (tmp.getWritePointer (0), tmp.getWritePointer (1), numSamples, deviceRate);
+                if (auto* k = takeLink.load()) { juce::AudioBuffer<float> v (tmp.getArrayOfWritePointers(), 2, numSamples); k->push (v, nullptr, numSamples); }
                 if (passToTape (tmp, out, numSamples, deviceRate)) return;
                 out.addFrom (0, 0, tmp, 0, 0, numSamples);
                 out.addFrom (out.getNumChannels() > 1 ? 1 : 0, 0, tmp, 1, 0, numSamples);
