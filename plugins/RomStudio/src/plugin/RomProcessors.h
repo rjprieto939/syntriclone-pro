@@ -1,5 +1,6 @@
 // DX100 y TR-707: procesadores (dentro de la Kingston). Corren el sistema original de cada maquina con las ROM del usuario.
 #pragma once
+#include "../../../common/PadMarks.h"
 #include "../../../common/MidiBytes.h"
 #include "../../../common/TrackSetter.h"
 #include "M1Sequencer.h"
@@ -197,7 +198,7 @@ public:
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
 private:
     struct Maker; std::unique_ptr<juce::Thread> maker; void work (std::function<bool (Maker&)>, const juce::String& what); juce::File bootFile() const; bool put (const juce::MemoryBlock&); juce::MemoryBlock take(); void notes (bool riddim); std::vector<float> feeding; std::atomic<int> feedAt { -1 }; struct Tempo; std::unique_ptr<Tempo> tempo; juce::String ready; bool settled = false;
-    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override; void midiOut (juce::MidiBuffer&, int) override; xstudio::MidiBytes outBytes; std::array<uint8_t, 128> padOf {}, sentTo {}; int looked = 0; public: int trackChannel = 16; int played (int note) const { return padOf[(size_t) note]; } int trackNow() const { return trackChannel == 16 ? 0 : trackChannel; } static int bankPad (int note) { return (note - 36) & 15; }      // 0-15: DR01-DR16
+    double machineRate() const override { return rom90::Mpc60Machine::kRate; } void tick (float* c) override; void key (const Ev& e) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override {} void saveMemory() override; void midiOut (juce::MidiBuffer&, int) override; xstudio::MidiBytes outBytes; std::array<uint8_t, 128> padOf {}, sentTo {}; int looked = 0; public: xstudio::PadMarks marks; void mark (int note, bool on); int trackChannel = 16; int played (int note) const { return padOf[(size_t) note]; } int trackNow() const { return trackChannel == 16 ? 0 : trackChannel; } static int bankPad (int note) { return (note - 36) & 15; }      // 0-15: DR01-DR16
      bool fromKeys = true;      // false: lo toca otro secuenciador, el banco no cambia las notas
      float emphasis (float); float empX = 0, empY = 0; std::unique_ptr<xstudio::TrackSetter> setter;
 };

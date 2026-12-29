@@ -134,6 +134,7 @@ Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestN
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "EMULATOR III Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "EMULATOR II Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Sonidos reales\*"; DestDir: "{app}\Plugins\Sonidos reales"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Sonidos reales\*"; DestDir: "{commoncf64}\VST3\Sonidos reales"; Flags: ignoreversion skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\MPC3000 Studio\*"; DestDir: "{app}\Plugins\MPC3000 Studio"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\MPC3000 Studio\MPC3000 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC3000 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Manuales\*.pdf"; DestDir: "{app}\Manuales"; Flags: ignoreversion skipifsourcedoesntexist

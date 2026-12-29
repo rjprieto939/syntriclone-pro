@@ -1,6 +1,7 @@
 // Prueba de extremo a extremo del host VST3: escanear, cargar, procesar, latencia y estado.
 #include <JuceHeader.h>
 #include <set>
+#include <thread>
 #include "ui/rtconsole/RtOffline.h"
 #include "core/PluginHost.h"
 #include "core/PluginPresets.h"
@@ -37,6 +38,42 @@ int main (int argc, char** argv)
         for (int i = 2; i < argc; ++i) a.add (String (CharPointer_UTF8 (argv[i])));
         if (a[0] == "HANG") { Thread::sleep (60000); return 0; } // simula un plugin que se cuelga
         return PluginHost::runScanChild (a);
+    }
+    if (argc > 4 && String (argv[1]) == "maquina")
+    {
+        // SyntriHostTests maquina <segundos de arranque> <ruta .vst3> <archivo de estado>: carga la maquina como lo hace Crear, espera, toca y mide.
+        // Si el archivo de estado existe lo abre antes (proyecto guardado); si no, lo escribe.
+        AudioPluginFormatManager fm; fm.addFormat (new VST3PluginFormat());
+        const File f (File::getCurrentWorkingDirectory().getChildFile (String (CharPointer_UTF8 (argv[3])))), keep (File::getCurrentWorkingDirectory().getChildFile (String (argv[4])));
+        OwnedArray<PluginDescription> d; for (auto* x : fm.getFormats()) x->findAllTypesForFile (d, f.getFullPathName());
+        if (d.isEmpty() || ! d[0]->isInstrument) { std::cout << "MAL   " << f.getFileName() << ": no se puede leer como instrumento" << std::endl; return 1; }
+        String err; auto in = fm.createPluginInstance (*d[0], 48000, 512, err);
+        if (in == nullptr) { std::cout << "MAL   " << err << std::endl; return 1; }
+        in->prepareToPlay (48000, 512);      // con las salidas que trae puestas, como en Crear
+        MemoryBlock mb; const bool reopened = keep.loadFileAsData (mb) && mb.getSize() > 0;
+        if (reopened) in->setStateInformation (mb.getData(), (int) mb.getSize());
+        std::atomic<float> loudest { 0 }, any { 0 };
+        const int boot = String (argv[2]).getIntValue() * 48000 / 512;
+        std::thread audio ([&] {
+            AudioBuffer<float> b (jmax (2, in->getTotalNumInputChannels(), in->getTotalNumOutputChannels()), 512);
+            const double t0 = Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < boot + 280; ++i)
+            {
+                MidiBuffer m; b.clear();
+                for (int k = 0; k < 4; ++k) { const int n = k == 0 ? 36 : 48 + k * 4; for (int c : { 1, 10 }) { if (i == boot + k * 60) m.addEvent (MidiMessage::noteOn (c, n, (uint8) 110), 0); if (i == boot + k * 60 + 40) m.addEvent (MidiMessage::noteOff (c, n), 0); } }
+                in->processBlock (b, m);
+                if (i > boot) { loudest = jmax (loudest.load(), b.getMagnitude (0, 0, 512)); any = jmax (any.load(), b.getMagnitude (0, 512)); }
+                if (const double ahead = i * 512 * 1000.0 / 48000 - (Time::getMillisecondCounterHiRes() - t0); ahead > 2) Thread::sleep ((int) ahead);
+            }
+            MessageManager::getInstance()->stopDispatchLoop();
+        });
+        MessageManager::getInstance()->runDispatchLoop();
+        audio.join();
+        if (! reopened) { in->getStateInformation (mb); keep.replaceWithData (mb.getData(), mb.getSize()); }
+        const bool ok = loudest.load() > 0.01f && mb.getSize() > 0;
+        std::cout << (ok ? "bien  " : "MAL   ") << d[0]->name << (reopened ? "  proyecto abierto, suena " : "  suena ") << String (loudest.load(), 3) << " (todas sus salidas " << String (any.load(), 3) << ", " << in->getTotalNumOutputChannels() << " canales), estado " << (int) mb.getSize() << " bytes" << std::endl;
+        in->releaseResources(); in = nullptr;
+        return ok ? 0 : 1;
     }
     if (argc < 2) { std::cout << "uso: SyntriHostTests <ruta al .vst3>" << std::endl; return 2; }
     const File pluginFile (File::getCurrentWorkingDirectory().getChildFile (String (CharPointer_UTF8 (argv[1]))));

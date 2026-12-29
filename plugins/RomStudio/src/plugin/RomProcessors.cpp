@@ -541,13 +541,20 @@ void Mpc60Processor::midiIn (const juce::MidiMessage& e, int at)
         // BANK 1/2 vale tambien para el controlador: en el banco 2, sus pads y teclas pulsan los pads del panel (cualquier nota: cada controlador trae las suyas).
         // Asi toca siempre lo que esta en ese banco, con cualquier programa o proyecto cargado, y se graba igual que tocando la maquina
         const auto n = (size_t) e.getNoteNumber(); const bool on = e.isNoteOn(), keys = e.getChannel() == 10 || (fromKeys && e.getChannel() != 16);
-        if (const int was = padOf[n]; was > 0) { m.pad (was - 1, 0); padOf[n] = 0; if (! on) return; }
-        if (on && drums && keys && m.led (10)) { const int d = bankPad ((int) n), p = (3 - d / 4) * 4 + d % 4; padOf[n] = (uint8_t) (p + 1); m.pad (p, e.getVelocity()); m.panel (0xa0, (uint8_t) p, e.getVelocity()); return; }
+        if (const int was = padOf[n]; was > 0) { m.pad (was - 1, 0); padOf[n] = 0; if (! on) { marks.off ((int) n); return; } }
+        if (on && drums && keys && m.led (10)) { const int d = bankPad ((int) n), p = (3 - d / 4) * 4 + d % 4; padOf[n] = (uint8_t) (p + 1); marks.on (1, p, (int) n); m.pad (p, e.getVelocity()); m.panel (0xa0, (uint8_t) p, e.getVelocity()); return; }
         if (n >= 84 && n < 100 && m.version112() && m.dram[0xb5b2 + n] == 0) m.dram[0xb5b2 + n] = (uint8_t) (17 + n - 84);      // DR01-DR16, aunque la memoria venga de antes
+        if (drums) mark ((int) n, on);
         if (on) sentTo[n] = (uint8_t) (0x90 | (drums ? 15 : e.getChannel() - 1));
         m.midi (0, sentTo[n]); m.midi (0, (uint8_t) n); m.midi (0, on ? e.getVelocity() : (uint8_t) 0);
     }
     else if (e.isController() || e.isPitchWheel()) for (int i = 0; i < 3; ++i) m.midi (0, i == 0 ? (uint8_t) ((e.getRawData()[0] & 0xf0) | (drums ? 15 : e.getChannel() - 1)) : e.getRawData()[i]);
+}
+// el pad del panel que tiene el sonido de esa nota (segun su tabla de notas), para encenderlo
+void Mpc60Processor::mark (int note, bool on)
+{
+    if (! on) { marks.off (note); return; } const int v = m.version112() ? m.dram[0xb5b2 + (size_t) note] : 0; if (v == 0) return;
+    for (int b = 0; b < 2; ++b) for (int p = 0; p < 16; ++p) { const int d = drumOfPad (p, b == 1); if ((d < rom90::Snare1 ? 1 : d - 1) == v) { marks.on (b, p, note); return; } }
 }
 void Mpc60Processor::midiOut (juce::MidiBuffer& out, int n)
 {
