@@ -345,6 +345,38 @@ void PluginHost::showScanner (Component* centreAround)
     new InAppWindow ("Gestor de plugins (" + getFormatNames().joinIntoString (" / ") + ")", new ScannerWindow (*this), true, centreAround, true);
 }
 
+Array<File> PluginHost::machineFiles()
+{
+    // las que vienen con el programa y, si faltan ahi, las de la carpeta VST3 del sistema
+    static const char* const names[] = { "ASR10-Studio", "XS-12 Turbo", "MPC3000 Studio", "MPC60 Studio", "M1 Studio", "TRITON Studio", "PLANET PHATT Studio", "PROTEUS Studio", "EMULATOR III Studio", "EMULATOR II Studio",
+                                         "U-110 Studio", "XS-50", "DX100 Studio", "XS-01", "XS-81", "TR-707 Studio", "HR-16 Studio", "Kingston 90s Workstation", "PolyMemory" };
+    const auto app = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory().getChildFile ("Plugins");
+    const auto common = File::getSpecialLocation (File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3"), home = File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst3");
+    Array<File> out;
+    for (auto* n : names)
+        for (auto& d : { app, app.getChildFile (n), common, home })
+            if (const auto f = d.getChildFile (String (n) + ".vst3"); f.exists()) { out.add (f); break; }
+    return out;
+}
+
+PopupMenu PluginHost::machineMenu (std::function<void (const PluginDescription&)> onChosen)
+{
+    static const std::map<String, String> alias { { "ASR10-Studio", "XS-10 (ASR-10)" }, { "XS-12 Turbo", "XS-12 Turbo (SP-12)" }, { "XS-50", "XS-50 (D-50)" }, { "XS-01", "XS-01 (CS01)" }, { "XS-81", "XS-81 (DMX)" }, { "Kingston 90s Workstation", "KINGSTON 90s" } };
+    PopupMenu m;
+    for (auto& f : machineFiles())
+    {
+        const auto name = f.getFileNameWithoutExtension(); const auto it = alias.find (name);
+        m.addItem (it != alias.end() ? it->second : name.replace (" Studio", ""), [this, f, onChosen] {
+            for (auto& t : known.getTypes()) if (File::createFileWithoutCheckingPath (t.fileOrIdentifier) == f) { onChosen (t); return; }
+            OwnedArray<PluginDescription> found;
+            for (auto* format : formats.getFormats()) if (found.isEmpty() && format->fileMightContainThisPluginType (f.getFullPathName())) guardedScan (*this, *format, found, f.getFullPathName());
+            if (found.isEmpty()) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Maquinas de estudio", "No se pudo abrir " + f.getFullPathName()); return; }
+            known.addType (*found[0]); saveList(); onChosen (*found[0]);
+        });
+    }
+    return m;
+}
+
 void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> onChosen)
 {
     auto types = known.getTypes();
@@ -362,6 +394,7 @@ void PluginHost::showPluginMenu (std::function<void (const PluginDescription&)> 
     for (auto& [man, m] : fxBy) fx.addSubMenu (man.isNotEmpty() ? man : String ("(desconocido)"), m);
     for (auto& [man, m] : instBy) inst.addSubMenu (man.isNotEmpty() ? man : String ("(desconocido)"), m);
     PopupMenu root, native;
+    if (auto machines = machineMenu (onChosen); machines.getNumItems() > 0) { root.addSubMenu ("Maquinas de estudio (VST3)", machines); root.addSeparator(); }
     for (auto& d : fx::nativeInsertDescriptions())
         native.addItem (d.name + "  [" + d.category + "]", [onChosen, d] { onChosen (d); });
     root.addSubMenu ("Nativos de XStudio Suite (tiempo real)", native);

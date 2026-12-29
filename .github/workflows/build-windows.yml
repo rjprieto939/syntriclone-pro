@@ -198,6 +198,7 @@ jobs:
           Copy-Item -Recurse "build/plugins/KingstonStudio/TritonStudio_artefacts/Release/VST3/TRITON Studio.vst3" "dist/Plugins/TRITON Studio.vst3"
           Copy-Item -Recurse "build/plugins/KingstonStudio/Emulator3Studio_artefacts/Release/VST3/EMULATOR III Studio.vst3" "dist/Plugins/EMULATOR III Studio.vst3"
           Copy-Item -Recurse "build/plugins/KingstonStudio/Emulator2Studio_artefacts/Release/VST3/EMULATOR II Studio.vst3" "dist/Plugins/EMULATOR II Studio.vst3"
+          foreach ($m in @(@("M1Studio","M1 Studio"),@("Tr707Studio","TR-707 Studio"),@("Hr16Studio","HR-16 Studio"),@("Mpc60Studio","MPC60 Studio"),@("ProteusStudio","PROTEUS Studio"),@("U110Studio","U-110 Studio"),@("Dx100Studio","DX100 Studio"))) { Copy-Item -Recurse "build/plugins/KingstonStudio/$($m[0])_artefacts/Release/VST3/$($m[1]).vst3" "dist/Plugins/$($m[1]).vst3" }
           New-Item -ItemType Directory -Force -Path "dist/Plugins/Sonidos reales" | Out-Null
           Copy-Item plugins/KingstonStudio/reales/*.k9r "dist/Plugins/Sonidos reales/"
           Copy-Item plugins/RomStudio/LICENSE-MAME-BSD.txt "dist/Plugins/Maquinas LICENSE-MAME-BSD.txt"

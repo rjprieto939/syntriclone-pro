@@ -232,6 +232,7 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
     };
     createView->onRecord = [this] { if (! sequencer.isRecording()) doRecord(); else doStop(); };
     createView->onAddVsti = [this] { addVstiChannel(); };
+    createView->machineMenu = [this] (int ch) { return pluginHost != nullptr ? pluginHost->machineMenu ([this, ch] (const PluginDescription& d) { placeVsti (d, ch); }) : PopupMenu(); };
     createView->onReplaceWithVsti = [this] (int ch) { addVstiChannel (ch); };
     createView->onExportChannelsToMultitrack = [this] (bool splitPads) { exportChannelsToMultitrack (splitPads); };
     createView->onExportPlaylistTracks = [this] { exportPlaylistTracksToMultitrack(); };
@@ -1052,28 +1053,31 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
 
 void MainComponent::addVstiChannel (int replaceChannel)
 {
-    pluginHost->showPluginMenu ([this, replaceChannel] (const PluginDescription& d) {
-        String err;
-        auto inst = pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), err);
-        if (inst == nullptr)
-        {
-            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "VSTi", "No se pudo cargar " + d.name + ":\n" + err, {}, this);
-            return;
-        }
-        auto* raw = new seq::PluginInstrument (std::move (inst));
-        int c = replaceChannel;
-        if (c >= 1 && c < sequencer.getNumInstruments())
-            sequencer.replaceInstrument (c, std::unique_ptr<seq::Instrument> (raw));
-        else
-        {
-            c = sequencer.addInstrument (std::unique_ptr<seq::Instrument> (raw));
-            sequencer.ensureTracks();
-            sequencer.commit();
-        }
-        createView->selectChannel (c);
-        createView->refreshAll();
-        raw->showEditor();
-    });
+    pluginHost->showPluginMenu ([this, replaceChannel] (const PluginDescription& d) { placeVsti (d, replaceChannel); });
+}
+
+void MainComponent::placeVsti (const PluginDescription& d, int replaceChannel)
+{
+    String err;
+    auto inst = pluginHost->create (d, jmax (8000.0, preparedRate), jmax (256, preparedBlock), err);
+    if (inst == nullptr)
+    {
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "VSTi", "No se pudo cargar " + d.name + ":\n" + err, {}, this);
+        return;
+    }
+    auto* raw = new seq::PluginInstrument (std::move (inst));
+    int c = replaceChannel;
+    if (c >= 1 && c < sequencer.getNumInstruments())
+        sequencer.replaceInstrument (c, std::unique_ptr<seq::Instrument> (raw));
+    else
+    {
+        c = sequencer.addInstrument (std::unique_ptr<seq::Instrument> (raw));
+        sequencer.ensureTracks();
+        sequencer.commit();
+    }
+    createView->selectChannel (c);
+    createView->refreshAll();
+    raw->showEditor();
 }
 
 void MainComponent::setMultitrackMode (bool m)

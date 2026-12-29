@@ -425,6 +425,7 @@ namespace syntri
         void refreshDeskButton();
         juce::AudioBuffer<float> renderSequence (int loops);
         void addVstiChannel (int replaceChannel = -1);
+        void placeVsti (const juce::PluginDescription&, int replaceChannel);
         void exportChannelsToMultitrack (bool splitPads);
         void exportPlaylistTracksToMultitrack();
         // Edicion de la muestra de un pad en la vista de Onda

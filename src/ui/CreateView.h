@@ -104,6 +104,9 @@ namespace syntri
         void showColourMenu (int channel);
         static constexpr int rowH = 24, headerW = 372;
         juce::Rectangle<int> btnRect (int rowY, int which) const; // 0 preset <, 1 preset >, 2 EDIT, 3 cambiar instrumento
+        /** Canal con notas grabadas (otras alturas, largas o acordes): ensena su mini piano roll, no los pasos (como FL). */
+        bool isRollRow (const Row&) const;
+        void drawMiniRoll (juce::Graphics&, juce::Rectangle<int>, const seq::Track&, int first, int vis, juce::Colour) const;
         void toggleStep (const Row&, int step, int forceMode, int special = 0); // special: 1 acento, 2 slide
         int stepAt (int x) const;
         int numSteps() const;
@@ -237,6 +240,8 @@ namespace syntri
 
         std::function<void()> onPlay, onStop, onRecord, onPlayStart;
         std::function<void()> onAddVsti, onRenderToWave, onRenderToMultitrack, onExportMidi, onExportStems;
+        /** Las maquinas de estudio como VST3 (submenu); canal a sustituir, o -1 para uno nuevo. */
+        std::function<juce::PopupMenu (int)> machineMenu;
         std::function<void (const juce::String&)> onControllerMapChanged;
         std::function<void (int pad)> onLoadPadSample;
         std::function<void (int pad, const juce::File&)> onPadFileDropped;

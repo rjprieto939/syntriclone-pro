@@ -54,6 +54,7 @@ void MainComponent::showAddMidiTrackMenu()
     for (auto& [maker, m] : byMaker) vst.addSubMenu (maker, m);
     root.addSectionHeader ("Nueva pista MIDI con instrumento");
     root.addSubMenu ("Instrumentos de XStudio (sintes, pianos, cajas de ritmo)", natives);
+    root.addSubMenu ("Maquinas de estudio (VST3)", pluginHost->machineMenu ([this] (const PluginDescription& d) { addMidiTrack (&d); }));
     root.addSubMenu ("Instrumentos VST3", vst, ! byMaker.empty());
     if (byMaker.empty())
         root.addItem ("(Escanea tus VSTi en Opciones > Gestor de plugins)", false, false, nullptr);

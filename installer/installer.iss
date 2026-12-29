@@ -28,7 +28,10 @@ UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\resources\icon.ico
 OutputDir=Output
 OutputBaseFilename=XStudioSuite-Setup-{#AppVersion}-x64
-Compression=lzma2/normal
+; diccionario grande: los plugins comparten mucho codigo y asi solo se guarda una vez
+Compression=lzma2/max
+LZMADictionarySize=131072
+LZMAUseSeparateProcess=yes
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
@@ -47,7 +50,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "xs10icon"; Description: "Icono en el escritorio para XS-10 (ASR10-Studio standalone)"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "assocsclp"; Description: "Asociar los proyectos multipista (.sclp) con {#AppName}"; GroupDescription: "Asociaciones de archivos:"
-Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory, VocalStudio Pro, ASR10-Studio, XS-12 Turbo y MPC3000 Studio en ella"; GroupDescription: "Plugins:"; Flags: unchecked
+Name: "vst3folder"; Description: "Crear la carpeta estandar de plugins VST3 e instalar ChromaSuite, PolyMemory, VocalStudio Pro, y todas las maquinas de estudio en ella"; GroupDescription: "Plugins:"; Flags: unchecked
 
 [Dirs]
 ; carpeta unica de proyectos (la misma que usa el programa); no se borra al desinstalar
@@ -89,6 +92,20 @@ Source: "..\dist\Plugins\PLANET PHATT Studio.vst3\*"; DestDir: "{app}\Plugins\PL
 Source: "..\dist\Plugins\TRITON Studio.vst3\*"; DestDir: "{app}\Plugins\TRITON Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\EMULATOR III Studio.vst3\*"; DestDir: "{app}\Plugins\EMULATOR III Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\EMULATOR II Studio.vst3\*"; DestDir: "{app}\Plugins\EMULATOR II Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\M1 Studio.vst3\*"; DestDir: "{app}\Plugins\M1 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\M1 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\M1 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\TR-707 Studio.vst3\*"; DestDir: "{app}\Plugins\TR-707 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\TR-707 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\TR-707 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\HR-16 Studio.vst3\*"; DestDir: "{app}\Plugins\HR-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\HR-16 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\HR-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\MPC60 Studio.vst3\*"; DestDir: "{app}\Plugins\MPC60 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\MPC60 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC60 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\PROTEUS Studio.vst3\*"; DestDir: "{app}\Plugins\PROTEUS Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\PROTEUS Studio.vst3\*"; DestDir: "{commoncf64}\VST3\PROTEUS Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\U-110 Studio.vst3\*"; DestDir: "{app}\Plugins\U-110 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\U-110 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\U-110 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\DX100 Studio.vst3\*"; DestDir: "{app}\Plugins\DX100 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\DX100 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\DX100 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{app}\Plugins\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{app}\Plugins\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{commoncf64}\VST3\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode

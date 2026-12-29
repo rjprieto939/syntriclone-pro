@@ -199,3 +199,31 @@ target_sources(Emulator2Studio PRIVATE ../RomStudio/src/plugin/Emulator2Vst.cpp 
 target_include_directories(Emulator2Studio PRIVATE src ../RomStudio/src)
 target_compile_definitions(Emulator2Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Emulator2Studio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
+# y las demas clasicas, cada una con su VST3
+foreach(par "M1Studio|M1 Studio|XsM1|M1|m1" "Tr707Studio|TR-707 Studio|Xs70|Tr707|tr707" "Hr16Studio|HR-16 Studio|Xs16|Hr16|hr16" "Mpc60Studio|MPC60 Studio|Xs60|Mpc60|mpc60" "ProteusStudio|PROTEUS Studio|XsPr|Proteus|proteus" "U110Studio|U-110 Studio|XsU1|U110|u110" "Dx100Studio|DX100 Studio|XsDx|Dx100|dx100")
+    string(REPLACE "|" ";" par "${par}")
+    list(GET par 0 t)
+    list(GET par 1 nombre)
+    list(GET par 2 codigo)
+    list(GET par 3 maquina)
+    list(GET par 4 id)
+    juce_add_plugin(${t}
+        PRODUCT_NAME "${nombre}"
+        COMPANY_NAME "XStudio Suite Project"
+        BUNDLE_ID "org.xstudio.${id}"
+        PLUGIN_MANUFACTURER_CODE Xstd
+        PLUGIN_CODE ${codigo}
+        FORMATS VST3
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT TRUE
+        VST3_CATEGORIES Instrument Synth
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    juce_generate_juce_header(${t})
+    target_sources(${t} PRIVATE ../RomStudio/src/plugin/RomVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
+    target_include_directories(${t} PRIVATE src ../RomStudio/src)
+    target_compile_definitions(${t} PUBLIC ROM_MACHINE=${maquina} ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(${t} PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+endforeach()

@@ -14,11 +14,12 @@ class LiveMachine; namespace kingston { class SampleBank; }
 class LiveRack
 {
 public:
-    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, U110, Mpc60, M1, Count, Out = Count };      // Out: no es una maquina de aqui; sale por el MIDI OUT de la Kingston (las otras de XStudio, un DAW...)
+    enum { Asr = 0, Sp12, Dmx, D50, Cs01, Mpc, Dx100, Tr707, Hr16, Proteus, U110, Mpc60, M1, Phatt, Triton, Emu3, Emu2, Count, Out = Count };      // Out: no es una maquina de aqui; sale por el MIDI OUT de la Kingston (las otras de XStudio, un DAW...)
     LiveRack(); ~LiveRack();
-    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60", "M1"
+    static const char* name (int machine);                       // "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60", "M1", "PLANET PHATT", "TRITON", "EMULATOR III", "EMULATOR II"
+    static bool multi (int m) { return m == Asr || m == Mpc || m == Proteus || m == U110 || m == M1 || (m >= Phatt && m < Count); }      // las que tocan varios canales MIDI a la vez
     static juce::File mpcPlugin();                               // el MPC3000 Studio.vst3 que viene con XStudio, si esta
-    static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + ((machine == Asr || machine == Mpc || machine == Proteus || machine == U110 || machine == M1) ? " " + juce::String (midiChannel) : juce::String()); }
+    static juce::String source (int machine, int midiChannel) { return juce::String ("LIVE/") + name (machine) + (multi (machine) ? " " + juce::String (midiChannel) : juce::String()); }
     static juce::String outSource (int midiChannel) { return "LIVE/MIDI OUT " + juce::String (midiChannel); } static bool goesOut (int route) { return route >= Out * 16; }
     juce::MidiBuffer outgoing;                                   // hilo de audio: lo que manda en este bloque
     static int route (const juce::String& source);               // maquina * 16 + canal MIDI (0-15), o -1

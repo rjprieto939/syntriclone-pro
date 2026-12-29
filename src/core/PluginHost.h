@@ -24,6 +24,9 @@ namespace syntri
         void showScanner (juce::Component* centreAround);
         /** Menu de plugins agrupado por fabricante; llama a onChosen con la descripcion elegida. */
         void showPluginMenu (std::function<void (const juce::PluginDescription&)> onChosen);
+        /** Las maquinas de estudio de XStudio como VST3: salen siempre, sin escanear (se leen al elegirlas). */
+        juce::PopupMenu machineMenu (std::function<void (const juce::PluginDescription&)> onChosen);
+        static juce::Array<juce::File> machineFiles();
         juce::PropertiesFile& getSettings() noexcept { return settings; }
 
         /** Escaneo fuera de proceso: cada plugin se carga en un proceso hijo con limite de tiempo,

@@ -55,7 +55,7 @@ template <typename P> struct LivePlugin : public LiveMachine
             const int outs = juce::jmax (1, proc.getMainBusNumOutputChannels()); for (int c = 0; c < 2; ++c) b.copyFrom (c, at, w, juce::jmin (c, outs - 1), 0, k);
         }
     }
-    std::unique_ptr<juce::Component> view() override { return std::unique_ptr<juce::Component> (proc.createEditor()); }
+    std::unique_ptr<juce::Component> view() override { if constexpr (requires (P& q) { q.createEditor(); }) return std::unique_ptr<juce::Component> (proc.createEditor()); else return std::unique_ptr<juce::Component> (proc.createEditorIfNeeded()); }
     juce::String status() override { if constexpr (requires (P& q) { q.status(); }) return proc.status(); else return "Encendida"; }
 };
 struct LiveSp12 final : public LivePlugin<Sp12Processor> { LiveSp12() : LivePlugin (std::make_unique<Sp12Processor> ("kingston"), 32) {} };
@@ -86,6 +86,7 @@ struct LiveDx100 final : public LivePlugin<Dx100Processor> { LiveDx100() : LiveP
 struct LiveHr16 final : public LivePlugin<Hr16Processor> { LiveHr16() : LivePlugin (std::make_unique<Hr16Processor>(), 64) {} };      // su sistema sigue el reloj MIDI el solo
 std::shared_ptr<const kingston::Sample> piano (const std::shared_ptr<const kingston::SampleBank>& b) { return b ? b->find ("M1/Piano 16") : nullptr; }
 struct LiveM1 final : public LivePlugin<M1Processor> { LiveM1 (std::shared_ptr<const kingston::SampleBank> b) : LivePlugin ((M1Processor::sounds() = romwaves::m1Sounds (piano (b)), std::make_unique<M1Processor>()), 64) {} };
+struct LiveRom final : public LivePlugin<RomProcessor> { explicit LiveRom (int machine) : LivePlugin (romwaves::make (machine, {}), 64) {} };      // Planet Phatt, Triton y las Emulator, con su memoria aparte
 struct LiveProteus final : public LivePlugin<ProteusProcessor> { LiveProteus() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<ProteusProcessor>()), 64) {} };
 struct LiveU110 final : public LivePlugin<U110Processor> { LiveU110() : LivePlugin ((ProteusProcessor::sounds() = romwaves::proteusSound, std::make_unique<U110Processor>()), 64) {} };
 struct LiveMpc60 final : public LivePlugin<Mpc60Processor>
@@ -126,11 +127,11 @@ struct LiveMpc final : public LiveMachine
 
 LiveRack::LiveRack() { for (auto& p : live) p = nullptr; for (auto& b : buffers) { b.setSize (2, 512); b.clear(); } for (auto& m : midi) m.ensureSize (4096); outgoing.ensureSize (4096); }
 LiveRack::~LiveRack() { for (int i = 0; i < Count; ++i) stop (i); }
-const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60", "M1" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
+const char* LiveRack::name (int m) { static const char* const n[Count] = { "ASR-10", "SP-12", "DMX", "D-50", "CS01", "MPC3000", "DX100", "TR-707", "HR-16", "PROTEUS", "U-110", "MPC60", "M1", "PLANET PHATT", "TRITON", "EMULATOR III", "EMULATOR II" }; return n[juce::jlimit (0, (int) Count - 1, m)]; }
 int LiveRack::route (const juce::String& s)
 {
     if (! s.startsWith ("LIVE/")) return -1; if (s.startsWith ("LIVE/MIDI OUT")) return Out * 16 + juce::jlimit (1, 16, s.getTrailingIntValue()) - 1;
-    for (int i = 0; i < Count; ++i) if (s.substring (5).startsWith (name (i))) return i * 16 + ((i == Asr || i == Mpc || i == Proteus || i == U110 || i == M1) ? juce::jlimit (1, 16, s.getTrailingIntValue()) - 1 : 0);
+    for (int i = 0; i < Count; ++i) if (s.substring (5).startsWith (name (i))) return i * 16 + (multi (i) ? juce::jlimit (1, 16, s.getTrailingIntValue()) - 1 : 0);
     return -1;
 }
 juce::File LiveRack::mpcPlugin()
@@ -144,7 +145,7 @@ juce::File LiveRack::mpcPlugin()
 void LiveRack::start (int i)
 {
     if (on (i)) return; std::unique_ptr<LiveMachine> m;
-    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else if (i == Proteus) m = std::make_unique<LiveProteus>(); else if (i == U110) m = std::make_unique<LiveU110>(); else if (i == M1) m = std::make_unique<LiveM1> (bank ? bank() : nullptr); else if (i == Mpc60) { auto l = std::make_unique<LiveMpc60>(); l->proc.riddim = [this] { Mpc60Processor::Sounds s; if (riddim) for (auto& x : riddim()) s.push_back ({ std::move (x.first), 0, std::move (x.second) }); return s; }; m = std::move (l); } else m = std::make_unique<LiveMpc>();
+    if (i == Asr) m = std::make_unique<LiveAsr>(); else if (i == Sp12) m = std::make_unique<LiveSp12>(); else if (i == Dmx) m = std::make_unique<LiveDmx>(); else if (i == D50) m = std::make_unique<LiveD50>(); else if (i == Cs01) m = std::make_unique<LiveCs01>(); else if (i == Dx100) m = std::make_unique<LiveDx100>(); else if (i == Tr707) m = std::make_unique<LiveTr707>(); else if (i == Hr16) m = std::make_unique<LiveHr16>(); else if (i == Proteus) m = std::make_unique<LiveProteus>(); else if (i == U110) m = std::make_unique<LiveU110>(); else if (i == M1) m = std::make_unique<LiveM1> (bank ? bank() : nullptr); else if (i == Mpc60) { auto l = std::make_unique<LiveMpc60>(); l->proc.riddim = [this] { Mpc60Processor::Sounds s; if (riddim) for (auto& x : riddim()) s.push_back ({ std::move (x.first), 0, std::move (x.second) }); return s; }; m = std::move (l); } else if (i >= Phatt) m = std::make_unique<LiveRom> (i == Phatt ? romwaves::Phatt : i == Triton ? romwaves::Triton : i == Emu3 ? romwaves::Emulator3 : romwaves::Emulator2); else m = std::make_unique<LiveMpc>();
     m->prepare (rate, buffers[(size_t) i].getNumSamples()); lastBpm = 0; const juce::ScopedLock l (lock); owned[(size_t) i] = std::move (m); live[(size_t) i] = owned[(size_t) i].get();
 }
 void LiveRack::stop (int i) { std::unique_ptr<LiveMachine> old; { const juce::ScopedLock l (lock); live[(size_t) i] = nullptr; old = std::move (owned[(size_t) i]); buffers[(size_t) i].clear(); held[(size_t) i].fill (0); } }

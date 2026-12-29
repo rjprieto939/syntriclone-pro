@@ -94,8 +94,11 @@ public:
     Tr707Processor(); ~Tr707Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Tr707Machine m; void press (int k, bool d) { RomProcessor::press (k, 0, d); } void tap (int k, int after = 0) { RomProcessor::tap (k, 0, after); }
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
     void transport (bool play); void setTempo (double bpm) { m.setBpm (bpm); }
+    // la maquina solo cambia de modo, de escala o de patron a escribir estando parada, y solo acepta pasos en marcha: esto lo hace por el usuario
+    enum { Playing = 4, StepWrite = 5, TapWrite = 6 }; void mode (int want, bool runAfter, std::function<void()> then = {}); void scale(); void step (int i, bool down); void demoPatterns (bool all);
 private:
-    double machineRate() const override { return rom90::Tr707Machine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 0.55f; c[1] *= 0.55f; if (ready < 200000) { ++ready; if (ready == 180000 && m.legend (2)) m.key (rom90::Tr707Machine::Pattern, true); if (ready == 190000) m.key (rom90::Tr707Machine::Pattern, false); } }   // arranca en modo cancion, que vacia no toca nada: enseguida pasa sola a PATTERN
+    void advance (int want, int tries, std::function<void()> then); std::shared_ptr<bool> here = std::make_shared<bool> (true);
+    double machineRate() const override { return rom90::Tr707Machine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 0.85f; c[1] *= 0.85f; if (ready < 200000) { ++ready; if (ready == 180000 && m.legend (2)) m.key (rom90::Tr707Machine::Pattern, true); if (ready == 190000) m.key (rom90::Tr707Machine::Pattern, false); } }   // arranca en modo cancion, que vacia no toca nada: enseguida pasa sola a PATTERN
     int ready = 0; void key (const Ev& e) override { m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); ready = 0; } void saveMemory() override;
 };
 class Hr16Processor final : public RomProcessor

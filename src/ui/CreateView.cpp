@@ -534,6 +534,43 @@ void ChannelRack::tickMeters()
     if (dirty) repaint();
 }
 
+bool ChannelRack::isRollRow (const Row& row) const
+{
+    const auto& sq = engine.getSequences()[(size_t) engine.getCurrentSequence()];
+    if (row.isPad || ! isPositiveAndBelow (row.channel, (int) sq.tracks.size())) return false;
+    for (auto& n : sq.tracks[(size_t) row.channel].notes)
+        if (n.note != row.note || n.length > 30 || ((n.tick / 24) % 2 == 0 && n.tick % 24 != 0)) return true;   // un paso: Do central, corto y en su sitio
+    return false;
+}
+
+void ChannelRack::drawMiniRoll (Graphics& g, Rectangle<int> r, const Track& t, int first, int vis, Colour c) const
+{
+    g.setColour (Colour (0xff141a20));
+    g.fillRoundedRectangle (r.toFloat(), 2.0f);
+    const double px = (double) r.getWidth() / (vis * 24);
+    for (int s = 4; s < vis; s += 4)
+    {
+        g.setColour (Colours::white.withAlpha ((first + s) % 16 == 0 ? 0.20f : 0.07f));
+        g.drawVerticalLine (r.getX() + (int) (s * 24 * px), (float) r.getY(), (float) r.getBottom());
+    }
+    int lo = 127, hi = 0;
+    for (auto& n : t.notes) { lo = jmin (lo, n.note); hi = jmax (hi, n.note); }
+    const float in = (float) r.getHeight() - 4.0f;
+    const float span = (float) jmax (1, hi - lo), h = jlimit (2.0f, 5.0f, in / (span + 1.0f));
+    Graphics::ScopedSaveState ss (g);
+    g.reduceClipRegion (r);
+    for (auto& n : t.notes)
+    {
+        const double x = (double) (n.tick - (int64) first * 24) * px, w = jmax (2.0, n.length * px - 1.0);
+        if (x + w < 0 || x > r.getWidth()) continue;
+        const float y = hi == lo ? (float) r.getCentreY() - h * 0.5f : (float) r.getY() + 2.0f + (in - h) * (float) (hi - n.note) / span;
+        g.setColour (n.muted ? Colours::grey : c.brighter (0.15f).withMultipliedBrightness (0.6f + 0.4f * (float) n.velocity / 127.0f));
+        g.fillRect ((float) (r.getX() + x), y, (float) w, h);
+    }
+    g.setColour (c.withAlpha (0.45f));
+    g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 2.0f, 1.0f);
+}
+
 void ChannelRack::paint (Graphics& g)
 {
     g.fillAll (theme::background);
@@ -731,6 +768,17 @@ void ChannelRack::paint (Graphics& g)
         }
 
         const Track* t = isPositiveAndBelow (row.channel, (int) sq.tracks.size()) ? &sq.tracks[(size_t) row.channel] : nullptr;
+        if (t != nullptr && isRollRow (row))
+        {
+            const Rectangle<int> lane (headerW + 1, y + 1, (int) (vis * sw) - 2, rowH - 4);
+            drawMiniRoll (g, lane, *t, first, vis, Colour (0xffb4ec9c));
+            if (playStep >= first && playStep < first + vis)
+            {
+                g.setColour (Colours::white.withAlpha (0.75f));
+                g.fillRect ((float) headerW + (float) (playStep - first) * sw, (float) lane.getY(), 1.5f, (float) lane.getHeight());
+            }
+            continue;
+        }
         for (int s = first; s < first + vis; ++s)
         {
             bool on = false;
@@ -1004,6 +1052,15 @@ void ChannelRack::mouseDown (const MouseEvent& e)
         repaint();
         return;
     }
+    if (isRollRow (row))
+    {
+        // notas grabadas: el mini piano roll abre el piano roll del canal (clic derecho: menu del canal)
+        paintMode = 0;
+        owner.selectChannel (row.channel);
+        if (e.mods.isPopupMenu()) owner.showChannelMenu (row.channel);
+        else owner.openInPianoRoll (row.channel, e.mods.isAltDown());
+        return;
+    }
     lastStep = stepAt (e.x);
     lastRow = i;
     if (e.mods.isShiftDown() || e.mods.isAltDown() || (stepTool != 0 && ! e.mods.isPopupMenu()))
@@ -1043,6 +1100,7 @@ void ChannelRack::mouseDrag (const MouseEvent& e)
     const int st = stepAt (e.x);
     if (i == lastRow && st == lastStep) return;
     const int from = i == lastRow ? lastStep : st;
+    if (isRollRow (rs[(size_t) i])) return;
     for (int k = jmin (from, st); k <= jmax (from, st); ++k)
         toggleStep (rs[(size_t) i], k, paintMode);
     lastStep = st;
@@ -4276,6 +4334,7 @@ void CreateView::showInstrumentPicker (int channel)
     }
     m.addSeparator();
     m.addSectionHeader ("Plugins");
+    if (machineMenu) m.addSubMenu ("Maquinas de estudio (VST3)", machineMenu (channel));
     m.addItem ("Instrumento VST3 (VSTi)...", [this, channel] {
         if (channel >= 1) { if (onReplaceWithVsti) onReplaceWithVsti (channel); }
         else if (onAddVsti) onAddVsti();
