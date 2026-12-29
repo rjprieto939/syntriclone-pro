@@ -466,7 +466,7 @@ Mpc60Processor::Sounds Mpc60Processor::factoryKit()
     }
     return out;
 }
-juce::PopupMenu RomProcessor::riddimPopup() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [w = std::weak_ptr<bool> (alive), this, i] { if (! w.expired()) playRiddim (i); }); } return q; }
+juce::PopupMenu RomProcessor::riddimPopup() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [w = std::weak_ptr<bool> (alive), this, i] { if (! w.expired()) { riddimNow = i; playRiddim (i); } }); } return q; }
 // el riddim entero: sus sonidos (32 golpes, notas de bajo y acordes, a 12 bits y 40 kHz) en un ALL_SNDS.SET, sus 10 partes y la cancion en un ALL_SEQS.ALL, y la maquina los carga de disquete
 // el riddim en las canciones de la M1: S0 la cancion entera (sus compases repetidos, en patrones) y las demas, una parte cada una. 8 pistas: dos de bateria, bajo y cinco para lo demas
 struct M1Loader final : juce::Thread { std::function<void()> f; explicit M1Loader (std::function<void()> g) : Thread ("Riddim M1"), f (std::move (g)) {} ~M1Loader() override { stopThread (30000); } void run() override { f(); } };

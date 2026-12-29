@@ -382,6 +382,8 @@ namespace syntri
         void detachPanel (int which);
         /** Canal Sampler nuevo con el sonido del archivo (navegador de samples / arrastrar). */
         int newSamplerChannel (const juce::File&);
+        /** Una secuencia terminada (un audio por pista, todos igual de largos) al final de la Playlist: un patron con su nombre y un bloque por pista. */
+        bool importSequence (const juce::Array<juce::File>&, const juce::String& name, double bpm, int bars, int beats);
         /** Cambia la muestra de un canal Sampler (si el canal no es Sampler, crea uno nuevo). */
         bool setChannelSample (int channel, const juce::File&);
         void showSampleBrowser();

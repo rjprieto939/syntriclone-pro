@@ -48,7 +48,7 @@ protected:
     }
 public:
     // los riddims, grabados en el secuenciador de la propia maquina
-    virtual bool idle() const { return true; } virtual bool hasRiddims() const { return false; } virtual void playRiddim (int) {} juce::PopupMenu riddimPopup();
+    virtual bool idle() const { return true; } virtual bool hasRiddims() const { return false; } virtual void playRiddim (int) {} juce::PopupMenu riddimPopup(); int riddimNow = -1;      // el ultimo elegido (-1: ninguno)
     void press (int row, int bit, bool down) { const auto s = fifo.write (1); if (s.blockSize1 > 0) events[(size_t) s.startIndex1] = { (int16_t) row, (int16_t) bit, down }; else if (s.blockSize2 > 0) events[(size_t) s.startIndex2] = { (int16_t) row, (int16_t) bit, down }; }
     // pulsa y suelta sola (para menus y para seguir a la Kingston)
     void tap (int row, int bit, int after = 0) { juce::Timer::callAfterDelay (juce::jmax (1, after), [w = std::weak_ptr<bool> (alive), this, row, bit] { if (w.expired()) return; press (row, bit, true); juce::Timer::callAfterDelay (90, [w, this, row, bit] { if (! w.expired()) press (row, bit, false); }); }); }

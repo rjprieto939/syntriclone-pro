@@ -2750,6 +2750,43 @@ int CreateView::newSamplerChannel (AudioBuffer<float> audio, double rate, const 
     return c;
 }
 
+bool CreateView::importSequence (const Array<File>& files, const String& name, double bpm, int bars, int beats)
+{
+    if (files.isEmpty() || engine.getNumInstruments() + files.size() > SequencerEngine::maxChannels || engine.edit().size() >= 99) return false;
+    auto& song = engine.editSong();
+    // sin nada en la Playlist, la cancion toma el tempo de la maquina para que los compases coincidan
+    if (song.clips.empty() && bpm >= 30.0) { engine.setTempo (bpm); tempo.setValue (bpm, dontSendNotification); }
+    std::vector<int> channels;
+    for (auto& f : files) if (const int c = newSamplerChannel (f); c > 0) channels.push_back (c);
+    if (channels.empty()) return false;
+    newSequence (false);
+    engine.ensureTracks();
+    auto& sq = engine.currentSequence();
+    sq.name = name.substring (0, 24);
+    sq.beatsPerBar = jlimit (1, 16, beats);
+    sq.bars = jlimit (1, 256, bars);
+    for (int c : channels)
+    {
+        Note n;
+        n.note = 60; n.length = (int) sq.lengthTicks(); n.velocity = 100; n.id = engine.nextNoteId();
+        sq.tracks[(size_t) c].notes.push_back (n);
+    }
+    int at = 0;
+    for (auto& c : song.clips) at = jmax (at, c.end());
+    at = (at + ticksPerBar4_4 - 1) / ticksPerBar4_4 * ticksPerBar4_4;
+    song.numTracks = jlimit (song.numTracks, 64, (int) channels.size());
+    for (int i = 0; i < (int) channels.size(); ++i)
+    {
+        PlaylistClip k;
+        k.sequence = engine.getCurrentSequence(); k.track = i; k.start = at; k.length = (int) sq.lengthTicks(); k.channel = channels.size() > 1 ? channels[(size_t) i] : -1; k.id = engine.nextClipId();
+        song.clips.push_back (k);
+    }
+    setSongMode (true);
+    edited();
+    refreshAll();
+    return true;
+}
+
 bool CreateView::setChannelSample (int channel, const File& f)
 {
     auto* sc = dynamic_cast<SampleChannel*> (engine.getInstrument (channel));

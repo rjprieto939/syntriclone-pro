@@ -46,6 +46,8 @@ public:
     }
     juce::PopupMenu::Options menuAt (Rect r) { return juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (S (r).toNearestInt())); }
     void screen (Rect r, std::function<uint32_t()> version, std::function<void (juce::Graphics&, Rect)> draw, std::function<void (juce::Point<float>)> click = {}) { screens.push_back ({ r, std::move (draw), std::move (version), std::move (click) }); }
+    /** La pantalla de la maquina (la mayor), para ensenarla tambien en otra parte. nullptr si no tiene. */
+    const Screen* mainScreen() const { const Screen* best = nullptr; for (auto& w : screens) if (w.r.getWidth() >= 100 && (best == nullptr || w.r.getWidth() * w.r.getHeight() > best->r.getWidth() * best->r.getHeight())) best = &w; return best; }
     void bigScreen (Rect r) { auto w = screens.back(); w.r = r; screens.push_back (std::move (w)); }      // la misma pantalla de la foto, en grande en la franja
     void wheel (Rect r, bool spring, std::function<void (float)> set) { wheels.push_back ({ r, spring, std::move (set), spring ? 0.5f : 0.0f }); }
     void label (Rect r, const juce::String& t, float size = 9, juce::Colour c = juce::Colour (0xffd9d9d6)) { labels.push_back ({ r, t, size, c }); }

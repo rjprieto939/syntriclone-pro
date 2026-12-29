@@ -2364,13 +2364,18 @@ int main()
                 {
                     const int a0 = (int) (sr * 0.25), len = (int) (sr * 0.3);
                     // autocorrelacion en el rango 150..300 Hz
-                    double best = -1; int bestLag = 0;
-                    for (int lag = (int) (sr / 300); lag <= (int) (sr / 150); ++lag)
+                    // normalizada (que el sonido crezca no la sesga) y solo picos de verdad: el borde del rango no es una nota
+                    const int lo = (int) (sr / 300), hi = (int) (sr / 150);
+                    std::vector<double> ac;
+                    for (int lag = lo - 1; lag <= hi + 1; ++lag)
                     {
-                        double acc = 0;
-                        for (int i = 0; i < len; ++i) acc += (double) out.getSample (0, a0 + i) * out.getSample (0, a0 + i + lag);
-                        if (acc > best) { best = acc; bestLag = lag; }
+                        double acc = 0, energy = 1.0e-12;
+                        for (int i = 0; i < len; ++i) { const double y = out.getSample (0, a0 + i + lag); acc += (double) out.getSample (0, a0 + i) * y; energy += y * y; }
+                        ac.push_back (acc / std::sqrt (energy));
                     }
+                    double best = -1; int bestLag = 0;
+                    for (int k = 1; k + 1 < (int) ac.size(); ++k)
+                        if (ac[(size_t) k] >= ac[(size_t) k - 1] && ac[(size_t) k] >= ac[(size_t) k + 1] && ac[(size_t) k] > best) { best = ac[(size_t) k]; bestLag = lo - 1 + k; }
                     const double f = bestLag > 0 ? sr / bestLag : 0;
                     inTune = std::abs (1200.0 * std::log2 (jmax (1.0, f) / 220.0)) < 60.0;
                     if (! inTune) bad << id << "/" << pr.name << " afinacion " << String (f, 1) << " Hz; ";

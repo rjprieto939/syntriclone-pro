@@ -96,13 +96,27 @@ COLORES Y PANTALLA NUEVA
                   (el volumen cambia la fuerza de las notas de sus bloques). Ctrl + S: varias pistas en solo. Arrastra un audio para anadirlo.
   MIXER           maestro, una tira por canal o por pad, y a la derecha los efectos y el ecualizador del canal elegido.
 
-GRABAR LAS MAQUINAS EN EL MULTIPISTA
-En la barra GRABAR, bajo las pestanas de las maquinas, elige donde: "En el MULTIPISTA" o "En la cinta B-16".
-Y como: "Una pista estereo", "Una pista mono" o "Por canales". Por canales, cada salida separada de la maquina va a su pista (la Kingston, 16)
-y, con el ESTUDIO MIDI encendido, cada maquina va ademas a la suya. Las que no tienen salidas separadas graban su mezcla estereo.
-Pulsa GRABAR y toca: empieza con el primer sonido, en el punto donde este el cursor del multipista. VER MULTIPISTA ensena la onda
-creciendo mientras sigue grabando. PARAR cierra la toma; un solo Deshacer la quita entera. Las pistas en las que no sono nada quedan vacias.
+EXPORTAR UNA CANCION O SECUENCIA TERMINADA
+En la barra GRABAR (bajo las pestanas de las maquinas) o abajo en la ventana ESTUDIO MIDI, pulsa EXPORTAR CANCION... y elige:
+ - MULTIPISTA, en un solo track: la mezcla entera en una pista, para grabar encima voces, efectos y otros instrumentos.
+ - MULTIPISTA, por pistas: cada salida separada en su pista (la Kingston, un instrumento por pista) y, con el ESTUDIO MIDI, cada maquina en la suya.
+ - CREAR, a la Playlist en un solo bloque, o por pistas: la secuencia queda como un patron al final de la Playlist. Exporta varias y arma la
+   cancion moviendo, repitiendo y cortando bloques. Si la Playlist esta vacia, Crear toma el tempo de la maquina.
+La maquina toca sola desde el principio lo que tenga puesto (la secuencia, o la cancion si esta en modo SONG) y se graba en tiempo real.
+MPC3000, MPC60 y Kingston: termina al acabar la cancion o al dar la vuelta la secuencia, en compases exactos.
+XS-10, XS-12 y M1: termina tras 3 segundos de silencio; si su secuencia se repite sin fin, pulsa CORTAR AQUI.
+Las demas maquinas: elige EXPORTAR y dale PLAY tu en la maquina; se graba desde el primer sonido.
+Si una maquina no tiene sonidos asignados a sus salidas separadas, "por pistas" lleva su mezcla estereo.
+Los audios que van a Crear quedan en Documentos, XStudio Suite, Secuencias exportadas.
+
+GRABAR LO QUE TOCAS
+Con "Toma para exportar" elegido, GRABAR recoge lo que toques (una pista estereo, una mono o por canales) y PARAR guarda la toma, aunque
+cierres el programa. En el Multipista no aparece nada hasta que la mandes tu desde el mismo menu EXPORTAR CANCION..., donde tambien se borra.
 
 CONSOLA DEL MULTIPISTA (F6)
 Igual que la de Crear: maestro a la izquierda, una tira por pista y por bus, y a la derecha los efectos y el ecualizador de la elegida.
 Al mover GRAVES, MEDIOS, FREC. o AGUDOS se anade solo un "EQ de canal" a la cadena de efectos.
+
+PANTALLA DEL ESTUDIO MIDI
+Arriba se ve la pantalla de la maquina que lleva el secuenciador, con su compas, tempo, estado y donde se esta grabando. En la lista, o con
+< y >, eliges ver la de otra maquina. ABRIR SU PANEL la muestra entera.

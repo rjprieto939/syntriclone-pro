@@ -45,8 +45,6 @@ namespace syntri
         ~MultitrackView() override;
 
         std::function<bool()> isPlaying;
-        /** Toma en curso de las maquinas: pinta su onda en la pista t (r = carril; x0 = su inicio en pantalla). */
-        std::function<double (juce::Graphics*, int track, juce::Rectangle<int> lane, double pixelsPerSecond)> liveTake;
         std::function<juce::int64()> getPlayPosition;   // muestras a la frecuencia de la sesion
         std::function<void (int track)> onOpenRack;
         std::function<int()> getNumInputs;

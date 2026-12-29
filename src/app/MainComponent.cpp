@@ -160,20 +160,6 @@ MainComponent::MainComponent (ApplicationCommandManager& cm)
         return d != nullptr ? d->getActiveInputChannels().countNumberOfSetBits() : 2;
     };
     multiView->getInputNames = [this] { return engine.getActiveInputNames(); };
-    multiView->liveTake = [this] (Graphics* g, int track, Rectangle<int> lane, double pps) -> double {
-        if (! take.active() || take.isWaiting()) return 0.0;
-        const double len = take.seconds();
-        if (g != nullptr)
-            for (size_t i = 0; i < takeTracks.size(); ++i)
-                if (takeTracks[i] == track)
-                {
-                    const auto r = Rectangle<float> ((float) (lane.getX() + takeStart * pps), (float) lane.getY() + 1.0f, (float) jmax (2.0, len * pps), (float) lane.getHeight() - 2.0f);
-                    theme::drawBlock (*g, r, theme::red, 14.0f, false, false);
-                    g->setColour (Colours::white); g->setFont (theme::uiFont (11.0f, true)); g->drawText ("GRABANDO  " + take.source ((int) i).name, r.withHeight (14.0f).reduced (5.0f, 0.0f), Justification::centredLeft);
-                    g->setColour (theme::red); take.draw (*g, (int) i, r.withTrimmedTop (15.0f).withTrimmedBottom (1.0f), pps);
-                }
-        return len;
-    };
     multiView->onOpenRack = [this] (int t) { openTrackRack (t); };
     multiView->onAddMidiTrack = [this] { showAddMidiTrackMenu(); };
     multiView->onEditMidiClip = [this] (int id) { openMidiClipEditor (id); };

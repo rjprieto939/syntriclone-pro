@@ -72,46 +72,150 @@ std::vector<MachineTake::Source> MainComponent::takeSources (int mode) const
 {
     std::vector<MachineTake::Source> v; const int seen = studio_ != nullptr && studio_->active.load() ? studio_->master.load() : feedingMachine(); if (seen < 0 || machineTabs == nullptr) return v; const String name (machineTabs->names[seen]);
     if (mode != MachineTake::perChannel) { v.push_back ({ -1, 0, name + (studio_ != nullptr && studio_->active.load() ? " y estudio" : ""), mode == MachineTake::stereo }); return v; }
-    if (auto* p = machineProcessor()) for (int b = 1; b < p->getBusCount (false) && v.size() < 32; ++b) if (auto* bus = p->getBus (false, b); bus != nullptr && bus->isEnabled()) v.push_back ({ -1, b, bus->getName() + " - " + name, bus->getNumberOfChannels() > 1 });
-    if (v.empty()) v.push_back ({ -1, 0, name, true });
+    if (auto* p = machineProcessor()) for (int b = 1; b < p->getBusCount (false) && v.size() < 32; ++b) if (auto* bus = p->getBus (false, b); bus != nullptr && bus->isEnabled()) v.push_back ({ -1, b, seen == 6 && king != nullptr && b <= (int) king->proc.project().ch.size() ? String (b) + " " + String (CharPointer_UTF8 (king->proc.project().ch[(size_t) (b - 1)].name.c_str())) : bus->getName() + " - " + name, bus->getNumberOfChannels() > 1 });
+    { MachineTake::Source q; q.name = name; q.spare = ! v.empty(); v.push_back (q); }
     if (studio_ != nullptr && studio_->active.load()) for (int i = 0; i < Studio::N; ++i) if (i != seen && (studio_->slots[(size_t) i].on.load() || i == studio_->visible.load())) v.push_back ({ i, 0, machineTabs->names[i], true });
     return v;
 }
 String MainComponent::startTake (int mode)
 {
-    if (take.active()) finishTake(); const auto from = takeSources (mode); if (from.empty()) return "Abre una maquina para grabarla"; auto* dev = engine.getDeviceManager().getCurrentAudioDevice(); const double rate = dev != nullptr ? dev->getCurrentSampleRate() : 48000.0;
+    if (take.active()) finishTake(); const auto from = takeSources (mode); if (from.empty()) return "Abre una maquina para grabarla"; auto* dev = engine.getDeviceManager().getCurrentAudioDevice(); const double rate = studio_ != nullptr && studio_->active.load() && studio_->rate > 0 ? studio_->rate : dev != nullptr ? dev->getCurrentSampleRate() : 48000.0;
     String err; if (! take.start ((MachineTake::Mode) mode, from, rate, err)) return err;
-    // cada una en una pista vacia, o en una nueva si no quedan; empieza donde este el cursor del multipista
-    takeTracks.clear(); takeStart = session.cursor; int next = 0;
-    for (const auto& f : from)
-    {
-        const auto empty = [this] (int i) { const auto& t = session.getState().tracks[(size_t) i]; return t.clips.empty() && ! t.midi; }; const auto count = [this] { return (int) session.getState().tracks.size(); }; while (next < count() && ! empty (next)) ++next;
-        int t = next < count() ? next++ : session.addTrack(); if (t < 0) { take.cancel(); takeTracks.clear(); return "El multipista no tiene sitio para " + String ((int) from.size()) + " pistas mas"; } if (t >= next) next = t + 1; takeTracks.push_back (t); session.modify ("Pista para grabar", [t, n = f.name] (SessionState& s) { s.tracks[(size_t) t].name = n; });
-    }
     takeAux = engine.getAuxSource(); takeLink = &take; return {};
 }
+// la toma queda guardada; en el multipista no aparece nada hasta pulsar EXPORTAR A MULTIPISTA
 void MainComponent::finishTake()
 {
-    if (! take.active()) return; takeLink = nullptr; const auto tracks = std::exchange (takeTracks, {}); auto parts = take.finish(); if (takeAux != nullptr && visibleMachine() < 0 && engine.getAuxSource() == takeAux) engine.setAuxSource (auxBeforeAsr); takeAux = nullptr;
-    if (parts.empty()) { multiView->repaint(); return; }
-    // pasar una toma larga a la frecuencia de la sesion tarda: en otro hilo, y al acabar entran todas las pistas de una vez (un solo Deshacer)
-    std::vector<int> uids; for (int t : tracks) uids.push_back (isPositiveAndBelow (t, (int) session.getState().tracks.size()) ? session.getState().tracks[(size_t) t].uid : -1);
-    ++takesSaving; const auto what = parts.size() == 1 ? parts[0].name : String ("maquinas en pistas");
-    Thread::launch ([safe = SafePointer<MainComponent> (this), parts = std::make_shared<std::vector<MachineTake::Result>> (std::move (parts)), uids, what, start = jmax (0.0, takeStart), rate = session.getSampleRate()]
+    if (exporting()) { exportCut(); return; } closeTake();
+}
+File MainComponent::closeTake()
+{
+    if (! take.active()) return {}; takeLink = nullptr; const auto dir = take.finish(); if (takeAux != nullptr && visibleMachine() < 0 && engine.getAuxSource() == takeAux) engine.setAuxSource (auxBeforeAsr); takeAux = nullptr; return dir;
+}
+void MainComponent::discardTake()
+{
+    if (take.active() || takesSaving > 0) return; const auto all = MachineTake::pending(); if (all.isEmpty()) return; const auto d = all.getLast();
+    AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Borrar la ultima toma", "La toma del " + d.getFileName() + " va a la papelera.", "Borrar", "Cancelar", this, ModalCallbackFunction::create ([d] (int r) { if (r == 1) d.moveToTrash(); }));
+}
+// lleva unas tomas (carpetas con un WAV por pista) a su destino. Leer, sumar y pasar a la frecuencia de la sesion va en otro hilo; entran de una vez (un solo Deshacer)
+void MainComponent::sendTakes (Array<File> takes, int where, bool perTrack, SongInfo info, bool)
+{
+    if (takesSaving > 0 || takes.isEmpty()) return; ++takesSaving; const auto store = File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("XStudio Suite").getChildFile ("Secuencias exportadas");
+    Thread::launch ([safe = SafePointer<MainComponent> (this), takes, where, perTrack, info, store, rate = session.getSampleRate()]
     {
-        auto made = std::make_shared<std::vector<std::pair<int, std::shared_ptr<ClipAudio>>>>();
-        for (size_t i = 0; i < parts->size() && i < uids.size(); ++i)
+        struct Song { std::vector<std::shared_ptr<ClipAudio>> audio; Array<File> files; String name; int bars = 1; double bpm = 120; }; auto songs = std::make_shared<std::vector<Song>>(); auto good = std::make_shared<Array<File>>(); String error;
+        for (auto& d : takes)
         {
-            auto& p = (*parts)[i]; if (p.audio.getMagnitude (0, p.audio.getNumSamples()) < 1.0e-5f && parts->size() > 1) continue;
-            auto a = std::make_shared<ClipAudio>(); a->buffer = resampleBuffer (p.audio, p.rate, rate); p.audio.setSize (0, 0); a->name = p.name; a->buildPeaks(); made->emplace_back (uids[i], a);
+            Song song; song.name = info.name.isNotEmpty() ? info.name : "Toma " + d.getFileName().fromLastOccurrenceOf (" ", false, false); std::vector<std::pair<String, AudioBuffer<float>>> parts; double from = 44100; bool ok = true;
+            for (auto& f : MachineTake::tracksOf (d))
+            {
+                WavAudioFormat wav; auto in = f.createInputStream(); std::unique_ptr<AudioFormatReader> r (in != nullptr ? wav.createReaderFor (in.release(), true) : nullptr); if (r == nullptr || r->lengthInSamples < 1) { ok = false; continue; } from = r->sampleRate;
+                // el silencio de antes de la primera nota y la duracion exacta en compases: asi las secuencias encajan una tras otra
+                const int pad = roundToInt (info.pad * from), len = info.length > 0 ? roundToInt (info.length * from) : pad + (int) r->lengthInSamples, n = jmin ((int) r->lengthInSamples, len - pad); AudioBuffer<float> b ((int) r->numChannels, jmax (1, len)); b.clear(); if (n > 0) r->read (&b, pad, n, 0, true, true);
+                if (info.length > 0) { const int fade = jmin (len, (int) (from * 0.004)); b.applyGainRamp (len - fade, fade, 1.0f, 0.0f); } parts.emplace_back (f.getFileNameWithoutExtension().fromFirstOccurrenceOf (" ", false, false), std::move (b));
+            }
+            if (parts.empty()) continue;
+            if (! perTrack) { AudioBuffer<float> mix (2, parts[0].second.getNumSamples()); mix.clear(); for (auto& p : parts) for (int c = 0; c < 2; ++c) mix.addFrom (c, 0, p.second, jmin (c, p.second.getNumChannels() - 1), 0, jmin (mix.getNumSamples(), p.second.getNumSamples())); parts.clear(); parts.emplace_back (song.name, std::move (mix)); }
+            song.bpm = info.bpm > 0 ? info.bpm : 120.0; const double seconds = parts[0].second.getNumSamples() / from; song.bars = info.bars > 0 ? info.bars : jmax (1, (int) std::ceil (seconds * song.bpm / 60.0 / jmax (1, info.beats) - 0.02));
+            if (where == toCreate)
+            {
+                const auto dir = store.getNonexistentChildFile (File::createLegalFileName (song.name), {}); if (dir.createDirectory().failed()) { error = "No puedo escribir en " + store.getFullPathName(); break; }
+                for (auto& p : parts) { const auto f = dir.getNonexistentChildFile (File::createLegalFileName (p.first), ".wav"); auto out = f.createOutputStream(); if (out == nullptr) { ok = false; continue; } WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (out.get(), from, (unsigned) p.second.getNumChannels(), 24, {}, 0)); if (w == nullptr) { ok = false; continue; } out.release(); if (! w->writeFromAudioSampleBuffer (p.second, 0, p.second.getNumSamples())) ok = false; w.reset(); song.files.add (f); }
+            }
+            else for (auto& p : parts) { auto a = std::make_shared<ClipAudio>(); a->buffer = std::abs (from - rate) < 0.5 ? std::move (p.second) : resampleBuffer (p.second, from, rate); a->name = p.first; a->buildPeaks(); song.audio.push_back (a); }
+            songs->push_back (std::move (song)); if (ok) good->add (d);
         }
-        MessageManager::callAsync ([safe, made, what, start, rate]
+        MessageManager::callAsync ([safe, songs, good, where, error, rate, beats = info.beats]
         {
-            if (safe == nullptr) return; auto& ses = safe->session; --safe->takesSaving; if (made->empty()) return;
-            std::vector<std::pair<int, Clip>> clips; for (auto& [uid, a] : *made) { Clip c; c.id = ses.nextClipId(); c.audio = a; c.start = start; c.length = a->buffer.getNumSamples() / rate; ses.selectedClip = c.id; clips.emplace_back (uid, c); }
-            ses.modify ("Grabar " + what, [clips] (SessionState& st) { for (auto& [uid, c] : clips) for (auto& t : st.tracks) if (t.uid == uid) t.clips.push_back (c); }); safe->multiView->repaint();
+            if (safe == nullptr) return; --safe->takesSaving; const auto bad = [safe] (const String& t) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Exportar", t + "\nLo grabado sigue guardado: puedes volver a exportarlo desde el mismo menu.", {}, safe.getComponent()); };
+            if (error.isNotEmpty() || songs->empty()) { bad (error.isNotEmpty() ? error : String ("No habia nada que exportar.")); return; }
+            if (where == toCreate)
+            {
+                safe->setSection (StudioNav::crear); for (auto& s : *songs) if (! safe->createView->importSequence (s.files, s.name, s.bpm, s.bars, beats)) { bad ("Crear no tiene sitio para mas canales o patrones."); return; }
+            }
+            else
+            {
+                auto& ses = safe->session; int next = 0; std::vector<std::pair<int, Clip>> clips; const double start = jmax (0.0, ses.cursor); const auto count = [&ses] { return (int) ses.getState().tracks.size(); };
+                for (auto& s : *songs) for (auto& a : s.audio)
+                {
+                    while (next < count() && (! ses.getState().tracks[(size_t) next].clips.empty() || ses.getState().tracks[(size_t) next].midi)) ++next; const int t = next < count() ? next : ses.addTrack(); if (t < 0) { bad ("El multipista no tiene sitio para tantas pistas."); return; } next = t + 1;
+                    Clip c; c.id = ses.nextClipId(); c.audio = a; c.start = start; c.length = a->buffer.getNumSamples() / rate; clips.emplace_back (t, c);
+                }
+                if (clips.empty()) return; ses.selectedClip = clips.back().second.id; ses.modify ("Exportar al multipista", [clips] (SessionState& st) { for (auto& [t, c] : clips) { auto& k = st.tracks[(size_t) t]; k.clips.push_back (c); k.name = c.audio->name; } }); safe->setSection (StudioNav::multipista); safe->multiView->repaint();
+            }
+            for (auto& d : *good) MachineTake::remove (d);
         });
     });
+}
+// toca la cancion o secuencia desde el principio y la graba entera: acaba cuando la maquina para o vuelve al principio (o, si no se puede saber, tras 3 s de silencio)
+struct MainComponent::SongExport : public Timer
+{
+    MainComponent& o; const int M, where; const bool perTrack, own, turnedOn; int step = 0, beats = 4, quiet = 0; double bpm = 0, last = -1, top = 0, lead = 0; bool moved = false, placed = false; uint32 at = Time::getMillisecondCounter(), movedAt = 0; SongInfo info; String shown;
+    static bool sequences (int m) { return m == 0 || m == 1 || m == 2 || m == 6 || m == 7 || m == 10; }
+    SongExport (MainComponent& m, int machine, int w, bool tracks, bool on) : o (m), M (machine), where (w), perTrack (tracks), own (sequences (machine)), turnedOn (on)
+    {
+        const auto names = romwaves::riddimNames(); const int r = M < 3 ? o.studio().riddim[(size_t) M] : M >= 7 && o.roms[(size_t) (M - 7)] != nullptr ? o.roms[(size_t) (M - 7)]->proc->riddimNow : -1;
+        info.name = M == 6 && o.king != nullptr ? String (CharPointer_UTF8 (o.king->proc.project().name.c_str())) : isPositiveAndBelow (r, names.size()) ? names[r] + " " + o.machineTabs->names[M] : String (o.machineTabs->names[M]) + Time::getCurrentTime().formatted (" %H.%M"); info.name = info.name.trim();
+        if (own) o.machineTransport (M, 0); startTimer (50);
+    }
+    uint32 since() const { return Time::getMillisecondCounter() - at; }
+    void go (int s) { step = s; at = Time::getMillisecondCounter(); }
+    void end (const String& text) { stopTimer(); if (own) o.machineTransport (M, 0); o.exportText = text; o.exportTextUntil = Time::getMillisecondCounter() + 9000; if (turnedOn) o.studioTurn (false); MessageManager::callAsync ([safe = SafePointer<MainComponent> (&o)] { if (safe != nullptr) safe->songExport.reset(); }); }
+    // exact: la secuencia dio la vuelta, asi que dura un numero entero de compases
+    void finish (bool exact)
+    {
+        const double heard = o.take.seconds(); const bool any = heard > 0.05; const auto dir = o.closeTake(); if (! any || ! dir.isDirectory()) { end ("No sono nada: comprueba que la cancion esta cargada y vuelve a exportar"); return; }
+        if (bpm <= 0 && firstBeat >= 0 && lastT - firstT > 4.0) { bpm = std::round ((lastBeat - firstBeat) / (lastT - firstT) * 600.0) / 10.0; lead = jmax (0.0, lastBeat * 60.0 / bpm - lastT); placed = lastBeat > 0; }
+        info.beats = beats; info.bpm = bpm; const double beat = bpm > 0 ? 60.0 / bpm : 0; if (placed && beat > 0) info.pad = jmax (0.0, std::round (lead / beat * 4.0) / 4.0) * beat;
+        if (exact && beat > 0) { const int bars = jmax (1, (int) std::round (top / beats + 0.02)); const double len = bars * beats * beat; if (std::abs (len - heard - info.pad) < jmax (0.6, len * 0.06)) { info.bars = bars; info.length = len; } }      // si el tempo cambio por el camino, se deja lo grabado tal cual
+        if (info.bars == 0 && bpm > 0 && top > 0.5 && std::abs (top / beats - std::round (top / beats)) < 0.05) info.bars = jmax (1, (int) std::round (top / beats));      // la cancion acabo en un compas entero: lo que sobra es la cola
+        if (info.length <= 0 && silent > 1.0) info.length = jmax (0.5, info.pad + heard - silent + 0.6); o.sendTakes ({ dir }, where, perTrack, info); end (info.name + " exportada" + (info.bars > 0 ? ": " + String (info.bars) + (info.bars == 1 ? " compas a " : " compases a ") + String (bpm, 1) + " BPM" : String()));
+    }
+    double silent = 0, firstBeat = -1, firstT = 0, lastBeat = 0, lastT = 0;
+    void timerCallback() override
+    {
+        if (o.studio_ != nullptr) o.studio_->wantLcd = true; String now; double beat = 0; const bool known = own && o.masterPosition (M, beat, bpm, beats, now);
+        switch (step)
+        {
+            case 0: o.exportText = "Preparando " + info.name + "..."; if (since() < (own ? (M == 0 ? 2600u : 1500u) : 100u)) return;
+                if (const auto e = o.startTake (perTrack ? MachineTake::perChannel : MachineTake::stereo); e.isNotEmpty()) { end (e); return; } if (own) o.machineTransport (M, 1); last = -1; go (1); return;
+            case 1:
+                o.exportText = own ? "Exportando: espera el primer sonido..." : "Pulsa PLAY en la maquina: se graba sola desde el primer sonido"; if (known && last >= 0 && beat > last) { moved = true; movedAt = Time::getMillisecondCounter(); } if (known) { top = moved ? jmax (top, beat) : 0; last = beat; }
+                if (! o.take.isWaiting()) { go (2); return; } if (own && since() > 25000) { MachineTake::remove (o.closeTake()); end ("No sono nada: comprueba que la cancion esta cargada y vuelve a exportar"); } return;
+            default: break;
+        }
+        const double t = o.take.seconds(); silent = o.take.silence(); o.exportText = "EXPORTANDO " + info.name + "   " + String ((int) t / 60) + ":" + String ((int) t % 60).paddedLeft ('0', 2) + (known ? "   compas " + now.upToFirstOccurrenceOf (".", false, false) : String()) + "   (CORTAR AQUI la acaba antes)";
+        if (known)
+        {
+            if (beat > last + 0.001 && last >= 0) { moved = true; movedAt = Time::getMillisecondCounter(); }
+            if (moved && beat < last - 0.9) { finish (true); return; }                                         // volvio al principio
+            if (moved && beat <= 0.001 && last > 0.001) { top = jmax (top, last); }                               // paro y rebobino
+            if (moved && beat > 0 && bpm > 0 && t < 12.0) { const double l = beat * 60.0 / bpm - t; if (! placed || l > lead) lead = l; placed = true; }      // la pantalla va algo por detras: vale la lectura mas adelantada
+            if (beat > last + 0.001 && t > 0.6) { if (firstBeat < 0) { firstBeat = beat; firstT = t; } lastBeat = beat; lastT = t; }
+            top = jmax (top, beat); last = beat; const bool stopped = M == 6 ? ! o.king->proc.playing() : moved && Time::getMillisecondCounter() - movedAt > 1500; if (stopped && ++quiet > 25) { finish (false); return; } if (! stopped) quiet = 0;
+        }
+        else if (silent > 3.0) { finish (false); return; }
+        if (t > 900) finish (false);
+    }
+};
+bool MainComponent::exporting() const { return songExport != nullptr; }
+void MainComponent::exportCut() { if (auto* e = static_cast<SongExport*> (songExport.get())) if (e->isTimerRunning()) { if (take.active() && ! take.isWaiting()) e->finish (false); else { if (take.active()) MachineTake::remove (closeTake()); e->end ("Exportacion cancelada"); } } }
+void MainComponent::exportSong (int where, bool perTrack)
+{
+    if (exporting() || takesSaving > 0) return; if (take.active()) finishTake(); if (visibleMachine() < 0 || tapeVisible()) showMachine (jmax (0, studio().master.load())); if (tapeBar == nullptr) layoutTape ({});
+    const bool on = studio().active.load(); const int M = on ? studio().master.load() : visibleMachine(); if (! on && SongExport::sequences (M)) studioTurn (true); songExport = std::make_unique<SongExport> (*this, M, where, perTrack, ! on && SongExport::sequences (M));
+}
+void MainComponent::exportMenu (Component& button)
+{
+    if (take.active()) finishTake(); const int M = studio().active.load() ? studio().master.load() : feedingMachine(); const String name (machineTabs != nullptr && M >= 0 ? machineTabs->names[M] : "la maquina"); PopupMenu m;
+    m.addSectionHeader ("Cancion o secuencia de " + name + " (la toca entera y la lleva a...)");
+    m.addItem ("MULTIPISTA, en un solo track", [this] { exportSong (toMulti, false); }); m.addItem ("MULTIPISTA, por pistas", [this] { exportSong (toMulti, true); }); m.addItem ("CREAR, a la Playlist en un solo bloque", [this] { exportSong (toCreate, false); }); m.addItem ("CREAR, a la Playlist por pistas", [this] { exportSong (toCreate, true); });
+    if (const auto kept = MachineTake::pending(); ! kept.isEmpty())
+    {
+        m.addSectionHeader ("Lo grabado con GRABAR (" + String (kept.size()) + (kept.size() == 1 ? " toma)" : " tomas)")); auto send = [this, kept] (int w, bool t) { sendTakes (kept, w, t, {}); };
+        m.addItem ("MULTIPISTA, un track por toma", [send] { send (toMulti, false); }); m.addItem ("MULTIPISTA, por pistas", [send] { send (toMulti, true); }); m.addItem ("CREAR, a la Playlist en un bloque por toma", [send] { send (toCreate, false); }); m.addItem ("CREAR, a la Playlist por pistas", [send] { send (toCreate, true); }); m.addSeparator(); m.addItem ("Borrar la ultima toma...", [this] { discardTake(); });
+    }
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (button));
 }
 // al salir de las maquinas con una toma en marcha, la maquina sigue sonando y grabandose mientras miras otra sala; al cambiar a otra maquina suelta, la toma se cierra
 void MainComponent::keepTake()
@@ -129,19 +233,19 @@ struct MainComponent::TapeBar : public Component, private Timer
         for (auto* c : std::initializer_list<Component*> { &dest, &takeMode, &link, &mode, &tracks, &rec, &stop, &play, &desk, &mic, &info }) { addAndMakeVisible (c); c->setWantsKeyboardFocus (false); }
         link.setTooltip ("La maquina entra por los canales de la consola 1604 (con su ecualizador, efectos y faders) en vez de sonar directa"); rec.setTooltip ("Prepara la cinta: empieza a grabar sola, desde el cero, en cuanto suene el primer golpe de la maquina. Lo ya grabado suena a la vez"); mode.setTooltip ("Que se graba: la mezcla estereo de la maquina o cada salida en su pista"); tracks.setTooltip ("Desde que pista de la B-16 (y canal de la consola)");
         rec.setColour (TextButton::buttonColourId, Colour (0xff7a2420)); info.setFont (FontOptions (12.5f)); info.setColour (Label::textColourId, Colour (0xffc9ccd2)); info.setMinimumHorizontalScale (0.6f);
-        dest.addItem ("En la cinta B-16", 1); dest.addItem ("En el MULTIPISTA", 2); dest.setSelectedId (UiPrefs::get().getIntValue ("grabarMaquinas", 2), dontSendNotification); dest.setTooltip ("Donde graba el boton GRABAR lo que suena en las maquinas"); dest.onChange = [this] { UiPrefs::set ("grabarMaquinas", dest.getSelectedId()); refresh(); resized(); repaint(); };
+        dest.addItem ("En la cinta B-16", 1); dest.addItem ("Toma para exportar", 2); dest.setSelectedId (UiPrefs::get().getIntValue ("grabarMaquinas", 2), dontSendNotification); dest.setTooltip ("Donde graba el boton GRABAR lo que suena en las maquinas"); dest.onChange = [this] { UiPrefs::set ("grabarMaquinas", dest.getSelectedId()); refresh(); resized(); repaint(); };
         takeMode.setTooltip ("Una pista estereo, una mono, o una pista por canal: cada salida separada de la maquina y, con el estudio MIDI, cada maquina en la suya"); takeMode.onChange = [this] { UiPrefs::set ("grabarModo", takeMode.getSelectedId()); };
         link.onClick = [this] { route (link.getToggleState()); }; mode.onChange = [this] { o.tapeRoom().separate = mode.getSelectedId() == 2; fill(); if (o.tapeRoom().linked.load()) route (true); }; tracks.onChange = [this] { if (tracks.getSelectedId() > 0) { o.tapeRoom().first = tracks.getSelectedId() - 1; if (o.tapeRoom().linked.load()) route (true); } };
         rec.onClick = [this] { if (toMulti()) { if (o.take.active()) o.finishTake(); else if (const auto e = o.startTake (jmax (1, takeMode.getSelectedId())); e.isNotEmpty()) { said = e; saidUntil = Time::getMillisecondCounter() + 5000; } refresh(); return; } auto& p = o.tapeRoom().proc; route (true); for (int t = 1; t <= 16; ++t) p.put ("arm" + String (t), t > first() && t <= first() + count() ? 1.0f : 0.0f); p.waitForSound (true); refresh(); };
-        stop.onClick = [this] { if (toMulti()) { const int n = o.take.count(); const bool any = o.take.active() && ! o.take.isWaiting(); o.finishTake(); if (any) { said = String (n) + (n == 1 ? " pista grabada" : " pistas grabadas") + ": pulsa VER MULTIPISTA"; saidUntil = Time::getMillisecondCounter() + 8000; } refresh(); return; } auto& p = o.tapeRoom().proc; const bool was = p.machine().recording() && ! p.isWaiting(); p.waitForSound (false); p.press (b16::Command::stop); if (was) { const int next = first() + count(); if (next < 16) { o.tapeRoom().first = next; link.setToggleState (o.tapeRoom().linked.load(), dontSendNotification); Timer::callAfterDelay (400, [s = SafePointer<TapeBar> (this)] { if (s != nullptr) { s->fill(); s->route (true); } }); } } else for (int t = 1; t <= 16; ++t) p.put ("arm" + String (t), 0); };
-        play.onClick = [this] { if (toMulti()) { o.setSection (StudioNav::multipista); return; } auto& p = o.tapeRoom().proc; if (! o.tapeRoom().linked.load()) route (true); p.waitForSound (false); p.press (b16::Command::play); p.press (b16::Command::zero); }; desk.onClick = [this] { o.showTape (true, true); };
+        stop.onClick = [this] { if (toMulti()) { const int n = o.take.count(); const bool any = o.take.active() && ! o.take.isWaiting(); o.finishTake(); ignoreUnused (n, any); refresh(); return; } auto& p = o.tapeRoom().proc; const bool was = p.machine().recording() && ! p.isWaiting(); p.waitForSound (false); p.press (b16::Command::stop); if (was) { const int next = first() + count(); if (next < 16) { o.tapeRoom().first = next; link.setToggleState (o.tapeRoom().linked.load(), dontSendNotification); Timer::callAfterDelay (400, [s = SafePointer<TapeBar> (this)] { if (s != nullptr) { s->fill(); s->route (true); } }); } } else for (int t = 1; t <= 16; ++t) p.put ("arm" + String (t), 0); };
+        play.onClick = [this] { if (toMulti()) { if (o.exporting()) o.exportCut(); else o.exportMenu (play); refresh(); return; } auto& p = o.tapeRoom().proc; if (! o.tapeRoom().linked.load()) route (true); p.waitForSound (false); p.press (b16::Command::play); p.press (b16::Command::zero); }; desk.onClick = [this] { o.showTape (true, true); };
         mic.setTooltip ("Abre las entradas de tu tarjeta de sonido en los canales 1, 2... Con altavoces puede acoplarse: usa auriculares"); mic.onClick = [this] { o.tapeRoom().openMic (mic.getToggleState()); refresh(); };
-        startTimerHz (8);
+play.setTooltip ("Toca entera la cancion o secuencia de la maquina y la lleva al Multipista (en un track o por pistas) o a la Playlist de Crear"); startTimerHz (8);
     }
     // al abrir la consola con una maquina sonando: entra por los primeros canales cuya pista esta vacia
     void plug() { auto& t = o.tapeRoom(); if (t.feederIndex < 0 || t.linked.load()) return; fill(); shownMachine = o.feedingMachine(); shownCount = outputs() + 100 * others(); for (int c = 0; c + count() <= 16; ++c) { bool used = false; for (int k = 0; k < count(); ++k) used = used || t.proc.machine().tape->has (c + k); if (used) continue; t.first = c; tracks.setSelectedId (c + 1, dontSendNotification); route (true); return; } }
     String said; uint32 saidUntil = 0; bool toMulti() const { return dest.getSelectedId() == 2 && ! o.tapeVisible(); }
-    void fillTake() { const int n = (int) o.takeSources (MachineTake::perChannel).size(); if (n == shownSources) return; shownSources = n; const int was = takeMode.getSelectedId() > 0 ? takeMode.getSelectedId() : UiPrefs::get().getIntValue ("grabarModo", 1); takeMode.clear (dontSendNotification); takeMode.addItem ("Una pista estereo", 1); takeMode.addItem ("Una pista mono", 2); takeMode.addItem ("Por canales (" + String (n) + (n == 1 ? " pista)" : " pistas)"), 3); takeMode.setSelectedId (was, dontSendNotification); }
+    void fillTake() { int n = 0; for (auto& q : o.takeSources (MachineTake::perChannel)) n += q.spare ? 0 : 1; if (n == shownSources) return; shownSources = n; const int was = takeMode.getSelectedId() > 0 ? takeMode.getSelectedId() : UiPrefs::get().getIntValue ("grabarModo", 1); takeMode.clear (dontSendNotification); takeMode.addItem ("Una pista estereo", 1); takeMode.addItem ("Una pista mono", 2); takeMode.addItem ("Por canales (" + String (n) + (n == 1 ? " pista)" : " pistas)"), 3); takeMode.setSelectedId (was, dontSendNotification); }
     int first() const { return o.tape != nullptr ? o.tape->first.load() : 0; }
     int outputs() const { auto* p = o.machineProcessor(); int n = 0; if (p != nullptr) for (int b = 1; b < p->getBusCount (false); ++b) n += p->getBus (false, b)->isEnabled() ? 1 : 0; return n; }
     int others() const { int n = 0; if (o.studio_ != nullptr && o.studio_->active.load()) for (int i = 0; i < Studio::N; ++i) n += i != o.studio_->master.load() && (o.studio_->slots[(size_t) i].on.load() || i == o.studio_->visible.load()) ? 1 : 0; return n; }      // las del estudio MIDI, dos canales cada una
@@ -159,11 +263,11 @@ struct MainComponent::TapeBar : public Component, private Timer
     }
     void refresh()
     {
-        const bool multi = toMulti(); dest.setVisible (! o.tapeVisible()); takeMode.setVisible (multi); for (auto* c : std::initializer_list<Component*> { &link, &mode, &tracks }) c->setVisible (! multi); play.setButtonText (multi ? "VER MULTIPISTA" : "OIR CINTA");
-        if (multi)
+        const bool multi = toMulti(); dest.setVisible (! o.tapeVisible()); takeMode.setVisible (multi); for (auto* c : std::initializer_list<Component*> { &link, &mode, &tracks }) c->setVisible (! multi); play.setButtonText (multi ? (o.exporting() ? "CORTAR AQUI" : "EXPORTAR CANCION...") : "OIR CINTA");
+        play.setEnabled (true); if (multi)
         {
-            fillTake(); mic.setVisible (false); desk.setVisible (false); const int m = o.feedingMachine(); const bool on = o.take.active(); rec.setEnabled (m >= 0); takeMode.setEnabled (! on); dest.setEnabled (! on); String s;
-            if (on && o.take.isWaiting()) s = "Lista: empieza a grabar con el primer sonido"; else if (on) { const int t = (int) o.take.seconds(); s = "GRABANDO " + String (t / 60) + ":" + String (t % 60).paddedLeft ('0', 2) + " en " + String (o.take.count()) + (o.take.count() == 1 ? " pista" : " pistas"); } else if (o.takesSaving > 0) s = "Guardando las pistas..."; else s = Time::getMillisecondCounter() < saidUntil ? said : String ("Graba lo que toques, en tiempo real, en pistas del multipista");
+            const auto kept = MachineTake::pending(); const bool some = ! kept.isEmpty() && o.takesSaving == 0; const bool ex = o.exporting(); play.setEnabled (ex || (! o.take.active() && o.takesSaving == 0)); play.setColour (TextButton::buttonColourId, Colour (0xff1f9a52)); fillTake(); mic.setVisible (false); desk.setVisible (false); const int m = o.feedingMachine(); const bool on = o.take.active(); rec.setEnabled (m >= 0 && ! ex); takeMode.setEnabled (! on); dest.setEnabled (! on); String s;
+            if (ex || Time::getMillisecondCounter() < o.exportTextUntil) s = o.exportText; else if (on && o.take.isWaiting()) s = "Lista: empieza a grabar con el primer sonido"; else if (on) { const int t = (int) o.take.seconds(); s = "GRABANDO " + String (t / 60) + ":" + String (t % 60).paddedLeft ('0', 2) + (o.take.count() == 1 ? " en 1 pista" : String()); } else if (o.takesSaving > 0) s = "Pasando las pistas a su sitio..."; else if (Time::getMillisecondCounter() < saidUntil) s = said; else if (some) { int n = 0; for (auto& d : kept) n += MachineTake::tracksOf (d).size(); s = (kept.size() == 1 ? String ("1 toma guardada (") : String (kept.size()) + " tomas guardadas (") + String (n) + (n == 1 ? " pista). " : " pistas). ") + "EXPORTAR CANCION las lleva al Multipista o a Crear"; } else s = "EXPORTAR CANCION lleva la secuencia terminada al Multipista o a la Playlist de Crear";
             info.setText (s, dontSendNotification); rec.setButtonText (on ? "GRABANDO" : "GRABAR"); rec.setToggleState (on, dontSendNotification); resized(); return;
         }
         dest.setEnabled (true); rec.setButtonText ("GRABAR"); rec.setToggleState (false, dontSendNotification);
@@ -173,7 +277,7 @@ struct MainComponent::TapeBar : public Component, private Timer
     }
     void timerCallback() override { if (isVisible()) refresh(); }
     void paint (Graphics& g) override { theme::drawPanelTop (g, getLocalBounds()); g.setColour (theme::text); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (o.tapeVisible() ? "CINTA B-16" : "GRABAR", 12, 0, 90, getHeight(), Justification::centredLeft); }
-    void resized() override { auto r = getLocalBounds().reduced (4, 5); r.removeFromLeft (94); auto put = [&r] (Component& c, int w) { c.setBounds (r.removeFromLeft (w)); r.removeFromLeft (6); }; if (! o.tapeVisible()) { r.removeFromLeft (-24); put (dest, 146); } if (toMulti()) { put (takeMode, 186); put (rec, 92); put (stop, 74); put (play, 126); info.setBounds (r); return; } put (link, 136); put (mode, 176); put (tracks, 120); put (rec, 82); put (stop, 74); put (play, 86); { auto both = r; desk.setBounds (both.removeFromLeft (96)); } put (mic, 156); if (desk.isVisible()) r.setLeft (r.getX() - 60); info.setBounds (r); }
+    void resized() override { auto r = getLocalBounds().reduced (4, 5); r.removeFromLeft (94); auto put = [&r] (Component& c, int w) { c.setBounds (r.removeFromLeft (w)); r.removeFromLeft (6); }; if (! o.tapeVisible()) { r.removeFromLeft (-24); put (dest, 146); } if (toMulti()) { put (takeMode, 186); put (rec, 92); put (stop, 74); put (play, 170); info.setBounds (r); return; } put (link, 136); put (mode, 176); put (tracks, 120); put (rec, 82); put (stop, 74); put (play, 86); { auto both = r; desk.setBounds (both.removeFromLeft (96)); } put (mic, 156); if (desk.isVisible()) r.setLeft (r.getX() - 60); info.setBounds (r); }
 };
 
 //============================================================ las dos pestanas
@@ -207,6 +311,17 @@ void MainComponent::hideTape()
 {
     if (! tapeVisible()) return; tape->feed (nullptr, -1); asrMidi.host = nullptr; asrMidi.xs12 = nullptr; tape->backdrop->setVisible (false); if (engine.getAuxSource() == tape.get()) engine.setAuxSource (auxBeforeAsr); resized();
 }
+// los mismos botones desde la ventana del ESTUDIO MIDI: 1 cinta B-16, 2 multipista
+void MainComponent::studioRecord (int where)
+{
+    if (visibleMachine() < 0 || tapeVisible()) showMachine (jmax (0, studio().master.load())); if (tapeBar == nullptr) layoutTape ({}); auto& b = static_cast<TapeBar&> (*tapeBar);
+    if (studioRecording (where)) { b.stop.onClick(); return; } if (b.dest.getSelectedId() != where) b.dest.setSelectedId (where, sendNotificationSync); b.refresh(); b.rec.onClick();
+}
+bool MainComponent::studioRecording (int where) const { return where == 2 ? take.active() : tape != nullptr && (tape->proc.machine().recording() || tape->proc.isWaiting()); }
+int MainComponent::studioTakes() const { return MachineTake::pending().size(); }
+String MainComponent::studioTakeText() const { return tapeBar != nullptr ? static_cast<TapeBar&> (*tapeBar).info.getText() : String(); }
+void MainComponent::studioDesk() { if (visibleMachine() < 0) showMachine (jmax (0, studio().master.load())); if (tapeBar == nullptr) layoutTape ({}); auto& b = static_cast<TapeBar&> (*tapeBar); if (! studioDeskOn()) b.fill(); b.route (! studioDeskOn()); }
+bool MainComponent::studioDeskOn() const { return tape != nullptr && tape->linked.load(); }
 void MainComponent::layoutTape (Rectangle<int> main)
 {
     if (tapeBar == nullptr) { tapeBar = std::make_unique<TapeBar> (*this); addChildComponent (*tapeBar); resized(); return; }

@@ -19,7 +19,7 @@ void MainComponent::riddimMenu()
 {
     const int m = visibleMachine(); if (m < 0 || m > 2 || (riddimJob != nullptr && riddimJob->isThreadRunning())) return;
     PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina (ocupan su memoria: guarda antes tu proyecto)"); const auto n = romwaves::riddimNames();
-    for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [this, m, i] { playSamplerRiddim (m, i); }); }
+    for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [this, m, i] { studio().riddim[(size_t) m] = i; playSamplerRiddim (m, i); }); }
     q.showMenuAsync (PopupMenu::Options().withTargetComponent (machineTabs->riddims));
 }
 void MainComponent::playSamplerRiddim (int m, int index)

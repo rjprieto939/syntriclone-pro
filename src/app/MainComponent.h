@@ -128,8 +128,14 @@ namespace syntri
         std::unique_ptr<asr10::Asr10Host> asrHost;          // sala XS-10 (emulador con las EPROM del usuario)
         std::unique_ptr<asr10::Asr10Studio> asrRoom;
         static inline std::atomic<MachineTake*> takeLink { nullptr };      // la toma de las maquinas hacia el multipista
-        MachineTake take; std::vector<int> takeTracks; double takeStart = 0; int takesSaving = 0; AuxSource* takeAux = nullptr;
-        std::vector<MachineTake::Source> takeSources (int mode) const; juce::String startTake (int mode); void finishTake(); void keepTake();
+        MachineTake take; int takesSaving = 0; AuxSource* takeAux = nullptr;
+        std::vector<MachineTake::Source> takeSources (int mode) const; juce::String startTake (int mode); void finishTake(); juce::File closeTake(); void keepTake(); void discardTake();
+        // ---- exportar la cancion o secuencia de la maquina: la toca entera, la graba y la lleva al multipista o a la Playlist de Crear
+        enum { toMulti = 1, toCreate = 2 };
+        struct SongInfo { juce::String name; double pad = 0, length = 0, bpm = 0; int bars = 0, beats = 4; };      // pad: silencio hasta la primera nota; length: duracion exacta (0: tal cual)
+        struct SongExport; std::unique_ptr<juce::Timer> songExport; juce::String exportText; juce::uint32 exportTextUntil = 0;
+        void exportMenu (juce::Component& button); void exportSong (int where, bool perTrack); void exportCut(); bool exporting() const; void sendTakes (juce::Array<juce::File>, int where, bool perTrack, SongInfo, bool keepName = false);
+        bool masterPosition (int machine, double& beat, double& bpm, int& beats, juce::String& shown); juce::String mpcLine (int l) const;
         static bool passToTape (const juce::AudioBuffer<float>& machine, juce::AudioBuffer<float>& out, int n, double rate);
         struct Studio; static inline std::atomic<Studio*> studioLink { nullptr };
         static bool studioTakes (int index, juce::AudioBuffer<float>& out, int n, double rate);      // el estudio MIDI hace sonar a todas a la vez
@@ -345,7 +351,7 @@ namespace syntri
         xstudio::Loupe loupe;
         bool big = false;
         void layoutBig();
-        juce::Component* machineRoom() const;
+        juce::Component* machineRoom() const; juce::Component* roomOf (int machine) const;
         juce::TextButton bigExit { "SALIR (ESC)" };
         void showTape (bool console, bool both = true);
         bool tapeVisible() const;
@@ -367,12 +373,13 @@ namespace syntri
             std::atomic<bool> active { false }, close { false }, machinesIn { true }, micIn { false }; std::atomic<int> master { 2 }, armed { -1 }, visible { -1 }, ask { 0 }, trackChannel { 0 };      // trackChannel: el canal de la pista activa de la que manda (0: sus propios sonidos). ask: canal de pista, o -1 - transporte
             juce::MidiMessageCollector keys; juce::MidiBuffer scratch; std::array<std::atomic<juce::uint32>, 128> liveAt; std::array<bool, 128> dropped {};
             juce::AudioBuffer<float> bus { 2, 16384 }, toSample { 2, 16384 }, silence { 2, 16384 }; int busLength = 0, hello = 0; double rate = 0; const float* const* mic = nullptr; int micChannels = 0;
+            std::atomic<bool> wantLcd { false }, freshLcd { true }; juce::SpinLock lcdLock; std::array<juce::uint8, 2523> lcdData {}; std::atomic<juce::uint32> lcdSerial { 0 }; std::atomic<int> told { 0 }; std::array<int, 3> riddim { -1, -1, -1 };      // la pantalla que manda la MPC3000 (7 bits por byte), sus 8 lineas de texto y sus luces
             Studio(); bool process (int front, juce::AudioBuffer<float>& out, int n, double r); void render (Slot&, const juce::AudioBuffer<float>* input, int n, double r); void live (const juce::MidiMessage&); bool takeInput (int index, const float* const* in, int channels);
         };
         std::unique_ptr<Studio> studio_; struct StudioPanel; std::unique_ptr<juce::DocumentWindow> studioWindow; std::unique_ptr<juce::Timer> studioWatch;
         std::unique_ptr<xstudio::MpkInbox> mpk; std::unique_ptr<juce::Timer> mpkWatch; std::atomic<int> mpkMachine { -1 }; int mpkInstrument = -1; void startMpk(); bool mpkTake (juce::MidiMessage&); void mpkKnob (int, float); void mpkButton (int); void mpkProgram (int); void machineTransport (int machine, int what); void mpkSelfTest();
         struct AsrSetter; std::shared_ptr<AsrSetter> asrSetter; std::array<int, 17> asrTracks {}; std::atomic<bool> asrReady { false }; juce::CriticalSection studioTextLock; juce::String studioText;
-        Studio& studio(); void saveStudio(); void studioConnect(); bool studioHas (int) const; void studioWake (int); void studioTurn (bool); void studioMachine (int, bool on); juce::String studioRecordOn (int); juce::String asrMidiTrack (int channel, const juce::String& name); void studioTransport (int what); void showStudio(); void closeStudio(); void studioSelfTest(); void studioTrack();
+        Studio& studio(); void saveStudio(); void studioConnect(); bool studioHas (int) const; void studioWake (int); void studioTurn (bool); void studioMachine (int, bool on); juce::String studioRecordOn (int); juce::String asrMidiTrack (int channel, const juce::String& name); void studioTransport (int what); void showStudio(); void studioRecord (int where); bool studioRecording (int where) const; juce::String studioTakeText() const; int studioTakes() const; void studioDesk(); bool studioDeskOn() const; void closeStudio(); void studioSelfTest(); void studioTrack();
         void showXs12();
         bool xs12Visible() const;
         void hideXs12();

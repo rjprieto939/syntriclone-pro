@@ -503,6 +503,11 @@ Component* MainComponent::machineRoom() const
         default: if (const int r = romVisible(); r >= 0) return roms[(size_t) r]->backdrop.get(); return nullptr;
     }
 }
+Component* MainComponent::roomOf (int i) const
+{
+    auto of = [] (const auto& r) -> Component* { return r != nullptr ? r->backdrop.get() : nullptr; };
+    switch (i) { case 0: return asrRoom.get(); case 1: return of (xs12); case 2: return of (mpc); case 3: return of (xs81); case 4: return of (xs50); case 5: return of (xs01); case 6: return of (king); default: return isPositiveAndBelow (i - 7, (int) roms.size()) ? of (roms[(size_t) (i - 7)]) : nullptr; }
+}
 void MainComponent::setLoupe (bool b)
 {
     if (loupe.getParentComponent() == nullptr) { addChildComponent (loupe); loupe.target = [this]() -> Component* { return visibleMachine() == 2 ? nullptr : machineRoom(); }; }      // la MPC3000 es un plugin con su propia lupa en su barra
