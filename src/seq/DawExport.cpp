@@ -36,7 +36,13 @@ std::map<int, std::vector<Note>> flattenArrangement (const SequencerEngine& eng,
         {
             if (! isPositiveAndBelow (c.sequence, (int) seqs.size())) continue;
             if (! song.audible (c.track)) continue;
-            addFrom (seqs[(size_t) c.sequence], c.start, c.length, c.offset, c.channel, c.note);
+            // una pista con bucle propio sale ya desplegada: su zona, repetida hasta el final de la cancion
+            auto part = [&] (int from, int to, int shift) { if (to > from) addFrom (seqs[(size_t) c.sequence], from + shift, to - from, c.offset + from - c.start, c.channel, c.note); };
+            const auto l = song.loopOf (c.track);
+            if (! l.active()) { part (c.start, c.end(), 0); continue; }
+            const int length = song.lengthBars() * ticksPerBar4_4;
+            part (c.start, jmin (c.end(), l.end), 0);
+            for (int k = l.len(); l.start + k < length; k += l.len()) part (jmax (c.start, l.start), jmin (c.end(), l.end, length - k), k);
         }
     }
     else
