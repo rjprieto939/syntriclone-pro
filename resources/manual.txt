@@ -1,0 +1,507 @@
+# Empezar aquí
+XStudio Suite es un estudio completo en una sola ventana: haces ritmos, grabas voces e instrumentos, editas audio, separas canciones en pistas y usas 20 máquinas clásicas.
+## Las cinco salas
+Los botones de arriba cambian de sala. Al cambiar, se para el transporte.
+|Sala|Atajo|Para qué
+|CREAR|Ctrl+1|Ritmos y canciones: canales, pads, piano roll y Playlist
+|MULTIPISTA|Ctrl+2|Grabar voces e instrumentos por pistas y mezclar
+|ONDA|Ctrl+3|Editar un audio: cortar, limpiar, efectos
+|XTRAKER|Ctrl+4|Separar una canción en voz, batería, bajo y demás
+|MÁQUINAS|Ctrl+5|Las 20 máquinas de estudio
+## Primera vez
+1. Abre Opciones, Configuración de audio (F9) y elige tu tarjeta de sonido. Si tiene driver ASIO, úsalo.
+2. Conecta la MPK mini antes de abrir el programa. Se activa sola.
+3. Entra en MÁQUINAS, elige una y toca los pads o las teclas.
+## De la idea a la canción
+1. Haz un ritmo en una máquina o en CREAR.
+2. Con EXPORTAR CANCION... llévalo a la Playlist de CREAR para armar la canción, o al MULTIPISTA para grabar voces encima.
+3. En MULTIPISTA graba, mezcla y exporta el WAV o MP3 final.
+> Esta ventana se abre con F1. Si estás en una máquina, se abre en su capítulo.
+
+# CREAR: ritmos y canciones
+## Las partes
+- **Channel Rack**: una fila por canal, con sus 16 pasos o su mini piano roll. Clic en los pasos para poner golpes.
+- **Pads**: 16 por banco, como una MPC. Arrastra un WAV o MP3 encima de un pad para cargarlo.
+- **Piano roll**: las notas de un canal. Clic en el mini piano roll del canal para abrirlo.
+- **Playlist**: los patrones puestos en el tiempo para armar la canción.
+- **Mixer**: volumen, paneo, ecualizador y efectos de cada canal.
+## Hacer un ritmo
+1. Pulsa "+ ANADIR CANAL" y elige un sampler, un sintetizador, una caja de ritmos o una de las máquinas (VST3).
+2. Pon golpes en los 16 pasos, o pulsa REC y tócalos con los pads.
+3. PLAY lo repite mientras lo cambias. La cuantización y el swing están arriba, en TIEMPO Y REPETICION.
+4. Crea otro patrón para el coro, el puente o el corte.
+## PAT y SONG
+PAT toca el patrón que tienes abierto. SONG toca la Playlist. El botón cambia entre los dos.
+## Bucles
+- **Bucle del patrón**: en modo PAT, el botón de bucle (tecla L) repite el patrón sin parar.
+- **Bucle de toda la canción**: en modo SONG, el botón Bucle de la Playlist repite la canción entera.
+- **Bucle de una zona**: arrastra en la regla de compases de la Playlist. Se marca en ámbar y solo se repite esa parte. Mueve la zona o sus bordes con el ratón. Doble clic la quita. Con el botón derecho eliges 1, 2, 4, 8 o 16 compases, el bloque elegido o una sección.
+- **Bucle de una sola pista**: pulsa la flecha circular en la cabecera de la pista, junto a M y S. Lo que hay en la franja verde se repite hasta el final de la canción mientras las otras pistas siguen a lo suyo. Estira la franja por los bordes. Con el botón derecho en la flecha eliges los compases.
+> Si solo tienes pistas en bucle de distinto largo, por ejemplo de 4 y de 3 compases, la canción dura lo que tardan en volver a coincidir.
+## Playlist
+- Herramientas: lápiz, brocha, goma, corte y lupa. Ctrl y la rueda acercan o alejan.
+- Clic en la regla: la reproducción empieza ahí, o salta a ese punto si ya está sonando.
+- Clic derecho en un bloque: cambiar el patrón, dividirlo por canales, duplicarlo o repetirlo.
+- Cada pista tiene M (silencio), S (solo) y volumen. Con Ctrl y S pones varias en solo.
+- Arrastra un archivo de audio para añadirlo.
+## Guardar
+Archivo, Guardar proyecto. Los proyectos quedan en Documentos, XStudio, Proyectos, Crear, con copias automáticas.
+
+# MULTIPISTA: grabar y mezclar
+## Grabar una voz
+1. Lleva tu base aquí con EXPORTAR CANCION... o arrastra un WAV.
+2. En una pista vacía elige la entrada del micrófono y pulsa R para armarla.
+3. Pulsa REC. Al terminar, STOP. La toma queda como un clip.
+4. Repite en otra pista para doblajes y coros.
+## Editar clips
+- Arrastra para mover. Arrastra los bordes para recortar. Ctrl+K divide.
+- Las líneas sobre el clip son el volumen y el paneo. Haz clic para poner puntos.
+## Mezclar
+La consola se abre con F6. A la izquierda está el maestro, después una tira por pista y a la derecha los efectos y el ecualizador de la pista elegida. Al mover GRAVES, MEDIOS, FREC. o AGUDOS se añade solo un ecualizador de canal.
+El menú MESA permite usar en su lugar la consola RETRACKER o la mesa digital RT-16D.
+## Exportar
+Multipista, Mezcla final (Ctrl+Mayús+M). Elige el formato y dónde guardarla. "Exportar pistas por separado" saca cada pista en su archivo.
+
+# ONDA: editar un sonido
+1. Abre un audio con Ctrl+O o arrástralo a la ventana.
+2. Selecciona un trozo con el ratón. Espacio lo reproduce.
+3. Corta, copia, pega o usa los menús Efectos y Generar.
+4. Archivo, Guardar.
+## Llevar un sonido a una máquina
+Archivo, Guardar sonido para XS-10 / MPC3000 / XS-12. Si hay una selección, se guarda solo esa parte. En la XS-12 eliges el pad y queda puesto.
+
+# XTRAKER: separar una canción
+1. Abre una canción o arrástrala.
+2. Elige en cuántas partes: voz, batería, bajo, guitarra, piano y otros.
+3. Pulsa separar. Todo se hace en tu computadora, sin internet; una canción larga tarda.
+4. Escucha cada parte y mándala al Multipista, a CREAR o a un archivo.
+También saca notas MIDI y puede montar un loop como canales en CREAR.
+
+# MÁQUINAS: lo que todas comparten
+## La barra de cada máquina
+- **ENCENDIDA**: el interruptor. Al apagar, la máquina guarda su memoria.
+- **Proyecto...**: guarda o abre todo lo que tiene: secuencias, sonidos y ajustes.
+- **Grabar WAV y Grabar MIDI**: guardan lo que suena.
+- **Carpeta ROM...**: dónde están los archivos originales de esa máquina, si no los encontró sola.
+- **MIDI...**: qué controladores entran.
+- **RIDDIMS**: los 64 riddims dentro de esa máquina, con sus propios sonidos. Ocupan su memoria: guarda antes tu proyecto.
+## Ver mejor la máquina
+- **PANTALLA COMPLETA** (F11): la máquina ocupa todo el monitor. ESC para volver.
+- **LUPA** (F8): un cristal sigue al ratón y puedes usar los mandos a través de él.
+- Botones - y +, o Ctrl y la rueda: agrandan el panel.
+## La franja de teclas
+Debajo de la barra GRABAR hay un piano. Al tocar el controlador, la tecla se ilumina y al lado se lee la nota, la fuerza y el nombre del sonido. Al girar una perilla dice qué mueve en esa máquina. La x la esconde.
+Las teclas y los pads del propio panel también se iluminan, y cada pad se queda con el número de la nota que lo toca.
+- **BANCO - y BANCO +**: banco de sonidos anterior o siguiente.
+- **MPK...**: qué hace cada pad y cada perilla en esa máquina.
+## Teclas que se quedan hundidas
+Con el ratón no se pueden pulsar dos teclas a la vez. Por eso REC, ERASE o SHIFT se quedan hundidas al hacer clic y se sueltan solas con la tecla siguiente.
+## Cambiar el sonido de un pad
+En la MPC3000, MPC60, XS-12 y Kingston, y en los botones INSTRUMENT de la XS-10, un clic en el pad abre SONIDO DEL PAD. Un clic en un sonido lo escucha y doble clic lo pone.
+
+# El controlador MPK mini
+Funciona en todas las máquinas con su programa de fábrica.
+|En la MPK|Qué hace
+|Pads A y B|Tocan los 16 sonidos. En los sintetizadores, notas
+|Teclas y joystick|Notas, doblar y modulación
+|K1 a K8|Los mandos de la máquina que tienes delante
+|PROG CHANGE y un pad|Elige sonido, patrón o programa, del 1 al 16 del banco
+|Pads en modo CC, banco A|1 atrás, 2 adelante, 3 STOP, 4 PLAY, 5 REC, 6 banco anterior, 7 banco siguiente, 8 callar todo
+|Botones de transporte (Plus)|El transporte de la máquina
+## Bancos de sonidos
+Los 16 pads en PROG CHANGE eligen dentro de un banco de 16. Para llegar a los demás sonidos cambia de banco con BANCO + en la pantalla, o con el pad 7 en modo CC. Así alcanzas los 640 presets de la Planet Phatt o los 192 del Proteus sin tocar el ratón.
+## Si las perillas no mueven nada
+1. En la franja de teclas pulsa MPK... y luego "Aprender mis perillas".
+2. Gira K1, después K2, y así hasta K8.
+Queda guardado para todas las máquinas. "De fábrica" lo deshace. Las de la mk2, la mk3 y la Plus se reconocen solas.
+> Si no llega ninguna nota, mira que otro programa no tenga abierta la MPK y revisa Opciones, monitor MIDI.
+
+# ESTUDIO MIDI: máquinas juntas
+Una máquina lleva el secuenciador y las demás tocan con ella.
+1. En MÁQUINAS pulsa ESTUDIO MIDI y elige quién lleva el secuenciador: MPC3000, MPC60, XS-10, XS-12, Kingston o M1.
+2. Pulsa ENCENDER EL ESTUDIO MIDI y espera a ver su pantalla principal.
+3. En la máquina que quieras grabar, pulsa TOCAR Y GRABAR y elige el sonido. Su pista y su canal se preparan solos.
+4. GRABAR empieza de cero. OVERDUB añade encima. PARAR termina.
+5. TOCAR lo reproduce todo junto. Repite con otra máquina: va a otra pista.
+Cada máquina tiene su canal, su volumen y su luz. TOCAR SUS SONIDOS vuelve a la batería del secuenciador.
+## Samplear una máquina en otra
+Lo que tocan las otras entra por la entrada de sampleo de la que lleva el secuenciador. En la XS-12, pulsa SAMPLEAR A UN PAD y toca: espera el primer golpe y corta sola.
+! La XS-12 solo secuencia sus 8 pads, como la original. No graba notas de un teclado.
+
+# Exportar canciones y secuencias
+En la barra GRABAR, o abajo en la ventana ESTUDIO MIDI, pulsa EXPORTAR CANCION...
+|Destino|Qué obtienes
+|MULTIPISTA, en un solo track|La mezcla entera en una pista, para grabar voces encima
+|MULTIPISTA, por pistas|Cada salida o instrumento en su pista
+|CREAR, en un solo bloque|Un patrón con la secuencia al final de la Playlist
+|CREAR, por pistas|Lo mismo, con cada parte en su pista
+La máquina toca sola desde el principio y se graba en tiempo real.
+- MPC3000, MPC60 y Kingston terminan en el compás exacto.
+- XS-10, XS-12 y M1 terminan tras 3 segundos de silencio. Si su secuencia no acaba nunca, pulsa CORTAR AQUI.
+- En las demás, pulsa EXPORTAR y dale PLAY tú en la máquina.
+## Grabar lo que tocas
+Elige "Toma para exportar" y pulsa GRABAR. PARAR guarda la toma. No aparece en el Multipista hasta que la mandes desde el menú EXPORTAR CANCION...
+
+# XS-10
+%maquina 0
+Sampler y estación de trabajo de 1992, con su sistema original. Muestrea, toca 8 instrumentos a la vez y secuencia 8 pistas.
+## Encender y cargar un sonido
+1. Pulsa POWER. Elige el sistema con las flechas y ENTER, o espera: arranca sola.
+2. Con LOAD encendido, las flechas arriba y abajo recorren los archivos del disco.
+3. Pulsa ENTER y después un botón INSTRUMENT del 1 al 8: ahí se carga.
+4. Toca. Cada botón INSTRUMENT elige qué sonido suena.
+## Los tres modos
+- **LOAD**: cargar archivos y elegir sonidos.
+- **COMMAND**: hacer algo con el sonido o la secuencia: crear, copiar, borrar, guardar.
+- **EDIT**: cambiar parámetros. Pulsa EDIT y después una página: FILTER, AMP, ENV 1, PITCH, WAVE, EFFECTS.
+Las flechas laterales pasan de un parámetro a otro. Las de arriba y abajo, o DATA ENTRY, cambian el valor.
+## Samplear
+Arrastra un WAV o MP3 con el Studio Bridge, o pulsa SAMPLE, elige un INSTRUMENT vacío, toca una tecla y haz sonar la fuente. CANCEL corta.
+## Grabar una secuencia
+1. COMMAND, SEQ SONG, CREATE NEW SEQUENCE y ENTER. Pide número, compases y compás.
+2. Elige un INSTRUMENT. Es la pista que vas a grabar.
+3. Clic en RECORD y después en PLAY. Cuenta un compás. Toca. STOP.
+4. Elige otro INSTRUMENT y repite.
+Para cuantizar: COMMAND, TRACK, QUANTIZE TRACK. Elige la figura con las flechas y ENTER.
+## Guardar
+Guarda en un disco con COMMAND y SAVE, o guarda la máquina entera con Proyecto... Al abrirlo vuelve a ese punto sin esperar el arranque.
+%mpk 0
+> El manual largo, con cada comando paso a paso, es Manual_XS-10_ASR-10.pdf.
+
+# XS-12 TURBO
+%maquina 1
+Caja de ritmos y sampler de 12 bits de 1986. 8 pads por 4 bancos, 8 faders, segmentos y canciones.
+## Tocar
+Los 8 pads tocan el banco elegido. SELECT cambia de banco. PERFORMANCE cambia lo que mueven los faders: TUNE/DECAY, MIX o MULTI MODE.
+## Grabar un ritmo
+1. Con SONG/SEGMENT pon la luz SEGMENT. El número elige el segmento.
+2. TEMPO, los números y ENTER.
+3. Clic en RECORD/EDIT, que queda hundida, y clic en RUN/STOP.
+4. Toca. El segmento da la vuelta y vas añadiendo golpes.
+5. RUN/STOP para. Otra vez, lo escuchas.
+## Funciones de las teclas
+|Tecla|En segmento|En canción
+|1|METRONOME|TRIGGER
+|2|SWING|REPEAT
+|3|COPY|SUBSONG
+|4|TIME SIGNATURE|END
+|5|SEGMENT LENGTH|INSERT
+|6|ERASE|DELETE
+|7|AUTO CORRECT (cuantizar)|TEMPO CHANGE
+|8|STEP PROGRAM|MIX CHANGE
+- **Borrar golpes**: grabando, clic en ERASE y clic en el pad. Déjalo hundido una vuelta y pulsa ERASE otra vez.
+- **Canción**: en SONG, cada paso es un segmento. INSERT añade, REPEAT repite y END termina.
+- **SET-UP**: 11 Multi Pitch (un sonido en 8 tonos), 18 Decay/Tune, 19 Loop/Truncate, 23 funciones especiales.
+## Tus sonidos
+Arrastra un WAV o MP3 a un pad. Clic derecho: volver al sonido de fábrica.
+! La cinta y la disquetera no están hechas. La memoria se guarda sola y con Proyecto...
+%mpk 1
+
+# MPC3000
+%maquina 2
+Sampler y secuenciador de 1994 con su sistema 3.11. 16 pads por 4 bancos.
+## Tocar
+Los 16 pads tocan el programa cargado. PAD BANK cambia entre A, B, C y D. FULL LEVEL pone todos los golpes al máximo. 16 LEVELS reparte un sonido en 16 fuerzas o 16 tonos.
+## Grabar una secuencia
+1. En MAIN SCREEN elige la secuencia, los compases y el tempo con el cursor y DATA ENTRY.
+2. TIMING CORRECT fija la cuantización y el swing.
+3. Clic en REC, que queda hundida, y clic en PLAY START.
+4. Toca los pads. Al dar la vuelta sigues añadiendo.
+5. STOP. Para añadir más tarde: OVER DUB y PLAY.
+## Funciones
+- **Borrar un sonido**: mientras suena, clic en ERASE y mantén el pad.
+- **Repetir notas**: mantén TIMING CORRECT y un pad.
+- **NOTE VARIATION**: el deslizador cambia afinación, caída, ataque o filtro del pad.
+- **SONG**: encadena secuencias con sus repeticiones.
+- **PROGRAM/SOUNDS**: asigna y edita los sonidos. **MIXER/EFFECTS**: volumen y panorama de cada pad.
+- **DISK**: guarda y carga programas y secuencias.
+- **TAP TEMPO**: marca el tempo con golpes.
+## Poner tus sonidos
+Clic en un pad para SONIDO DEL PAD, o en su menú "Crear programa con WAV / MP3" y arrastra hasta 64 archivos.
+%mpk 2
+> Su manual aparte es Manual_MPC3000_Studio.pdf.
+
+# XS-81
+%maquina 3
+Caja de ritmos digital de 1981. 24 teclas de sonido, 8 voces, 10 faders y pantalla roja.
+## Tocar y programar
+1. SELECT SEQ y dos números eligen la secuencia.
+2. TEMPO, los números y TEMPO otra vez.
+3. LENGTH fija los compases y QUANTIZE la cuantización, de fábrica 1/16.
+4. Clic en RECORD, que queda hundida, y clic en PLAY/STOP. Toca.
+5. PLAY/STOP para y vuelve a tocar.
+## Funciones
+- **Borrar**: grabando, clic en ERASE y clic en el instrumento. Déjalo hundido una vuelta y pulsa ERASE para terminar.
+- **SWING** da balanceo. **COPY** copia una secuencia a otra. **STEP** escribe paso a paso.
+- **SONG** encadena secuencias.
+- **TUNE**: la perilla sobre cada fader afina esa voz. Doble clic la deja normal.
+- **Sonidos (EPROM)**: cambia el chip de sonido de cada voz. También con clic derecho en su fader.
+%mpk 3
+
+# XS-50
+%maquina 4
+Sintetizador lineal de 1987: ataques PCM mezclados con ondas sintetizadas, con chorus y reverb.
+## Elegir un sonido
+BANK del 1 al 8 y NUMBER del 1 al 8: son 64 patches. Con "Bancos .syx..." cargas otros.
+## Editar
+1. Elige qué editas: U-P1, U-P2 y UPPER (tono de arriba), L-P1, L-P2 y LOWER (tono de abajo) o PATCH. Pulsa otra vez para la página siguiente.
+2. PAGE cambia de página, el cursor de parámetro y DATA ENTRY el valor.
+3. COMPARE escucha lo guardado. WRITE guarda.
+- **PARTIAL MUTE** calla cada una de las cuatro partes, para oír qué hace cada una.
+- **KEY MODE**: Whole (un tono), Dual (los dos juntos) o Split (el teclado partido).
+%mpk 4
+
+# XS-01
+%maquina 5
+Sintetizador analógico pequeño de 1982. Ideal para bajos y melodías. No necesita ROM.
+## Hacer un sonido
+1. FEET pone la octava: 32, 16, 8 o 4. WN es ruido.
+2. WAVE elige la onda: triángulo, sierra, cuadrada, pulso o PWM.
+3. CUTOFF abre el filtro y RESO lo acentúa. EG DEPTH hace que la envolvente lo mueva.
+4. A, D, S y R dan la forma: ataque, caída, sostenido y final.
+- **LFO**: SPEED y PITCH hacen vibrato; VCF hace que el filtro oscile.
+- **GLISS**: las notas ligadas se deslizan.
+- **MONO / POLY 4**: una nota como el original, o cuatro.
+- **BREATH**: con VCA encendido, si no hay soplido no suena. Apágalo si te quedas sin sonido.
+- **Presets**: bancos A y B, 24 en total.
+%mpk 5
+
+# KINGSTON 90s
+%maquina 6
+Estación de reggae digital y dancehall: 16 canales, sampler, secuenciador, efectos de dub y 64 riddims.
+## Empezar
+1. Pulsa PLAY o la barra espaciadora.
+2. RIDDIMS elige otro. Los 64 originales no se pierden nunca.
+3. SONIDOS cambia el instrumento del canal marcado. MAQUINAS trae los sonidos de tus máquinas.
+## Grabar
+1. REC y PLAY: tocas encima.
+2. ERASE y un pad: borra sus golpes. DESHACER vuelve atrás.
+3. PISTAS muestra la secuencia por pistas, con GRABAR PISTA y OVERDUB.
+- **CORRECCION** fija la cuantización, y puede imitar la de cada máquina. **SWING** cambia al momento.
+- **LAYOUT** cambia la vista: teclado, pasos, piano roll o pistas.
+- **En vivo...** mete las demás máquinas enteras dentro de la Kingston.
+- **Cargar...** acepta WAV, MP3, MIDI y proyectos. **Exportar...** saca pistas separadas o MIDI.
+%mpk 6
+> Su manual aparte es Manual_Kingston.pdf.
+
+# M1
+%maquina 7
+Estación de trabajo de 1988 con su sistema original. 100 programas, 100 combinaciones y secuenciador de 8 pistas.
+## Elegir un sonido
+PROG o COMBI y dos números. También en "Programas" y "Combis" por su nombre. 10'S HOLD fija la decena para cambiar con un solo número.
+## Grabar una canción
+1. Pulsa SEQ y elige la canción.
+2. Elige la pista y su programa.
+3. REC/WRITE y después START/STOP. Cuenta 2 compases y graba.
+4. START/STOP para. Pasa a la siguiente pista.
+## Editar
+- PROG otra vez entra en EDIT PROG, y COMBI otra vez en EDIT COMBI.
+- PAGE + y PAGE - cambian de página. Las teclas bajo la pantalla eligen el campo. VALUE, UP y DOWN cambian el valor.
+- COMPARE escucha el sonido sin tus cambios. REC/WRITE guarda.
+- GLOBAL: afinación, MIDI y baterías.
+%mpk 7
+
+# TR-707
+%maquina 8
+Caja de ritmos de 1985 con su sistema original: 15 sonidos, acento, 64 patrones y cartucho M-64C.
+## Tocar un ritmo
+1. A, B, C o D eligen el grupo y las teclas 1 a 16 el patrón.
+2. START/STOP toca y para.
+Vienen 64 ritmos: A reggae y dancehall, B pop, rock, funk y hip hop, C house, electro y techno, D latinos.
+## Presets
+En PRESET, arriba en el panel, o en PRESETS en la barra:
+- **SONIDO (kits)**: 9 juegos de afinación, caída y sala.
+- **Ritmos**: el que elijas entra en el patrón abierto y pone su tempo.
+## El botón PANEL
+|Posición|Qué hace
+|ORG|Suena como la original. Los mandos añadidos no actúan
+|1|Los mandos de cada sonido: TUNE, DECAY y FX
+|2|Abre el secuenciador con todos los sonidos
+## El secuenciador
+Una fila por cada uno de los 15 sonidos y otra para el acento. También se abre con el botón SECUENCIADOR.
+1. Elige grupo y patrón arriba.
+2. Clic en una casilla pone o quita un golpe. Arrastra para poner varios.
+3. Clic en el nombre de una fila: la escuchas y queda elegida.
+4. PLAY lo toca mientras lo cambias.
+- **PASOS - y +**: el largo, de 1 a 16. **ESCALA**: la duración del paso.
+- **COPIAR y PEGAR**: lleva el patrón a otro número. **LIMPIAR** lo vacía.
+## Grabar tocando
+1. Pulsa GRABAR. El patrón da vueltas.
+2. Toca los 16 pads de la MPK: llegan a los 15 sonidos.
+3. GRABAR otra vez para terminar.
+## Escribir por pasos con las teclas
+1. Pulsa EDIT.
+2. Toca un pad: ese es el sonido que vas a escribir. O mantén INST SELECT y pulsa su tecla.
+3. Las teclas 1 a 16 ponen y quitan sus golpes. Cambia de sonido cuando quieras.
+4. EDIT otra vez para volver a tocar.
+## Cartucho M-64C
+Haz clic en el cartucho del panel, o en CARTUCHO en la barra.
+- E, F, G y H tocan los cuatro grupos del cartucho.
+- Guarda la memoria en el banco 2 o el 3 del cartucho, o cárgala de vuelta.
+- "Guardar este cartucho en un archivo" y "Meter otro cartucho": ten todos los que quieras.
+%mpk 8
+
+# HR-16 y HR-16B
+%maquina 9
+Caja de ritmos de 1987 con 16 pads con fuerza. El botón HR-16 / HR-16B cambia de modelo, cada uno con sus sonidos.
+## Grabar un patrón
+1. PATT y los números eligen el patrón.
+2. TEMPO y el deslizador VALUE, o los números.
+3. LENGTH fija los tiempos y QUANT la cuantización.
+4. Clic en RECORD, que queda hundida, y clic en PLAY. Toca.
+5. STOP/CONTINUE para.
+## Funciones
+- **VOICE**: elige qué sonido toca cada pad. Pulsa el pad y mueve VALUE.
+- **TUNE**: afinación de cada pad. **MIX**: volumen, panorama y salida.
+- **SWING y OFFSET**: balanceo y retraso.
+- **ERASE**: clic en ERASE y en el pad que quieras borrar mientras suena.
+- **COPY**: copia patrones. **FILL**: el patrón de relleno.
+- **SONG**: encadena patrones. INSERT y DELETE cambian los pasos.
+Los 16 pads de la MPK tocan los 16 pads de la máquina, y cada uno se ilumina con su nota.
+%mpk 9
+
+# MPC60
+%maquina 10
+La primera MPC, de 1988, con su sistema original. 16 pads por 2 bancos y 12 bits.
+## Grabar
+1. En MAIN SCREEN elige secuencia, compases y tempo.
+2. TIMING CORRECT: cuantización y swing.
+3. Clic en REC y clic en PLAY START. Toca.
+4. STOP. OVER DUB y PLAY START para añadir.
+## Funciones
+- **BANK 1/2**: el segundo banco de 16 sonidos.
+- **16 LEVELS**: el último sonido en 16 fuerzas. **FULL LEVEL**: todo al máximo.
+- **ERASE**: mantenla con el botón derecho y toca el pad a borrar mientras suena.
+- **Repetir notas**: TIMING CORRECT con el botón derecho y un pad.
+- **DRUM MIX**: volumen y panorama. **SOUNDS**: asignar y editar. **SONG MODE**: canciones.
+## Sonidos y disquete
+- Arrastra un WAV o MP3 a un pad, o pulsa "Sonidos".
+- **SAMPLEAR UN ARCHIVO**: entra por REC IN; en SOUNDS, 2 pulsa Ready y elige el archivo.
+- **DISK**: opción 2 guarda las secuencias, 4 los sonidos y 5 lee el disquete.
+%mpk 10
+
+# PROTEUS
+%maquina 11
+Módulo de sonidos de 1989: 192 memorias de orquesta, teclados y bajos.
+1. "192 memorias" las muestra por su nombre. DATA - y DATA + pasan de una a otra.
+2. EDIT entra en los parámetros. CURSOR elige y la rueda cambia.
+3. MASTER: afinación, MIDI y modo multitímbrico, con un sonido por canal.
+4. ENTER guarda o confirma.
+- **Cargar .syx...**: memorias en su formato original.
+- **Memoria de fábrica**: vuelve a los sonidos de serie.
+No tiene secuenciador. Grábalo con el ESTUDIO MIDI o en CREAR.
+%mpk 11
+
+# U-110
+%maquina 12
+Módulo PCM de 1988 con 64 patches y 6 partes a la vez.
+1. "64 patches" los muestra por su nombre.
+2. EDIT/EXIT entra a editar. PART/JUMP cambia de parte. Los cursores mueven y DEC e INC cambian el valor.
+3. **Tarjeta PCM...**: mete el volcado de una tarjeta de sonidos en una de sus 4 ranuras.
+No tiene secuenciador. Grábalo con el ESTUDIO MIDI.
+%mpk 12
+
+# DX100
+%maquina 13
+Sintetizador FM de 1985. Conocido por sus bajos.
+## Elegir un sonido
+INTERNAL/PLAY toca las 24 voces internas. SHIFT con BANK A, B, C o D llega a las 192 de fábrica, o usa "Voces de fábrica".
+## Editar
+1. Pulsa EDIT. Cada tecla numerada es un parámetro, escrito en el panel.
+2. DATA ENTRY, +1 y -1 cambian el valor.
+3. Los más útiles: 1 ALGORITHM, 2 FEEDBACK, 13 OSC FREQ RATIO, 15 a 19 la envolvente, 20 OUT LEVEL.
+4. BANK A a D eligen el operador que editas.
+5. EDIT/COMPARE compara. STORE guarda.
+FUNCTION: afinación, MIDI, portamento, mono o poly y rango del pitch bend.
+%mpk 13
+
+# PLANET PHATT
+%maquina 14
+Módulo de hip hop de 1997: 640 presets, filtros y 100 ritmos.
+1. "640 presets" los muestra por banco. DATA - y DATA + pasan de uno a otro.
+2. **BEATS** abre los ritmos y las canciones. HOME/ENTER arranca y para. Toca encima.
+3. EDIT edita el preset. MASTER son los ajustes generales.
+4. Los controles A, B, C y D mueven filtro, ataque y lo que diga el preset.
+%mpk 14
+
+# TRITON
+%maquina 15
+Estación de trabajo de 1999 con pantalla táctil, efectos, arpegiador y secuenciador de 16 pistas.
+## Elegir un sonido
+PROG o COMBI. Toca la pantalla con el ratón como si fuera el dedo. "Sonidos" los muestra por su nombre.
+## Grabar
+1. Pulsa SEQ y elige la canción.
+2. Asigna un programa a cada pista.
+3. Elige la pista, REC/WRITE y START/STOP.
+4. START/STOP para. Pasa a otra pista.
+## Funciones
+- **ARPEGIADOR ON/OFF**, con TEMPO, GATE y VELOCITY.
+- **REALTIME CONTROLS**: 4 perillas, en modo A o B.
+- **MENU** muestra las páginas del modo. **EXIT** vuelve. **COMPARE** compara.
+- **DISK** y el botón "Disquete": abrir y guardar PCG, SNG y MID.
+! SAMPLING no está hecho: no graba muestras propias. Mientras no tengas su ROM interna de 32 MB, parte de las ondas son prestadas.
+%mpk 15
+
+# EMULATOR III
+%maquina 16
+Sampler de 1987 de 16 bits y 16 voces. Usa tus discos en .iso.
+1. **Bancos** muestra todos los bancos de tus discos. Elige uno y espera la carga.
+2. **Presets** elige el sonido dentro del banco.
+3. **Entrada SAMPLE...** elige un WAV; después pulsa SAMPLE, 7 (armar) o 8 (forzar) para muestrearlo.
+4. SEQUENCER SETUP prepara el segmento. RECORD y PLAY graban. STOP para.
+- **DIGITAL**: loop, cortar, copiar, efectos. **ANALOG**: filtro, volumen y LFO. **DEFINE**: zonas del teclado.
+- **SAVE** guarda el banco. La unidad D6 es tu disco propio de 64 MB. Tus .iso no se modifican.
+- **Sacar muestras**: todas las del banco en WAV, para otra máquina.
+%mpk 16
+
+# EMULATOR II
+%maquina 17
+Sampler de 1984 de 8 bits: el sonido de los ochenta.
+1. **Bancos** pasa los bancos de tus discos a su formato. Un banco grande ocupa varios discos: DISCO < y >.
+2. **Presets**: escribe dos cifras. En las preguntas, 9 es YES y 7 es NO.
+3. **Mis sonidos...** convierte tus WAV o MP3 en presets, hasta 17 segundos en total.
+4. SEQUENCE elige la secuencia. REC y PLAY graban. STOP para.
+- **FILTER**, **VCA/LFO** y **VOICE** editan el sonido. **PRESET** reparte las voces en el teclado.
+- Los sliders A, B, C y D cambian lo que dice la pantalla.
+- **Disquete**: nuevo, abrir o guardar una imagen.
+%mpk 17
+
+# B-16
+%maquina 18
+Grabadora de cinta de 16 pistas. Da calor, soplido y compresión de cinta.
+## Grabar
+1. Abre la máquina que quieres grabar. En la barra GRABAR elige "En la cinta B-16" y las pistas.
+2. Pulsa GRABAR. La cinta arranca sola con el primer golpe.
+3. PARAR. Para grabar otra encima, elige otra pista: oyes lo anterior.
+## Funciones
+- **REC READY** arma una pista. **RECORD** y **PLAY** graban. Pulsando RECORD mientras suena, entras y sales de grabar.
+- **ZERO RETURN** vuelve al cero. **LOC 1**, **LOC 2** y **AUTO RETURN** repiten un trozo.
+- **PITCH** cambia la velocidad hasta un 15 %.
+- **Traer de XStudio** y **Mandar a XStudio**: intercambian pistas con el Multipista.
+%mpk 18
+
+# CONSOLA 1604
+%maquina 19
+Mesa analógica de 16 canales, con 4 subgrupos, 6 auxiliares y 4 retornos.
+1. Activa POR LA CONSOLA en la barra. La máquina entra por sus canales.
+2. TRIM ajusta la entrada. El ecualizador tiene agudos, medios y graves.
+3. AUX 1 eco, AUX 2 placa, AUX 3 chorus y AUX 4 sala. Cada uno vuelve por su STEREO RETURN: súbelo o no se oye.
+4. Los faders mezclan. MAIN es la salida.
+- **SOLO** suena solo en CONTROL ROOM, como en la original.
+- **Las dos juntas** muestra la consola conectada a la B-16.
+- **Mesa...** guarda, abre o pone a cero todos los mandos.
+%mpk 19
+
+# Si algo no funciona
+|Qué pasa|Qué hacer
+|No suena nada|F9: elige tu tarjeta de sonido. Mira que la máquina diga ENCENDIDA y su volumen esté arriba
+|La máquina pide su ROM|Carpeta ROM... y elige la carpeta donde tienes sus archivos
+|La MPK no toca|Cierra otros programas que la usen. Mira si la franja de teclas se mueve al tocar
+|Las perillas no hacen nada|MPK..., Aprender mis perillas
+|No graba con el ratón|Clic en REC, que queda hundida, y después clic en PLAY
+|El sonido se corta|Sube el búfer en F9 y apaga las máquinas que no uses
+|La canción no se repite|Enciende Bucle en la Playlist, o pulsa L
+|Exporté y no lo encuentro|Mira la sala que elegiste: Multipista, o la Playlist de CREAR
+
+# Atajos de teclado
+%atajos

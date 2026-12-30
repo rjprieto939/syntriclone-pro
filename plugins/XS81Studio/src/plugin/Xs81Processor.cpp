@@ -272,6 +272,7 @@ void Xs81Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 if (kNotes[i].note == m.getNoteNumber())
                 {
                     const auto k = xs81keys::drum (kNotes[i].row, kNotes[i].col);
+                    const int at = kNotes[i].row * 8 + kNotes[i].col; if (m.isNoteOn()) marks.on (at / 16, at % 16, m.getNoteNumber()); else marks.off (m.getNoteNumber());
                     if (m.isNoteOn()) { held[k.port] |= uint8_t (1 << k.bit); midiDownAt[(size_t) i] = machineTime; midiUpAt[(size_t) i] = -1.0; }
                     else midiUpAt[(size_t) i] = midiDownAt[(size_t) i] + 0.06;
                     break;

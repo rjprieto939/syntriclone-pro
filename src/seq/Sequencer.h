@@ -70,6 +70,13 @@ namespace syntri::seq
         bool recordingNotes() const { return recording.load() && ! songMode.load(); }
         bool isCountingIn() const { return countingIn.load(); }
         juce::int64 getCurrentTick() const { return currentTick.load(); }
+        /** Posicion dentro de la cancion o del patron (con los bucles ya aplicados). */
+        juce::int64 getPosition() const { return juce::jmax ((juce::int64) 0, currentPos.load()); }
+        /** Desde donde arranca PLAY: la zona de bucle o la marca de la regla en modo cancion; si no, el principio. */
+        juce::int64 playStart() const { return ! songMode.load() || song.lengthTicks() <= 0 ? 0 : song.hasRegion() && song.loopStart < song.lengthBars() * ticksPerBar4_4 ? song.loopStart : playFrom < song.lengthTicks() ? playFrom : 0; }
+        juce::int64 playFrom = 0;
+        /** Al exportar: suena entera este numero de veces, sin la zona de bucle, y para (0 = reproduccion normal). */
+        std::atomic<int> renderPasses { 0 };
         void setTempo (double bpm);
         double getTempo() const { return requestedTempo.load(); }
 
@@ -270,18 +277,20 @@ namespace syntri::seq
         static juce::int64 barTicks (const Sequence& s) { return (juce::int64) s.beatsPerBar * PPQ; }
 
     private:
-        struct NoteRef { int track, noteId, note, velocity, length, program, tune; float frac = 0.0f; }; // frac: fraccion de tick (groove)
+        struct NoteRef { int track, noteId, note, velocity, length, program, tune; float frac = 0.0f; int skip = 0; }; // frac: fraccion de tick (groove)
         struct PlayIndex
         {
             juce::int64 length = 384;
-            bool loop = true;
+            juce::int64 from = 0, to = 384;          // zona que se repite
+            bool loop = true, song = false;
+            std::vector<std::pair<juce::int64, NoteRef>> audio; // notas largas de canales de audio: si se entra a mitad, suenan desde ese punto
             int beatsPerBar = 4;
             std::vector<std::vector<NoteRef>> byTick;
             std::vector<bool> trackAudible;
             struct Auto { SeqAutomation lane; juce::int64 offset = 0, regionStart = 0, regionEnd = 0; int kind = 0, index = -1; };
             std::vector<Auto> autos; // kind: 0 vol, 1 pan, 2 parametro nativo, 3 parametro VSTi
         };
-        struct Event { int offset; int type; int channel; int note; int velocity; int tune; };
+        struct Event { int offset; int type; int channel; int note; int velocity; int tune; double skip = 0; };
         std::vector<std::pair<juce::int64, Event>> lateEvents;
         std::array<juce::int64, maxChannels> chanTicks {};
         struct Biquad { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; float z1[2] {}, z2[2] {}; };
@@ -327,7 +336,10 @@ namespace syntri::seq
 
         Clock clock, idleClock;
         std::atomic<bool> playing { false }, recording { false }, countingIn { false }, pendingStart { false }, stopRequested { false };
-        std::atomic<juce::int64> startTick { 0 }, currentTick { 0 };
+        std::atomic<juce::int64> startTick { 0 }, currentTick { 0 }, currentPos { 0 };
+        juce::int64 posShift = 0;          // hilo de audio: posicion = tick + posShift
+        bool enterAt = false;              // hilo de audio: se acaba de entrar en una posicion (arranque o salto del bucle)
+        juce::int64 posAt (juce::int64 tick, const PlayIndex*) const;
         std::atomic<double> requestedTempo { 90.0 };
         double audioTempo = 90.0;
 

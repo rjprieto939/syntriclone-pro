@@ -1,6 +1,7 @@
 // XS-12 Turbo - procesador (VST3 / Standalone). Corre el sistema 2.6 real de la SP-12 Turbo en el Z80
 // emulado, con sus sonidos de fabrica, y saca la mezcla y las 8 salidas de canal.
 #pragma once
+#include "../../../common/PadMarks.h"
 
 #include "core/Sp12Machine.h"
 #include "plugin/Sp12Roms.h"
@@ -46,6 +47,7 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 1.0; }
     int getNumPrograms() override { return 1; }
+    xstudio::PadMarks marks;                 // que pads tocan las notas que llegan
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
     const juce::String getProgramName (int) override { return {}; }

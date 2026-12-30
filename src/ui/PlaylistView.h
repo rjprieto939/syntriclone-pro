@@ -61,7 +61,7 @@ namespace syntri
         juce::Rectangle<int> trackHeader (int t) const { return { pickW(), tracksTop() + (t - scrollTrack) * trackH, headerW - 1, trackH - 1 }; }
         juce::Rectangle<int> ledR (juce::Rectangle<int> h) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 5, h.getBottom() - 21, 16, 16) : juce::Rectangle<int> (h.getX() + 3, h.getY() + 4, 14, 16); }
         juce::Rectangle<int> msR (juce::Rectangle<int> h, int i) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 24 + i * 21, h.getBottom() - 21, 18, 17) : juce::Rectangle<int> (h.getX() + 66 + i * 19, h.getY() + 4, 17, 17); }
-        juce::Rectangle<int> volR (juce::Rectangle<int> h) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 72, h.getBottom() - 21, h.getWidth() - 82, 17) : juce::Rectangle<int> (h.getX() + 107, h.getY() + 4, h.getWidth() - 112, 17); }
+        juce::Rectangle<int> volR (juce::Rectangle<int> h) const { return trackH >= 40 ? juce::Rectangle<int> (h.getX() + 93, h.getBottom() - 21, h.getWidth() - 103, 17) : juce::Rectangle<int> (h.getX() + 126, h.getY() + 4, h.getWidth() - 131, 17); }
         juce::TextButton songBtn { "MODO CANCION" }, playSongBtn { "PLAY CANCION" }, stopSongBtn { "STOP" }, recSongBtn { "REC" }, quantBtn { "Cuantizar" }, autoBtn { "+ Automatizacion" },
                          splitBtn { "Dividir por canales" }, exportBtn { "Canales -> Multipista" },
                          grooveBtn { "Groove" }, structBtn { "Estructura" };
@@ -75,8 +75,18 @@ namespace syntri
         static constexpr int headerW = 150, toolH = 34, rulerH = 20, laneH = 54;
 
         // arrastre
-        enum class Drag { none, move, resize, autoPoint } drag = Drag::none;
+        enum class Drag { none, move, resize, autoPoint, ruler, loopA, loopB, loopMove, trackA, trackB } drag = Drag::none;
         int dragId = -1, dragStart0 = 0, dragTrack0 = 0, dragLen0 = 0, dragX0 = 0, dragY0 = 0;
+        int loopTrack = -1;
+        juce::TextButton loopTgl { "Bucle" };
+        /** Canto de una zona de bucle bajo el raton: la global (en la regla) o la de una pista (franja de arriba). */
+        Drag loopEdgeAt (juce::Point<int>, int& track) const;
+        void drawLoops (juce::Graphics&);
+        static void drawLoopIcon (juce::Graphics&, juce::Rectangle<float>, juce::Colour);
+        void setTrackLoop (int track, bool on, int start = -1, int end = -1);
+        void setRegion (int start, int end);
+        juce::PopupMenu regionMenu();
+        void showTrackLoopMenu (int track);
         int dragLane = -1, dragPoint = -1;
 
         double pxPerTick() const { return barW / seq::ticksPerBar4_4; }

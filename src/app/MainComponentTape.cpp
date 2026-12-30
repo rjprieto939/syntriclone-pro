@@ -325,8 +325,8 @@ bool MainComponent::studioDeskOn() const { return tape != nullptr && tape->linke
 void MainComponent::layoutTape (Rectangle<int> main)
 {
     if (tapeBar == nullptr) { tapeBar = std::make_unique<TapeBar> (*this); addChildComponent (*tapeBar); resized(); return; }
-    const bool bar = visibleMachine() >= 0 && ! big; tapeBar->setVisible (bar); if (bar) { static_cast<TapeBar&> (*tapeBar).refresh(); tapeBar->resized(); tapeBar->setBounds (main.withHeight (34)); tapeBar->toFront (false); }
-    if (tape != nullptr && tape->backdrop != nullptr) { tape->backdrop->setBounds (bar ? main.withTrimmedTop (34) : main); auto a = tape->backdrop->getLocalBounds(); const bool two = tape->both, d = lastMachine == kDesk; tape->editor->setVisible (two || ! d); tape->deskEditor->setVisible (two || d); tape->editor->setBounds (two ? a.removeFromLeft ((a.getWidth() - 54) * 53 / 100) : a); if (two) a.removeFromLeft (54); tape->deskEditor->setBounds (a); tape->backdrop->repaint(); }
+    const bool bar = visibleMachine() >= 0 && ! big; tapeBar->setVisible (bar); if (bar) { static_cast<TapeBar&> (*tapeBar).refresh(); tapeBar->resized(); tapeBar->setBounds (main.withHeight (34)); tapeBar->toFront (false); } if (noteStrip != nullptr) { noteStrip->setVisible (bar); if (bar) { noteStrip->setBounds (main.withTrimmedTop (34).withHeight (stripH())); noteStrip->toFront (false); } }
+    if (tape != nullptr && tape->backdrop != nullptr) { tape->backdrop->setBounds (bar ? main.withTrimmedTop (34 + stripH()) : main); auto a = tape->backdrop->getLocalBounds(); const bool two = tape->both, d = lastMachine == kDesk; tape->editor->setVisible (two || ! d); tape->deskEditor->setVisible (two || d); tape->editor->setBounds (two ? a.removeFromLeft ((a.getWidth() - 54) * 53 / 100) : a); if (two) a.removeFromLeft (54); tape->deskEditor->setBounds (a); tape->backdrop->repaint(); }
 }
 void MainComponent::showTape (bool console, bool both)
 {

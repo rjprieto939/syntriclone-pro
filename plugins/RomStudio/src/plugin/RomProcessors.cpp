@@ -1,5 +1,6 @@
 #include <set>
 #include "RomProcessors.h"
+#include "Tr707Rhythms.h"
 #include "../core/RiddimKit.h"
 #include "plugin/RomWaves.h"
 #include "plugin/RiddimPrograms.h"
@@ -19,7 +20,7 @@ bool U110Processor::knob (int k, float v)      // volumen, modulacion, panorama,
     using M = rom90::U110Machine; switch (k) { case 0: m.volume = v; break; case 1: cc (1, v); break; case 2: cc (10, v); break; case 3: cc (11, v); break; case 4: { const int n = mpk.nudge (4, v, 16); for (int i = juce::jmin (4, std::abs (n)); i > 0; --i) tap (n < 0 ? M::Left : M::Right, 0, 1 + (i - 1) * 180); break; } case 5: { const int n = mpk.nudge (5, v); for (int i = juce::jmin (4, std::abs (n)); i > 0; --i) tap (n < 0 ? M::Dec : M::Inc, 0, 1 + (i - 1) * 180); break; } case 6: if (mpk.nudge (6, v, 8) != 0) tap (M::Part, 0); break; default: if (const int n = juce::roundToInt (v * 63); n != patch()) patch (n); } return true;
 }
 bool Tr707Processor::button (int b) { using T2 = rom90::Tr707Machine; if (b == Mpk::Play) transport (! m.running()); else if (b == Mpk::Stop) transport (false); else if (b == Mpk::Record) mode (m.legend (6) ? Playing : TapWrite, true); else tap (b == Mpk::Rewind ? T2::GroupA : T2::GroupB); return true; }
-bool Tr707Processor::programChange (int n) { tap (n & 15); return true; }      // los 16 patrones del grupo
+bool Tr707Processor::programChange (int n) { pattern (n & 63); return true; }
 bool Hr16Processor::knob (int k, float v)      // volumen, VALUE, cursor, y las paginas TEMPO, MIX, TUNE, VOICE y SWING con el mismo VALUE
 {
     if (k == 0) { volume = v; return true; } if (k == 2) { nudge (3, 3, 4, mpk.nudge (2, v, 16)); return true; }
@@ -89,15 +90,22 @@ void Tr707Processor::saveMemory() { if (! ok.load()) return; juce::MemoryBlock b
 namespace { struct Note { int note, voice; bool second; int key; }; using T = rom90::Tr707Machine;
 // notas GM -> sonido y, para grabar en vivo (TAP WRITE), su tecla
 constexpr Note kNotes[] = { { 36, T::Bass, false, 0 }, { 35, T::Bass, true, 1 }, { 38, T::Snare, false, 2 }, { 40, T::Snare, true, 3 }, { 41, T::LowTom, false, 4 }, { 43, T::LowTom, false, 4 }, { 45, T::MidTom, false, 5 }, { 47, T::MidTom, false, 5 }, { 48, T::HiTom, false, 6 }, { 50, T::HiTom, false, 6 }, { 37, T::Rim, false, 7 }, { 56, T::Rim, true, 8 }, { 39, T::Clap, false, 9 }, { 54, T::Clap, true, 10 }, { 42, T::Hat, true, 11 }, { 44, T::Hat, true, 12 }, { 46, T::Hat, false, 13 }, { 49, T::Crash, false, 14 }, { 57, T::Crash, false, 14 }, { 51, T::Ride, false, 15 }, { 53, T::Ride, false, 15 }, { 59, T::Ride, false, 15 } }; constexpr int kOut[T::Voices] = { 36, 38, 41, 45, 48, 37, 39, 42, 49, 51 }; }
+juce::String Tr707Processor::soundOf (int note) const
+{
+    int key = note % 16; for (auto& n : kNotes) if (n.note == note) key = n.key; for (auto& s : tr707::kSounds) if (s.key == key) return s.name; return {};
+}
 void Tr707Processor::midiIn (const juce::MidiMessage& e, int)
 {
     if (e.isMidiStart()) { m.hostStart(); return; } if (e.isMidiStop()) { m.hostStop(); return; } if (e.isMidiClock()) { m.hostClock(); return; }
     // las notas que no son de bateria GM tambien tocan: las 16 teclas, por orden
     int number = e.isNoteOnOrOff() ? e.getNoteNumber() : -1; if (number >= 0 && std::none_of (std::begin (kNotes), std::end (kNotes), [number] (const Note& n) { return n.note == number; })) for (auto& n : kNotes) if (n.key == number % 16) { number = n.note; break; }
+    if (e.isNoteOnOrOff()) { const Note* hit = nullptr; for (auto& n : kNotes) if (n.note == number) { hit = &n; break; } if (hit != nullptr) { if (e.isNoteOn()) marks.on (0, hit->key, e.getNoteNumber()); else marks.off (e.getNoteNumber());
+        // en EDIT, tocar un pad o una tecla elige ese instrumento para escribirlo
+        if (m.legend (StepWrite)) { if (e.isNoteOn()) { m.hit (hit->voice, hit->second, e.getFloatVelocity()); if (picking.load() < 0) { picking = hit->key; pickAt = 26000; m.key (T::InstSelect, true); } } return; } } }
     const bool writing = m.legend (6) && m.running(); if (e.isNoteOnOrOff()) for (auto& n : kNotes) if (n.note == number) { if (writing) m.key (n.key, e.isNoteOn()); else if (e.isNoteOn()) m.hit (n.voice, n.second, e.getFloatVelocity()); else m.key (n.key, false); break; }
     if (e.isController()) { const int c = e.getControllerNumber(); const float v = (float) e.getControllerValue() / 127; if (c >= 70 && c <= 77) m.level[(size_t) (c - 70)] = v; else if (c == 7) m.volume = v; }
 }
-void Tr707Processor::after (int at) { if (const auto h = m.newHits) { m.newHits = 0; for (int i = 0; i < T::Voices; ++i) if (h >> i & 1) recorder.note (kOut[i], 100, at); } }
+void Tr707Processor::after (int at) { if (const auto h = m.newHits) { m.newHits = 0; heard |= (uint32_t) h; for (int i = 0; i < T::Voices; ++i) if (h >> i & 1) recorder.note (kOut[i], 100, at); } }
 void Tr707Processor::advance (int want, int tries, std::function<void()> then)
 {
     if (m.legend (want) && ! (want == Playing && (m.legend (StepWrite) || m.legend (TapWrite)))) { if (then) then(); return; } if (tries <= 0) return;
@@ -114,29 +122,68 @@ void Tr707Processor::step (int i, bool down)      // tocando un patron, la tecla
 {
     if (down && ! m.legend (StepWrite) && ! m.legend (TapWrite)) for (auto& n : kNotes) if (n.key == i) { const juce::ScopedLock l (lock); m.hit (n.voice, n.second, 0.85f); break; } press (i, down);
 }
-// 16 ritmos en el grupo A, para que START suene desde el primer dia: solo si la memoria esta sin usar (o si se piden)
-void Tr707Processor::demoPatterns (bool all)
+// los 64 ritmos de muestra: cada grupo de la memoria interna que este sin usar, y el cartucho entero si esta en blanco. all: los pone aunque haya algo
+void Tr707Processor::demoPatterns (bool all) { for (int g = 0; g < 4; ++g) factory (0, g, all); for (int g = 0; g < 4; ++g) factory (1, g, false); }
+void Tr707Processor::factory (int b, int g, bool force)
 {
-    int used = 0; for (size_t i = 0; i < 0xa00; ++i) used += m.nvram[i] != 0; if (! all && used > 12) return;
-    // bombo, caja, aro, palmas, charles cerrado, charles abierto
-    static const char* const r[16][6] = {
-        { "........x.......", "................", "........x.......", "................", "x.x.x.x.x.x.x.x.", "................" }, { "........x......x", "................", "....x...x.......", "................", "x.xxx.x.x.xxx.x.", "..............x." },
-        { "x...x...x...x...", "................", "........x.......", "................", "x.x.x.x.x.x.x.x.", "................" }, { "x.......x.......", "........x.......", "................", "................", "x.x.x.x.x.x.x...", "..............x." },
-        { "x.....x.........", "................", "...x..x.....x...", "................", "x.x.x.x.x.x.x.x.", "................" }, { "x..x..x...x..x..", "................", "................", "...x..x.....x...", "x.x.x.x.x.x.x.x.", "................" },
-        { "x..x..x.x..x..x.", "......x.......x.", "................", "................", "xxxxxxxxxxxxxxxx", "................" }, { "x...x...x...x...", "................", "................", "...x..x....x..x.", "..x...x...x...x.", "................" },
-        { "x.......x.x.....", "....x.......x...", "................", "................", "x.x.x.x.x.x.x.x.", "................" }, { "x..x....x.x.....", "....x.......x..x", "................", "............x...", "x.x.xxx.x.x.x.x.", "......x........." },
-        { "x...x...x...x...", "................", "................", "....x.......x...", "xx.xxx.xxx.xxx.x", "..x...x...x...x." }, { "x...x...x...x...", "....x.......x..x", "..x..x..x..x..x.", "................", "..x...x...x...x.", "................" },
-        { "x.x...x...x..x..", "....x..x.x..x..x", "................", "................", "x.x.x.x.x.x.x.x.", "................" }, { "x.....x.x.......", "....x.......x...", "..x..x....x..x..", "................", "xxxxxxxxxxxxxxxx", "................" },
-        { "x...............", "........x.......", "...x..x...x.x...", "................", "..x...x...x...x.", "................" }, { "x.x.x.x.x.x.xxxx", "........x.x.xxxx", "................", "................", "x...x...x...x...", "................" } };
-    static constexpr struct { size_t at; uint8_t bit; } part[6] = { { 0, 0x01 }, { 0, 0x02 }, { 0, 0x40 }, { 0, 0x80 }, { 0, 0x20 }, { 0x100, 0x20 } }; const juce::ScopedLock l (lock);
-    for (size_t p = 0; p < 16; ++p) { for (size_t i = 0; i < 16; ++i) { m.nvram[p * 16 + i] = m.nvram[0x100 + p * 16 + i] = m.nvram[0x800 + p * 16 + i] = 0; for (size_t v = 0; v < 6; ++v) if (r[p][v][i] == 'x') m.nvram[part[v].at + p * 16 + i] |= part[v].bit; } if (all) m.nvram[0xe40 + p] = 0x0f; }
+    { const juce::ScopedLock l (lock); const auto* q = bankMemory (b); int used = 0; for (int p = g * 16; p < g * 16 + 16; ++p) for (int i = 0; i < 16; ++i) for (int k = 0; k < 16; ++k) { const auto c = tr707::cell (p, i, k); used += (q[c.at] & c.bit) != 0; } if (! force && used > 0) return; }
+    for (int p = 0; p < 16; ++p) rhythm (g * 16 + p, g * 16 + p, b);
+}
+void Tr707Processor::rhythm (int which, int p, int b)
+{
+    const auto& r = tr707::kRhythms[(size_t) (which & 63)]; const juce::ScopedLock l (lock); auto* q = bankMemory (b); for (int i = 0; i < 16; ++i) for (int k = 0; k < 16; ++k) { const auto c = tr707::cell (p, i, k); q[c.at] &= (uint8_t) ~c.bit; }
+    for (const char* c = r.steps; *c != 0;) { if (*c == ' ') { ++c; continue; } int v = 0; for (int i = 1; i < 5; ++i) v = v * 16 + juce::CharacterFunctions::getHexDigitValue ((juce::juce_wchar) c[i]); for (int k = 0; k < 16; ++k) if (tr707::kSounds[k].letter == *c) for (int i = 0; i < 16; ++i) if (v >> (15 - i) & 1) { const auto z = tr707::cell (p, i, k); q[z.at] |= z.bit; } c += 5; }
+    q[0xe40 + (size_t) p] = juce::String (r.name).contains ("12 pasos") ? 0x1b : 0x0f;
+}
+// elegir patron: la maquina solo lo admite tocando patrones; si se estaba escribiendo, sale, cambia y vuelve
+void Tr707Processor::pattern (int n)
+{
+    n &= 63; auto go = [this, n] { if (n / 16 != patternNow() / 16) tap (T::GroupA + n / 16); tap (n % 16, n / 16 != patternNow() / 16 ? 240 : 1); };
+    if (! writing()) { if (! m.legend (Playing)) mode (Playing, m.running(), go); else go(); return; } const int back = m.legend (TapWrite) ? TapWrite : StepWrite; const bool run = m.running();
+    mode (Playing, false, [this, go, back, run, w = std::weak_ptr<bool> (here)] { go(); juce::Timer::callAfterDelay (700, [this, w, back, run] { if (! w.expired()) mode (back, run); }); });
+}
+// BANCO: con la maquina parada y en TRACK, SHIFT + CARTRIDGE (ENTER) pasa al siguiente; aqui se mantiene SHIFT hasta llegar
+void Tr707Processor::bank (int b, std::function<void()> then)
+{
+    const bool run = m.running(); if (b == bankNow()) { if (then) then(); return; } int at = 1; if (run) { tap (T::Stop); at = 350; } tap (T::Track, at); at += 420; const std::weak_ptr<bool> w (here);
+    juce::Timer::callAfterDelay (at, [this, w] { if (! w.expired()) press (T::Shift, true); }); at += 90; for (int i = (b - bankNow() + 3) % 3; i > 0; --i) { tap (T::Enter, at); at += 330; }
+    juce::Timer::callAfterDelay (at, [this, w, run, then] { if (w.expired()) return; press (T::Shift, false); tap (T::Pattern, 120); juce::Timer::callAfterDelay (520, [this, w, run, then] { if (w.expired()) return; if (then) then(); if (run && ! m.running()) tap (T::Start, 60); }); });
+}
+void Tr707Processor::pick (int k) { if (k < 0) return; for (auto& n : kNotes) if (n.key == k) { const juce::ScopedLock l (lock); m.hit (n.voice, n.second, 0.85f); if (m.legend (StepWrite) && picking.load() < 0) { picking = k; pickAt = 26000; m.key (T::InstSelect, true); } break; } }
+juce::String Tr707Processor::copyBank (int from, int to)
+{
+    static const char* const n[3] = { "la memoria interna", "el cartucho, banco 2", "el cartucho, banco 3" }; if (m.running()) return "Para la maquina antes de copiar"; { const juce::ScopedLock l (lock); std::memcpy (bankMemory (to), bankMemory (from), 0xf00); } saveMemory(); return juce::String ("Copiado: de ") + n[from] + (to == 0 ? " a " : " al ") + juce::String (n[to]).replace ("el ", "");
+}
+juce::String Tr707Processor::openCartridge (const juce::File& f)
+{
+    juce::MemoryBlock b; if (! f.loadFileAsData (b) || (b.getSize() != 0x2000 && b.getSize() != 0x1000)) return "Ese archivo no es un cartucho M-64C (tienen 8192 bytes, o 4096 si es medio)"; { const juce::ScopedLock l (lock); std::memcpy (m.cartridge.data() + (b.getSize() == 0x1000 ? 0x1000 : 0), b.getData(), b.getSize()); } saveMemory(); return "Cartucho puesto: " + f.getFileNameWithoutExtension();
+}
+bool Tr707Processor::saveCartridge (const juce::File& f) { const juce::ScopedLock l (lock); return f.replaceWithData (m.cartridge.data(), m.cartridge.size()); }
+//--- juegos de mandos: afinacion, caida y sala de cada instrumento
+juce::StringArray Tr707Processor::kits() { return { "Original", "Pop de los 80", "Dancehall", "Hip hop", "Electro", "House", "Lo-fi", "Seco y corto", "Sala grande" }; }
+void Tr707Processor::kit (int i)
+{
+    if (panel == 0) setPanel (1); kitNow = i; for (int v = 0; v < T::Voices; ++v) { const auto k = (size_t) v; m.tune[k] = m.decay[k] = 0.5f; m.fx[k] = 0; } m.attack = 0; m.snappySd = 0; m.snappyHh = 0;
+    auto all = [this] (float t, float d, float f) { for (size_t k = 0; k < T::Voices; ++k) { m.tune[k] = t; m.decay[k] = d; m.fx[k] = f; } };
+    switch (i)
+    {
+        case 1: m.fx[T::Snare] = 0.45f; m.fx[T::Clap] = 0.4f; m.fx[T::LowTom] = m.fx[T::MidTom] = m.fx[T::HiTom] = 0.3f; m.snappySd = 0.35f; m.attack = 0.2f; break; case 2: m.tune[T::Bass] = 0.36f; m.decay[T::Bass] = 0.7f; m.attack = 0.35f; m.tune[T::Snare] = 0.6f; m.fx[T::Rim] = 0.3f; m.decay[T::Hat] = 0.35f; break;
+        case 3: all (0.38f, 0.55f, 0.06f); m.attack = 0.4f; m.decay[T::Hat] = 0.4f; break; case 4: m.tune[T::Bass] = 0.4f; m.decay[T::Bass] = 0.85f; m.tune[T::Rim] = 0.62f; m.fx[T::Clap] = 0.35f; m.snappyHh = 0.4f; break; case 5: m.attack = 0.55f; m.decay[T::Bass] = 0.62f; m.snappyHh = 0.35f; m.fx[T::Clap] = 0.25f; break;
+        case 6: all (0.28f, 0.45f, 0.1f); break; case 7: all (0.5f, 0.2f, 0); m.attack = 0.3f; break; case 8: all (0.48f, 0.65f, 0.5f); m.fx[T::Bass] = 0.15f; break; default: break;
+    }
+}
+// PANEL: 0 ORG (solo la original, los mandos anadidos no actuan), 1 los mandos, 2 el secuenciador
+void Tr707Processor::setPanel (int p)
+{
+    p = juce::jlimit (0, 2, p); if (p == panel) return; size_t n = 0; auto each = [&] (auto f) { n = 0; for (auto* a : { &m.tune, &m.decay, &m.fx }) for (size_t i = 0; i < T::Voices; ++i) f ((*a)[i], a == &m.fx ? 0.0f : 0.5f, kept[n++]); for (auto* a : { &m.attack, &m.snappySd, &m.snappyHh, &m.shuffle }) f (*a, 0.0f, kept[n++]); };
+    if (p == 0) each ([] (std::atomic<float>& a, float home, float& k) { k = a.load(); a = home; }); else if (panel == 0) each ([] (std::atomic<float>& a, float, float& k) { a = k; }); panel = p;
 }
 void Tr707Processor::transport (bool play) { if (play != m.running()) tap (play ? T::Start : T::Stop); }
 void Tr707Processor::getStateInformation (juce::MemoryBlock& d)
 {
     juce::ValueTree t ("TR707"); { const juce::ScopedLock l (lock); if (ok.load()) { t.setProperty ("ram", juce::Base64::toBase64 (m.nvram.data(), m.nvram.size()), nullptr); t.setProperty ("cartucho", juce::Base64::toBase64 (m.cartridge.data(), m.cartridge.size()), nullptr); } }
     for (int i = 0; i < T::Voices; ++i) { const auto n = juce::String (i); const auto k = (size_t) i; t.setProperty ("l" + n, m.level[k].load(), nullptr); t.setProperty ("t" + n, m.tune[k].load(), nullptr); t.setProperty ("d" + n, m.decay[k].load(), nullptr); t.setProperty ("f" + n, m.fx[k].load(), nullptr); }
-    for (auto [n, p] : { std::pair { "volumen", &m.volume }, { "acento", &m.accent }, { "tempo", &m.tempo }, { "shuffle", &m.shuffle }, { "ataque", &m.attack }, { "sd", &m.snappySd }, { "hh", &m.snappyHh } }) t.setProperty (n, p->load(), nullptr); t.setProperty ("sigue", m.followsHost(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o);
+    for (auto [n, p] : { std::pair { "volumen", &m.volume }, { "acento", &m.accent }, { "tempo", &m.tempo }, { "shuffle", &m.shuffle }, { "ataque", &m.attack }, { "sd", &m.snappySd }, { "hh", &m.snappyHh } }) t.setProperty (n, p->load(), nullptr); t.setProperty ("sigue", m.followsHost(), nullptr); t.setProperty ("kit", kitNow, nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o);
 }
 void Tr707Processor::setStateInformation (const void* d, int n)
 {
@@ -157,6 +204,11 @@ void Hr16Processor::load (const juce::File& f)
 }
 void Hr16Processor::saveMemory() { if (! ok.load()) return; const juce::ScopedLock l (lock); memory().getParentDirectory().createDirectory(); memory().replaceWithData (m.nvram.data(), m.nvram.size()); }
 void Hr16Processor::key (const Ev& e) { if (e.row >= 100) { const int i = e.row - 100; if (e.down) m.strike ((float) e.bit / 100); m.key (i < 8 ? 4 : 5, i & 7, e.down); } else m.key (e.row, e.bit, e.down); }
+int Hr16Processor::padOf (int note)      // pads: toms 1-4, ride, crash, perc 1-2 / bombo, caja, charles cerrado, medio y abierto, palmas, perc 3-4. Las notas de fuera de la bateria tambien tocan, por orden
+{
+    static constexpr int8_t gm[][2] = { { 35, 8 }, { 36, 8 }, { 37, 6 }, { 38, 9 }, { 39, 13 }, { 40, 9 }, { 41, 2 }, { 42, 10 }, { 43, 3 }, { 44, 11 }, { 45, 1 }, { 46, 12 }, { 47, 1 }, { 48, 0 }, { 49, 5 }, { 50, 0 }, { 51, 4 }, { 52, 5 }, { 53, 4 }, { 54, 7 }, { 56, 14 }, { 57, 5 }, { 59, 4 }, { 62, 7 }, { 63, 3 }, { 65, 6 }, { 67, 14 }, { 68, 15 }, { 70, 15 }, { 76, 14 }, { 77, 15 } };
+    for (auto& g : gm) if (g[0] == note) return g[1]; static constexpr int order[16] = { 8, 6, 9, 13, 10, 11, 12, 3, 2, 1, 0, 5, 4, 7, 14, 15 }; return order[note & 15];
+}
 void Hr16Processor::midiIn (const juce::MidiMessage& e, int)
 {
     if (e.getRawDataSize() < 1) return; if (e.isController()) { if (e.getControllerNumber() == 7) volume = (float) e.getControllerValue() / 127; else if (e.getControllerNumber() == 70) m.slider = e.getControllerValue() * 2; return; }
@@ -164,11 +216,11 @@ void Hr16Processor::midiIn (const juce::MidiMessage& e, int)
     if (e.isNoteOnOrOff())
     {
         // las notas GM que no trae de fabrica van a su pad equivalente
-        static constexpr uint8_t alias[][2] = { { 36, 35 }, { 40, 38 }, { 43, 41 }, { 47, 45 }, { 50, 48 }, { 52, 49 }, { 57, 49 }, { 53, 51 }, { 59, 51 }, { 37, 65 }, { 54, 62 }, { 56, 67 }, { 70, 68 } }; for (auto& a : alias) if (a[0] == d[1]) { d[1] = a[1]; break; } if (! e.isNoteOn()) { d[0] = (uint8_t) (0x90 | (d[0] & 15)); d[2] = 0; }
+        const int pad = padOf (d[1]), was = d[1]; static constexpr uint8_t own[16] = { 48, 45, 41, 63, 51, 49, 65, 62, 35, 38, 42, 44, 46, 39, 67, 68 }; d[1] = own[pad]; if (e.isNoteOn()) marks.on (0, pad, was); else marks.off (was); if (! e.isNoteOn()) { d[0] = (uint8_t) (0x90 | (d[0] & 15)); d[2] = 0; }
     }
     if (d[0] < 0xf0) d[0] = (uint8_t) ((d[0] & 0xf0) | m.nvram[0x2c8]); for (int i = 0; i < juce::jmin (3, e.getRawDataSize()); ++i) m.cpu.serialIn (d[i]);
 }
-void Hr16Processor::after (int at) { if (const auto h = m.newHits) { static constexpr int n[16] = { 36, 38, 42, 39, 67, 68, 48, 45, 41, 43, 51, 49, 65, 62, 76, 77 }; m.newHits = 0; for (int i = 0; i < 16; ++i) if (h >> i & 1) recorder.note (n[i], 100, at); } }
+void Hr16Processor::after (int at) { if (const auto h = m.newHits) { static constexpr int n[16] = { 36, 38, 42, 39, 67, 68, 48, 45, 41, 43, 51, 49, 65, 65, 62, 62 }; m.newHits = 0; for (int i = 0; i < 16; ++i) if (h >> i & 1) recorder.note (n[i], 100, at); } }
 void Hr16Processor::getStateInformation (juce::MemoryBlock& d) { juce::ValueTree t ("HR16"); { const juce::ScopedLock l (lock); if (ok.load()) t.setProperty ("ram", juce::Base64::toBase64 (m.nvram.data(), m.nvram.size()), nullptr); } t.setProperty ("b", modelB, nullptr); t.setProperty ("volumen", volume.load(), nullptr); juce::MemoryOutputStream o (d, false); t.writeToStream (o); }
 void Hr16Processor::setStateInformation (const void* d, int n) { const auto t = juce::ValueTree::readFromData (d, (size_t) n); if (! t.hasType ("HR16")) return; setModel ((bool) t["b"]); juce::MemoryOutputStream o; if (juce::Base64::convertFromBase64 (o, t["ram"].toString()) && o.getDataSize() == m.nvram.size()) { const juce::ScopedLock l (lock); std::memcpy (m.nvram.data(), o.getData(), o.getDataSize()); if (ok.load()) m.reset(); } volume = (float) t.getProperty ("volumen", 0.8); }
 

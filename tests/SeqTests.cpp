@@ -368,6 +368,44 @@ int main()
         eng.stop();
     }
 
+    // ---- Bucles: el audio de una maquina exportada (una nota que dura todo) se repite en el patron, en la cancion, en una zona y por pista
+    {
+        SequencerEngine eng;
+        eng.prepare (sr, 512);
+        eng.metronome = false; eng.countInBars = 0; eng.setTempo (120.0);
+        const int bar = (int) (sr * 2.0);
+        auto make = [&] (std::vector<double> hz) { auto c = std::make_unique<SampleChannel>(); c->prepare (sr, 512); AudioBuffer<float> b (1, bar * (int) hz.size()); for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * hz[(size_t) (i / bar)] * (i % bar) / sr)); c->setSample (std::move (b), sr, "audio"); return c; };
+        const int ca = eng.addInstrument (make ({ 200, 400, 800, 1600 })), cb = eng.addInstrument (make ({ 3000 }));
+        auto& v = eng.edit(); v[0].bars = 4; v.push_back (Sequence()); v[1].bars = 1; eng.ensureTracks();
+        Note n; n.note = 60; n.velocity = 100; n.length = 4 * 384; n.id = eng.nextNoteId(); v[0].tracks[(size_t) ca].notes.push_back (n);
+        n.length = 384; n.id = eng.nextNoteId(); v[1].tracks[(size_t) cb].notes.push_back (n);
+        // frecuencia dominante de cada compas entre las cinco posibles
+        auto listen = [&] (int bars, bool second = false) {
+            std::vector<int> out; AudioBuffer<float> all (2, bars * bar), buf (2, 441); eng.start (eng.playStart(), false);
+            for (int at = 0; at < all.getNumSamples(); at += 441) { eng.renderBlock (buf, 441, 0); all.copyFrom (0, at, buf, 0, 0, jmin (441, all.getNumSamples() - at)); }
+            eng.stop();
+            for (int b = 0; b < bars; ++b) { double best = 0.02; int f = 0; for (int hz : { 200, 400, 800, 1600, 3000 }) { if ((hz == 3000) != second) continue; double re = 0, im = 0; for (int i = bar / 4; i < bar * 3 / 4; ++i) { const double w = MathConstants<double>::twoPi * hz * i / sr, x = all.getSample (0, b * bar + i); re += x * std::cos (w); im += x * std::sin (w); } const double m = std::sqrt (re * re + im * im) / (bar / 4.0); if (m > best) { best = m; f = hz; } } out.push_back (f); }
+            return out;
+        };
+        auto text = [] (const std::vector<int>& x) { String t; for (int i : x) t << i << " "; return t.trim(); };
+        eng.commit();
+        auto r = listen (9); check (r == std::vector<int> { 200, 400, 800, 1600, 200, 400, 800, 1600, 200 }, "Bucle del patron con audio exportado: " + text (r));
+        eng.editSong().clips = { mkClip (0, 0, 0, 4, 1), mkClip (1, 1, 0, 1, 2) }; eng.songMode = true; eng.commit();
+        r = listen (6); check (r == std::vector<int> { 200, 400, 800, 1600, 200, 400 }, "Bucle de la cancion en la Playlist: " + text (r));
+        eng.editSong().loopStart = 384; eng.editSong().loopEnd = 3 * 384; eng.commit();
+        r = listen (5); check (r == std::vector<int> { 400, 800, 400, 800, 400 }, "Bucle global de una zona (compases 2-3), entrando a mitad del audio: " + text (r));
+        eng.editSong().loopEnd = 0; eng.editSong().trackLoop[1] = { true, 0, 384 }; eng.commit();
+        r = listen (6, true); check (r == std::vector<int> { 3000, 3000, 3000, 3000, 3000, 3000 }, "Bucle propio de una pista de 1 compas bajo otra de 4: " + text (r));
+        r = listen (6); check (r == std::vector<int> { 200, 400, 800, 1600, 200, 400 }, "...y la otra pista sigue igual: " + text (r));
+        eng.editSong().trackLoop[0] = { true, 384, 768 }; eng.editSong().trackLoop[1].on = false; eng.editSong().clips.push_back (mkClip (1, 2, 5, 1, 3)); eng.commit();
+        r = listen (6); check (r == std::vector<int> { 200, 400, 400, 400, 400, 400 }, "Bucle de pista en mitad de su audio (compas 2), hasta el final de la cancion: " + text (r));
+        eng.editSong().trackLoop[0].on = false; eng.editSong().clips = { mkClip (0, 0, 0, 4, 1) }; eng.editSong().clips[0].offset = 768; eng.editSong().clips[0].length = 768; eng.commit();
+        r = listen (3); check (r == std::vector<int> { 800, 1600, 800 }, "Un bloque de audio cortado suena desde su punto de corte: " + text (r));
+        eng.editSong().loop = false; eng.commit(); r = listen (3); check (r == std::vector<int> { 800, 1600, 0 }, "Con el bucle apagado, la cancion para al final: " + text (r));
+        eng.editSong().loop = true; eng.editSong().loopStart = 0; eng.editSong().loopEnd = 384; eng.renderPasses = 1; eng.commit(); r = listen (3); check (r == std::vector<int> { 800, 1600, 0 }, "Al exportar sale la cancion entera aunque haya zona de bucle: " + text (r)); eng.renderPasses = 0;
+        eng.editSong().clips = { mkClip (0, 0, 0, 4, 1), mkClip (1, 1, 0, 3, 2) }; eng.editSong().trackLoop[0] = { true, 0, 4 * 384 }; eng.editSong().trackLoop[1] = { true, 0, 3 * 384 }; check (eng.getSong().lengthBars() == 12, "Dos pistas en bucle de 4 y 3 compases: vuelven a coincidir a los 12");
+    }
+
     // ---- Playlist avanzada (Hito 20): bloques por canal, posicion fina, automatizacion de cancion, dividir, cuantizar
     {
         SequencerEngine eng;
@@ -385,6 +423,7 @@ int main()
         auto c1 = mkClip (0, 0, 0, 1, 1); c1.channel = ca;
         auto c2 = mkClip (0, 1, 0, 1, 2); c2.channel = cb; c2.start = PPQ;
         eng.editSong().clips = { c1, c2 };
+        eng.editSong().loop = false;
         // automatizacion de la cancion: volumen del canal B a 0 en todo el tema
         SeqAutomation au; au.channel = cb; au.param = "vol"; au.points = { { 0, 0.0f } };
         eng.editSong().automation = { au };

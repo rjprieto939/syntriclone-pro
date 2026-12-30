@@ -68,5 +68,5 @@ public:
     void ownSounds (const juce::Array<juce::File>&); juce::String insertImage (const juce::File&); bool saveImage (const juce::File&); void newDisk();
 private:
     void record(); void insert (std::vector<uint8_t>, const juce::String& title, bool pickFirst); void tick8 (float*) override; void key (const Ev&) override; void midiIn (const juce::MidiMessage&, int) override; void reset() override; std::vector<uint8_t>& sent() override { return m.midiOut; } void take (juce::ValueTree&) override; void restore (const juce::ValueTree&) override; bool hasRom() const override { return ! romMain.empty() && ! os.empty(); }
-    std::vector<uint8_t> romMain, romScan, os; std::vector<e2::Bank2> plan; std::shared_ptr<const emu::Bank> thin; juce::StringArray names; std::atomic<int> partCount { 0 }; int volumeNow = -1, entryNow = -1; bool local[128] {};
+    std::vector<uint8_t> romMain, romScan, os; std::vector<e2::Bank2> plan; std::shared_ptr<const emu::Bank> thin; juce::StringArray names; std::atomic<int> partCount { 0 }, waking { 0 }; int wakeAt = 0; int volumeNow = -1, entryNow = -1; bool local[128] {};
 };

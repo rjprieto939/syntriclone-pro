@@ -375,7 +375,9 @@ bool BeatProject::save (const SequencerEngine& eng, const File& f, String& error
         x->setAttribute ("vel", st.velAmount);
     }
     auto* song = root.createNewChildElement ("SONG");
-    song->setAttribute ("loop", eng.getSong().loop);
+    song->setAttribute ("bucle", eng.getSong().loop); song->setAttribute ("bucleA", eng.getSong().loopStart); song->setAttribute ("bucleB", eng.getSong().loopEnd);
+    for (int t = 0; t < (int) eng.getSong().trackLoop.size(); ++t)
+        if (const auto& l = eng.getSong().trackLoop[(size_t) t]; l.end > l.start) { auto* x = song->createNewChildElement ("TRACKLOOP"); x->setAttribute ("track", t); x->setAttribute ("on", l.on); x->setAttribute ("a", l.start); x->setAttribute ("b", l.end); }
     song->setAttribute ("tracks", eng.getSong().numTracks);
     song->setAttribute ("structure", eng.getSong().structure);
     song->setAttribute ("showSections", eng.getSong().showSections);
@@ -649,7 +651,9 @@ bool BeatProject::load (SequencerEngine& eng, const File& f, AudioFormatManager&
     song = Song();
     if (auto* sx = root->getChildByName ("SONG"))
     {
-        song.loop = sx->getBoolAttribute ("loop");
+        song.loop = sx->getBoolAttribute ("bucle", true); song.loopStart = jmax (0, sx->getIntAttribute ("bucleA")); song.loopEnd = jmax (0, sx->getIntAttribute ("bucleB"));
+        for (auto* x : sx->getChildWithTagNameIterator ("TRACKLOOP"))
+            if (const int t = x->getIntAttribute ("track", -1); isPositiveAndBelow (t, (int) song.trackLoop.size())) song.trackLoop[(size_t) t] = { x->getBoolAttribute ("on"), jmax (0, x->getIntAttribute ("a")), jmax (0, x->getIntAttribute ("b")) };
         song.numTracks = jlimit (1, 64, sx->getIntAttribute ("tracks", 16));
         song.structure = sx->getStringAttribute ("structure");
         song.showSections = sx->getBoolAttribute ("showSections", true);

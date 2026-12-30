@@ -183,6 +183,13 @@ void SampleChannel::startVoice (int note, int velocity, int srcNote)
     const int s0 = jlimit (0, len - 2, (int) (len * get (startPct) / 100.0f));
     const int s1 = jlimit (s0 + 2, len, (int) (len * get (endPct) / 100.0f));
     v.pos = get (P::reverse) > 0.5f ? (double) (s1 - 1) : (double) s0;
+    if (skipSeconds > 0)
+    {
+        const double semis = (get (keyTrack) > 0.5f ? (double) note - get (P::root) : 0.0) + get (P::tune) + get (P::fine) / 100.0;
+        const double by = skipSeconds * sampleRate.load() * std::pow (2.0, semis / 12.0), room = (double) (s1 - s0);
+        if (by >= room && get (loopOn) <= 0.5f) { v.on = false; return; }
+        v.pos += (get (P::reverse) > 0.5f ? -1.0 : 1.0) * std::fmod (by, room);
+    }
     v.holdLeft = get (P::hold) * 0.001f * (float) sr;
     v.envStage = get (P::attack) <= 0.5f ? 1.0f : 0.0f;
     v.env = v.envStage >= 1.0f ? 1.0f : 0.0f;

@@ -12,6 +12,8 @@ namespace syntri::seq
         virtual void prepare (double deviceRate, int maxBlock) = 0;
         virtual void noteOn (int note, int velocity, int tuneSemis = 0) = 0;
         virtual void noteOff (int note) = 0;
+        /** Nota que ya habia empezado: los canales de audio entran por ese punto (en segundos). */
+        virtual void noteOnFrom (int note, int velocity, int tuneSemis, double /*seconds*/) { noteOn (note, velocity, tuneSemis); }
         virtual void allNotesOff() = 0;
         /** Suma su salida estereo en out[start, start+n). */
         virtual void render (juce::AudioBuffer<float>& out, int start, int n) = 0;

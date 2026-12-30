@@ -1,4 +1,5 @@
 #include "seq/Sequencer.h"
+#include "seq/SampleChannel.h"
 #include "fx/rtconsole/RtConsole.h"
 #include "seq/MusicTools.h"
 #include "seq/NativeSynths.h"
@@ -193,11 +194,12 @@ void SequencerEngine::placeNote (PlayIndex& idx, int64 base, const Note& n, int 
     }
     double abs = (double) base + tick;
     const double len = (double) idx.length;
-    if (abs < 0 || abs >= len) abs = idx.loop ? std::fmod (std::fmod (abs, len) + len, len) : jlimit (0.0, len - 1.0, abs);
+    if (abs < 0 || abs >= len) abs = idx.loop && ! idx.song ? std::fmod (std::fmod (abs, len) + len, len) : jlimit (0.0, len - 1.0, abs);
     const int64 it = jlimit ((int64) 0, idx.length - 1, (int64) std::floor (abs));
     const float frac = (float) jlimit (0.0, 0.999, abs - (double) it);
     NoteRef r { track, noteId, n.note, vel, jmax (1, n.length), program, n.tune };
     r.frac = frac;
+    if (n.length > PPQ && isPositiveAndBelow (program, (int) channels.size()) && dynamic_cast<SampleChannel*> (channels[(size_t) program].get()) != nullptr) idx.audio.push_back ({ it, r });
     idx.byTick[(size_t) it].push_back (r);
 }
 
@@ -209,7 +211,8 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
         // un bloque puede llevar solo un canal o solo un pad del patron)
         auto idx = std::make_shared<PlayIndex>();
         idx->length = std::max<int64> (ticksPerBar4_4, (int64) song.lengthBars() * ticksPerBar4_4);
-        idx->loop = song.loop;
+        idx->loop = song.loop; idx->song = true; idx->to = idx->length;
+        if (song.hasRegion() && song.loopStart < idx->length) { idx->from = song.loopStart; idx->to = std::min<int64> (idx->length, song.loopEnd); }
         idx->beatsPerBar = 4;
         idx->byTick.resize ((size_t) idx->length);
         const auto& cur = sequences[(size_t) current];
@@ -226,6 +229,25 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
             const float trackVol = song.volumeOf (c.track);
             const int64 start = c.start, end = jmin ((int64) c.end(), idx->length);
             const int64 firstRep = start - ((int64) jmax (0, c.offset) % plen);
+            // bucle propio de la pista: lo que hay en [la, lb) se repite hasta el final; lo que venga detras no suena
+            const auto tl = song.loopOf (c.track);
+            const bool looped = tl.active();
+            const int64 la = tl.start, lb = tl.end, ll = tl.len();
+            // coloca [t, t + n.length) entre 'from' y 'to'; si empezaba antes, un canal de audio entra por la mitad
+            auto put = [&] (int64 t, const Note& n, int track, int program, const GrooveSetting* gs, int64 from, int64 to, int64 shift)
+            {
+                const bool audio = isPositiveAndBelow (program, (int) channels.size()) && dynamic_cast<SampleChannel*> (channels[(size_t) program].get()) != nullptr;
+                if (t >= to || (t < from && (! audio || t + n.length <= from))) return;
+                Note m = n;
+                if (audio || looped) m.length = (int) jmin ((int64) n.length, to - t);
+                if (t >= from) { m.tick = n.tick; placeNote (*idx, t - n.tick + shift, m, track, -1, program, gs); return; }
+                const int64 at = from + shift;
+                if (n.muted || at < 0 || at >= idx->length) return;
+                NoteRef r { track, -1, n.note, n.velocity, (int) jmax ((int64) 1, m.length - (from - t)), program, n.tune };
+                r.skip = (int) (from - t);
+                if (r.length > PPQ) idx->audio.push_back ({ at, r });
+                idx->byTick[(size_t) at].push_back (r);
+            };
             for (int64 rep = firstRep; rep < end; rep += plen)
             {
                 for (size_t ti = 0; ti < sq.tracks.size(); ++ti)
@@ -235,17 +257,21 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
                     const GrooveSetting* gs = grooveFor (tr.program, c.groove, c.grooveAmount);
                     for (auto& n : tr.notes)
                     {
-                        if (c.note >= 0 && n.note != c.note) continue;
+                        if ((c.note >= 0 && n.note != c.note) || n.tick >= plen || trackVol < 0.005f) continue;
                         const int64 t = rep + n.tick;
-                        if (t < start || t >= end) continue;
-                        if (trackVol >= 0.999f && trackVol <= 1.001f) { placeNote (*idx, rep, n, (int) ti, -1, tr.program, gs); continue; }
-                        if (trackVol < 0.005f) continue;
                         Note scaled = n;
-                        scaled.velocity = jlimit (1, 127, roundToInt ((float) n.velocity * trackVol));
-                        placeNote (*idx, rep, scaled, (int) ti, -1, tr.program, gs);
+                        if (trackVol < 0.999f || trackVol > 1.001f) scaled.velocity = jlimit (1, 127, roundToInt ((float) n.velocity * trackVol));
+                        put (t, scaled, (int) ti, tr.program, gs, start, looped ? jmin (end, lb) : end, 0);
+                        if (looped)
+                            for (int64 k = ll; la + k < idx->length; k += ll)
+                                put (t, scaled, (int) ti, tr.program, gs, jmax (start, la), jmin (end, lb), k);
                     }
                 }
-                addAutos (*idx, sq.automation, c.channel, rep, jmax (rep, start), jmin (end, rep + plen));
+                const int64 a0 = jmax (rep, start), a1 = jmin (end, rep + plen);
+                addAutos (*idx, sq.automation, c.channel, rep, a0, looped ? jmin (a1, lb) : a1);
+                if (looped && ! sq.automation.empty())
+                    for (int64 k = ll; la + k < idx->length; k += ll)
+                        if (jmax (a0, la) < jmin (a1, lb)) addAutos (*idx, sq.automation, c.channel, rep + k, jmax (a0, la) + k, jmin (a1, lb) + k);
             }
         }
         addAutos (*idx, song.automation, -1, 0, 0, idx->length); // la de la cancion manda (se aplica despues)
@@ -255,6 +281,7 @@ std::shared_ptr<const SequencerEngine::PlayIndex> SequencerEngine::buildIndex() 
     auto idx = std::make_shared<PlayIndex>();
     const auto& s = sequences[(size_t) current];
     idx->length = std::max<int64> (1, s.lengthTicks());
+    idx->to = idx->length;
     idx->loop = s.loop;
     idx->beatsPerBar = s.beatsPerBar;
     idx->byTick.resize ((size_t) idx->length);
@@ -309,11 +336,19 @@ void SequencerEngine::addAutos (PlayIndex& idx, const std::vector<SeqAutomation>
     }
 }
 
+int64 SequencerEngine::posAt (int64 tick, const PlayIndex* idx) const
+{
+    int64 p = tick + posShift;
+    if (idx == nullptr || tick < 0 || ! idx->loop || idx->length <= 0) return p;
+    if (p < 0) p += idx->to;                       // justo antes del salto (latencia de grabacion)
+    return p >= idx->length ? p % idx->length : p;
+}
+
 void SequencerEngine::applyAutomation (const PlayIndex& idx, int64 tick)
 {
     if (idx.autos.empty())
         return;
-    const int64 pos = idx.length > 0 ? ((tick % idx.length) + idx.length) % idx.length : 0;
+    const int64 pos = jmax ((int64) 0, posAt (tick, &idx));
     for (auto& a : idx.autos)
     {
         if (pos < a.regionStart || pos >= a.regionEnd)
@@ -720,7 +755,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
                 {
                     const auto idx = audioIndex;
                     const int64 tick = jmax ((int64) 0, clock.tickAtSample (blockStart + recOffset - liveRecordCompSamples.load()));
-                    const auto pos = idx != nullptr && idx->loop && idx->length > 0 ? tick % idx->length : tick;
+                    const auto pos = posAt (tick, idx.get());
                     auto& dd = getDrumSampler();
                     const int g = dd.noteGroup[(size_t) code].load();
                     for (int p = 0; p < 64; ++p)
@@ -793,7 +828,7 @@ void SequencerEngine::handleNote (bool isPad, int code, int velocity, int offset
             h.track = channel;
             h.active = true;
             h.absTick = q;
-            h.pos = idx != nullptr ? (idx->loop ? q % idx->length : q) : q;
+            h.pos = posAt (q, idx.get());
             h.velocity = velocity;
             h.tune = tune;
             h.note = note;
@@ -1010,6 +1045,9 @@ void SequencerEngine::renderBlock (AudioBuffer<float>& dest, int n, int64)
         clock.reset (startTick.load() - sb);
         countingIn = sb > 0;
         numOffs = 0;
+        posShift = 0;
+        enterAt = true;
+        currentPos = startTick.load();
         lateEvents.clear();
     }
     else if (extSync.load() && extRunning.load() && playing.load() && ! countingIn.load())
@@ -1177,6 +1215,32 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
     {
         const int off = offsetOf (t);
 
+        // Posicion: al llegar al final del bucle se vuelve a su principio
+        const int passes = renderPasses.load();
+        if (songRunning && idx != nullptr && t >= 0 && idx->loop && passes == 0)
+        {
+            const int64 p = t + posShift;
+            if (p == idx->to || p >= idx->length)
+            {
+                const int64 zone = jmax ((int64) 1, idx->to - idx->from);
+                posShift = idx->from + (idx->to == idx->length ? (p - idx->to) % zone : 0) - t;
+                enterAt = true;
+                if (idx->song) for (int i = 0; i < numOffs; ++i) offs[(size_t) i].tick = jmin (offs[(size_t) i].tick, t);   // lo que cruza el final del bucle se corta ahi
+            }
+        }
+
+        // Los finales de nota van ANTES que los principios: una nota que dura todo el patron se vuelve a tocar en cada vuelta
+        for (int i = 0; i < numOffs;)
+        {
+            if (offs[(size_t) i].tick <= t)
+            {
+                events.push_back ({ off, evOff, offs[(size_t) i].channel, offs[(size_t) i].note, 0, 0 });
+                offs[(size_t) i] = offs[(size_t) --numOffs];
+            }
+            else
+                ++i;
+        }
+
         if (songRunning && idx != nullptr)
         {
             if (t >= 0 && countingIn.load())
@@ -1184,17 +1248,31 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
 
             // Metronomo (cuenta previa y grabacion)
             if (((metronome.load() && (! metronomeRecordOnly.load() || recording.load())) || t < 0) && ((t % PPQ) + PPQ) % PPQ == 0)
-                events.push_back ({ off, evClick, 0, (((t % ((int64) idx->beatsPerBar * PPQ)) + (int64) idx->beatsPerBar * PPQ) % ((int64) idx->beatsPerBar * PPQ)) == 0 ? 1 : 0, 0, 0 });
+                events.push_back ({ off, evClick, 0, ((((t < 0 ? t : t + posShift) % ((int64) idx->beatsPerBar * PPQ)) + (int64) idx->beatsPerBar * PPQ) % ((int64) idx->beatsPerBar * PPQ)) == 0 ? 1 : 0, 0, 0 });
 
             if (t >= 0)
             {
-                if (! idx->loop && t >= idx->length)
+                const int64 pos = passes > 0 ? (t < idx->length * passes ? t % idx->length : -1) : t + posShift;
+                if (pos < 0 || pos >= idx->length)
                 {
                     stopRequested = true;
                     break;
                 }
-                const auto pos = t % idx->length;
                 currentTick = t;
+                currentPos = pos;
+                if (enterAt)
+                {
+                    // al entrar a mitad de una nota larga de audio, suena desde ese punto
+                    enterAt = false;
+                    if (pos > 0)
+                        for (auto& [at, r] : idx->audio)
+                            if (at < pos && at + r.length > pos && isPositiveAndBelow (r.track, (int) idx->trackAudible.size()) && idx->trackAudible[(size_t) r.track])
+                            {
+                                const int ch = jlimit (0, (int) channels.size() - 1, r.program);
+                                events.push_back ({ off, evOn, ch, r.note, r.velocity, r.tune, (double) (pos - at + r.skip) * 60.0 / (jmax (1.0, audioTempo) * PPQ) });
+                                scheduleOff (t + at + r.length - pos, ch, r.note);
+                            }
+                }
                 for (auto& r : idx->byTick[(size_t) pos])
                 {
                     if (! isPositiveAndBelow (r.track, (int) idx->trackAudible.size()) || ! idx->trackAudible[(size_t) r.track])
@@ -1217,7 +1295,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                         else if (lateEvents.size() < lateEvents.capacity()) lateEvents.push_back ({ at, Event { 0, evOn, ch, r.note, r.velocity, r.tune } });
                     }
                     else
-                        events.push_back ({ off, evOn, ch, r.note, r.velocity, r.tune });
+                        events.push_back ({ off, evOn, ch, r.note, r.velocity, r.tune, (double) r.skip * 60.0 / (jmax (1.0, audioTempo) * PPQ) });
                     scheduleOff (t + r.length, ch, r.note);
                     if (r.note >= PadSampler::baseNote && r.note < PadSampler::baseNote + 64)
                         padActivity[(size_t) (r.note - PadSampler::baseNote)] = r.velocity;
@@ -1262,7 +1340,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                     if (songRunning && recordingNotes() && ! countingIn.load() && idx != nullptr)
                     {
                         Note rn;
-                        rn.tick = idx->loop ? t % idx->length : t;
+                        rn.tick = posAt (t, idx.get());
                         rn.length = jmax (1, g / 2);
                         rn.note = note;
                         rn.velocity = v;
@@ -1298,7 +1376,7 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                     if (songRunning && recordingNotes() && ! countingIn.load() && idx != nullptr)
                     {
                         Note rn;
-                        rn.tick = idx->loop ? t % idx->length : t;
+                        rn.tick = posAt (t, idx.get());
                         rn.length = len;
                         rn.note = nn;
                         rn.velocity = arpVelocity;
@@ -1307,18 +1385,6 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                 }
                 ++arpCounter;
             }
-        }
-
-        // Fin de notas programadas
-        for (int i = 0; i < numOffs;)
-        {
-            if (offs[(size_t) i].tick <= t)
-            {
-                events.push_back ({ off, evOff, offs[(size_t) i].channel, offs[(size_t) i].note, 0, 0 });
-                offs[(size_t) i] = offs[(size_t) --numOffs];
-            }
-            else
-                ++i;
         }
     }
 
@@ -1421,7 +1487,8 @@ void SequencerEngine::process (AudioBuffer<float>& dest, int n, bool songRunning
                 continue;
             if (e.type == evOn)
             {
-                inst->noteOn (e.note, e.velocity, e.tune + channelPitch[(size_t) jlimit (0, maxChannels - 1, e.channel)].load());
+                const int tn = e.tune + channelPitch[(size_t) jlimit (0, maxChannels - 1, e.channel)].load();
+                if (e.skip > 0) inst->noteOnFrom (e.note, e.velocity, tn, e.skip); else inst->noteOn (e.note, e.velocity, tn);
                 chanAwake[(size_t) jlimit (0, maxChannels - 1, e.channel)] = true;
             }
             else

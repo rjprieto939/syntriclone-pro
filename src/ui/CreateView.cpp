@@ -82,8 +82,8 @@ void MpcLcd::paint (Graphics& g)
     StringArray lines {
         "SEQ:" + String (engine.getCurrentSequence() + 1).paddedLeft ('0', 2) + "-" + sq.name.substring (0, 18).paddedRight (' ', 18)
             + " BPM:" + String (engine.getTempo(), 1).paddedLeft (' ', 6) + "  " + String (sq.bars) + " COMP",
-        "NOW:" + formatBBT (engine.isPlaying() ? std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, engine.getPlayLength()) : 0, sq.beatsPerBar)
-            + "   " + state.paddedRight (' ', 8) + (engine.metronome.load() ? " CLICK" : "      ") + (sq.loop ? " LOOP" : ""),
+        "NOW:" + formatBBT (engine.isPlaying() ? engine.getPosition() : 0, sq.beatsPerBar)
+            + "   " + state.paddedRight (' ', 8) + (engine.metronome.load() ? " CLICK" : "      ") + ((engine.songMode.load() ? engine.getSong().loop : sq.loop) ? " LOOP" : ""),
         "TIMING CORRECT:" + divisionName (tc.division).paddedRight (' ', 8) + "SWING:" + String (tc.swing) + "%  STR:" + String (tc.strength) + "%",
         "NOTE REPEAT:" + divisionName (rd).paddedRight (' ', 8) + (engine.noteRepeat.load() ? "[ON] " : "     ")
             + "16 LEV:" + (lv == 0 ? String ("OFF") : lv == 1 ? String ("VEL") : String ("TUNE")) + "  BANCO:" + bankLetter (engine.padBank.load()),
@@ -621,7 +621,7 @@ void ChannelRack::paint (Graphics& g)
     const int ns = numSteps();
     const int vis = visibleSteps();
     const float sw = (float) (getWidth() - headerW - 8) / vis;
-    const int playStep = engine.isPlaying() ? (int) ((std::max<int64> (0, engine.getCurrentTick()) % std::max<int64> (1, sq.lengthTicks())) / 24) : -1;
+    const int playStep = engine.isPlaying() ? (int) ((engine.getPosition() % std::max<int64> (1, sq.lengthTicks())) / 24) : -1;
     if (playStep >= 0 && vis < ns && (playStep < firstStep() || playStep >= firstStep() + vis))
         stepPage = playStep / vis;   // la pagina sigue a la reproduccion
     const int first = firstStep();
@@ -1386,7 +1386,7 @@ void PianoRoll::paint (Graphics& g)
     // cabezal
     if (engine.isPlaying() && engine.getCurrentTick() >= 0)
     {
-        const int x = tickToX (engine.getCurrentTick() % std::max<int64> (1, len));
+        const int x = tickToX (engine.getPosition() % std::max<int64> (1, len));
         g.setColour (theme::playhead);
         g.drawVerticalLine (x, 0.0f, (float) getHeight());
     }
@@ -2228,7 +2228,7 @@ CreateView::CreateView (SequencerEngine& e)
         UiPrefs::set ("metronomeRecOnly", engine.metronomeRecordOnly.load());
     };
     loopBtn.setToggleState (true, dontSendNotification);
-    loopBtn.onClick = [this] { engine.currentSequence().loop = loopBtn.getToggleState(); edited(); };
+    loopBtn.onClick = [this] { setLooping (loopBtn.getToggleState()); };
     tapBtn.onClick = [this] {
         const double now = Time::getMillisecondCounterHiRes();
         if (! taps.empty() && now - taps.back() > 2000.0) taps.clear();
@@ -2923,7 +2923,7 @@ void CreateView::refreshAll()
     if (barsBox.getSelectedId() == 0)
         barsBox.setText (String (engine.getSequences()[(size_t) engine.getCurrentSequence()].bars) + " compases", dontSendNotification);
     tempo.setValue (engine.getTempo(), dontSendNotification);
-    loopBtn.setToggleState (engine.getSequences()[(size_t) engine.getCurrentSequence()].loop, dontSendNotification);
+    loopBtn.setToggleState (isLooping(), dontSendNotification);
     songBtn.setToggleState (engine.songMode.load(), dontSendNotification);
     songBtn.setButtonText (engine.songMode.load() ? "SONG" : "PAT");
     {
@@ -3509,7 +3509,7 @@ void CreateView::recordAutomation (int channel, const String& param, float v)
     const bool songRec = engine.songMode.load();
     auto& lanes = songRec ? engine.editSong().automation : engine.currentSequence().automation;
     const int64 len = jmax ((int64) 1, songRec ? engine.getPlayLength() : engine.currentSequence().lengthTicks());
-    const int64 tick = jmax ((int64) 0, engine.getCurrentTick()) % len;
+    const int64 tick = engine.getPosition() % len;
     SeqAutomation* lane = nullptr;
     for (auto& a : lanes)
         if (a.channel == channel && a.param == param) lane = &a;
@@ -3535,7 +3535,7 @@ void CreateView::recordPadMute (int pad, bool muted)
 {
     if (! engine.isRecording() || ! engine.isPlaying())
         return;
-    recordPadMuteAt (pad, muted, jmax ((int64) 0, engine.getCurrentTick()));
+    recordPadMuteAt (pad, muted, engine.getPosition());
 }
 
 void CreateView::recordPadMuteAt (int pad, bool muted, int64 atTick)
@@ -4157,6 +4157,18 @@ void CreateView::syncModeToView()
     if (song != engine.songMode.load()) setSongMode (song);
 }
 
+bool CreateView::isLooping() const { return engine.songMode.load() ? engine.getSong().loop : engine.getSequences()[(size_t) engine.getCurrentSequence()].loop; }
+
+void CreateView::setLooping (bool on)
+{
+    if (engine.songMode.load()) engine.editSong().loop = on;
+    else engine.currentSequence().loop = on;
+    loopBtn.setToggleState (on, dontSendNotification);
+    lcd.flash (engine.songMode.load() ? (on ? "BUCLE DE LA CANCION" : "LA CANCION PARA AL FINAL") : (on ? "BUCLE DEL PATRON" : "EL PATRON SUENA UNA VEZ"));
+    edited();
+    playlist.repaint();
+}
+
 void CreateView::setSongMode (bool song)
 {
     engine.songMode = song;
@@ -4164,6 +4176,7 @@ void CreateView::setSongMode (bool song)
     songBtn.setButtonText (song ? "SONG" : "PAT");
     if (song && ! playlist.isVisible()) playlistTab.triggerClick();
     playlist.syncSongButton();
+    loopBtn.setToggleState (isLooping(), dontSendNotification);
     engine.commit();
     lcd.repaint();
     playlist.repaint();

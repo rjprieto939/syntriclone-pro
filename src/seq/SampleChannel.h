@@ -17,6 +17,7 @@ namespace syntri::seq
         std::vector<SynthPresetValues> getPresets() const override;
         void prepare (double rate, int maxBlock) override;
         void noteOn (int note, int velocity, int tuneSemis = 0) override;
+        void noteOnFrom (int note, int velocity, int tuneSemis, double seconds) override { skipSeconds = seconds; noteOn (note, velocity, tuneSemis); skipSeconds = 0; }
         void noteOff (int note) override;
         void allNotesOff() override;
         void render (juce::AudioBuffer<float>&, int start, int n) override;
@@ -50,7 +51,7 @@ namespace syntri::seq
         std::shared_ptr<const juce::AudioBuffer<float>> sample;
         mutable juce::SpinLock sampleLock;
         std::atomic<double> sampleRate { 44100.0 };
-        double sr = 44100.0, tempo = 120.0;
+        double skipSeconds = 0, sr = 44100.0, tempo = 120.0;
         juce::uint64 counter = 0;
         std::atomic<int> active { 0 };
         // Arpegiador

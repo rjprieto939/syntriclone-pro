@@ -38,7 +38,7 @@ float Hr16Machine::fetch (Voice& v)      // 8 bits con signo; cada marca -128 ba
 }
 void Hr16Machine::tick (float* o)
 {
-    for (debt += 1000000.0 / kRate; debt > 0;) debt -= cpu.step(); if (piezoLeft > 0) --piezoLeft; if (++age == 40000) nvram[0x2c9] = 1;      // recibe las notas MIDI (MIDI/UTIL la trae apagada)
+    for (debt += 1000000.0 / kRate; debt > 0;) debt -= cpu.step(); if (piezoLeft > 0) --piezoLeft; if (++age % 40000 == 0) nvram[0x2c9] = 1;      // recibe las notas MIDI (MIDI/UTIL la trae apagada)
     float y[4] {};
     for (auto& v : voices) { if (! v.on && v.b == 0 && v.a == 0) continue; const float x = (v.a + (v.b - v.a) * float (v.pos)) * v.level; const int k = v.out2 ? 2 : 0; y[k] += x * v.l; y[k + 1] += x * v.r; for (v.pos += v.inc; v.pos >= 1; v.pos -= 1) { v.a = v.b; v.b = fetch (v); } }
     for (int i = 0; i < 4; ++i) { hp[i] += (y[i] - hp[i]) * 0.0009; o[i] = float (y[i] - hp[i]); }

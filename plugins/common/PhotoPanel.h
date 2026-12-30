@@ -59,13 +59,14 @@ public:
     std::function<void()> tick;                                  // 30 veces por segundo
     std::function<bool (int, bool)> computerKey;                 // (codigo, abajo): teclas del ordenador que no son de ningun boton
     std::function<juce::String()> warning;                       // si no esta vacio, se escribe sobre la pantalla
+    void keep (juce::Component* c) { owned.add (c); }            // componente propio encima de la foto; se borra con el panel
     void say (const juce::String& s) { message = s; until = juce::Time::getMillisecondCounter() + 4000; repaint(); }
     void ready (int hz = 30) { prepareCaps(); setOpaque (true); startTimerHz (hz); }
     void letGo() { for (auto& k : keys) if (k.down && (k.latched)) release (k); }
     bool isHeld (const Key& k) const { return k.down; }
     std::deque<Key>& allKeys() { return keys; }
 
-    ~PhotoPanel() override { stopTimer(); if (mouseNote >= 0) pn.off (mouseNote); for (auto& k : keys) if (k.down && k.press) k.press (false); for (int c : typed) if (computerKey) computerKey (c, false); }
+    ~PhotoPanel() override { stopTimer(); tick = {}; owned.clear(); if (mouseNote >= 0) pn.off (mouseNote); for (auto& k : keys) if (k.down && k.press) k.press (false); for (int c : typed) if (computerKey) computerKey (c, false); }
 
     //--- dibujo
     void paint (juce::Graphics& g) override
@@ -163,6 +164,7 @@ public:
         for (int y = 0; y < rows; ++y) for (int x = 0; x < columns; ++x) for (int l = 0; l < 8; ++l) { const uint8_t b = bits (x, y, l); for (int c = 0; c < 5; ++c) { const bool o = b >> (4 - c) & 1; if (! o && off.isTransparent()) continue; g.setColour (o ? on : off); g.fillRect (r.getX() + (float) x * cw + (float) c * px, r.getY() + (float) y * ch + (float) l * py + py * 0.5f, px * 0.9f, py * 0.9f); } }
     }
 private:
+    juce::OwnedArray<juce::Component> owned;
     struct Label { Rect r; juce::String t; float size; juce::Colour c; };
     struct Piano { float x0 = 0, x1 = 0, top = 0, mid = 0, bottom = 0; int first = 48, whites = 1; std::function<void (int, float)> on; std::function<void (int)> off; std::function<bool (int)> isOn; } pn;
     juce::Point<float> P (juce::Point<float> p) const { return { p.x / scale() + view.getX(), p.y / scale() + view.getY() }; }
@@ -244,7 +246,8 @@ private:
     void drawPiano (juce::Graphics& g, float s)
     {
         const auto all = S ({ pn.x0, pn.top, pn.x1 - pn.x0, pn.bottom - pn.top }); if (! g.getClipBounds().toFloat().intersects (all)) return;
-        for (int n = pn.first; n <= lastNote(); ++n) { if (! (pn.isOn ? pn.isOn (n) : n == mouseNote)) continue; auto r = S (keyArea (n)); if (black (n)) { g.setColour (juce::Colour (0xff39c5bb).withAlpha (0.55f)); g.fillRoundedRectangle (r.reduced (1.5f * s, 0), 2 * s); } else { juce::Path p; p.addRectangle (r.reduced (1 * s, 0)); juce::Graphics::ScopedSaveState st (g); for (int b : { n - 1, n + 1 }) if (b >= pn.first && b <= lastNote() && black (b)) g.excludeClipRegion (S (keyArea (b)).toNearestInt()); g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.28f), 0, r.getY(), juce::Colour (0xff39c5bb).withAlpha (0.45f), 0, r.getBottom(), false)); g.fillPath (p); } }
+        for (int n = pn.first; n <= lastNote(); ++n) { if (! (pn.isOn ? pn.isOn (n) : n == mouseNote)) continue; auto r = S (keyArea (n)); if (black (n)) { g.setColour (juce::Colour (0xff39c5bb).withAlpha (0.55f)); g.fillRoundedRectangle (r.reduced (1.5f * s, 0), 2 * s); } else { juce::Path p; p.addRectangle (r.reduced (1 * s, 0)); juce::Graphics::ScopedSaveState st (g); for (int b : { n - 1, n + 1 }) if (b >= pn.first && b <= lastNote() && black (b)) g.excludeClipRegion (S (keyArea (b)).toNearestInt()); g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.28f), 0, r.getY(), juce::Colour (0xff39c5bb).withAlpha (0.45f), 0, r.getBottom(), false)); g.fillPath (p); }
+            { const auto t = juce::MidiMessage::getMidiNoteName (n, true, true, 3); auto b = r.withHeight (juce::jmax (12.0f, 13 * s)).withBottomY (r.getBottom() - 3 * s).expanded (juce::jmax (0.0f, (24 * s - r.getWidth()) / 2), 0); g.setColour (juce::Colours::black.withAlpha (0.78f)); g.fillRoundedRectangle (b, 3 * s); g.setColour (juce::Colour (0xff56e0ff)); g.setFont (juce::FontOptions (juce::jmax (10.0f, 11 * s), juce::Font::bold)); g.drawText (t, b, juce::Justification::centred, false); } }
     }
     juce::String lastWarning;
     void timerCallback() override

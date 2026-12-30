@@ -174,7 +174,7 @@ namespace syntri
             MainComponent* mpkOwner = nullptr;
             void handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& arrived) override
             {
-                auto m = arrived; if (auto* o = mpkOwner; o != nullptr && o->mpkTake (m)) return;
+                auto m = arrived; if (auto* o = mpkOwner; o != nullptr) { if (o->mpkSeen (m) || o->mpkTake (m)) return; }
                 studioLive (m);
                 if (auto* h = host.load()) { h->midiFromHost (m); return; }
                 if (auto* x = xs12.load()) { x->addMessageToQueue (m); return; }
@@ -377,7 +377,10 @@ namespace syntri
             Studio(); bool process (int front, juce::AudioBuffer<float>& out, int n, double r); void render (Slot&, const juce::AudioBuffer<float>* input, int n, double r); void live (const juce::MidiMessage&); bool takeInput (int index, const float* const* in, int channels);
         };
         std::unique_ptr<Studio> studio_; struct StudioPanel; std::unique_ptr<juce::DocumentWindow> studioWindow; std::unique_ptr<juce::Timer> studioWatch;
-        std::unique_ptr<xstudio::MpkInbox> mpk; std::unique_ptr<juce::Timer> mpkWatch; std::atomic<int> mpkMachine { -1 }; int mpkInstrument = -1; void startMpk(); bool mpkTake (juce::MidiMessage&); void mpkKnob (int, float); void mpkButton (int); void mpkProgram (int); void machineTransport (int machine, int what); void mpkSelfTest();
+        std::unique_ptr<xstudio::MpkInbox> mpk; std::unique_ptr<juce::Timer> mpkWatch; std::atomic<int> mpkMachine { -1 }; int mpkInstrument = -1; void startMpk(); bool mpkTake (juce::MidiMessage&); void mpkKnob (int, float); void mpkButton (int); void mpkProgram (int); void mpkBank (int); bool mpkSeen (juce::MidiMessage&); int mpkBankNow = 0, mpkBankOf = -1;
+        // lo ultimo que mando el controlador, para verlo en la franja de teclas
+        struct MpkLive { std::array<std::atomic<int>, 128> vel {}; std::atomic<int> note { -1 }, velocity { 0 }, channel { 1 }, knob { -1 }, value { 0 }, cc { -1 }; std::atomic<juce::uint32> count { 0 }; } mpkLive;
+        struct NoteStrip; std::unique_ptr<juce::Component> noteStrip; int stripH() const; static const char* const* knobNames (int machine); void mpkWindow(); std::unique_ptr<juce::DocumentWindow> mpkDialog; void machineTransport (int machine, int what); void mpkSelfTest();
         struct AsrSetter; std::shared_ptr<AsrSetter> asrSetter; std::array<int, 17> asrTracks {}; std::atomic<bool> asrReady { false }; juce::CriticalSection studioTextLock; juce::String studioText;
         Studio& studio(); void saveStudio(); void studioConnect(); bool studioHas (int) const; void studioWake (int); void studioTurn (bool); void studioMachine (int, bool on); juce::String studioRecordOn (int); juce::String asrMidiTrack (int channel, const juce::String& name); void studioTransport (int what); void showStudio(); void studioRecord (int where); bool studioRecording (int where) const; juce::String studioTakeText() const; int studioTakes() const; void studioDesk(); bool studioDeskOn() const; void closeStudio(); void studioSelfTest(); void studioTrack();
         void showXs12();
@@ -593,7 +596,7 @@ namespace syntri
         int recordCompensationSamples() const;
         void updateLiveRecordCompensation();
         void showAbout();
-        void showShortcuts();
+        void showShortcuts(); void showManual();
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
     };

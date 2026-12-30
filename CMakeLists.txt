@@ -131,6 +131,13 @@ else()
     message(STATUS "SyntriClone: host VST2 deshabilitado (VST3 siempre disponible)")
 endif()
 
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_link_libraries(SyntriClonePro PRIVATE -flto=auto)   # enlazado en paralelo
+endif()
+# Manual integrado (Ayuda > Manual)
+juce_add_binary_data(XStudioManual NAMESPACE ManualData HEADER_NAME ManualData.h SOURCES resources/manual.txt)
+target_link_libraries(SyntriClonePro PRIVATE XStudioManual)
+
 # Sala XS-12 Turbo: el mismo procesador y panel que el VST3/Standalone, dentro de la app
 target_sources(SyntriClonePro PRIVATE
     plugins/SP12Studio/src/plugin/Sp12Processor.cpp

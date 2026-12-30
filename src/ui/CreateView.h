@@ -285,6 +285,10 @@ namespace syntri
         juce::String channelName (int channel) const;
         /** PAT / SONG: el PLAY reproduce el patron o la cancion (Playlist). */
         void setSongMode (bool song);
+        /** Bucle de lo que toca PLAY: la cancion en modo SONG, el patron en modo PAT. */
+        bool isLooping() const;
+        void setLooping (bool on);
+        void toggleLoop() { setLooping (! isLooping()); }
         void syncModeToView();
         /** Renderiza cada canal (y cada pad si splitPads) al multipista. */
         std::function<void (bool splitPads)> onExportChannelsToMultitrack;

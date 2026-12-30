@@ -30,7 +30,7 @@ namespace emu { struct Bank; } namespace xstudio { bool userBank (const juce::St
 class RomProcessor : public juce::AudioProcessor
 {
 public:
-    RomProcessor (const juce::String& n, const BusesProperties& outs = BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)) : AudioProcessor (outs), name (n), tag (memoryTag()) { mpk.onKnob = [this] (int k, float v) { if (running()) knob (k, v); }; mpk.onTransport = [this] (int b) { if (running()) button (b); }; mpk.onProgram = [this] (int p) { if (running()) programChange (p); }; }
+    RomProcessor (const juce::String& n, const BusesProperties& outs = BusesProperties().withOutput ("Salida", juce::AudioChannelSet::stereo(), true)) : AudioProcessor (outs), name (n), tag (memoryTag()) { mpk.onKnob = [this] (int k, float v) { if (running()) knob (k, v); }; mpk.onTransport = [this] (int b) { if (running()) button (b); }; mpk.onProgram = [this] (int p) { if (running()) padProgram (p); }; mpk.onBank = [this] (int b) { if (running()) bankStep (b); }; }
     bool isBusesLayoutSupported (const BusesLayout& l) const override { return l.getMainOutputChannelSet() == juce::AudioChannelSet::stereo(); }
     void prepareToPlay (double sr, int) override { rate = sr > 0 ? sr : 44100; recorder.prepare (rate); const juce::ScopedLock l (lock); resample.prepare (machineRate(), rate); }
     void releaseResources() override {} bool hasEditor() const override { return true; } const juce::String getName() const override { return name; } bool acceptsMidi() const override { return true; } bool producesMidi() const override { return name == "MPC60" || name == "M1" || name == "PLANET PHATT" || name == "TRITON" || name.startsWith ("EMULATOR"); } double getTailLengthSeconds() const override { return 2; }
@@ -56,7 +56,12 @@ public:
     bool powered() const { return power.load(); } bool running() const { return ok.load() && power.load(); } juce::String status() const { return power.load() ? text : juce::String ("Apagada: pulsa el boton de encendido"); }
     void setPowered (bool on) { if (on == power.load()) return; if (! on) { saveMemory(); recorder.stopWav(); keyboard.allNotesOff (0); } else { const juce::ScopedLock l (lock); if (ok.load()) reset(); } power = on; }
     // MPK mini y parecidos: perillas, transporte y PROG CHANGE con su funcion en cada maquina. Devuelven falso si la maquina no usa ese mando (hilo de mensajes)
-    virtual bool knob (int, float) { return false; } virtual bool button (int) { return false; } virtual bool programChange (int) { return false; } virtual bool ownKnobs() const { return true; } virtual bool ownPrograms() const { return false; } virtual bool synth() const { return true; } xstudio::MpkInbox mpk;
+    /** Nombre del sonido que toca una nota (cajas de ritmos); vacio en las demas. */
+    virtual juce::String soundOf (int) const { return {}; }
+    virtual bool knob (int, float) { return false; } virtual bool button (int) { return false; } virtual bool programChange (int) { return false; } virtual bool ownKnobs() const { return true; } virtual bool ownPrograms() const { return false; } virtual bool synth() const { return true; } xstudio::MpkInbox mpk; xstudio::PadMarks marks;
+    // PROG CHANGE en los pads elige dentro de un banco de 16; los bancos se pasan con bankStep
+    virtual int programs() const { return 128; } virtual void choose (int n) { programChange (n); } int mpkBank = 0, mpkPad = 0; int banks() const { return juce::jmax (1, (programs() + 15) / 16); }
+    virtual void bankStep (int by) { mpkBank = (mpkBank + by + banks()) % banks(); choose (juce::jmin (programs() - 1, mpkBank * 16 + mpkPad)); } void padProgram (int n) { if (n > 15) { mpkBank = 0; programChange (n); return; } mpkPad = n; choose (juce::jmin (programs() - 1, mpkBank * 16 + n)); }
     static juce::String& memoryTag() { static thread_local juce::String t; return t; }      // se lee al crear cada maquina
     static std::function<juce::AudioDeviceManager*()>& devices() { static std::function<juce::AudioDeviceManager*()> f; return f; }      // en los programas sueltos, sus entradas MIDI
     bool alone() const { return tag.isNotEmpty(); }                // fuera de la Kingston
@@ -79,7 +84,7 @@ protected:
 class Dx100Processor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override; bool programChange (int n) override { preset (n); return true; } bool ownPrograms() const override { return true; }
+    bool knob (int, float) override; bool programChange (int n) override { preset (n); return true; } int programs() const override { return 192; } bool ownPrograms() const override { return true; }
     Dx100Processor(); ~Dx100Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Dx100Machine m; std::atomic<float> volume { 0.8f };
     void voiceNow (int v) { const juce::ScopedLock l (lock); m.giveBack(); current = v; slot = v; slotAt = 3000; }      // sin esperar al hilo de mensajes
     void preset (int voice);                                     // cualquiera de las 192 voces de fabrica, a la memoria de trabajo
@@ -91,21 +96,28 @@ private:
 class Tr707Processor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override { return false; } bool ownKnobs() const override { return false; } bool button (int) override; bool programChange (int) override; bool ownPrograms() const override { return true; } bool synth() const override { return false; }
+    std::atomic<uint32_t> heard { 0 };      // voces que han sonado (para las pruebas)
+    juce::String soundOf (int note) const override; bool knob (int, float) override { return false; } bool ownKnobs() const override { return false; } bool button (int) override; bool programChange (int) override; int programs() const override { return 64; } void choose (int n) override { pattern (n); } bool ownPrograms() const override { return true; } bool synth() const override { return false; }
     Tr707Processor(); ~Tr707Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Tr707Machine m; void press (int k, bool d) { RomProcessor::press (k, 0, d); } void tap (int k, int after = 0) { RomProcessor::tap (k, 0, after); }
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
     void transport (bool play); void setTempo (double bpm) { m.setBpm (bpm); }
     // la maquina solo cambia de modo, de escala o de patron a escribir estando parada, y solo acepta pasos en marcha: esto lo hace por el usuario
     enum { Playing = 4, StepWrite = 5, TapWrite = 6 }; void mode (int want, bool runAfter, std::function<void()> then = {}); void scale(); void step (int i, bool down); void demoPatterns (bool all);
+    //--- lo que anade XStudio: patrones por nombre, secuenciador con todos los sonidos a la vista, cartucho M-64C y juegos de mandos
+    int patternNow() const { return (m.cpu.ram[0x60 - 0x40] & 3) * 16 + (m.cpu.ram[0x61 - 0x40] & 15); } int bankNow() const { return m.cpu.ram[0xa9 - 0x40] >> 2 & 3; }      // banco 0: memoria interna; 1 y 2: el cartucho
+    uint8_t* bankMemory (int b) { return b == 0 ? m.nvram.data() : m.cartridge.data() + (b == 1 ? 0x1000 : 0); } bool writing() const { return m.legend (StepWrite) || m.legend (TapWrite); }
+    void pattern (int n); void bank (int b, std::function<void()> then = {}); void pick (int key); void rhythm (int which, int pattern, int bank); void factory (int bank, int group, bool force); juce::String copyBank (int from, int to); juce::String openCartridge (const juce::File&); bool saveCartridge (const juce::File&);
+    static juce::StringArray kits(); void kit (int i); int kitNow = 0, panel = 1; void setPanel (int p); std::atomic<int> shownNote { -1 };
 private:
     void advance (int want, int tries, std::function<void()> then); std::shared_ptr<bool> here = std::make_shared<bool> (true);
-    double machineRate() const override { return rom90::Tr707Machine::kRate; } void tick (float* c) override { m.tick (c); c[0] *= 0.85f; c[1] *= 0.85f; if (ready < 200000) { ++ready; if (ready == 180000 && m.legend (2)) m.key (rom90::Tr707Machine::Pattern, true); if (ready == 190000) m.key (rom90::Tr707Machine::Pattern, false); } }   // arranca en modo cancion, que vacia no toca nada: enseguida pasa sola a PATTERN
+    double machineRate() const override { return rom90::Tr707Machine::kRate; } std::atomic<int> picking { -1 }; int pickAt = 0; std::array<float, 34> kept {}; void tick (float* c) override { m.tick (c); if (pickAt > 0) { --pickAt; const int k = picking.load(); if (pickAt == 21000) m.key (k, true); else if (pickAt == 12000) m.key (k, false); else if (pickAt == 6000) m.key (rom90::Tr707Machine::InstSelect, false); else if (pickAt == 0) picking = -1; } c[0] *= 0.85f; c[1] *= 0.85f; if (ready < 200000) { ++ready; if (ready == 180000 && m.legend (2)) m.key (rom90::Tr707Machine::Pattern, true); if (ready == 190000) m.key (rom90::Tr707Machine::Pattern, false); } }   // arranca en modo cancion, que vacia no toca nada: enseguida pasa sola a PATTERN
     int ready = 0; void key (const Ev& e) override { m.key (e.row, e.down); } void midiIn (const juce::MidiMessage&, int) override; void after (int) override; void reset() override { m.reset(); ready = 0; } void saveMemory() override;
 };
 class Hr16Processor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override; bool button (int) override; bool programChange (int) override; bool ownPrograms() const override { return true; } bool synth() const override { return false; }
+    bool knob (int, float) override; bool button (int) override; bool programChange (int) override; int programs() const override { return 100; } juce::String soundOf (int note) const override { static const char* const n[16] = { "TOM 1", "TOM 2", "TOM 3", "TOM 4", "RIDE", "CRASH", "PERC 1", "PERC 2", "KICK", "SNARE", "CLOSED HAT", "MID HAT", "OPEN HAT", "CLAPS", "PERC 3", "PERC 4" }; return n[padOf (note)]; } static int padOf (int note);      // nota -> pad del panel (0-15)
+    bool ownPrograms() const override { return true; } bool synth() const override { return false; }
     Hr16Processor(); ~Hr16Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Hr16Machine m; std::atomic<float> volume { 0.8f }; int lastPage = -1;
     void press (int column, int bit, bool d) { RomProcessor::press (column, bit, d); } void pad (int i, bool down, float strength) { RomProcessor::press (100 + i, juce::roundToInt (strength * 100), down); }
     bool isB() const { return modelB; } void setModel (bool b) { if (b == modelB) return; saveMemory(); modelB = b; load ({}); }      // HR-16 o HR-16B: cada una con su sistema, sus sonidos y su memoria
@@ -117,7 +129,7 @@ private:
 class ProteusProcessor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override; bool programChange (int n) override { preset (n); return true; } bool ownPrograms() const override { return true; }
+    bool knob (int, float) override; bool programChange (int n) override { preset (n); return true; } int programs() const override { return 192; } bool ownPrograms() const override { return true; }
     ProteusProcessor(); ~ProteusProcessor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::ProteusMachine m;
     static rom90::ProteusSource& sounds() { static rom90::ProteusSource s; return s; }
     void press (int k, bool d) { RomProcessor::press (k, 0, d); } void turn (int steps) { RomProcessor::press (100, steps, true); } void preset (int n); int preset() const { const int n = m.preset(); return n >= 0 ? n : shown; } juce::String presetName (int n) const; bool original() const { return m.originalWaves; }
@@ -132,7 +144,7 @@ private:
 class PhattProcessor final : public RomProcessor, private juce::AsyncUpdater
 {
 public:
-    bool knob (int, float) override; bool button (int) override; bool programChange (int n) override { preset ((preset() & ~127) + n); return true; } bool ownPrograms() const override { return true; }
+    bool knob (int, float) override; bool button (int) override; bool programChange (int n) override { preset ((preset() & ~127) + n); return true; } int programs() const override { return 640; } void choose (int n) override { preset (n); } bool ownPrograms() const override { return true; }
     PhattProcessor(); ~PhattProcessor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::PhattMachine m;
     bool isBusesLayoutSupported (const BusesLayout& l) const override { if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false; for (int i = 1; i < l.outputBuses.size(); ++i) if (! l.outputBuses[i].isDisabled() && l.outputBuses[i] != juce::AudioChannelSet::stereo()) return false; return true; }
     void prepareToPlay (double sr, int n) override { RomProcessor::prepareToPlay (sr, n); const juce::ScopedLock l (lock); six.prepare (machineRate(), rate); } using AudioProcessor::processBlock; void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -167,7 +179,7 @@ xstudio::PhotoPanel* makeTritonPanel (TritonProcessor&);
 class U110Processor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override; bool programChange (int n) override { patch (n); return true; } bool ownPrograms() const override { return true; }
+    bool knob (int, float) override; bool programChange (int n) override { patch (n); return true; } int programs() const override { return 64; } bool ownPrograms() const override { return true; }
     U110Processor(); ~U110Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::U110Machine m; static rom90::ProteusSource& sounds() { return ProteusProcessor::sounds(); }
     void press (int k, bool d) { RomProcessor::press (k, 0, d); } void patch (int n); int patch() const { return shown; } juce::String patchName (int n) const; void factory(); int control() const; bool insert (int slot, const juce::File&);
     int getNumPrograms() override { return 64; } int getCurrentProgram() override { return shown; } void setCurrentProgram (int i) override { patch (i); } const juce::String getProgramName (int i) override { return patchName (i); } void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
@@ -183,7 +195,7 @@ xstudio::PhotoPanel* makeHr16Panel (Hr16Processor&); xstudio::PhotoPanel* makeDx
 class Mpc60Processor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override; bool button (int) override; bool programChange (int) override; bool ownPrograms() const override { return true; } bool synth() const override { return false; }
+    bool knob (int, float) override; bool button (int) override; bool programChange (int) override; void bankStep (int) override { tap (0x5c, 0); } bool ownPrograms() const override { return true; } bool synth() const override { return false; }
     using Sounds = std::vector<rom90::Mpc60Sound>;
     Mpc60Processor(); ~Mpc60Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::Mpc60Machine m; std::atomic<float> volume { 0.8f }, contrast { 0.5f }, inputLevel { 0.8f }, slider { 0.0f };
     std::function<Sounds()> riddim;      // los 16 sonidos del riddim abierto en la Kingston
@@ -208,7 +220,7 @@ xstudio::PhotoPanel* makeMpc60Panel (Mpc60Processor&);
 class M1Processor final : public RomProcessor
 {
 public:
-    bool knob (int, float) override; bool button (int) override; bool programChange (int n) override { program (n); return true; } bool ownPrograms() const override { return true; } bool synth() const override { return m.mode() == 0; }
+    bool knob (int, float) override; bool button (int) override; bool programChange (int n) override { program (n); return true; } int programs() const override { return 200; } bool ownPrograms() const override { return true; } bool synth() const override { return m.mode() == 0; }
     M1Processor(); ~M1Processor() override; void load (const juce::File&) override; juce::AudioProcessorEditor* createEditor() override; rom90::M1Machine m; static rom90::ProteusSource& sounds() { static rom90::ProteusSource s; return s; } static int& variant() { static int v = 0; return v; }      // 1 si el piano del M1 es el original del usuario
     void press (int row, int bit, bool d) { RomProcessor::press (row, bit, d); } void program (int n); juce::String programName (int n) const { return juce::isPositiveAndBelow (n, names.size()) ? names[n] : juce::String(); }      // 0-99 programas, 100-199 combinaciones
     void sequencer (int channelOrCommand); std::atomic<int> trackChannel { 0 }, playing { 0 };      // su secuenciador como maestro del estudio: ver M1Sequencer.h

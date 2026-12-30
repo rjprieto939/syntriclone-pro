@@ -400,6 +400,7 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         {
             const int pad = (m.getNoteNumber() - 36) & 7;
             const auto k = sp12keys::pads[pad];
+            if (m.isNoteOn()) marks.on (0, pad, nn); else marks.off (nn);
             if (m.isNoteOn()) { machine.keyRows[k.row] |= uint8_t (1 << k.bit); padDownAt[(size_t) pad] = machineTime; padUpAt[(size_t) pad] = -1.0; }
             else padUpAt[(size_t) pad] = padDownAt[(size_t) pad] + 0.03;   // al menos 30 ms pulsado: el sistema barre el teclado cada 1,2 ms
             continue;

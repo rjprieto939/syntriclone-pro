@@ -1,6 +1,7 @@
 // XS-81 - procesador (VST3 / Standalone / pestana de XStudio). Corre el sistema real de la caja de ritmos de 1981
 // en el Z80 emulado con las ROM de sonido del usuario y saca la mezcla estereo y las 8 salidas individuales.
 #pragma once
+#include "../../../common/PadMarks.h"
 
 #include "core/DmxMachine.h"
 #include "plugin/Xs81Roms.h"
@@ -36,6 +37,7 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
 
+    xstudio::PadMarks marks;                 // que teclas tocan las notas que llegan (fila * 8 + columna)
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "XS-81"; }

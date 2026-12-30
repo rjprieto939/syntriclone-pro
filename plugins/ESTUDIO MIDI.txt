@@ -55,7 +55,7 @@ ocupa la memoria de la maquina: guarda antes tu proyecto. Los 64 originales de l
   EMULATOR II     512 KB de muestras, 8 pistas; secuencia 11 la cancion, 1 a 10 las partes. PLAY.
 
 AKAI MPK MINI EN TODAS LAS MAQUINAS (con su programa de fabrica)
-Pads A y B: los 16 pads o tambores; en las maquinas de teclado, notas. Tambien en modo CC. Joystick y pedal: doblar, modulacion y sostener.
+Pads A y B: los 16 pads o tambores; en las maquinas de teclado, notas. Joystick y pedal: doblar, modulacion y sostener.
 Botones << >> STOP PLAY REC (los modelos que los tienen): el transporte de la maquina, o el del ESTUDIO MIDI si esta encendido.
 PROG CHANGE + pad: MPC3000 y MPC60 banco; XS-10 instrumento; XS-12 banco; XS-81, HR-16, TR-707 y Kingston patron o secuencia; sintes, programa;
 B-16 y consola, pista lista para grabar.
@@ -81,12 +81,24 @@ MAQUINAS VST3 EN CREAR
 En Crear pulsa "+ ANADIR CANAL" y elige "Maquinas de estudio (VST3)": salen las maquinas sin escanear nada. Tambien salen en F10 y al crear una pista
 MIDI en el multipista. Dentro de la Kingston: menu "En vivo...".
 
+MANUAL COMPLETO: tecla F1, o Ayuda > Manual, dentro de XStudio. Tiene indice, buscador y un capitulo por maquina.
+
 TR-707
-  START/STOP      toca. Trae 16 ritmos en el grupo A; se eligen con las teclas 1 a 16.
-  SCALE           cambia la escala, parada o tocando.
-  EDIT            programar por pasos: INST SELECT elige el sonido y las teclas 1 a 16 ponen o quitan pasos.
-  GRABAR          graba lo que toques en los pads o en las teclas mientras gira el patron.
-  PATTERN         vuelve a tocar. OPTION: volver a cargar los 16 ritmos.
+  START/STOP      toca. Trae 64 ritmos en los grupos A a D (y en el cartucho, E a H); se eligen con las teclas 1 a 16.
+  PRESET          64 ritmos por estilo y 9 juegos de sonido.
+  PANEL           ORG (como la original), 1 (mandos) y 2 (el secuenciador con los 15 sonidos y el acento, casilla a casilla).
+  GRABAR          graba lo que toques en los 16 pads mientras gira el patron: llegan a los 15 sonidos.
+  EDIT            por pasos: toca un pad para elegir su sonido y marca los pasos con las teclas 1 a 16.
+  CARTUCHO M-64C  clic en el: tocarlo, copiar de y a la memoria, abrir y guardar cartuchos en archivos.
+
+LA FRANJA DE TECLAS (debajo de la barra GRABAR)
+  Ensena la nota, la fuerza y el sonido de lo que tocas, y lo que mueve cada perilla. BANCO - y BANCO + cambian de banco de sonidos.
+  MPK...: que hace cada pad y perilla en esa maquina, y aprender las perillas de otro controlador.
+  Pads en modo CC, banco A: 1 <<, 2 >>, 3 STOP, 4 PLAY, 5 REC, 6 BANCO -, 7 BANCO +, 8 callar.
+
+BUCLES EN CREAR
+  Patron: boton BUCLE (tecla L) en modo PAT. Cancion: el mismo boton en modo SONG, o Bucle en la Playlist.
+  Una zona: arrastra en la regla de compases. Una sola pista: la flecha circular de su cabecera; se estira por los bordes.
 
 COLORES Y PANTALLA NUEVA
   COLORES         6 temas para toda la aplicacion, y color de los pasos, de los acentos, de cada canal y de cada pad.

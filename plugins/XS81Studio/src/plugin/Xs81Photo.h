@@ -9,7 +9,7 @@ inline xstudio::PhotoPanel* makeXs81Photo (Xs81Processor& proc)
     auto* p = new Q (proc, im, { 0, 0, 1252, 800 }, 62); auto* m = &proc;
     auto key = [p, m] (Xs81Key k, Q::Rect r, const char* tip, int code = 0) -> Q::Key& { return p->key (r, [m, k] (bool d) { d ? m->keyDown (k) : m->keyUp (k); }, tip, code); };
     const float cx[8] = { 121, 204, 287, 370, 453, 536, 619, 702 }, ry[3] = { 548, 612, 677 }; const char* row[3] = { "QWERTYUI", "ASDFGHJK", "ZXCVBNM," }; auto drums = std::make_shared<std::vector<Q::Key*>>();
-    for (int r = 0; r < 3; ++r) for (int c = 0; c < 8; ++c) drums->push_back (&key (K::drum (r, c), Q::box (cx[c], ry[r], 50, 48), "", row[r][c]));
+    for (int r = 0; r < 3; ++r) for (int c = 0; c < 8; ++c) { auto& k = key (K::drum (r, c), Q::box (cx[c], ry[r], 50, 48), "", row[r][c]); drums->push_back (&k); const int at = r * 8 + c; k.lit = [m, at] { return m->marks.lit (at / 16, at % 16); }; k.led = juce::Colour (0xff27b7e8); k.tag = [m, at] { return m->marks.tag (at / 16, at % 16); }; }
     key (K::tempo, Q::box (792, 552, 49, 44), "TEMPO"); key (K::signature, Q::box (843, 552, 49, 44), "SIGNATURE"); key (K::quantize, Q::box (893, 552, 49, 44), "QUANTIZE"); key (K::play, Q::box (842, 644, 50, 48), "PLAY/STOP", KP::spaceKey);
     const Xs81Key a[4] = { K::swing, K::song, K::edit, K::step }, b[4] = { K::record, K::erase, K::copy, K::length }; Q::Key *erase = nullptr;
     for (int i = 0; i < 4; ++i) { const float x = 981 + (float) i * 50; key (a[i], Q::box (x, 612, 48, 46), ""); auto& k = key (b[i], Q::box (x, 677, 48, 46), i == 0 ? "RECORD" : "", i == 0 ? KP::returnKey : i == 1 ? KP::backspaceKey : 0); if (i == 1) erase = &k; if (i == 0) k.mode = Q::Key::UntilNext; }

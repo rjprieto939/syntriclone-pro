@@ -134,6 +134,10 @@ PlaylistView::PlaylistView (SequencerEngine& e, CreateView& o) : engine (e), own
         addAndMakeVisible (c);
     for (Component* c : { (Component*) &grooveBtn, (Component*) &snapBox, (Component*) &songBtn, (Component*) &quantBtn, (Component*) &autoBtn, (Component*) &splitBtn, (Component*) &exportBtn, (Component*) &structBtn })
         addAndMakeVisible (c);
+    loopTgl.setClickingTogglesState (true);
+    loopTgl.setTooltip ("Bucle de la cancion. Arrastra en la regla de compases para marcar la zona que se repite; clic derecho en la regla: menu. Cada pista tiene su propio bucle en la cabecera");
+    loopTgl.onClick = [this] { engine.editSong().loop = loopTgl.getToggleState(); owner.edited(); owner.refreshAll(); repaint(); };
+    addAndMakeVisible (loopTgl);
     static const char* tips[] = { "Lapiz: pinta, mueve y alarga bloques", "Brocha: arrastra para pintar bloques seguidos", "Goma: clic o arrastrar para borrar bloques", "Corte: parte el bloque donde haces clic", "Lupa: clic acerca, clic derecho aleja" };
     for (int i = 0; i < 5; ++i)
     {
@@ -353,7 +357,7 @@ void PlaylistView::resized()
     trackH = getHeight() >= 330 ? 46 : 28;
     auto r = getLocalBounds().removeFromTop (toolH).reduced (8, 5);
     r.removeFromLeft (76);   // titulo
-    std::vector<std::pair<Component*, int>> items { { &playSongBtn, 112 }, { &stopSongBtn, 50 }, { &recSongBtn, 44 }, { nullptr, 6 } };
+    std::vector<std::pair<Component*, int>> items { { &playSongBtn, 112 }, { &stopSongBtn, 50 }, { &recSongBtn, 44 }, { &loopTgl, 54 }, { nullptr, 6 } };
     for (auto& b : toolBtns) items.push_back ({ &b, 27 });
     for (auto& [c, w] : std::initializer_list<std::pair<Component*, int>> { { nullptr, 6 }, { &snapBox, 150 }, { &quantBtn, 78 }, { &autoBtn, 118 }, { &splitBtn, 126 }, { &exportBtn, 146 }, { &grooveBtn, 62 }, { &structBtn, 78 } })
         items.push_back ({ c, w });
@@ -575,6 +579,7 @@ void PlaylistView::pickMenu (const PickItem& it)
 
 void PlaylistView::paint (Graphics& g)
 {
+    loopTgl.setToggleState (engine.getSong().loop, dontSendNotification);
     g.fillAll (theme::waveBg.interpolatedWith (theme::panel, 0.35f));
     theme::drawPanelTop (g, { 0, 0, getWidth(), toolH });
     g.setColour (theme::text); g.setFont (theme::uiFont (13.0f, true).withExtraKerningFactor (0.06f));
@@ -669,6 +674,11 @@ void PlaylistView::paint (Graphics& g)
             const bool on = b == 0 ? muted : solo;
             theme::drawPill (g, msR (hdr, b).toFloat(), on ? (b == 0 ? theme::amber : theme::green) : theme::bevelLight, on);
             g.setColour (on ? Colours::white : theme::textDim); g.setFont (theme::uiFont (10.0f, true)); g.drawText (b == 0 ? "M" : "S", msR (hdr, b), Justification::centred);
+        }
+        {
+            const bool on = song.loopOf (t).on;
+            theme::drawPill (g, msR (hdr, 2).toFloat(), on ? theme::green : theme::bevelLight, on);
+            drawLoopIcon (g, msR (hdr, 2).toFloat().withSizeKeepingCentre (11.0f, 11.0f), on ? Colours::white : theme::textDim);
         }
         {
             const auto vr = volR (hdr).toFloat();
@@ -777,11 +787,11 @@ void PlaylistView::paint (Graphics& g)
         g.restoreState();
     }
 
+    drawLoops (g);
     // cabezal (modo cancion)
     if (engine.isPlaying() && engine.songMode.load() && engine.getCurrentTick() >= 0)
     {
-        const int64 len = std::max<int64> (1, engine.getPlayLength());
-        const int x = tickToX (engine.getCurrentTick() % len);
+        const int x = tickToX (engine.getPosition());
         if (x >= gx())
         {
             g.setColour (theme::playhead.withAlpha (0.25f)); g.fillRect (x - 2, toolH, 5, endY - toolH);
@@ -857,7 +867,20 @@ void PlaylistView::mouseDown (const MouseEvent& e)
         showSectionMenu (sectionAtBar (song, bar), bar);
         return;
     }
+    // regla: arrastrar marca la zona del bucle global; clic: desde ahi suena
+    if (e.y >= toolH && e.y < toolH + rulerH && e.x >= gx())
+    {
+        if (e.mods.isPopupMenu()) { regionMenu().showMenuAsync ({}); return; }
+        if (e.getNumberOfClicks() > 1) { setRegion (0, 0); return; }
+        int t = -1;
+        drag = loopEdgeAt (e.getPosition(), t);
+        if (drag == Drag::none) drag = Drag::ruler;
+        dragX0 = e.x; dragStart0 = song.loopStart; dragLen0 = song.loopEnd - song.loopStart;
+        return;
+    }
     if (e.y < tracksTop()) return;
+    if (tool == 0 && ! e.mods.isPopupMenu() && e.x >= gx())
+        if (int t = -1; loopEdgeAt (e.getPosition(), t) == Drag::trackA || loopEdgeAt (e.getPosition(), t) == Drag::trackB) { drag = loopEdgeAt (e.getPosition(), t); loopTrack = t; return; }
 
     // carriles de automatizacion
     if (const int lane = laneAt (e.y); lane >= 0)
@@ -904,6 +927,12 @@ void PlaylistView::mouseDown (const MouseEvent& e)
         const auto h = trackHeader (t);
         const auto p = e.getPosition();
         if (ledR (h).contains (p) || msR (h, 0).contains (p)) song.trackMute[(size_t) t] = ! song.trackMute[(size_t) t];
+        else if (msR (h, 2).contains (p))
+        {
+            if (e.mods.isPopupMenu()) { showTrackLoopMenu (t); return; }
+            setTrackLoop (t, ! song.loopOf (t).on);
+            return;
+        }
         else if (msR (h, 1).contains (p))
         {
             const bool on = ! song.trackSolo[(size_t) t];
@@ -978,6 +1007,30 @@ void PlaylistView::mouseDrag (const MouseEvent& e)
         repaint();
         return;
     }
+    if (drag == Drag::ruler || drag == Drag::loopA || drag == Drag::loopB || drag == Drag::loopMove)
+    {
+        auto& s = engine.editSong();
+        const int g = jmax (24, snapTicks()), at = jmax (0, snap (xToTick (e.x)));
+        if (drag == Drag::ruler)
+        {
+            if (std::abs (e.x - dragX0) < 5) return;
+            const int a = snapDown (xToTick (jmin (dragX0, e.x))), b = snap (xToTick (jmax (dragX0, e.x)));
+            s.loopStart = a; s.loopEnd = jmax (a + g, b); s.loop = true;
+        }
+        else if (drag == Drag::loopA) s.loopStart = jlimit (0, s.loopEnd - g, at);
+        else if (drag == Drag::loopB) s.loopEnd = jmax (s.loopStart + g, at);
+        else { s.loopStart = jmax (0, snap (dragStart0 + (int) std::round ((e.x - dragX0) / pxPerTick()))); s.loopEnd = s.loopStart + dragLen0; }
+        repaint();
+        return;
+    }
+    if (drag == Drag::trackA || drag == Drag::trackB)
+    {
+        auto& l = engine.editSong().trackLoop[(size_t) loopTrack];
+        const int g = jmax (24, snapTicks()), at = jmax (0, snap (xToTick (e.x)));
+        if (drag == Drag::trackA) l.start = jlimit (0, l.end - g, at); else l.end = jmax (l.start + g, at);
+        repaint();
+        return;
+    }
     if (volTrack >= 0)
     {
         const auto v = volR (trackHeader (volTrack));
@@ -1000,8 +1053,17 @@ void PlaylistView::mouseDrag (const MouseEvent& e)
     repaint();
 }
 
-void PlaylistView::mouseUp (const MouseEvent&)
+void PlaylistView::mouseUp (const MouseEvent& e)
 {
+    if (drag == Drag::ruler && std::abs (e.x - dragX0) < 5)
+    {
+        // clic en la regla: ahi se pone la marca; si esta sonando, salta a ese punto
+        drag = Drag::none;
+        engine.playFrom = snapDown (xToTick (e.x));
+        if (engine.isPlaying() && ! engine.isRecording() && engine.songMode.load()) engine.start (engine.playFrom, false);
+        repaint();
+        return;
+    }
     if (drag != Drag::none || volTrack >= 0)
         owner.edited();
     volTrack = -1;
@@ -1044,6 +1106,9 @@ void PlaylistView::mouseDoubleClick (const MouseEvent& e)
 void PlaylistView::mouseMove (const MouseEvent& e)
 {
     bool edge = false;
+    if (int lt = -1; e.x >= gx() && (tool == 0 || e.y < tracksTop()))
+        if (const auto d = loopEdgeAt (e.getPosition(), lt); d != Drag::none) { setMouseCursor (d == Drag::loopMove ? MouseCursor::DraggingHandCursor : MouseCursor::LeftRightResizeCursor); return; }
+    if (e.x >= gx() && e.y >= toolH && e.y < toolH + rulerH) { setMouseCursor (MouseCursor::IBeamCursor); return; }
     if (tool != 0 && e.x > gx()) { setMouseCursor (MouseCursor::CrosshairCursor); return; }
     if (const int lane = laneAt (e.y); lane >= 0 && e.x > gx())
     {
@@ -1126,6 +1191,8 @@ void PlaylistView::showClipMenu (int clipId)
     }
     m.addItem ("Dividir por canales", c->channel < 0, false, [this, clipId] { splitClipByChannels (engine, clipId, false); owner.edited(); repaint(); });
     m.addItem ("Dividir por canales y pads", c->channel < 0, false, [this, clipId] { splitClipByChannels (engine, clipId, true); owner.edited(); repaint(); });
+    m.addItem ("Repetir este bloque en su pista (bucle de la pista)", [this, clipId] { if (auto* x = findClip (clipId)) setTrackLoop (x->track, true, x->start, x->end()); });
+    m.addItem ("Repetir esta zona en toda la cancion (bucle global)", [this, clipId] { if (auto* x = findClip (clipId)) setRegion (x->start, x->end()); });
     m.addItem ("Duplicar a continuacion", [this, clipId] {
         if (auto* x = findClip (clipId))
         {
@@ -1149,6 +1216,142 @@ void PlaylistView::showClipMenu (int clipId)
         owner.edited();
         repaint();
     });
+    m.showMenuAsync ({});
+}
+
+void PlaylistView::drawLoopIcon (Graphics& g, Rectangle<float> r, Colour c)
+{
+    Path p; const auto o = r.getCentre(); const float d = r.getWidth() * 0.42f;
+    p.addCentredArc (o.x, o.y, d, d, 0, 0.75f, MathConstants<float>::twoPi - 0.15f, true);
+    g.setColour (c); g.strokePath (p, PathStrokeType (1.7f));
+    Path a; a.addTriangle (o.x - 0.5f, o.y - d - 3.0f, o.x - 0.5f, o.y - d + 3.0f, o.x + 4.0f, o.y - d); g.fillPath (a);
+}
+
+PlaylistView::Drag PlaylistView::loopEdgeAt (Point<int> p, int& track) const
+{
+    const auto& s = engine.getSong();
+    if (p.y >= toolH && p.y < toolH + rulerH)
+    {
+        if (! (s.loopEnd > s.loopStart)) return Drag::none;
+        const int a = tickToX (s.loopStart), b = tickToX (s.loopEnd);
+        if (std::abs (p.x - b) <= 5) return Drag::loopB;
+        if (std::abs (p.x - a) <= 5) return Drag::loopA;
+        return p.x > a && p.x < b ? Drag::loopMove : Drag::none;
+    }
+    if (p.y < tracksTop() || p.y >= tracksBottom() || (p.y - tracksTop()) % trackH > 9) return Drag::none;
+    track = trackAt (p.y);
+    const auto l = s.loopOf (track);
+    if (! l.active()) return Drag::none;
+    return std::abs (p.x - tickToX (l.end)) <= 5 ? Drag::trackB : std::abs (p.x - tickToX (l.start)) <= 5 ? Drag::trackA : Drag::none;
+}
+
+void PlaylistView::drawLoops (Graphics& g)
+{
+    const auto& song = engine.getSong();
+    const int top = tracksTop(), bottom = tracksBottom();
+    const int64 len = (int64) song.lengthBars() * ticksPerBar4_4;
+    Graphics::ScopedSaveState state (g);
+    g.reduceClipRegion (gx(), toolH, getWidth() - gx(), getHeight() - toolH);
+    // bucle de cada pista: su zona, las repeticiones y lo que queda tapado detras
+    for (int t = scrollTrack; t < scrollTrack + visibleTracks() && t < song.numTracks; ++t)
+    {
+        const auto l = song.loopOf (t);
+        if (! l.active()) continue;
+        const float y = (float) (top + (t - scrollTrack) * trackH), h = (float) trackH, x0 = (float) tickToX (l.start), x1 = (float) tickToX (l.end), xe = (float) tickToX (jmax (len, (int64) l.end));
+        g.setColour (theme::waveBg.withAlpha (0.82f)); g.fillRect (x1, y + 1, (float) getWidth() - x1, h - 2);
+        for (int64 k = l.len(); l.start + k < len; k += l.len())
+        {
+            for (auto& c : song.clips)
+            {
+                if (c.track != t) continue;
+                const int64 a = jmax (c.start, l.start) + k, b = jmin ((int64) jmin (c.end(), l.end) + k, len);
+                if (a >= b) continue;
+                Rectangle<float> r ((float) tickToX (a), y + 1, (float) (tickToX (b) - tickToX (a)), h - 2);
+                if (r.getRight() < gx() || r.getX() > getWidth()) continue;
+                const auto col = clipColour (c.sequence, c.channel);
+                g.setColour (col.withAlpha (song.audible (t) ? 0.30f : 0.12f)); g.fillRoundedRectangle (r.reduced (1, 0), 3.0f);
+                g.setColour (col.withAlpha (0.55f)); g.drawRoundedRectangle (r.reduced (1.5f, 0.5f), 3.0f, 1.0f);
+                if (r.getWidth() > 20) drawLoopIcon (g, Rectangle<float> (12, 12).withCentre (r.getCentre()), Colours::white.withAlpha (0.55f));
+            }
+        }
+        g.setColour (theme::green.withAlpha (0.35f)); g.fillRect (x1, y, xe - x1, 2.0f);
+        g.setColour (theme::green); g.fillRect (x0, y, x1 - x0, 4.0f);
+        for (float x : { x0, x1 }) { g.fillRect (x - 1.0f, y, 2.0f, h); g.fillRoundedRectangle (x - 4.0f, y, 8.0f, 9.0f, 2.0f); }
+    }
+    // bucle global en la regla
+    if (song.loopEnd > song.loopStart)
+    {
+        const float x0 = (float) tickToX (song.loopStart), x1 = (float) tickToX (song.loopEnd);
+        const auto col = song.loop ? theme::amber : theme::textDim;
+        g.setColour (col.withAlpha (0.40f)); g.fillRect (x0, (float) toolH, x1 - x0, (float) rulerH);
+        g.setColour (col); g.fillRect (x0, (float) toolH, x1 - x0, 3.0f);
+        for (float x : { x0, x1 }) { g.fillRoundedRectangle (x - 3.0f, (float) toolH, 6.0f, (float) rulerH, 2.0f); if (song.loop) { g.setColour (col.withAlpha (0.45f)); g.fillRect (x - 0.5f, (float) toolH + rulerH, 1.0f, (float) (bottom - toolH - rulerH)); g.setColour (col); } }
+        if (song.loop) { g.setColour (Colours::black.withAlpha (0.28f)); g.fillRect ((float) gx(), (float) top, x0 - gx(), (float) (bottom - top)); g.fillRect (x1, (float) top, (float) getWidth() - x1, (float) (bottom - top)); }
+        if (x1 - x0 > 46) drawLoopIcon (g, Rectangle<float> (13, 13).withCentre ({ (x0 + x1) * 0.5f, (float) toolH + 11.0f }), Colours::white);
+    }
+    if (engine.playFrom > 0 && ! song.hasRegion())
+    {
+        const float x = (float) tickToX (engine.playFrom); Path p; p.addTriangle (x, (float) toolH + 4, x, (float) toolH + rulerH, x + 9, (float) toolH + 12);
+        g.setColour (theme::playhead.withAlpha (0.8f)); g.fillPath (p);
+    }
+}
+
+void PlaylistView::setRegion (int start, int end)
+{
+    auto& s = engine.editSong();
+    s.loopStart = start; s.loopEnd = end;
+    if (end > start) s.loop = true;
+    if (! engine.songMode.load()) owner.setSongMode (true);
+    owner.edited();
+    owner.refreshAll();
+    repaint();
+}
+
+void PlaylistView::setTrackLoop (int track, bool on, int start, int end)
+{
+    auto& s = engine.editSong();
+    if (! isPositiveAndBelow (track, (int) s.trackLoop.size())) return;
+    auto& l = s.trackLoop[(size_t) track];
+    if (end > start && start >= 0) { l.start = start; l.end = end; }
+    else if (on && ! (l.end > l.start))
+    {
+        // sin zona todavia: el bloque elegido de esa pista o todo lo que tiene la pista, en compases enteros
+        auto [a, b] = s.extentOf (track);
+        if (auto* c = findClip (selectedId); c != nullptr && c->track == track) { a = c->start; b = c->end(); }
+        if (b <= a) { a = 0; b = 4 * ticksPerBar4_4; }
+        l.start = a; l.end = a + jmax (ticksPerBar4_4, (b - a + ticksPerBar4_4 - 1) / ticksPerBar4_4 * ticksPerBar4_4);
+    }
+    l.on = on;
+    if (on && ! engine.songMode.load()) owner.setSongMode (true);
+    owner.edited();
+    repaint();
+}
+
+PopupMenu PlaylistView::regionMenu()
+{
+    const auto& s = engine.getSong();
+    PopupMenu m;
+    m.addSectionHeader ("Bucle de la cancion");
+    m.addItem ("Repetir", true, s.loop, [this] { engine.editSong().loop = ! engine.getSong().loop; owner.edited(); owner.refreshAll(); repaint(); });
+    m.addItem ("Toda la cancion", true, s.loop && ! s.hasRegion(), [this] { engine.editSong().loop = true; setRegion (0, 0); });
+    if (auto* c = findClip (selectedId)) { const int a = c->start, b = c->end(); m.addItem ("La zona del bloque elegido", [this, a, b] { setRegion (a, b); }); }
+    for (int n : { 1, 2, 4, 8, 16 }) m.addItem (String (n) + (n == 1 ? " compas" : " compases") + " desde el inicio de la zona", [this, n] { const int a = engine.getSong().loopEnd > engine.getSong().loopStart ? engine.getSong().loopStart : (int) engine.playFrom; setRegion (a, a + n * ticksPerBar4_4); });
+    if (! s.sections.empty()) { PopupMenu q; for (auto& x : s.sections) { const int a = x.startBar * ticksPerBar4_4, b = (x.startBar + x.bars) * ticksPerBar4_4; q.addItem (x.name, [this, a, b] { setRegion (a, b); }); } m.addSubMenu ("Una seccion de la estructura", q); }
+    return m;
+}
+
+void PlaylistView::showTrackLoopMenu (int t)
+{
+    const auto& s = engine.getSong(); const auto l = s.loopOf (t); const auto ext = s.extentOf (t);
+    PopupMenu m;
+    m.addSectionHeader ("Bucle de la pista");
+    m.addItem ("Repetir", true, l.on, [this, t, l] { setTrackLoop (t, ! l.on); });
+    m.addItem ("Todo lo que tiene la pista", ext.second > ext.first, false, [this, t, ext] { setTrackLoop (t, true, ext.first, ext.second); });
+    if (auto* c = findClip (selectedId); c != nullptr && c->track == t) { const int a = c->start, b = c->end(); m.addItem ("El bloque elegido", [this, t, a, b] { setTrackLoop (t, true, a, b); }); }
+    if (s.loopEnd > s.loopStart) m.addItem ("La misma zona que el bucle de la cancion", [this, t] { setTrackLoop (t, true, engine.getSong().loopStart, engine.getSong().loopEnd); });
+    for (int n : { 1, 2, 4, 8, 16 }) { const int a = l.end > l.start ? l.start : ext.first; m.addItem (String (n) + (n == 1 ? " compas" : " compases"), [this, t, a, n] { setTrackLoop (t, true, a, a + n * ticksPerBar4_4); }); }
+    m.addSeparator();
+    m.addItem ("Quitar los bucles de todas las pistas", [this] { for (auto& x : engine.editSong().trackLoop) x.on = false; owner.edited(); repaint(); });
     m.showMenuAsync ({});
 }
 

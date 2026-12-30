@@ -183,11 +183,32 @@ namespace syntri::seq
         }
         float volumeOf (int track) const { return track >= 0 && track < (int) trackVol.size() ? trackVol[(size_t) track] : 1.0f; }
         std::vector<juce::String> trackNames = std::vector<juce::String> (64);
-        bool loop = false;
+        /** Bucle global: con loop, la cancion vuelve a empezar; con una zona marcada en la regla (loopEnd > loopStart) solo se repite esa zona. */
+        bool loop = true;
+        int loopStart = 0, loopEnd = 0;
+        bool hasRegion() const { return loop && loopEnd > loopStart; }
+        /** Bucle propio de cada pista: su zona se repite sin parar hasta el final de la cancion, sin depender de las demas. */
+        struct TrackLoop { bool on = false; int start = 0, end = 0; bool active() const { return on && end > start; } int len() const { return end - start; } };
+        std::vector<TrackLoop> trackLoop = std::vector<TrackLoop> (64);
+        TrackLoop loopOf (int track) const { return track >= 0 && track < (int) trackLoop.size() ? trackLoop[(size_t) track] : TrackLoop(); }
+        /** Zona que ocupan los bloques de una pista. */
+        std::pair<int, int> extentOf (int track) const { int a = 1 << 30, b = 0; for (auto& c : clips) if (c.track == track) { a = juce::jmin (a, c.start); b = juce::jmax (b, c.end()); } return b > 0 ? std::make_pair (a, b) : std::make_pair (0, 0); }
         int lengthTicks() const
         {
             int e = 0;
-            for (auto& c : clips) e = juce::jmax (e, c.end());
+            for (auto& c : clips) if (! loopOf (c.track).active()) e = juce::jmax (e, c.end());
+            // si solo hay pistas en bucle, la cancion dura lo que tardan en volver a coincidir (4 y 3 compases: 12)
+            {
+                juce::int64 lcm = 1; int far = 0; bool fromZero = true;
+                for (int t = 0; t < (int) trackLoop.size(); ++t)
+                    if (const auto l = loopOf (t); l.active() && extentOf (t).second > 0)
+                    {
+                        far = juce::jmax (far, l.end); fromZero = fromZero && l.start == 0;
+                        juce::int64 a = lcm, b = l.len(); while (b != 0) { const auto r = a % b; a = b; b = r; }
+                        lcm = juce::jmin ((juce::int64) 1 << 30, lcm / a * l.len());
+                    }
+                if (far > 0) e = juce::jmax (e, e == 0 && fromZero && lcm <= 256 * ticksPerBar4_4 ? (int) lcm : far);
+            }
             for (auto& a : automation)
                 if (! a.points.empty()) e = juce::jmax (e, (int) a.points.back().first);
             return e;

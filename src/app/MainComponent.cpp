@@ -1,5 +1,7 @@
 #include "ui/ColourPanel.h"
 #include "app/MainComponent.h"
+#include "ui/HelpManual.h"
+#include "../../plugins/common/MachineFiles.h"
 #include "app/MachineTabs.h"
 #include "seq/DawExport.h"
 #include "ui/MixAssistantWindow.h"
@@ -555,7 +557,7 @@ void MainComponent::resized()
             machineTabs->setBounds (m.removeFromTop (74));
         }
         layoutTape (m);
-        if (tapeBar != nullptr && visibleMachine() >= 0 && ! tapeVisible()) m.removeFromTop (34);
+        if (tapeBar != nullptr && visibleMachine() >= 0 && ! tapeVisible()) m.removeFromTop (34 + stripH());
         if (asrRoom != nullptr) asrRoom->setBounds (m);
         if (xs12 != nullptr) layoutXs12 (m);
         if (mpc != nullptr) layoutMpc (m);
@@ -1058,6 +1060,7 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
     const bool metro = sequencer.metronome.load();
     sequencer.countInBars = 0;
     sequencer.metronome = false; // el clic no se graba en el render
+    sequencer.renderPasses = jmax (1, loops); // la cancion o el patron enteros, sin la zona de bucle
     sequencer.start (0, false);
     for (int pos = 0; pos < total; pos += 512)
     {
@@ -1069,6 +1072,7 @@ juce::AudioBuffer<float> MainComponent::renderSequence (int loops)
             sequencer.stop(); // deja sonar las colas
     }
     sequencer.stop();
+    sequencer.renderPasses = 0;
     sequencer.countInBars = countIn;
     sequencer.metronome = metro;
     engine.setSource (prev);
@@ -1807,7 +1811,8 @@ void MainComponent::onTick()
     if (createMode)
     {
         const auto& sq = sequencer.currentSequence();
-        transport.timeDisplay.setText (seq::formatBBT (sequencer.isPlaying() ? std::max<int64> (0, sequencer.getCurrentTick()) % std::max<int64> (1, sequencer.getPlayLength()) : 0, sq.beatsPerBar));
+        transport.setLoopState (createView->isLooping());
+        transport.timeDisplay.setText (seq::formatBBT (sequencer.isPlaying() ? sequencer.getPosition() : 0, sq.beatsPerBar));
         transport.timeDisplay.setState (sequencer.isCountingIn() ? "CUENTA" : sequencer.isRecording() ? "REC" : sequencer.isPlaying() ? "PLAY" : "");
         return;
     }
@@ -2025,7 +2030,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
                   cmd::editSelectAll, cmd::editSelectNone, cmd::editAddMarker,
-                  cmd::optAudioSettings, cmd::optAbout, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor, cmd::optTuner, cmd::optMixAssistant });
+                  cmd::optAudioSettings, cmd::optAbout, cmd::optManual, cmd::optShortcuts, cmd::optMidiMonitor, cmd::optSurfaceSim, cmd::optProcMonitor, cmd::optTuner, cmd::optMixAssistant });
     addEditCommands (c);
     addMultiCommands (c);
 }
@@ -2122,6 +2127,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::editAddMarker: info.setInfo ("Agregar marcador", "Agregar marcador", "Edicion", 0); info.addDefaultKeypress (KeyPress::F8Key, 0); info.setActive (wave && hasData); break;
 
         case cmd::optAudioSettings: info.setInfo ("Configuracion de audio y MIDI...", "Tarjeta, canales, latencia, monitoreo, MIDI, superficie de control", "Opciones", 0); info.addDefaultKeypress (KeyPress::F9Key, 0); break;
+        case cmd::optManual:        info.setInfo ("Manual de XStudio y de las maquinas", "Manual integrado", "Ayuda", 0); info.addDefaultKeypress (KeyPress::F1Key, 0); break;
         case cmd::optShortcuts:     info.setInfo ("Atajos de teclado...", "Lista de atajos", "Ayuda", 0); break;
         case cmd::optMidiMonitor:   info.setInfo ("Monitor MIDI...", "Muestra cada mensaje MIDI que llega", "Opciones", 0); break;
         case cmd::optProcMonitor:   info.setInfo ("Monitor de procesamiento (CPU / memoria)...", "Carga del audio, cortes, latencia, memoria y CPU por canal", "Opciones", 0);
@@ -2183,6 +2189,7 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         case cmd::transportRecord: if (engine.isRecording() || sequencer.isRecording()) doStop(); else doRecord(); return true;
         case cmd::transportLoop:
+            if (createMode) { createView->toggleLoop(); transport.setLoopState (createView->isLooping()); break; }
             loopMode = ! loopMode;
             engine.setLooping (loopMode);
             transport.setLoopState (loopMode);
@@ -2345,6 +2352,7 @@ bool MainComponent::perform (const InvocationInfo& info)
 
         case cmd::optAudioSettings: showAudioSettings(); return true;
         case cmd::optAbout:         showAbout(); return true;
+        case cmd::optManual:        showManual(); return true;
         case cmd::optShortcuts:     showShortcuts(); return true;
         case cmd::optProcMonitor:
             ToolWindow::show ("Monitor de procesamiento", new ProcessMonitor (engine, sequencer, [this] (int c) { return createView->channelName (c); }), this);
@@ -2452,7 +2460,7 @@ PopupMenu MainComponent::getMenuForIndex (int index, const String&)
             add (cmd::transportLoop);
             break;
         case 7:
-            add (cmd::optShortcuts); add (cmd::optAbout);
+            add (cmd::optManual); add (cmd::optShortcuts); add (cmd::optAbout);
             break;
         default: break;
     }
@@ -2675,7 +2683,7 @@ void MainComponent::doPlay (bool toEnd)
 {
     if (createMode)
     {
-        sequencer.start (0, false);
+        sequencer.start (sequencer.playStart(), false);
         engine.play (0, sequencer.getSourceLength(), false);
         return;
     }
@@ -2832,6 +2840,19 @@ void MainComponent::showAbout()
               "\n\nMotor de 32 bits en coma flotante - WASAPI / DirectSound / ASIO - VST3"
               "\nConstruido con JUCE.",
         {}, this);
+}
+
+void MainComponent::showManual()
+{
+    String keys;
+    for (auto& cat : commands.getCommandCategories())
+        for (auto id : commands.getCommandsInCategory (cat))
+            if (const auto k = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id); ! k.isEmpty()) { StringArray t; for (auto& x : k) t.add (x.getTextDescription()); keys << commands.getNameOfCommand (id).upToFirstOccurrenceOf ("...", false, false) << "|" << t.joinIntoString (", ") << "\n"; }
+    HelpManual::Data d; d.shortcuts = keys; d.knobs = [] (int n) { return knobNames (n); };
+    d.picture = [] (int n) -> Image { static const char* const id[] = { "asr10", "sp12", "mpc3000", "dmx", "d50", "cs01", "", "m1", "tr707", "hr16", "mpc60", "proteus", "u110", "dx100", "phatt", "triton", "emulator3", "emulator2", "b16", "1604" }; return isPositiveAndBelow (n, 20) && *id[n] != 0 ? xstudio::MachineFiles::picture (id[n]) : Image(); };
+    auto* m = new HelpManual (d); if (const int f = visibleMachine(); f >= 0) m->openMachine (f); else { const int c = currentSection(); m->open (c == StudioNav::multipista ? "MULTIPISTA" : c == StudioNav::xtraker ? "XTRAKER" : c == StudioNav::onda && doc.getLength() > 0 ? "ONDA" : c == StudioNav::crear ? "CREAR" : "Empezar"); };
+    if (auto* h = InAppWindow::host()) m->setSize (jmin (1120, h->getWidth() - 60), jmin (760, h->getHeight() - 90));
+    new InAppWindow ("Manual de XStudio Suite", m, true, this, true);
 }
 
 void MainComponent::showShortcuts()
