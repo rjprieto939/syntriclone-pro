@@ -105,7 +105,9 @@ Source: "..\dist\Plugins\PROTEUS Studio.vst3\*"; DestDir: "{commoncf64}\VST3\PRO
 Source: "..\dist\Plugins\U-110 Studio.vst3\*"; DestDir: "{app}\Plugins\U-110 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\U-110 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\U-110 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\DX100 Studio.vst3\*"; DestDir: "{app}\Plugins\DX100 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "..\dist\Plugins\MPC HYBRID Studio.vst3\*"; DestDir: "{app}\Plugins\MPC HYBRID Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\DX100 Studio.vst3\*"; DestDir: "{commoncf64}\VST3\DX100 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
+Source: "..\dist\Plugins\MPC HYBRID Studio.vst3\*"; DestDir: "{commoncf64}\VST3\MPC HYBRID Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
 Source: "..\dist\Plugins\B-16 Studio.vst3\*"; DestDir: "{app}\Plugins\B-16 Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\Consola 1604.vst3\*"; DestDir: "{app}\Plugins\Consola 1604.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\dist\Plugins\XS-01.vst3\*"; DestDir: "{commoncf64}\VST3\XS-01.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Tasks: vst3folder; Check: IsAdminInstallMode
@@ -129,6 +131,7 @@ Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestN
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "PROTEUS Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "U-110 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "DX100 Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "MPC HYBRID Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "PLANET PHATT Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "TRITON Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\dist\Plugins\Maquinas Clasicas.exe"; DestDir: "{app}\Plugins"; DestName: "EMULATOR III Studio.exe"; Flags: ignoreversion skipifsourcedoesntexist
@@ -163,6 +166,7 @@ Name: "{group}\MPC60 Studio"; Filename: "{app}\Plugins\MPC60 Studio.exe"; Workin
 Name: "{group}\PROTEUS Studio"; Filename: "{app}\Plugins\PROTEUS Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\PROTEUS Studio.exe'))
 Name: "{group}\U-110 Studio"; Filename: "{app}\Plugins\U-110 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\U-110 Studio.exe'))
 Name: "{group}\DX100 Studio"; Filename: "{app}\Plugins\DX100 Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\DX100 Studio.exe'))
+Name: "{group}\MPC HYBRID Studio"; Filename: "{app}\Plugins\MPC HYBRID Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\MPC HYBRID Studio.exe'))
 Name: "{group}\PLANET PHATT Studio"; Filename: "{app}\Plugins\PLANET PHATT Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\PLANET PHATT Studio.exe'))
 Name: "{group}\TRITON Studio"; Filename: "{app}\Plugins\TRITON Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\TRITON Studio.exe'))
 Name: "{group}\EMULATOR III Studio"; Filename: "{app}\Plugins\EMULATOR III Studio.exe"; WorkingDir: "{app}\Plugins"; Check: FileExists(ExpandConstant('{app}\Plugins\EMULATOR III Studio.exe'))

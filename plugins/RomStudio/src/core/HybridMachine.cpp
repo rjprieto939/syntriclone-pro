@@ -19,7 +19,7 @@ const char* FaderTarget::name (int t) { static const char* const n[kTargets] = {
 const ParamInfo& padParam (int i)
 {
     static const ParamInfo p[kPadParams] = { { "Nivel", 0, 100, 80, "%" }, { "Pan", -50, 50, 0, "pan" }, { "Pitch", -24, 24, 0, "st" }, { "Attack", 0, 3000, 0, "ms" }, { "Decay", 0, 100, 100, "%" }, { "Cutoff", 0, 100, 100, "hz" }, { "Res", 0, 100, 0, "%" }, { "Env filtro", -100, 100, 0, "%" }, { "Att filtro", 0, 3000, 0, "ms" }, { "Dec filtro", 0, 3000, 400, "ms" }, { "Vel>nivel", 0, 100, 100, "%" }, { "Vel>filtro", 0, 100, 0, "%" },
-        { "Modo", 0, 2, 0, "=ONE SHOT|NOTE ON|LOOP" }, { "Grupo mute", 0, 32, 0, "" }, { "Voces", 0, 1, 0, "=POLY|MONO" }, { "Envio FX1", 0, 100, 0, "%" }, { "Envio FX2", 0, 100, 0, "%" }, { "Bus FX1", 1, 3, 1, "" }, { "Bus FX2", 1, 3, 1, "" }, { "Salida", 0, 3, 0, "=1-2|3-4|5-6|7-8" }, { "Canal SP", 0, 8, 0, "=AUTO|1|2|3|4|5|6|7|8" } }; return p[std::clamp (i, 0, int (kPadParams) - 1)];
+        { "Modo", 0, 2, 0, "=ONE SHOT|NOTE ON|LOOP" }, { "Grupo mute", 0, 32, 0, "" }, { "Voces", 0, 1, 0, "=POLY|MONO" }, { "Envio FX1", 0, 100, 0, "%" }, { "Envio FX2", 0, 100, 0, "%" }, { "Bus FX1", 1, 3, 1, "" }, { "Bus FX2", 1, 3, 1, "" }, { "Salida", 0, 3, 0, "=1-2|3-4|5-6|7-8" }, { "Canal SP", 0, 8, 0, "=AUTO|1|2|3|4|5|6|7|8" }, { "EQ", 0, 1, 0, "=NO|SI" }, { "EQ graves", -15, 15, 0, "dB" }, { "EQ graves Hz", 30, 600, 100, "Hz" }, { "EQ medios", -15, 15, 0, "dB" }, { "EQ medios Hz", 150, 8000, 1000, "Hz" }, { "EQ ancho", 0.3f, 6, 0.8f, "" }, { "EQ agudos", -15, 15, 0, "dB" }, { "EQ agudos Hz", 1500, 16000, 8000, "Hz" } }; return p[std::clamp (i, 0, int (kPadParams) - 1)];
 }
 Pad::Pad() { for (int i = 0; i < kPadParams; ++i) p[(size_t) i] = padParam (i).home; }
 //------------------------------------------------------------------------------ los secuenciadores
@@ -75,7 +75,11 @@ Machine::Machine()
 void Machine::reset() { for (int i = 0; i < kSequences; ++i) { seq[(size_t) i] = {}; seq[(size_t) i].name = i == 0 ? "Secuencia 1" : ""; } for (int i = 0; i < kTracks; ++i) seq[0].track[(size_t) i].name = ""; seq[0].track[0].name = "Bateria"; for (auto& s : song) s = {}; program = {}; seqNow = songNow = trackNow = padNow = bank = 0; songMode = false; past.clear(); future.clear(); for (auto& v : voice) v.on = false; }
 void Machine::setSequencer (int s) { if (s == sequencer) return; const int ticks = timings (sequencer)[(size_t) std::clamp (timing, 0, (int) timings (sequencer).size() - 1)].ticks; sequencer = std::clamp (s, 0, kSeqs - 1); const auto& t = timings (sequencer); timing = 0; for (size_t i = 0; i < t.size(); ++i) if (std::abs (t[i].ticks - ticks) < std::abs (t[(size_t) timing].ticks - ticks)) timing = (int) i; const auto& w = swings (sequencer); int best = w[0]; for (int x : w) if (std::abs ((float) x - swing) < std::abs ((float) best - swing)) best = x; swing = (float) best; if (trackNow >= (sequencer == SeqAsr ? 8 : kTracks)) trackNow = 0; }
 void Machine::setEngine (int e) { engine = std::clamp (e, 0, kEngines - 1); }      // las voces que suenan acaban en su motor; las nuevas salen ya del otro
-void Machine::tidy() { kept.erase (std::remove_if (kept.begin(), kept.end(), [] (const SoundPtr& s) { return s.use_count() <= 1; }), kept.end()); }
+void Machine::tidyInto (std::vector<SoundPtr>& out) { for (auto& s : kept) { bool sounding = false; if (s != nullptr) for (auto& v : voice) if (v.on) for (auto& r : s->as) sounding = sounding || r.get() == v.r; if (! sounding) { out.push_back (std::move (s)); s = nullptr; } } kept.erase (std::remove (kept.begin(), kept.end(), nullptr), kept.end()); }
+void Machine::copySettings (const Machine& o)
+{
+    seqNow = o.seqNow; songNow = o.songNow; trackNow = o.trackNow; padNow = o.padNow; bank = o.bank; engine = o.engine; sequencer = o.sequencer; timing = o.timing; swing = o.swing; shiftLate = o.shiftLate; fader = o.fader; faderPad = o.faderPad; faderValue = o.faderValue; faderAfter = o.faderAfter; songMode = o.songMode; metronome = o.metronome; metroPlay = o.metroPlay; metroLevel = o.metroLevel; levelsType = o.levelsType; master = o.master; fxSeries = o.fxSeries; comp = o.comp; eq = o.eq; slotLevel = o.slotLevel; slotPan = o.slotPan; slotFx1 = o.slotFx1; slotFx2 = o.slotFx2; for (size_t i = 0; i < fx.size(); ++i) { fx[i].restore (o.fx[i].algo(), o.fx[i].variation(), o.fx[i].values()); fx[i].on = o.fx[i].on; fx[i].insert = o.fx[i].insert; }
+}
 void Machine::setPad (int i, Pad p) { if (i < 0 || i >= kPads) return; for (auto& v : voice) if (v.on && v.pad == i) v.on = false; for (auto& z : program.pad[(size_t) i].zones) keep (z.s); program.pad[(size_t) i] = std::move (p); }
 int Machine::sounding() const { int n = 0; for (auto& v : voice) n += v.on; return n; }
 void Machine::silence() { for (auto& v : voice) if (v.on) v.choke = 1; ringOff (true); for (auto& h : held) h.on = false; for (auto& h : heldKey) h.on = false; }
@@ -100,6 +104,7 @@ int Machine::play (int i, int vel, int key, int len, int var, int val, int trk)
     }
     if (first >= 0) { lit[(size_t) i] = 1 + vel; if (heard) heard (i, vel, true); } return first;
 }
+Eq3 Machine::eqOf (const Pad& x) { Eq3 e; const auto& p = x.p; e.on = p[PEqOn] > 0.5f; e.low = p[PEqLow]; e.lowHz = p[PEqLowHz]; e.mid = p[PEqMid]; e.midHz = p[PEqMidHz]; e.midQ = p[PEqMidQ]; e.high = p[PEqHigh]; e.highHz = p[PEqHighHz]; return e; } void Machine::eqTo (Pad& x, const Eq3& e) { auto& p = x.p; p[PEqOn] = e.on; p[PEqLow] = e.low; p[PEqLowHz] = e.lowHz; p[PEqMid] = e.mid; p[PEqMidHz] = e.midHz; p[PEqMidQ] = e.midQ; p[PEqHigh] = e.high; p[PEqHighHz] = e.highHz; }
 void Machine::release (int i, int key) { for (auto& v : voice) if (v.on && v.pad == i && v.key == key && ! v.oneShot) v.gateOn = false; if (heard) heard (i, 0, false); }
 void Machine::gains (Voice& v)
 {
@@ -111,6 +116,7 @@ void Machine::voiceStep (Voice& v, float* bus)
     if ((++v.age32 & 31) == 1)
     {
         gains (v); for (int i = 0; i < kBuses; ++i) v.g[i] += (v.want[i] - v.g[i]) * (v.age32 == 1 ? 1.0f : 0.35f); const float c = std::clamp (v.cutoff + v.famt * v.fenv, 0.0f, 1.0f); v.cf = c > 0.985f && v.cutoff > 0.985f ? 0.0f : std::tan (kPi * std::min (hz (c), (float) kEngineRate[v.e] * 0.45f) / (float) kEngineRate[v.e]); v.q = v.reso;
+        if ((v.age32 & 255) == 1) { auto e = eqOf (program.pad[(size_t) v.pad]); v.eqOn = e.on && ! e.flat(); if (v.eqOn) { e.update ((float) kEngineRate[v.e]); for (int i = 0; i < 3; ++i) std::copy (e.b[i].c, e.b[i].c + 5, v.eq[i].c); } }
         auto& m = meter[(size_t) v.pad]; if (v.peak > m.load (std::memory_order_relaxed)) m.store (v.peak, std::memory_order_relaxed); v.peak = 0;
     }
     float x[2]; const int chans = v.r->r.empty() ? 1 : 2; bool over = false;
@@ -153,6 +159,7 @@ void Machine::voiceStep (Voice& v, float* bus)
         }
         if (chans == 1) x[1] = x[0];
     }
+    if (v.eqOn) for (int c = 0; c < 2; ++c) x[c] = v.eq[2].run (v.eq[1].run (v.eq[0].run (x[c], c), c), c);
     const float l = x[0] * g, r = x[1] * g; v.peak = std::max (v.peak, std::max (std::abs (l), std::abs (r)) * v.vel); for (int i = 0; i < kBuses; i += 2) { bus[i] += l * v.g[i]; bus[i + 1] += r * v.g[i + 1]; } if (over) v.on = false;
 }
 void Machine::renderEngine (int e, float* bus)
@@ -166,7 +173,7 @@ void Machine::tick (float* out, float inL, float inR)
     frac += now().bpm * kPpq / 60.0 / kRate; if (lastTick < 0) { lastTick = 0; if (playing && countIn <= 0) sequencerTick (position); } while (frac >= 1) { frac -= 1; clockTick(); }
     float bus[kBuses] {}; bool solo = false; if ((clock++ & 63) == 0) { for (auto& p : program.pad) solo = solo || p.solo; anySolo = solo; } for (int e = 0; e < kEngines; ++e) renderEngine (e, bus);
     for (int s = 0; s < kSlots; ++s) { const float a = slotIn[(size_t) s * 2], b = slotIn[(size_t) s * 2 + 1]; if (a == 0 && b == 0) continue; const float l = slotLevel[(size_t) s]; bus[2] += a * l * slotFx1[(size_t) s]; bus[3] += b * l * slotFx1[(size_t) s]; bus[8] += a * l * slotFx2[(size_t) s]; bus[9] += b * l * slotFx2[(size_t) s]; }
-    float w[2], l = bus[0], r = bus[1]; fx[0].wheel = fx[1].wheel = wheel; fx[0].process (bus + 2, w); if (fxSeries) { bus[8] += w[0]; bus[9] += w[1]; } else { l += w[0]; r += w[1]; } fx[1].process (bus + 8, w); l += w[0]; r += w[1];
+    float w[2], l = bus[0], r = bus[1]; fx[0].wheel = fx[1].wheel = wheel; const auto outside = [&] (int k) { for (int c = 0; c < 2; ++c) { out[8 + k * 2 + c] = fx[(size_t) k].external ? bus[2 + k * 6 + c] + bus[4 + k * 6 + c] + bus[6 + k * 6 + c] : 0.0f; if (fx[(size_t) k].external) w[c] = 0; } }; if (! fx[0].external) fx[0].process (bus + 2, w); outside (0); if (fxSeries) { bus[8] += w[0]; bus[9] += w[1]; } else { l += w[0]; r += w[1]; } if (! fx[1].external) fx[1].process (bus + 8, w); outside (1); l += w[0]; r += w[1];
     if (click > 0) { --click; clickPhase += clickHz / (float) kRate; const float c = std::sin (2 * kPi * clickPhase) * (float) click / 1400 * metroLevel * 0.5f; l += c; r += c; }
     auto& s = sampling; float il = s.source == 1 ? l : inL, ir = s.source == 1 ? r : inR; if (s.source == 2) { il = ir = 0; for (size_t k = 0; k < kSlots; ++k) { il += slotIn[k * 2] * slotLevel[k]; ir += slotIn[k * 2 + 1] * slotLevel[k]; } } if (s.state != Sampling::Off || (s.monitor && s.source == 0))
     {
@@ -209,7 +216,7 @@ void Machine::sequencerTick (int t)
         for (auto it = std::lower_bound (tr.ev.begin(), tr.ev.end(), t, [] (const Event& a, int b) { return a.tick < b; }); it != tr.ev.end() && it->tick == t; ++it)
         {
             bool skip = false; for (size_t w = 0; w < justWritten.size(); ++w) if (k == trackNow && justWritten[w].tick == t && justWritten[w].pad == it->pad && justWritten[w].key == it->key) { justWritten.erase (justWritten.begin() + (long) w); skip = true; break; } if (skip) continue;
-            if (tr.slot >= 0) { const int note = std::clamp (60 + it->key, 0, 127); for (auto& r : ring) if (! r.on) { r = { tr.slot, note, freeTick + std::max (1, it->len), k, true }; break; } if (midi) midi (tr.slot, note, it->vel, true, k); }
+            if (tr.slot >= 0) { const int note = std::clamp ((it->pad < kPads ? program.pad[it->pad].note : 60) + it->key, 0, 127); for (auto& r : ring) if (! r.on) { r = { tr.slot, note, freeTick + std::max (1, it->len), k, true }; break; } if (midi) midi (tr.slot, note, it->vel, true, k); }
             else { int var = it->var, val = it->val; if (faderAfter) { int v2 = 64; if (const int p = pendingVar (it->pad, v2); p != 0) { var = p; val = v2; if (rec == RecOver && k == trackNow) { it->var = (uint8_t) var; it->val = (uint8_t) val; } } } play (it->pad, it->vel, it->key, it->len, var, val, k); }
         }
     }
@@ -228,7 +235,7 @@ int Machine::levelsOf (int p, int& vel, int& key, int& var, int& val) const
 }
 void Machine::hit (int pad, int vel, int key, bool keys)
 {
-    if (pad < 0 || pad >= kPads) return; if (full) vel = 127; int var = 0, val = 64, out = pad; if (levels && ! keys) out = levelsOf (pad, vel, key, var, val); auto& tr = track(); auto& h = keys ? heldKey[(size_t) std::clamp (key + 60, 0, 127)] : held[(size_t) pad]; if (h.on) finish (h, h.out, trackNow); h = {}; h.on = true; h.vel = vel; h.key = key; h.keys = keys; h.out = out; h.tick = -1;
+    if (pad < 0 || pad >= kPads) return; if (full) vel = 127; const int raw = key; int var = 0, val = 64, out = pad; if (levels && ! keys) out = levelsOf (pad, vel, key, var, val); if (keys && track().slot < 0) key += 60 - program.pad[(size_t) pad].note; auto& tr = track(); auto& h = keys ? heldKey[(size_t) std::clamp (raw + 60, 0, 127)] : held[(size_t) pad]; if (h.on) finish (h, h.out, trackNow); h = {}; h.on = true; h.vel = vel; h.key = key; h.keys = keys; h.out = out; h.tick = -1;
     if (erase) { if (! playing) { remember(); tr.ev.erase (std::remove_if (tr.ev.begin(), tr.ev.end(), [&] (const Event& x) { return x.pad == pad; }), tr.ev.end()); } return; } const bool writing = playing && rec != RecOff;
     if (tr.slot >= 0) { const int note = keys ? std::clamp (60 + key, 0, 127) : std::min (127, 36 + pad); h.key = note - 60; h.slot = tr.slot; if (midi) midi (tr.slot, note, vel, true, trackNow); if (writing) { write (255, vel, h.key, trackNow); h.tick = freeTick; h.at = (size_t) recordTick (countIn > 0 ? 0 : (position + (frac >= 0.5 ? 1 : 0)) % now().ticks()); } return; }
     if (! keys && ! levels) padNow = pad; if (repeat && ! keys) { if (! playing) { freeTick = 0; play (out, vel, key, -1, var, val); } return; } if (var == 0) var = pendingVar (out, val); play (out, vel, key, -1, var, val, trackNow); if (writing) { write (out, vel, key, trackNow); h.tick = freeTick; h.at = (size_t) recordTick (countIn > 0 ? 0 : (position + (frac >= 0.5 ? 1 : 0)) % now().ticks()); if (var != 0) for (auto& x : tr.ev) if (x.tick == (int) h.at && x.pad == out && x.key == key) { x.var = (uint8_t) var; x.val = (uint8_t) val; } }

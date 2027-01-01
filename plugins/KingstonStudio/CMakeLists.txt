@@ -36,7 +36,8 @@ set(LIVE_SOURCES src/plugin/LiveRack.cpp src/plugin/RomWaves.cpp src/plugin/Ridd
 # el cliente del motor de Xtraker (separar pistas) es el de XStudio; dentro de XStudio ya esta
 set(XTRAKER_CLIENT ../../src/core/XtrakerEngine.cpp)
 set(LIVE_MACHINE_SOURCES ${ASR_GUI_SOURCES})
-foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/plugin/Emulators RomStudio/src/core/EmuBank RomStudio/src/core/RiddimKit RomStudio/src/core/E2Bank RomStudio/src/core/E2Machine RomStudio/src/core/E3Audio RomStudio/src/core/E3Machine RomStudio/src/core/Ns32016 RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/PhattMachine RomStudio/src/core/Sh2Board RomStudio/src/core/TglChip RomStudio/src/core/TritonFx RomStudio/src/core/TritonMachine RomStudio/src/core/TritonAudio RomStudio/src/core/TritonExtras RomStudio/src/core/TritonWaves RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm)
+foreach(f SP12Studio/src/plugin/Sp12Processor SP12Studio/src/plugin/Sp12Editor SP12Studio/src/plugin/Sp12Roms XS81Studio/src/plugin/Xs81Processor XS81Studio/src/plugin/Xs81Editor XS81Studio/src/plugin/Xs81Roms XS50Studio/src/plugin/Xs50Processor XS50Studio/src/plugin/Xs50Editor XS01Studio/src/plugin/Xs01Processor XS01Studio/src/plugin/Xs01Editor RomStudio/src/plugin/RomProcessors RomStudio/src/plugin/RomPanels RomStudio/src/plugin/Emulators RomStudio/src/core/EmuBank RomStudio/src/core/RiddimKit RomStudio/src/core/E2Bank RomStudio/src/core/E2Machine RomStudio/src/core/E3Audio RomStudio/src/core/E3Machine RomStudio/src/core/Ns32016 RomStudio/src/core/Hd6303 RomStudio/src/core/Dx100Machine RomStudio/src/core/Tr707Machine RomStudio/src/core/Mcs51 RomStudio/src/core/M68000 RomStudio/src/core/ProteusMachine RomStudio/src/core/PhattMachine RomStudio/src/core/Sh2Board RomStudio/src/core/TglChip RomStudio/src/core/TritonFx RomStudio/src/core/TritonMachine RomStudio/src/core/TritonAudio RomStudio/src/core/TritonExtras RomStudio/src/core/TritonWaves RomStudio/src/core/ProteusWaves RomStudio/src/core/Mcs96 RomStudio/src/core/U110Machine RomStudio/src/core/U110Waves RomStudio/src/core/X86 RomStudio/src/core/I186 RomStudio/src/core/Mpc60Machine RomStudio/src/core/Mpc60Disk RomStudio/src/core/M1Machine RomStudio/src/core/M1Fx RomStudio/src/core/M1Waves RomStudio/src/core/Hr16Machine RomStudio/src/core/ymfm/ymfm_opm
+    RomStudio/src/plugin/HybridProcessor RomStudio/src/plugin/HybridLibrary RomStudio/src/plugin/HybridPanel RomStudio/src/plugin/HybridScreen RomStudio/src/core/HybridMachine RomStudio/src/core/HybridFiles RomStudio/src/core/HybridFx RomStudio/src/core/HybridFxTable)
     list(APPEND LIVE_MACHINE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/../${f}.cpp")
 endforeach()
 
@@ -115,9 +116,10 @@ juce_add_plugin(MaquinasClasicas
 juce_generate_juce_header(MaquinasClasicas)
 set(ROM_SOURCES ${LIVE_MACHINE_SOURCES})
 list(FILTER ROM_SOURCES INCLUDE REGEX "/RomStudio/")
+list(APPEND ROM_SOURCES ${XTRAKER_CLIENT})      # separar en stems, en la MPC HYBRID
 target_sources(MaquinasClasicas PRIVATE ../RomStudio/src/plugin/RomApp.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/Kits.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
-target_include_directories(MaquinasClasicas PRIVATE src ../RomStudio/src)
-target_compile_definitions(MaquinasClasicas PUBLIC ROMWAVES_FOLDER=1 JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+target_include_directories(MaquinasClasicas PRIVATE src ../RomStudio/src ../../src)
+target_compile_definitions(MaquinasClasicas PUBLIC JUCE_PLUGINHOST_VST3=1 ROMWAVES_FOLDER=1 JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 target_link_libraries(MaquinasClasicas PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
 # la Planet Phatt tambien como VST3 (6 salidas)
@@ -136,7 +138,7 @@ juce_add_plugin(PhattStudio
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(PhattStudio)
 target_sources(PhattStudio PRIVATE ../RomStudio/src/plugin/PhattVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/Kits.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
-target_include_directories(PhattStudio PRIVATE src ../RomStudio/src)
+target_include_directories(PhattStudio PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(PhattStudio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(PhattStudio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
@@ -156,7 +158,7 @@ juce_add_plugin(TritonStudio
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(TritonStudio)
 target_sources(TritonStudio PRIVATE ../RomStudio/src/plugin/TritonVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/Kits.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
-target_include_directories(TritonStudio PRIVATE src ../RomStudio/src)
+target_include_directories(TritonStudio PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(TritonStudio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(TritonStudio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
@@ -176,7 +178,7 @@ juce_add_plugin(Emulator3Studio
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(Emulator3Studio)
 target_sources(Emulator3Studio PRIVATE ../RomStudio/src/plugin/Emulator3Vst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/Kits.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
-target_include_directories(Emulator3Studio PRIVATE src ../RomStudio/src)
+target_include_directories(Emulator3Studio PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(Emulator3Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Emulator3Studio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
@@ -196,12 +198,12 @@ juce_add_plugin(Emulator2Studio
     COPY_PLUGIN_AFTER_BUILD FALSE)
 juce_generate_juce_header(Emulator2Studio)
 target_sources(Emulator2Studio PRIVATE ../RomStudio/src/plugin/Emulator2Vst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/Kits.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
-target_include_directories(Emulator2Studio PRIVATE src ../RomStudio/src)
+target_include_directories(Emulator2Studio PRIVATE src ../RomStudio/src ../../src)
 target_compile_definitions(Emulator2Studio PUBLIC ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Emulator2Studio PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
 # y las demas clasicas, cada una con su VST3
-foreach(par "M1Studio|M1 Studio|XsM1|M1|m1" "Tr707Studio|TR-707 Studio|Xs70|Tr707|tr707" "Hr16Studio|HR-16 Studio|Xs16|Hr16|hr16" "Mpc60Studio|MPC60 Studio|Xs60|Mpc60|mpc60" "ProteusStudio|PROTEUS Studio|XsPr|Proteus|proteus" "U110Studio|U-110 Studio|XsU1|U110|u110" "Dx100Studio|DX100 Studio|XsDx|Dx100|dx100")
+foreach(par "M1Studio|M1 Studio|XsM1|M1|m1" "Tr707Studio|TR-707 Studio|Xs70|Tr707|tr707" "Hr16Studio|HR-16 Studio|Xs16|Hr16|hr16" "Mpc60Studio|MPC60 Studio|Xs60|Mpc60|mpc60" "ProteusStudio|PROTEUS Studio|XsPr|Proteus|proteus" "U110Studio|U-110 Studio|XsU1|U110|u110" "Dx100Studio|DX100 Studio|XsDx|Dx100|dx100" "HybridStudio|MPC HYBRID Studio|XsHy|Hybrid|hybrid")
     string(REPLACE "|" ";" par "${par}")
     list(GET par 0 t)
     list(GET par 1 nombre)
@@ -223,7 +225,7 @@ foreach(par "M1Studio|M1 Studio|XsM1|M1|m1" "Tr707Studio|TR-707 Studio|Xs70|Tr70
         COPY_PLUGIN_AFTER_BUILD FALSE)
     juce_generate_juce_header(${t})
     target_sources(${t} PRIVATE ../RomStudio/src/plugin/RomVst.cpp src/plugin/RomWaves.cpp src/plugin/RiddimSounds.cpp src/plugin/Kits.cpp src/plugin/RiddimPrograms.cpp ${ROM_SOURCES})
-    target_include_directories(${t} PRIVATE src ../RomStudio/src)
-    target_compile_definitions(${t} PUBLIC ROM_MACHINE=${maquina} ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_include_directories(${t} PRIVATE src ../RomStudio/src ../../src)
+    target_compile_definitions(${t} PUBLIC JUCE_PLUGINHOST_VST3=1 ROM_MACHINE=${maquina} ROMWAVES_FOLDER=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_VST3_CAN_REPLACE_VST2=0)
     target_link_libraries(${t} PRIVATE kingstoncore KingstonData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 endforeach()

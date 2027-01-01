@@ -21,7 +21,7 @@ struct Sound { std::string name, category; double rate = 44100; std::vector<floa
 using SoundPtr = std::shared_ptr<const Sound>;
 void prepare (const Sound&, int engine);      // hace la version de ese motor (hilo de mensajes)
 struct Zone { SoundPtr s; float root = 60, gain = 1, pan = 0; int lo = 0, hi = 127, vlo = 0, vhi = 127, start = -1, end = -1, loop = -1; };      // start/end/loop -1: los del sonido
-enum PadParam { PLevel, PPan, PTune, PAttack, PDecay, PCutoff, PReso, PFEnv, PFAttack, PFDecay, PVelLevel, PVelFilter, PMode, PChoke, PPoly, PFx1, PFx2, PBus1, PBus2, POut, PChannel, kPadParams };
+enum PadParam { PLevel, PPan, PTune, PAttack, PDecay, PCutoff, PReso, PFEnv, PFAttack, PFDecay, PVelLevel, PVelFilter, PMode, PChoke, PPoly, PFx1, PFx2, PBus1, PBus2, POut, PChannel, PEqOn, PEqLow, PEqLowHz, PEqMid, PEqMidHz, PEqMidQ, PEqHigh, PEqHighHz, kPadParams };
 struct ParamInfo { const char* name; float lo, hi, home; const char* unit; }; const ParamInfo& padParam (int);
 struct Pad { std::string name; std::vector<Zone> zones; std::array<float, kPadParams> p; bool mute = false, solo = false; int note = 60; Pad(); bool empty() const { return zones.empty(); } };
 struct Program { std::string name = "Programa"; std::array<Pad, kPads> pad; };
@@ -43,7 +43,7 @@ class Machine
 public:
     Machine(); std::mutex gate;
     //--- reproduccion
-    void tick (float* out, float inL, float inR);      // out: 8 canales (mezcla y salidas 3-8); suena a 44,1 kHz
+    void tick (float* out, float inL, float inR);      // out: 12 canales (mezcla, salidas 3-8 y los envios a los efectos que son un VST); a 44,1 kHz
     int play (int pad, int vel, int key = 0, int len = -1, int var = 0, int val = 64, int track = -1);      // devuelve el numero de la voz
     void release (int pad, int key = 0); void silence(); int sounding() const;
     //--- lo que hace el usuario (con sus funciones: 16 LEVELS, FULL LEVEL, NOTE REPEAT, grabacion)
@@ -58,7 +58,8 @@ public:
     int engine = EngMpc60, sequencer = SeqMpc; void setEngine (int); void setSequencer (int);
     int timing = 4; float swing = 50; int shiftLate = 0; bool repeat = false, full = false, levels = false, erase = false; int levelsType = 0; bool keysOpen = false;
     int fader = FaderTarget::Filter; int faderPad = -1; float faderValue = 0.5f; bool faderAfter = false; void moveFader (float v);      // faderPad -1: el pad elegido
-    float master = 0.8f; std::array<FxUnit, 2> fx; bool fxSeries = false; MasterComp comp; float wheel = 0, bend = 0, bendRange = 2; std::array<float, kSlots> slotLevel {}, slotPan {}, slotFx1 {}, slotFx2 {}; std::array<float, kSlots * 2> slotIn {};      // lo que tocan los VST en esta muestra
+    float master = 0.8f; std::array<FxUnit, 2> fx; bool fxSeries = false; MasterComp comp; std::array<Eq3, kSlots + 1> eq;      // los de los VST y, el ultimo, el de la salida
+    float wheel = 0, bend = 0, bendRange = 2; std::array<float, kSlots> slotLevel {}, slotPan {}, slotFx1 {}, slotFx2 {}; std::array<float, kSlots * 2> slotIn {};      // lo que tocan los VST en esta muestra
     //--- medidores (se pueden leer sin gate)
     std::array<std::atomic<float>, kPads> meter; std::array<std::atomic<float>, kSlots> slotMeter; std::atomic<float> meterL { 0 }, meterR { 0 }, inputMeter { 0 }; std::array<std::atomic<int>, kPads> lit;
     //--- edicion de la secuencia
@@ -68,10 +69,10 @@ public:
     //--- sampleo
     struct Sampling { enum State { Off, Waiting, On, Done } state = Off; std::vector<float> l, r; size_t n = 0; float threshold = 0.03f, gain = 1; bool stereo = true, monitor = true; int source = 0; } sampling;      // source: 0 entrada, 1 la mezcla propia, 2 los VST
     void arm (std::vector<float> l, std::vector<float> r); void startSampling(); void stopSampling();
-    std::vector<SoundPtr> kept; void keep (const SoundPtr& s) { if (s != nullptr) kept.push_back (s); } void tidy();      // tidy: en el hilo de mensajes
-    void setPad (int i, Pad p); void reset();
+    std::vector<SoundPtr> kept; void keep (const SoundPtr& s) { if (s != nullptr) kept.push_back (s); } void tidyInto (std::vector<SoundPtr>& out); void silenceNow() { for (auto& v : voice) v.on = false; for (auto& h : held) h.on = false; for (auto& h : heldKey) h.on = false; } void undoClear() { past.clear(); future.clear(); } void copySettings (const Machine&);      // tidyInto: los que ya no usa nadie, para soltarlos fuera del audio
+    static Eq3 eqOf (const Pad&); static void eqTo (Pad&, const Eq3&); void setPad (int i, Pad p); void reset();
 private:
-    struct Voice { bool on = false, gateOn = true, oneShot = true; int e = 0, pad = 0, key = 0, track = -1, slot = 0; uint32_t age = 0; const Render* r = nullptr; double pos = 0, step = 1, end = 0, loop = -1; int64_t left = -1; float vel = 1, gl = 0, gr = 0; float amp = 0, attack = 0, fall = 0, choke = 0; int stage = 0; double decayAt = 0; float fenv = 0, fatt = 0, fdec = 0, famt = 0, cutoff = 1, reso = 0; int fstage = 0; float s[2][6] {}; int32_t z[2] {}; float zf[2] {}, env = 1, g[kBuses] {}, want[kBuses] {}; int age32 = 0; float cf = 0, q = 0; float peak = 0; int hold = 0; float held[2] {}; };
+    struct Voice { bool on = false, gateOn = true, oneShot = true; int e = 0, pad = 0, key = 0, track = -1, slot = 0; uint32_t age = 0; const Render* r = nullptr; double pos = 0, step = 1, end = 0, loop = -1; int64_t left = -1; float vel = 1, gl = 0, gr = 0; float amp = 0, attack = 0, fall = 0, choke = 0; int stage = 0; double decayAt = 0; float fenv = 0, fatt = 0, fdec = 0, famt = 0, cutoff = 1, reso = 0; int fstage = 0; float s[2][6] {}; int32_t z[2] {}; float zf[2] {}, env = 1, g[kBuses] {}, want[kBuses] {}; int age32 = 0; float cf = 0, q = 0; float peak = 0; bool eqOn = false; Biquad eq[3]; int hold = 0; float held[2] {}; };
     std::array<Voice, 32> voice; uint32_t clock = 0; std::array<xstudio::Resample<kBuses>, kEngines> conv; std::array<int, kEngines> tail {}; void renderEngine (int e, float* bus); void voiceStep (Voice&, float* bus); void gains (Voice&); bool anySolo = false;
     double frac = 0; int lastTick = -1; double repeatClock = 0; int freeTick = 0; void sequencerTick (int tick); void clockTick(); void wrap(); int click = 0; float clickHz = 1000, clickPhase = 0; void click_ (bool down) { click = 1400; clickHz = down ? 1760.0f : 1175.0f; clickPhase = 0; }
     struct Held { bool on = false; int vel = 100, key = 0; bool keys = false; int tick = 0, out = 0, slot = -1; size_t at = 0; }; std::array<Held, kPads> held; std::array<Held, 128> heldKey; struct Ring { int slot, note, end, track; bool on; }; std::array<Ring, 64> ring {}; void ringOff (bool all); float press = 0;

@@ -2025,7 +2025,7 @@ void MainComponent::getAllCommands (Array<CommandID>& c)
                   cmd::transportPlay, cmd::transportStop, cmd::transportPause, cmd::transportRecord, cmd::transportLoop,
                   cmd::transportGotoStart, cmd::transportGotoEnd, cmd::transportRewind, cmd::transportForward,
                   cmd::transportPlayToEnd,
-                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewRom7, cmd::viewRom8, cmd::viewRom9, cmd::viewRom10, cmd::viewTape, cmd::viewConsole, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
+                  cmd::viewToggleMode, cmd::viewCreate, cmd::viewXtraker, cmd::viewAsr, cmd::viewXs12, cmd::viewMpc, cmd::viewXs81, cmd::viewXs50, cmd::viewXs01, cmd::viewKing, cmd::viewRom0, cmd::viewRom1, cmd::viewRom2, cmd::viewRom3, cmd::viewRom4, cmd::viewRom5, cmd::viewRom6, cmd::viewRom7, cmd::viewRom8, cmd::viewRom9, cmd::viewRom10, cmd::viewRom11, cmd::viewTape, cmd::viewConsole, cmd::viewBack, cmd::viewWaveform, cmd::viewMultitrack, cmd::viewSpectral, cmd::viewZoomIn,
                   cmd::viewZoomOut, cmd::viewZoomFull, cmd::viewZoomSelection, cmd::viewZoomVIn, cmd::viewZoomVOut,
                   cmd::viewZoomVReset,
                   cmd::editUndo, cmd::editRedo, cmd::editCut, cmd::editCopy, cmd::editPaste, cmd::editMixPaste,
@@ -2075,7 +2075,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmd::viewXs81:           info.setInfo ("Maquinas de estudio: XS-81 (caja de ritmos de 1981)", "Maquinas: XS-81", "Vista", 0); info.addDefaultKeypress ('8', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 3); break;
         case cmd::viewXs50:           info.setInfo ("Maquinas de estudio: XS-50 (sintetizador lineal de 1987)", "Maquinas: XS-50", "Vista", 0); info.addDefaultKeypress ('9', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 4); break;
         case cmd::viewXs01:           info.setInfo ("Maquinas de estudio: XS-01 (sintetizador analogico de 1982)", "Maquinas: XS-01", "Vista", 0); info.addDefaultKeypress ('0', ModifierKeys::commandModifier); info.setTicked (visibleMachine() == 5); break;
-        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: case cmd::viewRom7: case cmd::viewRom8: case cmd::viewRom9: case cmd::viewRom10:
+        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: case cmd::viewRom7: case cmd::viewRom8: case cmd::viewRom9: case cmd::viewRom10: case cmd::viewRom11:
                                       info.setInfo ("Maquinas de estudio: " + String (romwaves::kIds[id - cmd::viewRom0]), "Maquinas: " + String (romwaves::kIds[id - cmd::viewRom0]), "Vista", 0); info.setTicked (romVisible() == id - cmd::viewRom0); break;
         case cmd::viewTape:           info.setInfo ("Maquinas de estudio: B-16 (grabadora de cinta de 16 pistas)", "Maquinas: B-16", "Vista", 0); info.setTicked (visibleMachine() == kTape); break;
         case cmd::viewConsole:        info.setInfo ("Maquinas de estudio: CONSOLA 1604", "Maquinas: CONSOLA 1604", "Vista", 0); info.setTicked (visibleMachine() == kDesk); break;
@@ -2236,7 +2236,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmd::viewXs50:        showXs50(); return true;
         case cmd::viewXs01:        showXs01(); return true;
         case cmd::viewKing:        showKing(); return true;
-        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: case cmd::viewRom7: case cmd::viewRom8: case cmd::viewRom9: case cmd::viewRom10: showRom (info.commandID - cmd::viewRom0); return true;
+        case cmd::viewRom0: case cmd::viewRom1: case cmd::viewRom2: case cmd::viewRom3: case cmd::viewRom4: case cmd::viewRom5: case cmd::viewRom6: case cmd::viewRom7: case cmd::viewRom8: case cmd::viewRom9: case cmd::viewRom10: case cmd::viewRom11: showRom (info.commandID - cmd::viewRom0); return true;
         case cmd::viewTape: showTape (false); return true;
         case cmd::viewConsole: showTape (true); return true;
         case cmd::viewBack:        goBackSection(); return true;
@@ -2849,7 +2849,7 @@ void MainComponent::showManual()
         for (auto id : commands.getCommandsInCategory (cat))
             if (const auto k = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id); ! k.isEmpty()) { StringArray t; for (auto& x : k) t.add (x.getTextDescription()); keys << commands.getNameOfCommand (id).upToFirstOccurrenceOf ("...", false, false) << "|" << t.joinIntoString (", ") << "\n"; }
     HelpManual::Data d; d.shortcuts = keys; d.knobs = [] (int n) { return knobNames (n); };
-    d.picture = [] (int n) -> Image { static const char* const id[] = { "asr10", "sp12", "mpc3000", "dmx", "d50", "cs01", "", "m1", "tr707", "hr16", "mpc60", "proteus", "u110", "dx100", "phatt", "triton", "emulator3", "emulator2", "b16", "1604" }; return isPositiveAndBelow (n, 20) && *id[n] != 0 ? xstudio::MachineFiles::picture (id[n]) : Image(); };
+    d.picture = [] (int n) -> Image { static const char* const id[] = { "asr10", "sp12", "mpc3000", "dmx", "d50", "cs01", "", "m1", "tr707", "hr16", "mpc60", "proteus", "u110", "dx100", "phatt", "triton", "emulator3", "emulator2", "hybrid", "b16", "1604" }; return isPositiveAndBelow (n, 21) && *id[n] != 0 ? xstudio::MachineFiles::picture (id[n]) : Image(); };
     auto* m = new HelpManual (d); if (const int f = visibleMachine(); f >= 0) m->openMachine (f); else { const int c = currentSection(); m->open (c == StudioNav::multipista ? "MULTIPISTA" : c == StudioNav::xtraker ? "XTRAKER" : c == StudioNav::onda && doc.getLength() > 0 ? "ONDA" : c == StudioNav::crear ? "CREAR" : "Empezar"); };
     if (auto* h = InAppWindow::host()) m->setSize (jmin (1120, h->getWidth() - 60), jmin (760, h->getHeight() - 90));
     new InAppWindow ("Manual de XStudio Suite", m, true, this, true);

@@ -7,7 +7,7 @@ namespace syntri
 {
 using namespace juce;
 
-static const int kFirstChannel[18] { 13, 14, 10, 9, 6, 7, 8, 2, 11, 12, 15, 4, 3, 5, 1, 16, 1, 16 };      // hay 16 canales: la Emulator III comparte el 1 con la Planet Phatt y la II el 16 con la Triton
+static const int kFirstChannel[19] { 13, 14, 10, 9, 6, 7, 8, 2, 11, 12, 15, 4, 3, 5, 1, 16, 1, 16, 10 };      // hay 16 canales: la Emulator III comparte el 1 con la Planet Phatt y la II el 16 con la Triton
 MainComponent::Studio::Studio() { for (int i = 0; i < N; ++i) { slots[(size_t) i].channel = kFirstChannel[i]; slots[(size_t) i].in.ensureSize (8192); } keys.reset (44100); for (auto& t : liveAt) t = 0; }
 
 //============================================================ hilo de audio
@@ -341,7 +341,7 @@ struct MainComponent::StudioPanel : public Component, private Timer
         for (auto* c : std::initializer_list<Component*> { &shown, &prev, &next, &open, &multi, &seeMulti }) { addAndMakeVisible (c); c->setWantsKeyboardFocus (false); } shown.setTooltip ("La pantalla de la que manda, o la de la maquina que elijas"); shown.onChange = [this] { o.studio().freshLcd = true; timerCallback(); };
         prev.onClick = [this] { shown.setSelectedId ((screenOf() + Studio::N - 1) % Studio::N + 2); }; next.onClick = [this] { shown.setSelectedId ((screenOf() + 1) % Studio::N + 2); }; open.onClick = [this] { o.showMachine (screenOf()); };
         multi.setTooltip ("Graba en tiempo real lo que suena, para llevarlo despues al multipista (elige estereo, mono o por canales en la barra GRABAR de la maquina)"); multi.setColour (TextButton::buttonColourId, Colour (0xffc02a36)); multi.onClick = [this] { o.studioRecord (2); }; seeMulti.setTooltip ("Toca entera la cancion o secuencia de la que manda y la lleva al Multipista (en un track o por pistas) o a la Playlist de Crear"); seeMulti.setColour (TextButton::buttonColourId, Colour (0xff1f9a52)); seeMulti.onClick = [this] { if (o.exporting()) o.exportCut(); else o.exportMenu (seeMulti); };
-        o.studio().freshLcd = true; setSize (900, 340 + 20 * rowH); startTimerHz (12); timerCallback();
+        o.studio().freshLcd = true; setSize (900, 340 + 21 * rowH); startTimerHz (12); timerCallback();
     }
     void timerCallback() override
     {
@@ -370,7 +370,7 @@ struct MainComponent::StudioPanel : public Component, private Timer
         gScreen = getLocalBounds().withTrimmedTop (100).withHeight (196).reduced (8, 0); { auto a = gScreen.reduced (10, 5).withHeight (25).withTrimmedLeft (94); shown.setBounds (a.removeFromLeft (250)); open.setBounds (a.removeFromRight (130)); a.removeFromRight (6); next.setBounds (a.removeFromRight (30)); a.removeFromRight (4); prev.setBounds (a.removeFromRight (30)); }
         { auto a = gScreen.withTrimmedTop (36).reduced (12, 0).withTrimmedBottom (10); infoArea = a.removeFromRight (270); a.removeFromRight (14); lcdArea = a; }
         auto foot = getLocalBounds().removeFromBottom (36).reduced (8, 4); seeMulti.setBounds (foot.removeFromRight (190)); foot.removeFromRight (6); multi.setBounds (foot.removeFromRight (130)); foot.removeFromRight (6); info.setBounds (foot);
-        view.setBounds (8, 302, getWidth() - 16, getHeight() - 302 - 38); const int w = view.getWidth() - (view.getHeight() < 20 * rowH ? view.getScrollBarThickness() : 0); list.setSize (w, 20 * rowH); for (int i = 0; i < Studio::N; ++i) rows[(size_t) i].setBounds (0, i * rowH, w, rowH); for (int k = 0; k < 2; ++k) gear[k].setBounds (0, (Studio::N + k) * rowH, w, rowH);
+        view.setBounds (8, 302, getWidth() - 16, getHeight() - 302 - 38); const int w = view.getWidth() - (view.getHeight() < 21 * rowH ? view.getScrollBarThickness() : 0); list.setSize (w, 21 * rowH); for (int i = 0; i < Studio::N; ++i) rows[(size_t) i].setBounds (0, i * rowH, w, rowH); for (int k = 0; k < 2; ++k) gear[k].setBounds (0, (Studio::N + k) * rowH, w, rowH);
     }
 };
 void MainComponent::showStudio()

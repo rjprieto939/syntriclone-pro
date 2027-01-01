@@ -349,7 +349,7 @@ Array<File> PluginHost::machineFiles()
 {
     // las que vienen con el programa y, si faltan ahi, las de la carpeta VST3 del sistema
     static const char* const names[] = { "ASR10-Studio", "XS-12 Turbo", "MPC3000 Studio", "MPC60 Studio", "M1 Studio", "TRITON Studio", "PLANET PHATT Studio", "PROTEUS Studio", "EMULATOR III Studio", "EMULATOR II Studio",
-                                         "U-110 Studio", "XS-50", "DX100 Studio", "XS-01", "XS-81", "TR-707 Studio", "HR-16 Studio", "Kingston 90s Workstation", "PolyMemory" };
+                                         "U-110 Studio", "XS-50", "DX100 Studio", "MPC HYBRID Studio", "XS-01", "XS-81", "TR-707 Studio", "HR-16 Studio", "Kingston 90s Workstation", "PolyMemory" };
     const auto app = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory().getChildFile ("Plugins");
     const auto common = File::getSpecialLocation (File::globalApplicationsDirectory).getChildFile ("Common Files").getChildFile ("VST3"), home = File::getSpecialLocation (File::userHomeDirectory).getChildFile (".vst3");
     Array<File> out;

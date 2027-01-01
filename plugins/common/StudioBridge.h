@@ -409,6 +409,8 @@ public:
     }
     ~BridgedEditor() override { if (stage.isOnDesktop()) stage.removeFromDesktop(); view.setViewedComponent (nullptr, false); inner = nullptr; }
 
+    /** Para los paneles que guardan el Studio Bridge: la barra solo se ve cuando se pide. */
+    void showBar (bool on) { barHidden = ! on; arrange(); } bool barShown() const { return ! barHidden; } void setAspect (float a) { aspect = a; arrange(); }
     StudioBridgeBar& getBar() { return bar; }
     juce::AudioProcessorEditor* getPanel() const { return inner.get(); }
 
@@ -463,8 +465,8 @@ private:
     // a pantalla completa la barra se esconde y sale al llevar el raton arriba
     void arrange()
     {
-        const bool full = isFull(); if (full != wasFull) { wasFull = full; peek = full ? 24 : 0; } const auto all = stage.getLocalBounds(); if (all.isEmpty()) return; bar.setVisible (! full || peek > 0); bar.setBounds (0, 0, all.getWidth(), StudioBridgeBar::kHeight); bar.toFront (false); exit.setVisible (stage.isOnDesktop() && peek == 0); exit.setBounds (all.getWidth() - 116, 6, 108, 24); exit.toFront (false);
-        const auto rest = full ? all : all.withTrimmedTop (StudioBridgeBar::kHeight); view.setBounds (rest); int w = rest.getWidth(), h = (int) std::lround ((float) w / aspect); if (h > rest.getHeight()) { h = rest.getHeight(); w = (int) std::lround ((float) h * aspect); }
+        const bool full = isFull(); if (full != wasFull) { wasFull = full; peek = full ? 24 : 0; } const auto all = stage.getLocalBounds(); if (all.isEmpty()) return; bar.setVisible (! barHidden && (! full || peek > 0)); bar.setBounds (0, 0, all.getWidth(), StudioBridgeBar::kHeight); bar.toFront (false); exit.setVisible (stage.isOnDesktop() && peek == 0); exit.setBounds (all.getWidth() - 116, 6, 108, 24); exit.toFront (false);
+        const auto rest = full || barHidden ? all : all.withTrimmedTop (StudioBridgeBar::kHeight); view.setBounds (rest); int w = rest.getWidth(), h = (int) std::lround ((float) w / aspect); if (h > rest.getHeight()) { h = rest.getHeight(); w = (int) std::lround ((float) h * aspect); }
         wide = juce::jmax (1.0f, (float) (rest.getWidth() - 13) / (float) juce::jmax (1, w)); const bool in = zoom > 1.0f; if (in) { w = (int) std::lround ((float) w * zoom); h = (int) std::lround ((float) h * zoom); if (w < rest.getWidth()) view.setBounds (rest.withSizeKeepingCentre (juce::jmin (rest.getWidth(), w + 13), rest.getHeight())); } else view.setBounds (rest.withSizeKeepingCentre (w, h));
         view.setScrollBarsShown (in, in); inner->setSize (juce::jmax (1, w), juce::jmax (1, h)); bar.showSize (juce::roundToInt (zoom * 100), full);
     }
@@ -486,7 +488,7 @@ private:
     juce::Viewport view;
     Stage stage;
     Loupe loupe;
-    bool wasFull = false, wasLoupe = false, snapping = false;
+    bool wasFull = false, wasLoupe = false, snapping = false, barHidden = false;
     int peek = 0, snapTicks = 0;
 };
 

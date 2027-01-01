@@ -44,7 +44,7 @@ protected:
         { const auto s = fifo.read (fifo.getNumReady()); for (int i = 0; i < s.blockSize1; ++i) key (events[(size_t) (s.startIndex1 + i)]); for (int i = 0; i < s.blockSize2; ++i) key (events[(size_t) (s.startIndex2 + i)]); }
         keyboard.processNextMidiBuffer (midi, 0, b.getNumSamples(), true); auto it = midi.begin(); float o[N];
         for (int i = 0; i < b.getNumSamples(); ++i) { for (; it != midi.end() && (*it).samplePosition <= i; ++it) incoming ((*it).getMessage(), i); conv.next (o, [this] (float* c) { tick (c); }); after (i); put (o, i, b); }
-        for (; it != midi.end(); ++it) incoming ((*it).getMessage(), b.getNumSamples() - 1); midi.clear(); midiOut (midi, b.getNumSamples()); recorder.process (b);
+        for (; it != midi.end(); ++it) incoming ((*it).getMessage(), b.getNumSamples() - 1); midi.clear(); midiOut (midi, b.getNumSamples()); finished (b);
     }
 public:
     // los riddims, grabados en el secuenciador de la propia maquina
@@ -78,7 +78,7 @@ protected:
     void nudge (int row, int bitDown, int bitUp, int steps, int rowUp = -1) { for (int i = juce::jmin (4, std::abs (steps)); i > 0; --i) tap (steps < 0 ? row : rowUp >= 0 ? rowUp : row, steps < 0 ? bitDown : bitUp, 1 + (i - 1) * 180); }
     void cc (int number, float v) { const juce::ScopedLock l (lock); if (ok.load()) midiIn (juce::MidiMessage::controllerEvent (1, number, juce::roundToInt (v * 127)), 0); }
     struct Ev { int16_t row = 0, bit = 0; bool down = false; };
-    virtual double machineRate() const = 0; virtual void tick (float*) = 0; virtual void key (const Ev&) = 0; virtual void midiIn (const juce::MidiMessage&, int) = 0; virtual void after (int) {} virtual void midiOut (juce::MidiBuffer&, int) {} virtual void reset() = 0; virtual void saveMemory() = 0;
+    virtual double machineRate() const = 0; virtual void tick (float*) = 0; virtual void key (const Ev&) = 0; virtual void midiIn (const juce::MidiMessage&, int) = 0; virtual void after (int) {} virtual void finished (juce::AudioBuffer<float>& b) { recorder.process (b); } virtual void midiOut (juce::MidiBuffer&, int) {} virtual void reset() = 0; virtual void saveMemory() = 0;
     juce::File memoryFile() const { return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("XStudio").getChildFile ("maquinas").getChildFile ("memoria-" + name + tag + ".bin"); }
     const juce::String name, tag; juce::String text; double rate = 44100; std::atomic<bool> ok { false }, power { true }; rom90::Resample<2> resample; juce::AbstractFifo fifo { 512 }; std::array<Ev, 512> events; std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 };

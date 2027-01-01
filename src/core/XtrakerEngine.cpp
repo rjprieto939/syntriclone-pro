@@ -279,6 +279,13 @@ Engine::Location Engine::locate()
         const auto appDir = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory();
         bool found = useExe (appDir.getChildFile ("xtraker-engine").getChildFile (exeName), "incluido con XStudio")
                      || useExe (appDir.getParentDirectory().getChildFile ("xtraker-engine").getChildFile (exeName), "incluido con XStudio");
+       #if JUCE_WINDOWS
+        // dentro de otro programa (un VST3 en un DAW): la suite instalada
+        if (! found)
+            for (auto* hive : { "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE" })
+                if (const auto at = WindowsRegistry::getValue (String (hive) + "\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{7D3C2B1A-5E44-4C8B-9B1E-5C1A0F5E2D11}_is1\\InstallLocation", {}, WindowsRegistry::WoW64_64bit); at.isNotEmpty() && File::isAbsolutePath (at))
+                    if (useExe (File (at).getChildFile ("xtraker-engine").getChildFile (exeName), "incluido con XStudio")) { found = true; break; }
+       #endif
         // 3) la app Xtraker instalada (comparte modelos y PyTorch ya descargados)
         if (! found)
         {

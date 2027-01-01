@@ -78,7 +78,7 @@ bool MainComponent::mpkSeen (MidiMessage& m)      // hilo MIDI: las perillas de 
 // lo que mueve cada perilla en cada maquina (el orden de las pestanas)
 const char* const* MainComponent::knobNames (int f)
 {
-    static const char* const n[20][8] = {
+    static const char* const n[21][8] = {
         { "Volumen", "DATA ENTRY", "Modulacion", "Presion", "Doblar", "Flechas arriba/abajo", "Flechas a los lados", "Instrumento" },
         { "Slider 1", "Slider 2", "Slider 3", "Slider 4", "Slider 5", "Slider 6", "Slider 7", "Slider 8" },
         { "Volumen", "Rueda DATA", "NOTE VARIATION", "Compas << >>", "Paso < >", "Cursor a los lados", "Cursor arriba/abajo", "Banco de pads" },
@@ -97,9 +97,10 @@ const char* const* MainComponent::knobNames (int f)
         { "Volumen", "Rueda", "REALTIME 1", "REALTIME 2", "REALTIME 3", "REALTIME 4", "VALUE", "Sonido" },
         { "Volumen", "DATA", "Modulacion", "Filtro", "Resonancia", "Presion", "Afinacion", "Preset" },
         { "Volumen", "Slider A", "Slider B", "Slider C", "Slider D", "Modulacion", "Filtro", "Preset" },
+        { "Q-Link 1", "Q-Link 2", "Q-Link 3", "Q-Link 4", "FADER asignable", "Envio a FX 1", "Envio a FX 2", "Volumen" },
         { "Volumen pista 1", "Volumen pista 2", "Volumen pista 3", "Volumen pista 4", "Volumen pista 5", "Volumen pista 6", "Volumen pista 7", "Volumen pista 8" },
         { "Fader 1", "Fader 2", "Fader 3", "Fader 4", "Fader 5", "Fader 6", "Fader 7", "Fader 8" } };
-    return n[jlimit (0, 19, f)];
+    return n[jlimit (0, 20, f)];
 }
 
 //============================================================ la franja de teclas bajo la barra GRABAR: que nota toca el controlador, con que fuerza, que sonido es y que mueve cada perilla

@@ -9,6 +9,7 @@
 #include "../../RomStudio/src/plugin/Emulators.h"
 #include "plugin/RiddimPrograms.h"
 #include "core/XtrakerEngine.h"
+#include "../../RomStudio/tests/HybridPluginTests.h"
 #include <cstdio>
 
 using namespace kingston;
@@ -272,6 +273,8 @@ int main (int argc, char** argv)
         std::printf ("pads mudos %d, riddims mal %d\n", mute, same); return mute + same;
     }
     //--- los kits del usuario (XSTUDIO_KITS): en cada maquina y el catalogo de pads
+    if (argc > 2 && juce::String (argv[1]) == "hybridvst") return hybridVstTests (juce::File (argv[2]), argc > 3 ? juce::File (argv[3]) : juce::File());
+    if (argc > 2 && juce::String (argv[1]) == "hybrid") return hybridTests (juce::File (argv[2]), {});      // carpeta para las fotos
     if (argc > 3 && juce::String (argv[1]) == "kitdiscos")      // memoria de la SP-12 de partida, carpeta: disquetes de la MPC60 y que queda en cada pad de cada maquina
     {
         const juce::File dir (argv[3]); juce::MemoryBlock a; juce::File (argv[2]).loadFileAsData (a); const auto tmp = juce::File::createTempFile (".hd"); for (int i = 0; i < (int) kits::all().size(); ++i)

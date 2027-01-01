@@ -27,6 +27,7 @@ public:
         if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) k = juce::jmin ((float) d->userArea.getWidth() * 0.94f / w, (float) d->userArea.getHeight() * 0.86f / h);
         setSize (juce::roundToInt (w * juce::jmax (0.6f, k)), juce::roundToInt (h * juce::jmax (0.6f, k)));
     }
+    void setStrip (float h) { strip = h; scaled = {}; repaint(); }      // la franja de abajo se puede abrir y cerrar
     float aspect() const { return view.getWidth() / (view.getHeight() + strip); }
     static Rect box (float cx, float cy, float w, float h) { return { cx - w / 2, cy - h / 2, w, h }; }
     // la franja de abajo empieza aqui (en pixeles de la foto)

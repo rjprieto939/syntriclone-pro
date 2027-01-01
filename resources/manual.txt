@@ -1,5 +1,5 @@
 # Empezar aquí
-XStudio Suite es un estudio completo en una sola ventana: haces ritmos, grabas voces e instrumentos, editas audio, separas canciones en pistas y usas 20 máquinas clásicas.
+XStudio Suite es un estudio completo en una sola ventana: haces ritmos, grabas voces e instrumentos, editas audio, separas canciones en pistas y usas 21 máquinas de estudio.
 ## Las cinco salas
 Los botones de arriba cambian de sala. Al cambiar, se para el transporte.
 |Sala|Atajo|Para qué
@@ -7,7 +7,7 @@ Los botones de arriba cambian de sala. Al cambiar, se para el transporte.
 |MULTIPISTA|Ctrl+2|Grabar voces e instrumentos por pistas y mezclar
 |ONDA|Ctrl+3|Editar un audio: cortar, limpiar, efectos
 |XTRAKER|Ctrl+4|Separar una canción en voz, batería, bajo y demás
-|MÁQUINAS|Ctrl+5|Las 20 máquinas de estudio
+|MÁQUINAS|Ctrl+5|Las 21 máquinas de estudio
 ## Primera vez
 1. Abre Opciones, Configuración de audio (F9) y elige tu tarjeta de sonido. Si tiene driver ASIO, úsalo.
 2. Conecta la MPK mini antes de abrir el programa. Se activa sola.
@@ -115,6 +115,15 @@ Los 16 pads en PROG CHANGE eligen dentro de un banco de 16. Para llegar a los de
 2. Gira K1, después K2, y así hasta K8.
 Queda guardado para todas las máquinas. "De fábrica" lo deshace. Las de la mk2, la mk3 y la Plus se reconocen solas.
 > Si no llega ninguna nota, mira que otro programa no tenga abierta la MPK y revisa Opciones, monitor MIDI.
+
+# Tus kits
+En Documentos, XStudio, "Kits XStudio" están los 20 kits hechos con tus sonidos, y los 488 sonidos por categorías. El catálogo en PDF dice qué hay en cada pad y máquina.
+|Máquina|Cómo abrirlos
+|KINGSTON|Lista de programas, "KITS: solo sonidos"
+|XS-10, XS-12, MPC3000, MPC60|Botón RIDDIMS, "CARGAR UN KIT"
+|MPC HYBRID|BROWSE, "Mis kits"
+|CREAR|En la lista de Samples, "KITS XSTUDIO". Los kits enteros, en CREAR KIT, "Mis kits"
+En el menú RIDDIMS, "SONIDOS DE LOS RIDDIMS" decide si los riddims suenan como siempre, con el kit recomendado para cada uno o con el que elijas. Los originales no cambian.
 
 # ESTUDIO MIDI: máquinas juntas
 Una máquina lleva el secuenciador y las demás tocan con ella.
@@ -466,8 +475,66 @@ Sampler de 1984 de 8 bits: el sonido de los ochenta.
 - **Disquete**: nuevo, abrir o guardar una imagen.
 %mpk 17
 
-# B-16
+# MPC HYBRID
 %maquina 18
+Una MPC nueva con el sonido de cuatro máquinas y tres secuenciadores. Lleva 64 pads, pantalla a color, mixer con EQ, efectos, sampleo y tus VST3.
+## Empezar
+1. Pulsa BROWSE y abre un kit o un riddim con CARGAR.
+2. PLAY START lo toca. Los pads suenan con el ratón, la MPK o las teclas Z X C V, A S D F, G H J K y Q W E T.
+3. Arrastra un WAV o MP3 a un pad para cambiarle el sonido.
+## Motores y secuenciadores
+Se cambian arriba en la pantalla, aunque esté sonando.
+|Motor|Cómo suena
+|MPC60|40 kHz y 12 bits, con su realce. El filtro solo actúa si bajas Cutoff
+|3000|44.1 kHz y 16 bits, filtro resonante de 2 polos por voz
+|2000XL|44.1 kHz y 16 bits, más limpia al afinar
+|SP1200|26 kHz y 12 bits. Canales 1 y 2 con filtro que se cierra, 3 a 6 con filtro fijo, 7 y 8 sin filtro
+- **SEC: MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo.
+- **SEC: ASR**: 8 pistas. Graba tal cual y cuantizas después, como la ASR-10.
+- **SEC: SP**: su AUTO CORRECT y sus seis swings.
+## Grabar
+1. Pulsa REC y PLAY START. Cuenta un compás.
+2. Toca. En la segunda vuelta ya graba encima.
+3. UNDO quita lo último. ERASE y un pad, mientras suena, borra sus golpes.
+- **NOTE REPEAT**: mantén un pad y repite. Con SHIFT eliges la división.
+- **16 LEVELS**: un sonido en los 16 pads, por fuerza, nota, ataque, caída o filtro.
+- **FADER**: cambia afinación, ataque, caída o filtro del pad, y se graba con cada golpe. Con SHIFT + AFTER eliges qué mueve: también nivel, efectos, swing o tempo.
+## SHIFT y los pads
+Pulsa SHIFT y luego el pad. Su función está escrita arriba de cada pad.
+|Pads|Función
+|1 a 4|PAD MUTE, PAD SOLO, quitar mutes, mute de pista
+|5 a 8|Cuantizar, metrónomo, borrar pad, 16 LEVELS
+|9 a 12|Copiar pad, pegar pad, duplicar secuencia, limpiar secuencia
+|13 a 16|Samplear, cortar, teclado, VST
+## Teclado
+KEYS lo abre debajo.
+- **UN SONIDO AFINADO**: el pad elegido por todas las teclas.
+- **CADA TECLA UN PAD**: Do3 es el pad A01, y siguen en orden.
+## Librerías
+DISCO reúne tus kits, los 64 riddims, las expansiones de Akai (.xpm), los kits de Maschine, los discos de MPC (.PGM, .SND, .SET, .IMG, .HFE) y tus carpetas. Se leen donde están, sin copiarlos.
+- **Riddims, con sus sonidos**: trae sus golpes, bajos y acordes en los pads.
+- **Riddims, con los sonidos abiertos aquí**: usa el kit que tengas puesto. Cada parte queda en su pista, lista para un VST.
+> Los kits de Battery y Kontakt (.nbkt, .nkl, .nki) no se abren: usa sus carpetas de WAV, o abre Battery o Kontakt como VST3.
+## VST3
+1. En PISTAS pulsa PADS en la pista que quieras y elige "Abrir un VST3".
+2. Tócalo con las teclas y grábalo como cualquier sonido. Caben 8.
+En EFECTOS, el botón VST... pone uno como efecto. Los VST2 (.dll) no se abren.
+## Samplear y stems
+- **MUESTRA**: graba la entrada, lo que suena en la máquina o un VST. Empieza sola al pasar el umbral.
+- **ONDA**: recorta, corta por golpes, estira sin cambiar el tono y reparte los cortes en pads.
+- **SEPARAR EN STEMS**: saca voz, batería, bajo y demás de un sonido o una canción, con el motor de Xtraker.
+## Mixer y efectos
+- **MIXER**: nivel, pan, dos envíos, mute, solo y EQ de 3 bandas en cada pad, cada VST y la salida.
+- **EFECTOS**: los 15 de serie de la ASR-10, los tres retardos de la MPC3000 y los módulos de la 2000XL. ENVIO lo suma; INSERTO pasa el sonido por él.
+## CLASICA
+Enciende la MPC60 original con su sistema, dentro de la pantalla. Conserva sus límites: 12 segundos y 12 bits.
+## Studio Bridge
+El engranaje de arriba a la derecha abre y cierra su barra: grabar WAV o MIDI, proyecto, kits, zoom.
+%mpk 18
+En la MPK, PROG CHANGE y los pads 1 a 4 eligen el banco A, B, C o D. Del 5 al 16, la secuencia.
+
+# B-16
+%maquina 19
 Grabadora de cinta de 16 pistas. Da calor, soplido y compresión de cinta.
 ## Grabar
 1. Abre la máquina que quieres grabar. En la barra GRABAR elige "En la cinta B-16" y las pistas.
@@ -478,10 +545,10 @@ Grabadora de cinta de 16 pistas. Da calor, soplido y compresión de cinta.
 - **ZERO RETURN** vuelve al cero. **LOC 1**, **LOC 2** y **AUTO RETURN** repiten un trozo.
 - **PITCH** cambia la velocidad hasta un 15 %.
 - **Traer de XStudio** y **Mandar a XStudio**: intercambian pistas con el Multipista.
-%mpk 18
+%mpk 19
 
 # CONSOLA 1604
-%maquina 19
+%maquina 20
 Mesa analógica de 16 canales, con 4 subgrupos, 6 auxiliares y 4 retornos.
 1. Activa POR LA CONSOLA en la barra. La máquina entra por sus canales.
 2. TRIM ajusta la entrada. El ecualizador tiene agudos, medios y graves.
@@ -490,7 +557,7 @@ Mesa analógica de 16 canales, con 4 subgrupos, 6 auxiliares y 4 retornos.
 - **SOLO** suena solo en CONTROL ROOM, como en la original.
 - **Las dos juntas** muestra la consola conectada a la B-16.
 - **Mesa...** guarda, abre o pone a cero todos los mandos.
-%mpk 19
+%mpk 20
 
 # Si algo no funciona
 |Qué pasa|Qué hacer

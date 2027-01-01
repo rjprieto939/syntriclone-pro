@@ -206,6 +206,14 @@ target_sources(SyntriClonePro PRIVATE
     plugins/RomStudio/src/core/M1Waves.cpp
     plugins/RomStudio/src/core/Hr16Machine.cpp
     plugins/RomStudio/src/core/ymfm/ymfm_opm.cpp
+    plugins/RomStudio/src/plugin/HybridProcessor.cpp
+    plugins/RomStudio/src/plugin/HybridLibrary.cpp
+    plugins/RomStudio/src/plugin/HybridPanel.cpp
+    plugins/RomStudio/src/plugin/HybridScreen.cpp
+    plugins/RomStudio/src/core/HybridMachine.cpp
+    plugins/RomStudio/src/core/HybridFiles.cpp
+    plugins/RomStudio/src/core/HybridFx.cpp
+    plugins/RomStudio/src/core/HybridFxTable.cpp
     plugins/KingstonStudio/src/plugin/KingstonEditor.cpp)
 target_compile_definitions(SyntriClonePro PRIVATE KINGSTON_EMBEDDED=1)
 # Pestanas B-16 (cinta de 16 pistas) y CONSOLA 1604
