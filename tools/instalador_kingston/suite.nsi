@@ -7,7 +7,8 @@ Unicode true
 Name "XStudio Suite Completo"
 OutFile "${SALIDA}"
 RequestExecutionLevel admin
-SetCompressor zlib
+SetCompressor lzma
+SetCompressorDictSize 64
 ManifestDPIAware true
 ShowInstDetails show
 SpaceTexts none
@@ -78,6 +79,12 @@ Section "Todo"
   DetailPrint "Instalando sonidos, sistemas y fotos de las maquinas..."
   SetOutPath "$DOCUMENTS\XStudio\Kingston"
   File "datos\Kingston sonidos.k9p"
+  SetOutPath "$DOCUMENTS\XStudio\Sonidos MPC60"
+  File "datos\Sonidos MPC60\*.*"
+  SetOutPath "$DOCUMENTS\XStudio"
+  File "datos\ESTUDIO MIDI.txt"
+  SetOutPath "$DOCUMENTS\XStudio\Kits XStudio"
+  File /r "datos\Kits XStudio\*.*"
   SetOutPath "$DOCUMENTS\XStudio Maquinas"
   File /r "datos\maquinas\*.*"
 

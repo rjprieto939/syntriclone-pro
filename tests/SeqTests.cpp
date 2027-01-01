@@ -1310,6 +1310,12 @@ int main()
     }
 
     // ---- Programas de la MPC (kits propios) y efectos por pad
+    if (SystemStats::getEnvironmentVariable ("XSTUDIO_KITS", {}).isNotEmpty())      // los kits del usuario como programas de Crear
+        for (const auto& f : BeatProject::kitLibraryPrograms())
+        {
+            SequencerEngine e; e.prepare (44100.0, 512); AudioFormatManager fm; fm.registerBasicFormats(); String err; const bool ok = BeatProject::loadProgram (e, f, fm, err); int n = 0; for (int i = 0; i < 64; ++i) { const auto q = e.getDrumSampler().getPad (i); n += q.original != nullptr && q.original->getMagnitude (0, q.original->getNumSamples()) > 0.1f; }
+            check (ok && err.isEmpty() && n == 32, "Kit en Crear: " + f.getFileNameWithoutExtension() + " " + String (n) + " pads " + err);
+        }
     {
         const double sr = 44100.0;
         SequencerEngine eng;
