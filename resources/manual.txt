@@ -478,20 +478,50 @@ Sampler de 1984 de 8 bits: el sonido de los ochenta.
 # MPC HYBRID
 %maquina 18
 Una MPC nueva con el sonido de cuatro máquinas y tres secuenciadores. Lleva 64 pads, pantalla a color, mixer con EQ, efectos, sampleo y tus VST3.
-## Empezar
-1. Pulsa BROWSE y abre un kit o un riddim con CARGAR.
-2. PLAY START lo toca. Los pads suenan con el ratón, la MPK o las teclas Z X C V, A S D F, G H J K y Q W E T.
-3. Arrastra un WAV o MP3 a un pad para cambiarle el sonido.
+## La pantalla principal
+Muestra lo mismo que una MPC2000XL: secuencia, posición, tempo, pista y programa.
+- **Flechas**: mueven el cursor. Con SHIFT, arriba y abajo.
+- **Rueda**: cambia el valor del campo.
+- **MENU**: abre la ventana del campo. Vale también doble clic.
+- **Seis teclas de abajo**: cambian en cada pantalla. En el teclado, F1 a F6.
+- **MAIN**: vuelve siempre aquí.
+|Campo|Qué es
+|Sq, Now|Secuencia y posición
+|BPM, Tsig, Bars|Tempo, compás y largo
+|Timing|Corrección de tiempo. Su ventana lleva swing y DO IT corrige lo grabado
+|Count, Loop|Claqueta y repetir
+|Tr, On|Pista, y si suena
+|Type|DRUM toca los pads. VST toca un instrumento VST3
+|Velo%, Pgm|Fuerza de la pista y programa
+|Motor, Sec|Sonido de la máquina y secuenciador
+## MODE
+MODE abre 16 funciones. Toca un pad, en pantalla o en la MPK, y entras.
+|Pads|Función
+|1 a 4|LOAD, SAVE, SAMPLE, TRIM
+|5 a 8|PROGRAM, MIXER, EFFECTS, FADER
+|9 a 12|STEP, SEQ EDIT, SONG, NEXT SEQ
+|13 a 16|PROJECT, MOTOR, CLASICA, OTHER
+## Proyecto nuevo
+1. MODE y pad 13. Elige en blanco, con un kit, con un riddim, o abre uno guardado. DO IT.
+2. Pon nombre, tempo, compás, motor y secuenciador. DO IT.
+3. En blanco, llegas a PROGRAM: toca un pad y pulsa ASSIGN para elegir su sonido. VST abre un instrumento.
+Un WAV o MP3 también se puede arrastrar a un pad.
+## Copiar una secuencia
+1. En MAIN pulsa EDIT. Elige de cuál a cuál y pulsa DO IT.
+2. Se copian todas las pistas, con sus mutes.
+Cada copia es independiente: quitar un mute en una no cambia la otra. TRACK copia una pista y BARS unos compases. Avisa antes de reemplazar y UNDO lo devuelve.
+## Mutes
+TrMUTE muestra las pistas: cada pad calla o abre una. Ese mute es de la secuencia. PAD MUTE es del programa, y vale en todas.
 ## Motores y secuenciadores
-Se cambian arriba en la pantalla, aunque esté sonando.
+Se cambian en MAIN, en Motor y Sec, aunque esté sonando.
 |Motor|Cómo suena
 |MPC60|40 kHz y 12 bits, con su realce. El filtro solo actúa si bajas Cutoff
 |3000|44.1 kHz y 16 bits, filtro resonante de 2 polos por voz
 |2000XL|44.1 kHz y 16 bits, más limpia al afinar
 |SP1200|26 kHz y 12 bits. Canales 1 y 2 con filtro que se cierra, 3 a 6 con filtro fijo, 7 y 8 sin filtro
-- **SEC: MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo.
-- **SEC: ASR**: 8 pistas. Graba tal cual y cuantizas después, como la ASR-10.
-- **SEC: SP**: su AUTO CORRECT y sus seis swings.
+- **MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo.
+- **ASR-10**: 8 pistas. Graba tal cual y cuantizas después, como la ASR-10.
+- **SP-1200**: su AUTO CORRECT y sus seis swings.
 ## Grabar
 1. Pulsa REC y PLAY START. Cuenta un compás.
 2. Toca. En la segunda vuelta ya graba encima.
@@ -511,21 +541,21 @@ KEYS lo abre debajo.
 - **UN SONIDO AFINADO**: el pad elegido por todas las teclas.
 - **CADA TECLA UN PAD**: Do3 es el pad A01, y siguen en orden.
 ## Librerías
-DISCO reúne tus kits, los 64 riddims, las expansiones de Akai (.xpm), los kits de Maschine, los discos de MPC (.PGM, .SND, .SET, .IMG, .HFE) y tus carpetas. Se leen donde están, sin copiarlos.
+BROWSE reúne tus kits, los 64 riddims, las expansiones de Akai (.xpm), los kits de Maschine, los discos de MPC (.PGM, .SND, .SET, .IMG, .HFE) y tus carpetas. Se leen donde están, sin copiarlos.
 - **Riddims, con sus sonidos**: trae sus golpes, bajos y acordes en los pads.
 - **Riddims, con los sonidos abiertos aquí**: usa el kit que tengas puesto. Cada parte queda en su pista, lista para un VST.
 > Los kits de Battery y Kontakt (.nbkt, .nkl, .nki) no se abren: usa sus carpetas de WAV, o abre Battery o Kontakt como VST3.
 ## VST3
-1. En PISTAS pulsa PADS en la pista que quieras y elige "Abrir un VST3".
+1. En MAIN pon el cursor en Type, pulsa MENU y elige el VST.
 2. Tócalo con las teclas y grábalo como cualquier sonido. Caben 8.
-En EFECTOS, el botón VST... pone uno como efecto. Los VST2 (.dll) no se abren.
+En EFFECTS, el final de la lista TYPE pone uno como efecto. Los VST2 (.dll) no se abren.
 ## Samplear y stems
-- **MUESTRA**: graba la entrada, lo que suena en la máquina o un VST. Empieza sola al pasar el umbral.
-- **ONDA**: recorta, corta por golpes, estira sin cambiar el tono y reparte los cortes en pads.
-- **SEPARAR EN STEMS**: saca voz, batería, bajo y demás de un sonido o una canción, con el motor de Xtraker.
+- **SAMPLE**: graba la entrada, lo que suena en la máquina o un VST. Empieza sola al pasar el umbral.
+- **TRIM**: recorta, corta por golpes, estira sin cambiar el tono y reparte los cortes en pads.
+- **STEMS**, en TRIM: saca voz, batería, bajo y demás de un sonido o una canción, con el motor de Xtraker.
 ## Mixer y efectos
-- **MIXER**: nivel, pan, dos envíos, mute, solo y EQ de 3 bandas en cada pad, cada VST y la salida.
-- **EFECTOS**: los 15 de serie de la ASR-10, los tres retardos de la MPC3000 y los módulos de la 2000XL. ENVIO lo suma; INSERTO pasa el sonido por él.
+- **MIXER**: LEVEL lleva nivel, pan, mute y solo; FX 1 y FX 2, los envíos; EQ, tres bandas en cada pad, VST y la salida. La quinta tecla cambia de banco, pistas o VST.
+- **EFFECTS**: los 15 de serie de la ASR-10, los tres retardos de la MPC3000 y los módulos de la 2000XL. TYPE elige el efecto y SENDS cuánto entra de cada pad. SEND lo suma; INSERT pasa el sonido por él.
 ## CLASICA
 Enciende la MPC60 original con su sistema, dentro de la pantalla. Conserva sus límites: 12 segundos y 12 bits.
 ## Studio Bridge

@@ -210,6 +210,7 @@ target_sources(SyntriClonePro PRIVATE
     plugins/RomStudio/src/plugin/HybridLibrary.cpp
     plugins/RomStudio/src/plugin/HybridPanel.cpp
     plugins/RomStudio/src/plugin/HybridScreen.cpp
+    plugins/RomStudio/src/plugin/HybridPages.cpp
     plugins/RomStudio/src/core/HybridMachine.cpp
     plugins/RomStudio/src/core/HybridFiles.cpp
     plugins/RomStudio/src/core/HybridFx.cpp

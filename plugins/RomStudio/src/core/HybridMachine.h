@@ -65,7 +65,8 @@ public:
     //--- edicion de la secuencia
     Sequence& now() { return seq[(size_t) seqNow]; } Track& track() { return now().track[(size_t) trackNow]; }
     void quantize (Track&, int step, float sw); void reswing (float from, float to); void toggle (int track, int pad, int step16, int vel); void sort (Track&);
-    void remember(); bool undo(); bool redo(); int undoable() const { return (int) past.size(); }      // remember: antes de cambiar la secuencia
+    void remember (int sequence = -1); bool undo(); bool redo(); int undoable() const { return (int) past.size(); }      // remember: antes de cambiar la secuencia
+    void copySequence (int from, int to, const std::string& name); void copyTrack (int fromSeq, int fromTrack, int toSeq, int toTrack); bool copyBars (int from, int first, int last, int to, int after); void setBars (int bars, bool repeat); void setSignature (int num, int den);      // copias enteras, con sus mutes; cada secuencia guarda los suyos
     //--- sampleo
     struct Sampling { enum State { Off, Waiting, On, Done } state = Off; std::vector<float> l, r; size_t n = 0; float threshold = 0.03f, gain = 1; bool stereo = true, monitor = true; int source = 0; } sampling;      // source: 0 entrada, 1 la mezcla propia, 2 los VST
     void arm (std::vector<float> l, std::vector<float> r); void startSampling(); void stopSampling();
@@ -76,7 +77,7 @@ private:
     std::array<Voice, 32> voice; uint32_t clock = 0; std::array<xstudio::Resample<kBuses>, kEngines> conv; std::array<int, kEngines> tail {}; void renderEngine (int e, float* bus); void voiceStep (Voice&, float* bus); void gains (Voice&); bool anySolo = false;
     double frac = 0; int lastTick = -1; double repeatClock = 0; int freeTick = 0; void sequencerTick (int tick); void clockTick(); void wrap(); int click = 0; float clickHz = 1000, clickPhase = 0; void click_ (bool down) { click = 1400; clickHz = down ? 1760.0f : 1175.0f; clickPhase = 0; }
     struct Held { bool on = false; int vel = 100, key = 0; bool keys = false; int tick = 0, out = 0, slot = -1; size_t at = 0; }; std::array<Held, kPads> held; std::array<Held, 128> heldKey; struct Ring { int slot, note, end, track; bool on; }; std::array<Ring, 64> ring {}; void ringOff (bool all); float press = 0;
-    void write (int pad, int vel, int key, int track); void finish (Held&, int pad, int track); int recordTick (int raw) const; int pendingVar (int pad, int& val) const; std::vector<Sequence> past, future; std::vector<Event> justWritten; float keepL = 0, keepR = 0;
+    void write (int pad, int vel, int key, int track); void finish (Held&, int pad, int track); int recordTick (int raw) const; int pendingVar (int pad, int& val) const; std::vector<std::pair<int, Sequence>> past, future; std::vector<Event> justWritten; float keepL = 0, keepR = 0;
     int levelsOf (int pad, int& vel, int& key, int& var, int& val) const;
 };
 //--- herramientas de onda (fuera del hilo de audio)
