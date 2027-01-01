@@ -512,6 +512,26 @@ Un WAV o MP3 también se puede arrastrar a un pad.
 Cada copia es independiente: quitar un mute en una no cambia la otra. TRACK copia una pista y BARS unos compases. Avisa antes de reemplazar y UNDO lo devuelve.
 ## Mutes
 TrMUTE muestra las pistas: cada pad calla o abre una. Ese mute es de la secuencia. PAD MUTE es del programa, y vale en todas.
+## Cambiar de secuencia en vivo
+Pulsa NEXT SEQ y toca un pad: cada uno es una secuencia. Abajo eliges cuándo entra.
+- **AT END**: al acabar la que suena.
+- **AT BAR**: en el siguiente compás.
+- **NOW**: al momento, sin perder el pulso.
+SHIFT + NEXT SEQ pasa a la siguiente sin abrir la pantalla.
+## Teclado de la computadora
+Haz clic en la máquina primero.
+|Tecla|Qué hace
+|Flechas|Mueven el cursor
+|Números y Enter|Escriben el valor: 12 y Enter va a la secuencia 12
+|RePág, AvPág|Suben y bajan el valor. También SHIFT con las flechas
+|Enter|Abre la ventana del campo o confirma
+|Esc|Cancela o vuelve a MAIN
+|F1 a F6|Las seis teclas de la pantalla
+En una lista, escribe el número de la línea. En Timing, 16 es 1/16. Los nombres se escriben en la propia pantalla.
+## Una nota de un VST
+En una pista de VST, SHIFT + KEYS abre 16 LEVELS. Toca la nota que quieras.
+- **DO IT**: esa nota en los 16 pads, con 16 fuerzas o 16 alturas.
+- **TO KEYS**: la graba en un pad y una pista nuevos. Queda afinada por todo el teclado.
 ## Motores y secuenciadores
 Se cambian en MAIN, en Motor y Sec, aunque esté sonando.
 |Motor|Cómo suena
@@ -520,13 +540,13 @@ Se cambian en MAIN, en Motor y Sec, aunque esté sonando.
 |2000XL|44.1 kHz y 16 bits, más limpia al afinar
 |SP1200|26 kHz y 12 bits. Canales 1 y 2 con filtro que se cierra, 3 a 6 con filtro fijo, 7 y 8 sin filtro
 - **MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo.
-- **ASR-10**: 8 pistas. Graba tal cual y cuantizas después, como la ASR-10.
+- **ASR-10**: 8 pistas. Graba tal cual y cuantizas después: cursor en Quant., MENU y DO IT.
 - **SP-1200**: su AUTO CORRECT y sus seis swings.
 ## Grabar
 1. Pulsa REC y PLAY START. Cuenta un compás.
 2. Toca. En la segunda vuelta ya graba encima.
 3. UNDO quita lo último. ERASE y un pad, mientras suena, borra sus golpes.
-- **NOTE REPEAT**: mantén un pad y repite. Con SHIFT eliges la división.
+- **NOTE REPEAT**: mantén un pad o una tecla y repite. Al encenderla eliges la velocidad, de 1/4 a 1/32T. Es aparte del cuantizado. También repite un VST.
 - **16 LEVELS**: un sonido en los 16 pads, por fuerza, nota, ataque, caída o filtro.
 - **FADER**: cambia afinación, ataque, caída o filtro del pad, y se graba con cada golpe. Con SHIFT + AFTER eliges qué mueve: también nivel, efectos, swing o tempo.
 ## SHIFT y los pads

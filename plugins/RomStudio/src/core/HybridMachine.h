@@ -31,7 +31,7 @@ struct Event { int tick = 0, len = 24; uint8_t pad = 0, vel = 100; int8_t key = 
 struct Track { std::string name; std::vector<Event> ev; bool mute = false, solo = false; float level = 1, pan = 0; int slot = -1; };      // slot: el VST que toca (-1, los pads)
 struct Sequence { std::string name; int bars = 2, num = 4, den = 4; double bpm = 96; bool loop = true; std::array<Track, kTracks> track; int ticks() const { return bars * num * kPpq * 4 / den; } int bar() const { return num * kPpq * 4 / den; } bool empty() const { for (auto& t : track) if (! t.ev.empty()) return false; return true; } };
 struct Song { std::string name; std::vector<std::pair<int, int>> step; };      // secuencia, veces
-struct Timing { const char* name; int ticks; }; const std::vector<Timing>& timings (int seq); const std::vector<int>& swings (int seq);      // los cuantizados y el swing de cada secuenciador
+struct Timing { const char* name; int ticks; }; const std::vector<Timing>& timings (int seq); const std::vector<int>& swings (int seq); const std::vector<Timing>& repeatRates();      // los cuantizados y el swing de cada secuenciador
 int snap (int tick, int step, float swing);       // el golpe, en la rejilla con swing
 int swung (int gridTick, int step, float swing);      // donde cae una posicion recta de la rejilla
 
@@ -45,24 +45,26 @@ public:
     //--- reproduccion
     void tick (float* out, float inL, float inR);      // out: 12 canales (mezcla, salidas 3-8 y los envios a los efectos que son un VST); a 44,1 kHz
     int play (int pad, int vel, int key = 0, int len = -1, int var = 0, int val = 64, int track = -1);      // devuelve el numero de la voz
-    void release (int pad, int key = 0); void silence(); int sounding() const;
+    void release (int pad, int key = 0); void silence(); void ringStop() { ringOff (true); } int sounding() const;
     //--- lo que hace el usuario (con sus funciones: 16 LEVELS, FULL LEVEL, NOTE REPEAT, grabacion)
     void hit (int pad, int vel, int key = 0, bool keys = false); void lift (int pad, int key = 0, bool keys = false); void pressure (float v) { press = v; }
     std::function<void (int slot, int note, int vel, bool on, int track)> midi;      // notas para los VST (hilo de audio)
     std::function<void (int pad, int vel, bool on)> heard;      // cada golpe que suena (para las marcas y la grabadora)
     //--- transporte
     enum Rec { RecOff, RecReplace, RecOver, RecWrite }; void start (bool fromTop); void stop(); void record (Rec); void locate (int tick); bool playing = false; Rec rec = RecOff; int countIn = 0; bool metronome = true, metroPlay = false; float metroLevel = 0.6f; int position = 0; int songAt = -1, songRep = 0; bool songMode = false; int queued = -1;
+    enum Change { AtEnd = 0, AtBar, AtOnce }; int change = AtEnd; void jump (int sequence);      // cambiar de secuencia en vivo: al acabar, al siguiente compas o ya
     double tickAt() const { return position + frac; }
     //--- estado
     Program program; std::array<Sequence, kSequences> seq; std::array<Song, 20> song; int seqNow = 0, songNow = 0, trackNow = 0, padNow = 0, bank = 0;
     int engine = EngMpc60, sequencer = SeqMpc; void setEngine (int); void setSequencer (int);
-    int timing = 4; float swing = 50; int shiftLate = 0; bool repeat = false, full = false, levels = false, erase = false; int levelsType = 0; bool keysOpen = false;
+    int timing = 4; float swing = 50; int shiftLate = 0; int repeatRate = 4; int slotNote = 60; bool repeat = false, full = false, levels = false, erase = false; int levelsType = 0; bool keysOpen = false;
     int fader = FaderTarget::Filter; int faderPad = -1; float faderValue = 0.5f; bool faderAfter = false; void moveFader (float v);      // faderPad -1: el pad elegido
     float master = 0.8f; std::array<FxUnit, 2> fx; bool fxSeries = false; MasterComp comp; std::array<Eq3, kSlots + 1> eq;      // los de los VST y, el ultimo, el de la salida
     float wheel = 0, bend = 0, bendRange = 2; std::array<float, kSlots> slotLevel {}, slotPan {}, slotFx1 {}, slotFx2 {}; std::array<float, kSlots * 2> slotIn {};      // lo que tocan los VST en esta muestra
     //--- medidores (se pueden leer sin gate)
     std::array<std::atomic<float>, kPads> meter; std::array<std::atomic<float>, kSlots> slotMeter; std::atomic<float> meterL { 0 }, meterR { 0 }, inputMeter { 0 }; std::array<std::atomic<int>, kPads> lit;
     //--- edicion de la secuencia
+    int tracks() const { int n = sequencer == SeqAsr ? 8 : kTracks; if (n < kTracks) for (int t = kTracks; --t >= n;) { const auto& x = seq[(size_t) seqNow].track[(size_t) t]; if (! x.ev.empty() || x.slot >= 0) return t + 1; } return n; }      // la ASR lleva 8; si lo abierto trae mas, no se esconden
     Sequence& now() { return seq[(size_t) seqNow]; } Track& track() { return now().track[(size_t) trackNow]; }
     void quantize (Track&, int step, float sw); void reswing (float from, float to); void toggle (int track, int pad, int step16, int vel); void sort (Track&);
     void remember (int sequence = -1); bool undo(); bool redo(); int undoable() const { return (int) past.size(); }      // remember: antes de cambiar la secuencia
@@ -75,8 +77,8 @@ public:
 private:
     struct Voice { bool on = false, gateOn = true, oneShot = true; int e = 0, pad = 0, key = 0, track = -1, slot = 0; uint32_t age = 0; const Render* r = nullptr; double pos = 0, step = 1, end = 0, loop = -1; int64_t left = -1; float vel = 1, gl = 0, gr = 0; float amp = 0, attack = 0, fall = 0, choke = 0; int stage = 0; double decayAt = 0; float fenv = 0, fatt = 0, fdec = 0, famt = 0, cutoff = 1, reso = 0; int fstage = 0; float s[2][6] {}; int32_t z[2] {}; float zf[2] {}, env = 1, g[kBuses] {}, want[kBuses] {}; int age32 = 0; float cf = 0, q = 0; float peak = 0; bool eqOn = false; Biquad eq[3]; int hold = 0; float held[2] {}; };
     std::array<Voice, 32> voice; uint32_t clock = 0; std::array<xstudio::Resample<kBuses>, kEngines> conv; std::array<int, kEngines> tail {}; void renderEngine (int e, float* bus); void voiceStep (Voice&, float* bus); void gains (Voice&); bool anySolo = false;
-    double frac = 0; int lastTick = -1; double repeatClock = 0; int freeTick = 0; void sequencerTick (int tick); void clockTick(); void wrap(); int click = 0; float clickHz = 1000, clickPhase = 0; void click_ (bool down) { click = 1400; clickHz = down ? 1760.0f : 1175.0f; clickPhase = 0; }
-    struct Held { bool on = false; int vel = 100, key = 0; bool keys = false; int tick = 0, out = 0, slot = -1; size_t at = 0; }; std::array<Held, kPads> held; std::array<Held, 128> heldKey; struct Ring { int slot, note, end, track; bool on; }; std::array<Ring, 64> ring {}; void ringOff (bool all); float press = 0;
+    double frac = 0; int lastTick = -1; double repeatClock = 0; int freeTick = 0, repTick = 0; void repeatHeld (int t, bool inSequence); void sequencerTick (int tick); void clockTick(); void wrap(); int click = 0; float clickHz = 1000, clickPhase = 0; void click_ (bool down) { click = 1400; clickHz = down ? 1760.0f : 1175.0f; clickPhase = 0; }
+    struct Held { bool on = false; int vel = 100, key = 0, var = 0, val = 64; bool keys = false; int tick = 0, out = 0, slot = -1; size_t at = 0; }; std::array<Held, kPads> held; std::array<Held, 128> heldKey; struct Ring { int slot, note, end, track; bool on; }; std::array<Ring, 64> ring {}; void ringOff (bool all); float press = 0;
     void write (int pad, int vel, int key, int track); void finish (Held&, int pad, int track); int recordTick (int raw) const; int pendingVar (int pad, int& val) const; std::vector<std::pair<int, Sequence>> past, future; std::vector<Event> justWritten; float keepL = 0, keepR = 0;
     int levelsOf (int pad, int& vel, int& key, int& var, int& val) const;
 };

@@ -58,6 +58,7 @@ public:
         pn = { x0, x1, top, blackBottom, bottom, first, whites, std::move (on), std::move (off), std::move (isOn) }; hasPiano = true;
     }
     std::function<void()> tick;                                  // 30 veces por segundo
+    std::function<bool (const juce::KeyPress&)> firstKey;        // las teclas pasan antes por aqui (escribir numeros y nombres en una pantalla)
     std::function<bool (int, bool)> computerKey;                 // (codigo, abajo): teclas del ordenador que no son de ningun boton
     std::function<juce::String()> warning;                       // si no esta vacio, se escribe sobre la pantalla
     void keep (juce::Component* c) { owned.add (c); }            // componente propio encima de la foto; se borra con el panel
@@ -137,6 +138,7 @@ public:
     //--- teclado del ordenador
     bool keyPressed (const juce::KeyPress& k) override
     {
+        if (firstKey && firstKey (k)) return true;
         int c = k.getKeyCode(); if (c >= 'a' && c <= 'z') c -= 32; if (k.getModifiers().isCommandDown() || k.getModifiers().isCtrlDown()) return false; if (typed.count (c) != 0) return true;
         for (auto& b : keys) if (b.code == c && c != 0) { typed.insert (c); push (b); return true; } if (computerKey && computerKey (c, true)) { typed.insert (c); return true; } return false;
     }
