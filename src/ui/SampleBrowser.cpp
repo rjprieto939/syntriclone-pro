@@ -1,6 +1,7 @@
 #include "ui/SampleBrowser.h"
 #include "ui/CreateView.h"
 #include "seq/KitImport.h"
+#include "seq/BeatProject.h"
 
 namespace syntri
 {
@@ -24,6 +25,12 @@ namespace
                 bool inside = false;
                 for (auto& f : folders) if (File (e.path) == File (f) || File (e.path).isAChildOf (File (f))) inside = true;
                 if (! inside) all.addIfNotAlreadyThere (e.path);
+            }
+            if (const auto lib = seq::BeatProject::kitLibraryDir().getChildFile ("Sonidos"); lib.isDirectory())
+            {
+                bool inside = false;
+                for (auto& f : folders) if (lib == File (f) || lib.isAChildOf (File (f))) inside = true;
+                if (! inside) all.addIfNotAlreadyThere (lib.getFullPathName());
             }
             for (auto& f : all)
             {
@@ -91,6 +98,15 @@ void SampleBrowser::rebuildEntries()
     const auto keep = filterRoot;
     entries.clear();
     entries.push_back ({ "Todas las carpetas", {}, 0 });
+    // los sonidos de los kits XStudio, una carpeta por categoria
+    if (const auto lib = seq::BeatProject::kitLibraryDir().getChildFile ("Sonidos"); lib.isDirectory())
+    {
+        auto cats = lib.findChildFiles (File::findDirectories, false);
+        std::sort (cats.begin(), cats.end(), [] (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+        entries.push_back ({ "KITS XSTUDIO", {}, 1, cats.size() });
+        entries.push_back ({ "Todos los de los kits", lib.getFullPathName(), 3 });
+        for (auto& c : cats) entries.push_back ({ c.getFileName(), c.getFullPathName(), 3 });
+    }
     entries.push_back ({ "EXPANSIONES MPC", {}, 1, (int) expansions.size() });
     for (auto& e : expansions) entries.push_back (e);
     if (expansions.empty()) entries.push_back ({ "(ninguna: Programas > Buscar en todos los discos)", {}, 1, -1 });

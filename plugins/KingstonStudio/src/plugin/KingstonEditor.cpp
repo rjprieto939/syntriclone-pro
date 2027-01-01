@@ -1,5 +1,6 @@
 #include "plugin/KingstonEditor.h"
 #include "plugin/KingstonSkin.h"
+#include "plugin/Kits.h"
 #include "../../../common/PadLibrary.h"
 #include "KingstonData.h"
 

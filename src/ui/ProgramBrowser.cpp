@@ -171,6 +171,9 @@ void ProgramBrowser::loadCache()
     for (auto& f : BeatProject::programDir().findChildFiles (File::findFiles, true, "*.xsprog"))
         if (std::none_of (all.begin(), all.end(), [&f] (const Entry& x) { return x.path == f.getFullPathName(); }))
             all.push_back ({ 1, f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), f.getFullPathName(), -1 });
+    for (auto& f : BeatProject::kitLibraryPrograms())
+        if (std::none_of (all.begin(), all.end(), [&f] (const Entry& x) { return x.path == f.getFullPathName(); }))
+            all.push_back ({ 1, f.getFileNameWithoutExtension(), "Kits XStudio", f.getFullPathName(), -1 });
     addNative();
     filter();
 }
@@ -196,6 +199,7 @@ void ProgramBrowser::startScan (bool deep)
     if (scanner != nullptr) { scanner->cancel = true; scanner->stopThread (4000); }
     auto dirs = expansionFolders();
     dirs.add (BeatProject::programDir());
+    dirs.addIfNotAlreadyThere (BeatProject::kitLibraryDir().getChildFile ("Programas"));
     scanProgress = 0;
     scanner = std::make_unique<ScanThread> (*this, dirs, deep);
     scanner->startThread();

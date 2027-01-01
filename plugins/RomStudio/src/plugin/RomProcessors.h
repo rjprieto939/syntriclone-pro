@@ -48,7 +48,8 @@ protected:
     }
 public:
     // los riddims, grabados en el secuenciador de la propia maquina
-    virtual bool idle() const { return true; } virtual bool hasRiddims() const { return false; } virtual void playRiddim (int) {} juce::PopupMenu riddimPopup(); int riddimNow = -1;      // el ultimo elegido (-1: ninguno)
+    virtual bool idle() const { return true; } virtual bool hasRiddims() const { return false; } virtual void playRiddim (int) {} virtual bool kitRiddims() const { return false; } virtual bool hasKits() const { return false; } virtual void playKit (int) {}      // kits del usuario: si sus riddims pueden llevar esos sonidos, y si carga un kit solo
+    juce::PopupMenu riddimPopup(); int riddimNow = -1;      // el ultimo elegido (-1: ninguno)
     void press (int row, int bit, bool down) { const auto s = fifo.write (1); if (s.blockSize1 > 0) events[(size_t) s.startIndex1] = { (int16_t) row, (int16_t) bit, down }; else if (s.blockSize2 > 0) events[(size_t) s.startIndex2] = { (int16_t) row, (int16_t) bit, down }; }
     // pulsa y suelta sola (para menus y para seguir a la Kingston)
     void tap (int row, int bit, int after = 0) { juce::Timer::callAfterDelay (juce::jmax (1, after), [w = std::weak_ptr<bool> (alive), this, row, bit] { if (w.expired()) return; press (row, bit, true); juce::Timer::callAfterDelay (90, [w, this, row, bit] { if (! w.expired()) press (row, bit, false); }); }); }
@@ -205,7 +206,7 @@ public:
     static Sounds factoryKit();                                  // los 34 sonidos de serie, con grabaciones de la Kingston
     void press (int k, bool d) { RomProcessor::press (k, 0, d); } void pad (int i, bool down, float strength) { RomProcessor::press (200 + i, down ? juce::roundToInt (strength * 127) : 0, down); } void turn (int steps) { RomProcessor::press (300, steps, true); } void slide (float v) { slider = v; RomProcessor::press (301, juce::roundToInt (v * 127), true); }
     // trabajos que la maquina hace sola a toda velocidad, con sus propias teclas
-    void restart(); void loadKit(); void loadRiddim(); bool idle() const override { return ! working(); } bool hasRiddims() const override { return true; } void playRiddim (int) override; void loadSound (int drum, const juce::File& wav); bool insertDisk (const juce::File& img); void blankDisk(); void eject(); juce::MemoryBlock diskImage(); void feed (const juce::File& wav); bool working() const { return maker != nullptr && maker->isThreadRunning(); }
+    void restart(); void loadKit(); void loadRiddim(); bool kitRiddims() const override { return true; } bool hasKits() const override { return true; } void playKit (int) override; static Sounds userKit (int kit, std::vector<int>& level, std::vector<std::pair<juce::String, juce::String>>* where = nullptr);  bool idle() const override { return ! working(); } bool hasRiddims() const override { return true; } void playRiddim (int) override; void loadSound (int drum, const juce::File& wav); bool insertDisk (const juce::File& img); void blankDisk(); void eject(); juce::MemoryBlock diskImage(); void feed (const juce::File& wav); bool working() const { return maker != nullptr && maker->isThreadRunning(); }
     static int drumOfPad (int pad, bool bank2); void transport (bool play); void setTempo (double bpm);
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override;
 private:

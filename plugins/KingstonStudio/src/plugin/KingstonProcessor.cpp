@@ -9,6 +9,7 @@
 #include "core/AkaiDisk.h"
 #include "core/FromRecord.h"
 #include "plugin/RomWaves.h"
+#include "plugin/Kits.h"
 
 #include <cmath>
 #include <set>
@@ -357,7 +358,7 @@ KingstonProcessor::KingstonProcessor() : AudioProcessor (makeBuses())
     std::sort (riddims.begin(), riddims.end(), [] (const Riddim& a, const Riddim& b) { return a.name < b.name; });
     for (auto& r : riddims) r.name = r.name.fromFirstOccurrenceOf ("|", false, false);
     for (auto& x : liveRoute) x = -1;
-    openPack(); addLive(); addPack(); addCs01(); addD50Patches(); addAsr();
+    openPack(); addLive(); addPack(); addKits(); addCs01(); addD50Patches(); addAsr();
     bank = std::make_shared<SampleBank>();
     loadSettings();
     if (! riddims.empty()) loadRiddim (0); else publish();
@@ -408,12 +409,24 @@ void KingstonProcessor::addPack()
         q.source = n; q.volume = 0.62f; q.oneShot = e.oneShot; q.k[kSustain] = 1; q.k[kRelease] = e.oneShot ? 0.3f : 0.22f; romPresets.push_back ({ akaiOne ? "INCLUIDO  " + n.substr (a + 1, b - a - 1) : "INCLUIDO  " + n.substr (0, a), q });
     }
 }
+// los kits del usuario: cada sonido, en MAQUINAS; el kit entero, uno por canal; y cualquier riddim hecho con ellos (el original no se toca)
+void KingstonProcessor::addKits() { for (const auto& k : kits::all()) for (const auto& x : k.pads) romPresets.push_back ({ "KIT  " + k.name, kits::patch (k, x) }); }
+void KingstonProcessor::loadKit (int k)
+{
+    if (! juce::isPositiveAndBelow (k, (int) kits::all().size())) return; stop(); edit ([k] (Project& p) { kits::project (p, k); }); resolveD50 (proj); send ({ Cmd::Pattern, 0 }); uiPattern = 0; setSongMode (false); currentRiddim = -1; pristine = false; ++rev; publish(); say ("Kit " + juce::String (juce::CharPointer_UTF8 (kits::all()[(size_t) k].name.c_str())) + ": 16 sonidos en los 16 pads; los demas, en MAQUINAS");
+}
+void KingstonProcessor::loadRiddimKit (int i, int k)
+{
+    if (! juce::isPositiveAndBelow (i, (int) riddims.size()) || ! juce::isPositiveAndBelow (k, (int) kits::all().size())) return; juce::String err; if (! readJson (riddims[(size_t) i].json, err)) return; auto clean = proj; for (auto& c : clean.ch) c.rom.clear();
+    machineSounds(); const auto usual = proj; proj = clean; proj.name += kits::tag (k); kits::dress (proj, k); resolveD50 (proj); matchVolumes (clean); for (auto& c : proj.ch) if (c.source.rfind ("KIT/", 0) == 0 && std::abs (c.k[kTune] - 0.5f) > 0.3f) c.k[kTune] = 0.5f; for (size_t c = 0; c < kChannels; ++c) if (proj.ch[c].source == clean.ch[c].source) proj.ch[c] = usual.ch[c];      // lo que el kit no tiene se queda como suena siempre
+    currentRiddim = -1; pristine = false; publish();
+}
 bool KingstonProcessor::resolveD50 (Project& p)
 {
     std::shared_ptr<SampleBank> b;
     for (auto& c : p.ch) for (auto* s : { &c.source, &c.source2, &c.rom })
     {
-            if (c.engine != Engine::Rompler || s->empty() || (b ? b : bank)->find (*s)) continue; Sample q; bool ok = pack != nullptr && pack->has (*s) && pack->load (*s, q);
+            if (c.engine != Engine::Rompler || s->empty() || (b ? b : bank)->find (*s)) continue; Sample q; bool ok = pack != nullptr && pack->has (*s) && pack->load (*s, q); if (! ok) ok = kits::sample (*s, q);
             if (! ok) ok = D50Patches::isPatch (*s) ? d50.render (*s, q) : AkaiLibrary::isAkai (*s) ? akai != nullptr && akai->load (*s, q) : s->rfind ("EMU/", 0) == 0 ? emu::load (*s, q) : s->rfind ("ASR10/", 0) == 0 && loadAsr (*s, q);
             if (ok) { if (! b) b = std::make_shared<SampleBank> (*bank); b->add (*s, std::move (q)); }
         }
@@ -873,7 +886,7 @@ void KingstonProcessor::timerCallback()
     aLevels = (int) levels; aFull = fullLevel; aMulti = multiChannelMidi; engine.metronome = metroOn || recOn.load();
     if (scanner != nullptr && scanner->done)
     {
-        fmBanks = scanner->fm; romPresets.clear(); addLive(); if (pack != nullptr && scanner->akaiList.empty()) addPack(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); addEmu(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = (pack != nullptr ? juce::String ((int) pack->entries().size()) + " sonidos tuyos incluidos. " : juce::String()) + scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
+        fmBanks = scanner->fm; romPresets.clear(); addLive(); if (pack != nullptr && scanner->akaiList.empty()) addPack(); romPresets.insert (romPresets.end(), scanner->presets.begin(), scanner->presets.end()); addKits(); d50 = scanner->d50; akai = scanner->akai; addCs01(); addD50Patches(); addAsr(); addEmu(); romPresets.insert (romPresets.end(), scanner->akaiList.begin(), scanner->akaiList.end()); if (asrBaker == nullptr) { asrBaker = std::make_unique<AsrBaker>(); asrBaker->startThread (juce::Thread::Priority::low); } romText = (pack != nullptr ? juce::String ((int) pack->entries().size()) + " sonidos tuyos incluidos. " : juce::String()) + scanner->text; auto b = scanner->bank; scanner.reset(); setBank (b); if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim);
     }
     if (asrBaker != nullptr) { asrText = asrBaker->now(); if (asrBaker->news.exchange (false)) { addAsr(); ++rev; publish(); }
         if (asrBaker->done.exchange (false)) { if (pristine && currentRiddim >= 0 && ! playing()) loadRiddim (currentRiddim); asrReady = true; }  }

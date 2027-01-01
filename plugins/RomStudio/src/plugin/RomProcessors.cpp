@@ -1,6 +1,7 @@
 #include <set>
 #include "RomProcessors.h"
 #include "Tr707Rhythms.h"
+#include "../../../KingstonStudio/src/plugin/Kits.h"
 #include "../core/RiddimKit.h"
 #include "plugin/RomWaves.h"
 #include "plugin/RiddimPrograms.h"
@@ -518,7 +519,7 @@ Mpc60Processor::Sounds Mpc60Processor::factoryKit()
     }
     return out;
 }
-juce::PopupMenu RomProcessor::riddimPopup() { juce::PopupMenu q; q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [w = std::weak_ptr<bool> (alive), this, i] { if (! w.expired()) { riddimNow = i; playRiddim (i); } }); } return q; }
+juce::PopupMenu RomProcessor::riddimPopup() { juce::PopupMenu q; kits::addMenus (q, kitRiddims(), hasKits() ? std::function<void (int)> ([w = std::weak_ptr<bool> (alive), this] (int k) { if (! w.expired()) playKit (k); }) : nullptr); q.addSectionHeader ("Los riddims, en el secuenciador de esta maquina"); const auto n = romwaves::riddimNames(); for (int i = 0; i < n.size(); ++i) { if (i > 0 && i % 22 == 0) q.addColumnBreak(); q.addItem (juce::String (i + 1).paddedLeft ('0', 2) + "  " + n[i], [w = std::weak_ptr<bool> (alive), this, i] { if (! w.expired()) { riddimNow = i; playRiddim (i); } }); } return q; }
 // el riddim entero: sus sonidos (32 golpes, notas de bajo y acordes, a 12 bits y 40 kHz) en un ALL_SNDS.SET, sus 10 partes y la cancion en un ALL_SEQS.ALL, y la maquina los carga de disquete
 // el riddim en las canciones de la M1: S0 la cancion entera (sus compases repetidos, en patrones) y las demas, una parte cada una. 8 pistas: dos de bateria, bajo y cinco para lo demas
 struct M1Loader final : juce::Thread { std::function<void()> f; explicit M1Loader (std::function<void()> g) : Thread ("Riddim M1"), f (std::move (g)) {} ~M1Loader() override { stopThread (30000); } void run() override { f(); } };
@@ -556,9 +557,27 @@ void Mpc60Processor::playRiddim (int i)
             for (const auto& h : c.parts[p]) { const auto& x = c.chops[(size_t) h.chop]; const int d = drum[(size_t) h.chop]; if (d >= 0) q.hits.push_back ({ rid::place (s, h.tick, 96, step[(size_t) x.channel]), track[(size_t) x.channel], event (d), h.vel, d == HihatOpen ? 127 : d == HihatClosed ? 0 : 64, h.len / 2 }); } seqs.push_back (std::move (q)); }
         std::vector<std::pair<int, int>> song; for (auto [a, b] : s.song) if (a >= 0 && a < (int) seqs.size()) song.push_back ({ a, b }); if (k.threadShouldExit()) return false; k.key (KStop); k.key (KMain); if (! k.sounds (snd, true, &level)) return false; notes (false);
         const auto keep = std::move (m.disk); const bool was = m.diskIn; m.disk = mpc60Disk ("ALL_SEQS", "ALL", rid::mpc60All (seqs, song)); m.diskIn = true; k.wait (0.3); const bool good = k.file (".ALL", "Load All"); m.disk = keep; m.diskIn = was; k.wait (0.3); if (! good) return false;
-        k.key (KTempo); k.key (KUp); k.key (KUp); for (int t = 0; t < 4 && m.text (1).find ("SEQUENCE") == std::string::npos; ++t) { m.wheel (1); k.wait (0.15); } k.key (KMain); k.key (0x52, 0.5); ready = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + ": PLAY START toca la cancion; MAIN SCREEN y la rueda, cada parte"; return true;
+        k.key (KTempo); k.key (KUp); k.key (KUp); for (int t = 0; t < 4 && m.text (1).find ("SEQUENCE") == std::string::npos; ++t) { m.wheel (1); k.wait (0.15); } k.key (KMain); k.key (0x52, 0.5); ready = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + juce::String (kits::tag (s.kit)) + ": PLAY START toca la cancion; MAIN SCREEN y la rueda, cada parte"; return true;
     }, "La MPC60 carga el riddim: sonidos, secuencias y cancion...");
 }
+// un kit del usuario en los 32 sonidos de la MPC60 (12,9 segundos): el banco 1, con la bateria en sus pads de siempre; el banco 2, los del B en orden
+Mpc60Processor::Sounds Mpc60Processor::userKit (int kit, std::vector<int>& level, std::vector<std::pair<juce::String, juce::String>>* where)
+{
+    using namespace rom90; Sounds out; level.assign (32, 0); if (! juce::isPositiveAndBelow (kit, (int) kits::all().size())) return out; const auto& k = kits::all()[(size_t) kit]; std::array<bool, 34> used {}; used[HihatMedium] = true; double left = 12.7; float top = 0.01f; for (const auto& p : k.pads) top = std::max (top, p.gain);
+    static constexpr int first[] = { Tom1, Tom2, Tom3, Tom4, Perc1, Perc2, Perc3, Perc4, Ride1, Ride2, Crash2, Crash1 }; struct Put { const kits::Pad* p; int drum; double seconds; }; std::vector<Put> v;
+    for (const auto& p : k.pads) { int d = p.is ("kick") ? Bass : p.is ("snare") ? Snare1 : p.is ("snare2") ? Snare2 : p.is ("hat") ? HihatClosed : p.is ("ohat") ? HihatOpen : p.is ("crash") ? Crash1 : -1; if (d >= 0 && used[(size_t) d]) d = -1; if (d < 0) { if (p.pad < 16) { for (int x : first) if (! used[(size_t) x] && (x != Crash1 || k.find ({ "crash" }) == nullptr)) { d = x; break; } } else for (int x = Drum1; x < Mpc60Drums; ++x) if (! used[(size_t) x]) { d = x; break; } } if (d < 0) continue; used[(size_t) d] = true; v.push_back ({ &p, d, std::min ((double) p.seconds, p.is ("loop") ? (double) p.seconds / std::max (1.0f, p.bars) : p.pad < 16 ? p.is ("bass") ? 0.8 : 0.5 : 0.6) }); }
+    if (const auto* o = k.find ({ "ohat" }); o != nullptr && ! used[Crash2]) v.push_back ({ o, Crash2, std::min ((double) o->seconds, 0.45) });      // el hat abierto, tambien en un pad suyo
+    // primero los golpes; los loops, de a un compas, mientras quepan
+    std::stable_sort (v.begin(), v.end(), [] (const Put& a, const Put& b) { return a.p->is ("loop") < b.p->is ("loop"); });
+    for (auto& x : v)
+    {
+        if (x.seconds > left && x.p->is ("loop")) x.seconds /= 2; if (x.seconds > left) continue; const auto s = kits::load (*x.p); if (s == nullptr) continue; const auto f = rid::fit (*s, 40000, x.seconds); Mpc60Sound z; z.name = juce::String (juce::CharPointer_UTF8 (x.p->name.c_str())).substring (0, 16).toStdString(); z.drum = x.drum; z.data.resize (f.l.size()); for (size_t i = 0; i < f.l.size(); ++i) z.data[i] = (float) f.l[i] / 32768 * 0.95f; left -= (double) f.l.size() / 40000;
+        const int e = x.drum < Snare1 ? 0 : x.drum - 2; level[(size_t) e] = std::max (level[(size_t) e], juce::jlimit (8, 127, juce::roundToInt (120 * x.p->gain / top))); if (x.drum == HihatClosed) { auto y = z; y.drum = HihatMedium; y.name = "Hat medio"; left -= (double) y.data.size() / 40000; out.push_back (std::move (y)); }
+        if (where != nullptr) where->push_back ({ juce::String (kDrumNames[x.drum]), juce::String (z.name) }); out.push_back (std::move (z));
+    }
+    return out;
+}
+void Mpc60Processor::playKit (int i) { work ([this, i] (Maker& k) { std::vector<int> level; const auto s = userKit (i, level); if (s.empty()) return false; const bool g = k.sounds (s, true, &level); if (g) { notes (false); ready = "Kit " + kits::names()[i] + ": BANK 1 la bateria, BANK 2 lo demas"; } return g; }, "La MPC60 carga el kit de un disquete..."); }
 void Mpc60Processor::loadKit() { work ([this] (Maker& k) { const bool g = k.sounds (factoryKit()); if (g) notes (false); return g; }, "Cargando los 34 sonidos de serie..."); }
 void Mpc60Processor::loadRiddim()
 {

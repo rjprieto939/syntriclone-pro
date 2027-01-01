@@ -92,6 +92,7 @@ KitBuilder::KitBuilder (SequencerEngine& e, CreateView& o, AudioFormatManager& f
         const int row = kitList.getSelectedRow();
         if (! isPositiveAndBelow (row, kits.size())) return;
         const auto f = kits[row];
+        if (f.isAChildOf (BeatProject::kitLibraryDir())) { status.setText ("Los kits XStudio no se borran desde aqui: guarda tu version con otro nombre", dontSendNotification); return; }
         f.getSiblingFile (f.getFileNameWithoutExtension() + " - muestras").deleteRecursively();
         f.deleteFile();
         status.setText ("Kit borrado: " + f.getFileNameWithoutExtension(), dontSendNotification);
@@ -111,6 +112,7 @@ void KitBuilder::refreshKits()
 {
     kits = kitsDir().findChildFiles (File::findFiles, false, "*.xsprog");
     std::sort (kits.begin(), kits.end(), [] (const File& a, const File& b) { return a.getFileName().compareIgnoreCase (b.getFileName()) < 0; });
+    kits.addArray (BeatProject::kitLibraryPrograms());      // y los kits XStudio, detras de los propios
     kitList.updateContent();
     kitList.repaint();
 }

@@ -21,6 +21,9 @@ namespace syntri::seq
         static bool saveProgram (SequencerEngine&, const juce::File&, juce::String& error);
         static bool loadProgram (SequencerEngine&, const juce::File&, juce::AudioFormatManager&, juce::String& error);
         static juce::File programDir();
+        /** Los kits del usuario ya hechos (Documentos/XStudio/Kits XStudio): "Programas" con un .xsprog por kit y "Sonidos" con una carpeta por categoria. */
+        static juce::File kitLibraryDir();
+        static juce::Array<juce::File> kitLibraryPrograms();
         static void writePads (SequencerEngine&, juce::XmlElement& pads, const juce::File& anchor, bool copySamples);
         static void readPads (SequencerEngine&, const juce::XmlElement& pads, const juce::File& anchor, juce::AudioFormatManager&, juce::StringArray& problems);
     };

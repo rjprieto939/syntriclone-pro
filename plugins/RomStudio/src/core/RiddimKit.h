@@ -8,10 +8,10 @@ enum { Kick = 0, Snare, Clap, Hat, OpenHat, Perc, Rolls, Shout, Bass, Skank, Ska
 constexpr int kBeat = 192, kBar = 768;                          // tics de la Kingston
 struct Note { int tick = 0, len = 0, note = 60, vel = 100; };
 struct Part { std::string name; int bars = 4; std::array<std::vector<Note>, kChannels> n; };
-struct Score { std::string name, style; double bpm = 96; float swing = 50; bool swing8 = false; std::vector<Part> parts; std::vector<std::pair<int, int>> song; std::array<std::string, kChannels> source, label; std::array<float, kChannels> gain {}; };
+struct Score { std::string name, style; double bpm = 96; float swing = 50; bool swing8 = false; std::vector<Part> parts; std::vector<std::pair<int, int>> song; std::array<std::string, kChannels> source, label; std::array<float, kChannels> gain {}; int kit = -1; };      // kit: el del usuario con el que se hace (-1, con los sonidos originales)
 bool read (const std::string& json, Score&);
 // lo que suena por un canal: una o varias muestras con su raiz y su tramo de teclas; fixed = golpe (no se afina)
-struct Voice { emu::Sample s; int root = 60, lo = 0, hi = 127; float gain = 1; bool fixed = false; };
+struct Voice { emu::Sample s; int root = 60, lo = 0, hi = 127; float gain = 1; bool fixed = false, own = false; };      // own: de un kit del usuario
 struct Kit { std::array<std::vector<Voice>, kChannels> v; };
 // el tono que de verdad suena en una muestra, en teclas (con decimales): se busca cerca de su raiz y a una o dos octavas
 double pitchOf (const emu::Sample&, double root); void sustain (Score&, const Kit&);      // los golpes duran lo que dura su muestra

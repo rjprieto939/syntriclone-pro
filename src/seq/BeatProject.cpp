@@ -183,6 +183,19 @@ File BeatProject::programDir()
     return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("SyntriClonePro").getChildFile ("Programas");
 }
 
+File BeatProject::kitLibraryDir()
+{
+    const auto e = SystemStats::getEnvironmentVariable ("XSTUDIO_KITS", {});
+    return e.isNotEmpty() ? File (e) : File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("XStudio").getChildFile ("Kits XStudio");
+}
+
+Array<File> BeatProject::kitLibraryPrograms()
+{
+    auto v = kitLibraryDir().getChildFile ("Programas").findChildFiles (File::findFiles, false, "*.xsprog");
+    std::sort (v.begin(), v.end(), [] (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()) < 0; });
+    return v;
+}
+
 bool BeatProject::loadPadSample (SequencerEngine& eng, int pad, const File& f, AudioFormatManager& fm, String& error)
 {
     std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));

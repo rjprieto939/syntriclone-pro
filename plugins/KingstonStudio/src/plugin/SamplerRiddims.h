@@ -11,4 +11,9 @@ bool samplerRiddim (int index, int rate, int most, double seconds, double longes
 bool sp12Riddim (int index, const std::vector<uint16_t>& soundMemory, std::vector<uint8_t>& memory, juce::String& message);
 bool asrRiddim (int index, const std::vector<uint8_t>& romHi, const std::vector<uint8_t>& romLo, const std::vector<uint8_t>& osDisk, const std::function<bool (const char*, double)>& step, std::vector<uint8_t>& state, juce::String& message, const std::function<void (const std::string&)>& log = {});
 bool mpc3000Riddim (int index, const juce::File& disk, juce::String& message);
+//--- un kit del usuario, solo los sonidos, en cada maquina; where: lo que queda en cada pad, tecla o boton, para el catalogo
+using Where = std::vector<std::pair<juce::String, juce::String>>;
+bool mpc3000Kit (int kit, const juce::File& disk, juce::String& message, Where* where = nullptr);
+bool sp12Kit (int kit, std::vector<uint8_t>& memory, juce::String& message, Where* where = nullptr);      // sus 8 sonidos del banco D; segmentos y canciones se quedan como estan
+bool asrKit (int kit, const std::vector<uint8_t>& romHi, const std::vector<uint8_t>& romLo, const std::vector<uint8_t>& osDisk, const std::function<bool (const char*, double)>& step, std::vector<uint8_t>& state, juce::String& message, const std::function<void (const std::string&)>& log = {}, Where* where = nullptr);
 }

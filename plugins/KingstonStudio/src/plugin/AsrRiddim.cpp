@@ -3,6 +3,7 @@
 #include "SamplerRiddims.h"
 #include "RiddimPrograms.h"
 #include "RomWaves.h"
+#include "Kits.h"
 #include "../../../RomStudio/src/plugin/Emulators.h"
 #include "core/PanelScript.h"
 #include <map>
@@ -25,6 +26,32 @@ struct Panel
     bool fail (const std::string& s) { why = "falta '" + s + "' (" + d.screen() + ")"; return false; }
 };
 struct Inst { int channel = 0; std::string own; std::vector<rid::Voice> samples; std::vector<int> keys; std::map<std::pair<int, int>, int> drum; std::vector<float> level; int shift = 0; float want = 0, loud = 0; std::string name; };
+struct Studio { std::unique_ptr<asr10::Asr10Machine> mp; std::unique_ptr<asr10::PanelDriver> d; std::unique_ptr<Panel> p; };
+// una maquina recien encendida, con sus instrumentos dentro y cada uno por su canal MIDI. kit: suenan enteros (no los 0,9 s de la bateria de los riddims)
+bool furnish (std::vector<Inst>& inst, bool kit, const std::vector<uint8_t>& hi, const std::vector<uint8_t>& lo, const std::vector<uint8_t>& os, const std::function<bool (const char*, double)>& step, juce::String& message, const std::function<void (const std::string&)>& log, Studio& o)
+{
+    o.mp = std::make_unique<asr10::Asr10Machine>(); auto& m = *o.mp; std::string err; if (! m.loadRoms (hi, lo, err)) { message = juce::String (err); return false; } m.reset(); o.d.reset (new asr10::PanelDriver { m, log }); auto& d = *o.d; o.p.reset (new Panel { d, step, {} }); auto& p = *o.p; const auto no = [&] (const char* at) { message = juce::String (at) + ": " + juce::String (p.why.empty() ? d.screen() : p.why); return false; };
+    if (! step ("arrancando su sistema", 0) || ! d.boot (os, err)) return no ("No arranco el sistema");
+    //--- los instrumentos: los suyos se cargan de su disco; los demas se samplean por la entrada, cada muestra con su tecla
+    for (size_t i = 0; i < inst.size(); ++i)
+    {
+        auto& k = inst[i]; if (! step (("instrumento " + k.name).c_str(), 0.05 + 0.3 * (double) i / (double) inst.size())) return no ("Cancelado"); p.tap (0x21);
+        if (! k.own.empty()) { p.tap (0x1a, 120, 400); if (p.list (k.own)) { p.tap (0x23, 120, 400); if (p.wait ("PICK", 4000)) { p.tap (kTrack[i], 120, 500); if (p.wait ("LOADED", 60000)) { d.runMs (400); continue; } } } p.why.clear(); k.own.clear(); p.tap (0x21); }
+        for (size_t q = 0; q < k.samples.size(); ++q)
+        {
+            const auto& v = k.samples[q]; asr10::DiskBuilder::Sound x; x.rate = v.s.rate; const double most = kit ? 5.2 : i == 0 ? 0.9 : 3.0; auto z = v.s; if (z.loop && z.loopEnd > z.loopStart + 8 && z.loopEnd < (int) z.l.size()) { z.l.resize ((size_t) z.loopEnd + 1); while ((double) z.l.size() < most * z.rate) z.l.push_back (z.l[z.l.size() - (size_t) (z.loopEnd - z.loopStart + 1)]); } const size_t len = std::min (z.l.size(), (size_t) (most * z.rate)), fade = std::min (len / 4, (size_t) (z.rate / 25)); int top = 1; for (size_t n = 0; n < len; ++n) top = std::max (top, std::abs ((int) z.l[n])); const double up = 0.8 * 32767.0 / top * (kit ? std::clamp ((double) v.gain, 0.25, 1.0) : 1.0); if (i == 0) k.level.push_back ((float) (v.gain / up)); size_t a = 0; while (a < len && std::abs ((int) z.l[a]) * 200 < top) ++a;
+            for (size_t n = a; n < len; ++n) x.mono.push_back ((float) (z.l[n] / 32768.0 * up * (n + fade >= len ? (double) (len - 1 - n) / (double) fade : 1))); x.mono.insert (x.mono.begin(), (size_t) (x.rate * 0.02), 0.0f); x.mono.insert (x.mono.end(), (size_t) (x.rate * 0.05), 0.0f);
+            p.tap (0x20, 120, 400); p.tap (kTrack[i], 120, 700); for (int t = 0; t < 4 && ! p.has ("WAIT"); ++t) p.tap (0x23, 120, 700); if (! p.wait ("WAIT", 6000)) return no ("Sampleo"); d.runMs (200); d.feed = &x; d.feedPos = d.feedAcc = 0; d.feedDone = false; while (! d.feedDone) d.runMs (10); p.tap (0x23, 100, 300); d.feed = nullptr; if (! p.wait ("ROOT", 8000)) return no ("Tecla del sonido");
+            const int key = std::clamp (k.keys[q], 36, 96); if (! (q == 0 && key == 60)) { d.m.kpc.key (key, 100); d.runMs (150); d.m.kpc.key (key, 0); d.runMs (700); } if (p.has ("ROOT")) p.tap (0x23, 120, 700);
+        }
+        // que responda a la fuerza: en todas sus muestras a la vez
+        p.tap (0x21); p.tap (kTrack[i], 120, 300); p.tap (0x05, 120, 300); if (! p.has ("WS=")) p.tap (0x05, 120, 300); for (int t = 0; t < 30 && ! p.has ("WS=ALL"); ++t) p.tap (0x0b); p.tap (0x13, 120, 400); if (p.go ("SOFT VEL CURVE")) { p.tap (0x0a); if (p.go ("SOFTVEL=")) { m.analog[5] = (uint16_t) (400 << 6); d.runMs (120); m.analog[5] = (uint16_t) (1 << 6); d.runMs (250); } } d.note ("fuerza"); p.why.clear(); p.tap (0x21); p.tap (0x05); p.tap (0x05);
+    }
+    //--- cada instrumento por su canal, y el secuenciador a la escucha de todos
+    p.tap (0x05, 120, 300); if (! p.has ("=")) p.tap (0x05, 120, 300); p.tap (0x1b, 120, 400); if (! p.go ("MIDI IN MODE")) return no ("MIDI"); for (int i = 0; i < 8 && ! p.has ("MULTI"); ++i) p.tap (0x0a); p.tap (0x15, 120, 400); if (! p.go ("SEQ REC SOURCE")) return no ("SEQ"); for (int i = 0; i < 8 && ! p.has ("MULTI"); ++i) p.tap (0x0a); if (! p.go ("SEQ COUNTOFF")) return no ("SEQ"); for (int i = 0; i < 6 && ! p.has ("OFF "); ++i) p.tap (0x0b);
+    for (size_t i = 0; i < inst.size(); ++i) { p.tap (kTrack[i], 120, 300); p.tap (0x05, 120, 300); p.tap (0x0f, 120, 400); if (! p.go ("MIDI OUT CHANNEL") || ! p.number ((int) i + 1)) return no ("Canal"); d.note ("canal"); }
+    p.tap (0x21); return true;
+}
 }
 bool asrRiddim (int index, const std::vector<uint8_t>& hi, const std::vector<uint8_t>& lo, const std::vector<uint8_t>& os, const std::function<bool (const char*, double)>& step, std::vector<uint8_t>& state, juce::String& message, const std::function<void (const std::string&)>& log)
 {
@@ -36,29 +63,9 @@ bool asrRiddim (int index, const std::vector<uint8_t>& hi, const std::vector<uin
     for (auto [n, c] : count)
     {
         juce::ignoreUnused (n); Inst k; k.channel = c; k.name = rid::channelName (c); const auto r = roleOf (s, c); k.own = r == Role::BassDeep || r == Role::BassMoog || r == Role::BassDigital ? "MOOG POP 1" : r == Role::BassFinger || r == Role::BassShort ? "BLUES BASS" : r == Role::Organ || r == Role::Bubble ? "BLUES ORGAN" : r == Role::Clavi ? "JM CLAV" : r == Role::Strings || r == Role::Mellotron ? "HIGH STRINGS" : ""; k.want = loud[(size_t) c];
-        const auto [a, b] = rid::range (s, c); const auto& v = kit.v[(size_t) c]; const rid::Voice* z = nullptr; for (const auto& x : v) if (z == nullptr || std::abs (x.root - (a + b) / 2) < std::abs (z->root - (a + b) / 2)) z = &x; k.samples.push_back (*z); k.keys.push_back (std::clamp (z->root, 36, 96)); inst.push_back (std::move (k));
+        const auto [a, b] = rid::range (s, c); const auto& v = kit.v[(size_t) c]; const rid::Voice* z = nullptr; for (const auto& x : v) if (z == nullptr || std::abs (x.root - (a + b) / 2) < std::abs (z->root - (a + b) / 2)) z = &x; if (z->own) k.own.clear(); k.samples.push_back (*z); k.keys.push_back (std::clamp (z->root, 36, 96)); inst.push_back (std::move (k));
     }
-    auto mp = std::make_unique<asr10::Asr10Machine>(); auto& m = *mp; std::string err; if (! m.loadRoms (hi, lo, err)) { message = juce::String (err); return false; } m.reset(); asr10::PanelDriver d { m, log }; Panel p { d, step, {} }; const auto no = [&] (const char* at) { message = juce::String (at) + ": " + juce::String (p.why.empty() ? d.screen() : p.why); return false; };
-    if (! step ("arrancando su sistema", 0) || ! d.boot (os, err)) return no ("No arranco el sistema");
-    //--- los instrumentos: los suyos se cargan de su disco; los demas se samplean por la entrada, cada muestra con su tecla
-    for (size_t i = 0; i < inst.size(); ++i)
-    {
-        auto& k = inst[i]; if (! step (("instrumento " + k.name).c_str(), 0.05 + 0.3 * (double) i / (double) inst.size())) return no ("Cancelado"); p.tap (0x21);
-        if (! k.own.empty()) { p.tap (0x1a, 120, 400); if (p.list (k.own)) { p.tap (0x23, 120, 400); if (p.wait ("PICK", 4000)) { p.tap (kTrack[i], 120, 500); if (p.wait ("LOADED", 60000)) { d.runMs (400); continue; } } } p.why.clear(); k.own.clear(); p.tap (0x21); }
-        for (size_t q = 0; q < k.samples.size(); ++q)
-        {
-            const auto& v = k.samples[q]; asr10::DiskBuilder::Sound x; x.rate = v.s.rate; const double most = i == 0 ? 0.9 : 3.0; auto z = v.s; if (z.loop && z.loopEnd > z.loopStart + 8 && z.loopEnd < (int) z.l.size()) { z.l.resize ((size_t) z.loopEnd + 1); while ((double) z.l.size() < most * z.rate) z.l.push_back (z.l[z.l.size() - (size_t) (z.loopEnd - z.loopStart + 1)]); } const size_t len = std::min (z.l.size(), (size_t) (most * z.rate)), fade = std::min (len / 4, (size_t) (z.rate / 25)); int top = 1; for (size_t n = 0; n < len; ++n) top = std::max (top, std::abs ((int) z.l[n])); const double up = 0.8 * 32767.0 / top; if (i == 0) k.level.push_back ((float) (v.gain / up)); size_t a = 0; while (a < len && std::abs ((int) z.l[a]) * 200 < top) ++a;
-            for (size_t n = a; n < len; ++n) x.mono.push_back ((float) (z.l[n] / 32768.0 * up * (n + fade >= len ? (double) (len - 1 - n) / (double) fade : 1))); x.mono.insert (x.mono.begin(), (size_t) (x.rate * 0.02), 0.0f); x.mono.insert (x.mono.end(), (size_t) (x.rate * 0.05), 0.0f);
-            p.tap (0x20, 120, 400); p.tap (kTrack[i], 120, 700); for (int t = 0; t < 4 && ! p.has ("WAIT"); ++t) p.tap (0x23, 120, 700); if (! p.wait ("WAIT", 6000)) return no ("Sampleo"); d.runMs (200); d.feed = &x; d.feedPos = d.feedAcc = 0; d.feedDone = false; while (! d.feedDone) d.runMs (10); p.tap (0x23, 100, 300); d.feed = nullptr; if (! p.wait ("ROOT", 8000)) return no ("Tecla del sonido");
-            const int key = std::clamp (k.keys[q], 36, 96); if (! (q == 0 && key == 60)) { d.m.kpc.key (key, 100); d.runMs (150); d.m.kpc.key (key, 0); d.runMs (700); } if (p.has ("ROOT")) p.tap (0x23, 120, 700);
-        }
-        // que responda a la fuerza: en todas sus muestras a la vez
-        p.tap (0x21); p.tap (kTrack[i], 120, 300); p.tap (0x05, 120, 300); if (! p.has ("WS=")) p.tap (0x05, 120, 300); for (int t = 0; t < 30 && ! p.has ("WS=ALL"); ++t) p.tap (0x0b); p.tap (0x13, 120, 400); if (p.go ("SOFT VEL CURVE")) { p.tap (0x0a); if (p.go ("SOFTVEL=")) { m.analog[5] = (uint16_t) (400 << 6); d.runMs (120); m.analog[5] = (uint16_t) (1 << 6); d.runMs (250); } } d.note ("fuerza"); p.why.clear(); p.tap (0x21); p.tap (0x05); p.tap (0x05);
-    }
-    //--- cada instrumento por su canal, y el secuenciador a la escucha de todos
-    p.tap (0x05, 120, 300); if (! p.has ("=")) p.tap (0x05, 120, 300); p.tap (0x1b, 120, 400); if (! p.go ("MIDI IN MODE")) return no ("MIDI"); for (int i = 0; i < 8 && ! p.has ("MULTI"); ++i) p.tap (0x0a); p.tap (0x15, 120, 400); if (! p.go ("SEQ REC SOURCE")) return no ("SEQ"); for (int i = 0; i < 8 && ! p.has ("MULTI"); ++i) p.tap (0x0a); if (! p.go ("SEQ COUNTOFF")) return no ("SEQ"); for (int i = 0; i < 6 && ! p.has ("OFF "); ++i) p.tap (0x0b);
-    for (size_t i = 0; i < inst.size(); ++i) { p.tap (kTrack[i], 120, 300); p.tap (0x05, 120, 300); p.tap (0x0f, 120, 400); if (! p.go ("MIDI OUT CHANNEL") || ! p.number ((int) i + 1)) return no ("Canal"); d.note ("canal"); }
-    p.tap (0x21);
+    Studio box; if (! furnish (inst, false, hi, lo, os, step, message, log, box)) return false; auto& m = *box.mp; auto& d = *box.d; auto& p = *box.p; const auto no = [&] (const char* at) { message = juce::String (at) + ": " + juce::String (p.why.empty() ? d.screen() : p.why); return false; };
     //--- cuanto suena cada uno, y a que altura, para igualarlos con el volumen de su pista
     const auto send = [&m] (std::initializer_list<int> b) { uint8_t x[4]; int n = 0; for (int v : b) x[n++] = (uint8_t) v; m.midiIn (x, n); }; const auto hear = [&] (int ch, int key, double* hz = nullptr, int vel = 110) { std::vector<float> x; d.captureMix = &x; send ({ 0x90 | ch, key, vel }); d.runMs (hz != nullptr ? 420 : 200); send ({ 0x80 | ch, key, 64 }); d.runMs (hz != nullptr ? 700 : 260); d.captureMix = nullptr; const size_t w = (size_t) (m.audioRate() * 0.08); double e = 0, best = 1e-12; for (size_t k = 0; k < x.size(); ++k) { e += (double) x[k] * x[k]; if (k >= w) e -= (double) x[k - w] * x[k - w]; best = std::max (best, e / (double) w); } if (hz != nullptr) { const double f = 440 * std::exp2 ((key - 69) / 12.0); double g[4] {}, top = 0; for (int k = 0; k < 4; ++k) { const double h = f * std::exp2 (1 - k); if (h < 27) continue; double re = 0, im = 0; const size_t at = (size_t) (m.audioRate() * 0.06), n = std::min (x.size() - at, (size_t) (m.audioRate() * 0.36)); for (size_t q = 0; q < n; ++q) { const double w2 = 0.5 - 0.5 * std::cos (2 * 3.141592653589793 * (double) q / (double) n), t = 2 * 3.141592653589793 * h * (double) q / m.audioRate(); re += w2 * x[at + q] * std::cos (t); im += w2 * x[at + q] * std::sin (t); } g[k] = std::hypot (re, im); top = std::max (top, g[k]); } *hz = f; for (int k = 3; k >= 0; --k) if (g[k] > 0.35 * top) { *hz = f * std::exp2 (1 - k); break; }; } return (float) std::sqrt (best); };
     if (! step ("midiendo sus sonidos", 0.38)) return no ("Cancelado"); for (size_t i = 0; i < inst.size(); ++i) { send ({ 0xb0 | (int) i, 7, 127 }); d.runMs (20); }
@@ -92,6 +99,18 @@ bool asrRiddim (int index, const std::vector<uint8_t>& hi, const std::vector<uin
         p.tap (0x11); p.tap (0x11); for (int t = 1; t < times; ++t) p.tap (0x0a); p.tap (0x10); p.tap (0x10); p.tap (0x10); p.tap (0x23, 120, 500); bars += times * s.parts[(size_t) i].bars;
     }
     for (int t = 0; t < 4 && ! p.has ("** SONG"); ++t) { p.tap (0x21, 120, 500); p.tap (0x05, 120, 300); p.tap (0x05, 120, 300); p.tap (0x15, 120, 400); } d.note ("fin"); d.runMs (300);
-    state = m.saveState(); message = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + ": PLAY toca la cancion (" + juce::String (bars) + " compases). Con SEQ y las flechas, cada parte: "; for (size_t i = 0; i < s.parts.size(); ++i) message << juce::String (i + 1).paddedLeft ('0', 2) << " " << juce::String (juce::CharPointer_UTF8 (s.parts[i].name.c_str())) << (i + 1 < s.parts.size() ? ", " : ""); return true;
+    state = m.saveState(); message = "Riddim " + juce::String (juce::CharPointer_UTF8 (s.name.c_str())) + juce::String (kits::tag (s.kit)) + ": PLAY toca la cancion (" + juce::String (bars) + " compases). Con SEQ y las flechas, cada parte: "; for (size_t i = 0; i < s.parts.size(); ++i) message << juce::String (i + 1).paddedLeft ('0', 2) << " " << juce::String (juce::CharPointer_UTF8 (s.parts[i].name.c_str())) << (i + 1 < s.parts.size() ? ", " : ""); return true;
+}
+// el kit entero: bateria en la pista 1 (una tecla por pad, desde Do2), bajos, teclas, guitarra y sinte en las suyas, los golpes y voces del banco B en la 7 y los loops en la 8
+bool asrKit (int kit, const std::vector<uint8_t>& hi, const std::vector<uint8_t>& lo, const std::vector<uint8_t>& os, const std::function<bool (const char*, double)>& step, std::vector<uint8_t>& state, juce::String& message, const std::function<void (const std::string&)>& log, Where* where)
+{
+    if (! juce::isPositiveAndBelow (kit, (int) kits::all().size())) { message = "No encuentro ese kit"; return false; } const auto& k = kits::all()[(size_t) kit]; std::vector<Inst> inst; std::set<const kits::Pad*> used; static const char* const note[12] = { "Do", "Do#", "Re", "Re#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si" };
+    const auto add = [&] (Inst& t, const kits::Pad& p, int key) { const auto s = kits::load (p); if (s == nullptr) return; rid::Voice v; v.s = p.root > 0 ? rid::fit (*s, s->rate, 10, 1, key - p.root) : *s; v.gain = p.gain; v.root = key; t.samples.push_back (std::move (v)); t.keys.push_back (key); used.insert (&p); if (where != nullptr) where->push_back ({ "Pista " + juce::String ((int) inst.size() + 1) + ", " + note[key % 12] + juce::String (key / 12 - 1), juce::String (juce::CharPointer_UTF8 (p.name.c_str())) }); };
+    const auto keep = [&] (Inst& t) { if (! t.samples.empty()) inst.push_back (std::move (t)); };
+    { Inst t; t.name = "BATERIA"; for (const auto& p : k.pads) if (p.pad < 16 && p.root <= 0) add (t, p, 36 + p.pad); keep (t); }
+    const auto one = [&] (const char* name, std::initializer_list<const char*> roles) { for (const auto* r : roles) for (const auto& p : k.pads) if (p.role == r && used.count (&p) == 0) { Inst t; t.name = name; add (t, p, p.root > 0 ? std::clamp (juce::roundToInt (p.root), 36, 96) : 60); keep (t); return; } };
+    one ("BAJO", { "bass" }); one ("BAJO 2", { "bass", "bstab" }); one ("TECLAS", { "keys", "stab" }); one ("GUITARRA", { "guitar", "gstab", "stab" }); one ("SINTE", { "synth", "sax", "bell", "stab" });
+    { Inst t; t.name = "GOLPES Y VOCES"; for (const auto& p : k.pads) if (p.pad >= 16 && used.count (&p) == 0 && ! p.is ("loop") && t.samples.size() < 14) add (t, p, 36 + p.pad - 16); keep (t); } { Inst t; t.name = "LOOPS"; for (const auto& p : k.pads) if (p.is ("loop") && t.samples.size() < 6) add (t, p, 36 + p.pad - 16); keep (t); }
+    Studio box; if (! furnish (inst, true, hi, lo, os, step, message, log, box)) return false; box.d->runMs (300); state = box.mp->saveState(); message = "Kit " + juce::String (juce::CharPointer_UTF8 (k.name.c_str())) + ": "; for (size_t i = 0; i < inst.size(); ++i) message << "pista " << (int) i + 1 << " " << juce::String (inst[i].name).toLowerCase() << (i + 1 < inst.size() ? ", " : ""); return true;
 }
 }

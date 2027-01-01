@@ -2638,6 +2638,10 @@ PopupMenu CreateView::programMenu()
     for (auto& f : BeatProject::programDir().findChildFiles (File::findFiles, false, "*.xsprog"))
         mine.addItem (f.getFileNameWithoutExtension(), [load, f] { load (f); });
     m.addSubMenu ("Mis programas", mine, mine.getNumItems() > 0);
+    PopupMenu library;
+    for (auto& f : BeatProject::kitLibraryPrograms())
+        library.addItem (f.getFileNameWithoutExtension(), [load, f] { load (f); });
+    m.addSubMenu ("Kits XStudio (tus sonidos)", library, library.getNumItems() > 0);
     m.addSeparator();
     const int bankPad = engine.padBank.load() * 16;
     auto report = [this] (const KitImportResult& r) {

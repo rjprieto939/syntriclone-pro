@@ -228,7 +228,7 @@ namespace syntri
         Xs12Aux mpcAux { 2 };
         float mpcAspect = 0.0f;
         void showMpc();
-        void riddimMenu(); void playSamplerRiddim (int machine, int index); void restoreMpcDisk(); void mpcRiddim (const File& disk); void openMpcRiddim(); bool riddimLoading = false; struct RiddimJob; std::shared_ptr<RiddimJob> riddimJob;      // riddims en la ASR, la SP-12 y la MPC3000
+        void riddimMenu(); void playSamplerRiddim (int machine, int index, bool kit = false); void restoreMpcDisk(); void mpcRiddim (const File& disk); void openMpcRiddim(); bool riddimLoading = false; struct RiddimJob; std::shared_ptr<RiddimJob> riddimJob;      // riddims en la ASR, la SP-12 y la MPC3000
         bool mpcVisible() const;
         void hideMpc();
         void loadMpcPlugin (const juce::File& vst3);

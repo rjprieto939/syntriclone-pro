@@ -59,7 +59,7 @@ public:
     // riddims y sonidos
     struct Riddim { juce::String name, style; juce::String json; double bpm = 0; int machines = -1; };      // machines >= 0: version con los sonidos de las maquinas emuladas
     std::vector<Riddim> riddims;
-    void loadRiddim (int index);
+    void loadRiddim (int index); void loadRiddimKit (int index, int kit); void loadKit (int kit);      // con los sonidos de un kit del usuario; el kit solo
     int riddimIndex() const { return currentRiddim; }
     struct Preset { juce::String category; kingston::Patch patch; };
     std::vector<Preset> presets;
@@ -184,7 +184,7 @@ private:
     void timerCallback() override;
     void publish();
     void machineSounds(); void matchVolumes (const kingston::Project& was); bool pristine = false, asrReady = false;
-    std::shared_ptr<kingston::AkaiLibrary> akai; std::shared_ptr<kingston::SoundPack> pack; void openPack(); void addPack(); void addCs01(); void addD50Patches(); void addLive(); void addAsr();
+    std::shared_ptr<kingston::AkaiLibrary> akai; std::shared_ptr<kingston::SoundPack> pack; void openPack(); void addPack(); void addKits(); void addCs01(); void addD50Patches(); void addLive(); void addAsr();
     static juce::File asrFolder(); bool loadAsr (const std::string& source, kingston::Sample&) const;
     std::array<std::atomic<int>, kingston::kChannels> liveRoute;
     bool resolveD50 (kingston::Project&);                        // calcula las muestras de los patches de D-50 que use el proyecto
