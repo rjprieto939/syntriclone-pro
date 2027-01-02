@@ -354,7 +354,7 @@ void Sp12Processor::prepareToPlay (double sr, int)
     hostRate = sr > 0 ? sr : 44100.0;
     recorder.prepare (hostRate);
     resample.prepare (sp12::Sp12Machine::kSampleRate * 4, hostRate);
-    quarter = 0;
+    quarter = 0; for (auto& b : board) b.reset();
 }
 
 bool Sp12Processor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -488,9 +488,8 @@ void Sp12Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             machineTime += 1.0 / sp12::Sp12Machine::kSampleRate;
             }
             quarter = (quarter + 1) & 3;
-            const float t = (float) (quarter == 0 ? 4 : quarter) * 0.25f;
-            for (size_t c = 0; c < 6; ++c) y[c] = prev[c] + (next[c] - prev[c]) * t;      // canales con filtro
-            y[6] = next[6]; y[7] = next[7]; y[8] = metNext;
+            constexpr float kFast = (float) (sp12::Sp12Machine::kSampleRate * 4); static const xstudio::SpFixed fixed (kFast); for (int c = 0; c < 8; ++c) y[c] = board[(size_t) c].run (c, next[(size_t) c], machine.triggerLow (c), fixed, kFast);      // los filtros de su placa
+            y[8] = metNext;
         });
         float mix = 0.0f;
         for (int c = 0; c < 8; ++c)

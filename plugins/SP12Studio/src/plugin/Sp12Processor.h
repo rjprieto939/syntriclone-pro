@@ -1,6 +1,7 @@
 // XS-12 Turbo - procesador (VST3 / Standalone). Corre el sistema 2.6 real de la SP-12 Turbo en el Z80
 // emulado, con sus sonidos de fabrica, y saca la mezcla y las 8 salidas de canal.
 #pragma once
+#include "../../../common/SpOutput.h"
 #include "../../../common/PadMarks.h"
 
 #include "core/Sp12Machine.h"
@@ -137,7 +138,7 @@ private:
     // remuestreo 27,5 kHz -> host
     double hostRate = 44100.0;
     xstudio::Resample<9> resample;               // a 4 veces la frecuencia de la maquina: canales 7 y 8 con los escalones del conversor, como en la original
-    int quarter = 0;
+    int quarter = 0; std::array<xstudio::SpChannel, 8> board;
     std::array<float, 8> prev {}, next {};
     float metPrev = 0.0f, metNext = 0.0f;
 

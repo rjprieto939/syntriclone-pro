@@ -59,7 +59,6 @@ void Sp12Machine::startVoice (int v)
     vo.repl.reset();
     vo.replPos = 0;
     vo.active = true;   // un contador casi lleno (la escritura previa de "parar") suena solo unas muestras
-    if (v >= 2) vo.env = 1.0f;
 }
 
 void Sp12Machine::step (float ch[8])
@@ -119,27 +118,6 @@ void Sp12Machine::step (float ch[8])
                     else { vo.addr = voiceRegs[(size_t) (v * 8 + 3)]; vo.count = loopCount; }
                 }
             }
-        }
-        if (v < 2)
-        {
-            // canales 1-2: VCA + filtro de 4 polos SSM2044 que sigue a la envolvente
-            const uint8_t tc = v == 0 ? decayTc[0] : decayTc[1];
-            const float decaySeconds = 0.05f + float (tc) / 255.0f * 2.5f;
-            vo.env *= std::exp (-1.0f / (decaySeconds * float (kSampleRate) * 0.25f));
-            x *= vo.env;
-            const float fc = 300.0f + 11000.0f * vo.env;
-            const float g = 1.0f - std::exp (-2.0f * 3.14159265f * fc / float (kSampleRate));
-            float in = x - 0.35f * vo.lp[3];
-            for (auto& st : vo.lp) { st += g * (in - st); in = st; }
-            x = vo.lp[3];
-        }
-        else if (v < 6)
-        {
-            // canales 3-6: filtro fijo de 2 polos
-            const float g = 0.62f;
-            vo.lp[0] += g * (x - vo.lp[0]);
-            vo.lp[1] += g * (vo.lp[0] - vo.lp[1]);
-            x = vo.lp[1];
         }
         vo.out = x;
         ch[v] = x;
@@ -248,9 +226,7 @@ void Sp12Machine::ioWrite (uint16_t p16, uint8_t v)
     }
     if (p == 0x88)
     {
-        // bits 5 / 4 a cero: disparo de la envolvente de los canales 1 / 2
-        if ((lastPort88 & 0x20) && ! (v & 0x20)) voices[0].env = 1.0f;
-        if ((lastPort88 & 0x10) && ! (v & 0x10)) voices[1].env = 1.0f;
+        // bits 5 / 4 a cero: disparo del filtro de los canales 1 / 2 (triggerLow)
         // bit 7: pulso del metronomo (el sistema lo sube durante un tic de 1,2 ms en cada golpe)
         if (! (lastPort88 & 0x80) && (v & 0x80) && cpu.totalCycles() - lastClickCycle > 66000) { clickPos = 0; ++clickCount; lastClickCycle = cpu.totalCycles(); }
         lastPort88 = v;

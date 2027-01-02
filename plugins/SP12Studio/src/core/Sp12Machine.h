@@ -67,8 +67,6 @@ public:
         bool active = false;
         uint16_t addr = 0, count = 0;
         double phase = 0;
-        float env = 1.0f;          // envolvente de los canales 1 y 2 (SSM2044)
-        float lp[4] {};            // filtro de 4 polos (canales 1-2) / 2 polos (3-6)
         float out = 0;
         bool resolve = false;      // en la primera muestra se mira si el sonido tiene un reemplazo
         uint16_t startAddr = 0;
@@ -82,7 +80,8 @@ public:
     uint32_t lastCapturedKey = 0xffffffff;
     std::array<Voice, 8> voices;
     // Genera una muestra a 27,5 kHz (ejecuta 120 ciclos del Z80) y deja las 8 salidas en ch[].
-    void step (float ch[8]);
+    void step (float ch[8]);      // la escalera del convertidor; los filtros de la placa van despues, a mas frecuencia (common/SpOutput.h)
+    bool triggerLow (int channel) const { return channel == 0 ? ! (led88 & 0x20) : channel == 1 && ! (led88 & 0x10); }
     float metronome = 0.0f;        // salida del clic del metronomo (va a la mezcla con METRONOME VOLUME)
     int clickCount = 0;
     uint64_t voiceStarts = 0;     // disparos de voz (para las pruebas)
@@ -104,7 +103,6 @@ public:
 private:
     void startVoice (int v);
     uint8_t lastPort88 = 0x78;
-    std::array<uint8_t, 2> decayTc { { 128, 128 } };
     int clickPos = -1;
     uint64_t lastClickCycle = 0;
     std::array<uint8_t, 0x4000> romA {};

@@ -1,5 +1,6 @@
 #include "HybridMachine.h"
 #include "../../../common/SpInput.h"
+#include "../../../common/SpOutput.h"
 #include "HybridCurves.h"
 #include <algorithm>
 #include <cmath>
@@ -61,22 +62,7 @@ static bool onGrid (int tick, int step, float swing) { if (step <= 1) return tic
 
 //------------------------------------------------------------------------------ cada motor guarda el sonido a su manera
 //--- la SP-1200, por su manual de servicio (hojas 14 a 17 del esquema de la placa principal). Su entrada, en common/SpInput.h
-// Los filtros de los canales 3 a 6: cinco polos (hoja 17), cada canal con sus resistencias. El convertidor sostiene la
-// muestra, asi que entre paso y paso la entrada es constante y la solucion del circuito es exacta, no una aproximacion.
-struct SpFixed { float a[4][5][5], b[4][5]; SpFixed()
-{
-    constexpr double R[4][3] = { { 7.5e3, 3.6e3, 6.2e3 }, { 6.2e3, 3.0e3, 5.1e3 }, { 5.1e3, 2.4e3, 4.3e3 }, { 4.3e3, 2.2e3, 3.9e3 } }, C1 = 4700e-12, Cf = 0.01e-6, C2 = 1000e-12, T = 1 / kEngineRate[EngSp1200];
-    for (int k = 0; k < 4; ++k)
-    {
-        const double r1 = R[k][0], r2 = R[k][1], r3 = R[k][2]; double m[6][6] {};      // estados: C1, C del realimentado (nudo menos salida), C2, y los dos de la segunda etapa; la sexta fila es la entrada
-        // nudo 1 = s0; nudo 2 = s1 + s2; salida de la primera etapa = s2; nudo 3 = s3 + s4; salida = s4
-        m[0][0] = -(1 / r1 + 1 / r2) / C1; m[0][1] = m[0][2] = 1 / (r2 * C1); m[0][5] = 1 / (r1 * C1); m[1][0] = 1 / (r2 * Cf); m[1][1] = -(1 / r2 + 1 / r3) / Cf; m[1][2] = -1 / (r2 * Cf); m[2][1] = 1 / (r3 * C2); m[3][2] = 1 / (r3 * Cf); m[3][3] = -2 / (r3 * Cf); m[3][4] = -1 / (r3 * Cf); m[4][3] = 1 / (r3 * C2);
-        double e[6][6] {}, p[6][6] {}; for (int i = 0; i < 6; ++i) e[i][i] = p[i][i] = 1;
-        for (int n = 1; n < 40; ++n) { double q[6][6] {}; for (int i = 0; i < 6; ++i) for (int j = 0; j < 6; ++j) for (int h = 0; h < 6; ++h) q[i][j] += p[i][h] * m[h][j] * T / n; for (int i = 0; i < 6; ++i) for (int j = 0; j < 6; ++j) { p[i][j] = q[i][j]; e[i][j] += q[i][j]; } }
-        for (int i = 0; i < 5; ++i) { b[k][i] = (float) e[i][5]; for (int j = 0; j < 5; ++j) a[k][i][j] = (float) e[i][j]; }
-    }
-} };
-const SpFixed& spFixed() { static const SpFixed f; return f; }
+const xstudio::SpFixed& spFixed() { static const xstudio::SpFixed f (kEngineRate[EngSp1200]); return f; }
 std::vector<float> resampled (const std::vector<float>& x, double from, double to, double edge)
 {
     if (x.empty() || std::abs (from - to) < 0.5) return x; const size_t n = (size_t) ((double) x.size() * to / from); std::vector<float> o (n); const double ratio = from / to, cut = std::min (1.0, to / from) * edge; const int half = (int) std::ceil (16 / cut); constexpr int P = 256; std::vector<float> t ((size_t) (half * 2 * (P + 1)));
