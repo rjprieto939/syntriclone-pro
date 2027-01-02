@@ -11,7 +11,7 @@
 namespace hybrid
 {
 enum Engine { EngMpc60 = 0, EngMpc3000, EngMpc2000, EngSp1200, EngAsr10, EngAsr44, kEngines }; enum Seq { SeqMpc = 0, SeqAsr, SeqSp, kSeqs };
-const char* engineName (int); const char* seqName (int);
+std::string cutoffText (int engine, float percent); const char* engineName (int); const char* seqName (int);
 constexpr int kPpq = 96, kPads = 64, kTracks = 64, kSequences = 99, kSlots = 8, kBuses = 2 + 12 + 6;      // buses: mezcla, FX1 y FX2 (tres buses cada uno, como la ASR) y salidas 3-8
 constexpr double kRate = 44100;
 
@@ -63,7 +63,7 @@ public:
     int timing = 4; float swing = 50; int shiftLate = 0; int repeatRate = 4; int slotNote = 60; bool repeat = false, full = false, levels = false, erase = false; int levelsType = 0; bool keysOpen = false;
     int fader = FaderTarget::Filter; int faderPad = -1; float faderValue = 0.5f; bool faderAfter = false; void moveFader (float v);      // faderPad -1: el pad elegido
     float master = 0.8f; std::array<FxUnit, 2> fx; bool fxSeries = false; MasterComp comp; std::array<Eq3, kSlots + 1> eq;      // los de los VST y, el ultimo, el de la salida
-    float wheel = 0, bend = 0, bendRange = 2; std::array<float, kSlots> slotLevel {}, slotPan {}, slotFx1 {}, slotFx2 {}; std::array<float, kSlots * 2> slotIn {};      // lo que tocan los VST en esta muestra
+    float wheel = 0, bend = 0, bendRange = 2; std::array<float, kSlots> slotLevel {}, slotPan {}, slotFx1 {}, slotFx2 {}; bool slotWhole (int s) const { return (slotFx1[(size_t) s] > 0 && fx[0].whole() && ! fx[0].external) || (slotFx2[(size_t) s] > 0 && fx[1].whole() && ! fx[1].external); } /* su sonido va todo por el efecto: lo mezcla tick y no el anfitrion */ std::array<float, kSlots * 2> slotIn {};      // lo que tocan los VST en esta muestra
     //--- medidores (se pueden leer sin gate)
     std::array<std::atomic<float>, kPads> meter; std::array<std::atomic<float>, kSlots> slotMeter; std::atomic<float> meterL { 0 }, meterR { 0 }, inputMeter { 0 }; std::array<std::atomic<int>, kPads> lit;
     //--- edicion de la secuencia
@@ -79,7 +79,8 @@ public:
     static Eq3 eqOf (const Pad&); static void eqTo (Pad&, const Eq3&); void setPad (int i, Pad p); void reset();
 private:
     struct Voice { bool on = false, gateOn = true, oneShot = true; int e = 0, pad = 0, key = 0, track = -1, slot = 0; uint32_t age = 0; const Render* r = nullptr; double pos = 0, step = 1, end = 0, loop = -1, first = 0; int64_t left = -1; float vel = 1, gl = 0, gr = 0; float amp = 0, attack = 0, fall = 0, choke = 0; int stage = 0; double decayAt = 0; float fenv = 0, fatt = 0, fdec = 0, famt = 0, cutoff = 1, reso = 0; int fstage = 0; float s[2][6] {}, out[2][5] {}, pole[2] {}; int32_t z[2] {}; float zf[2] {}, env = 4.08f, g[kBuses] {}, want[kBuses] {}; int age32 = 0; float cf = 0, q = 0; float peak = 0; bool eqOn = false; Biquad eq[3]; float touch = 0, touchNow = 0, lfo = 0, step0 = 1; bool keys = false; int hold = 0; float held[2] {}; };
-    std::array<Voice, 32> voice; uint32_t clock = 0; std::array<xstudio::Resample<kBuses>, kEngines> conv; std::array<int, kEngines> tail {}; void renderEngine (int e, float* bus); void voiceStep (Voice&, float* bus); void gains (Voice&); bool anySolo = false;
+    std::array<std::array<float, 512>, 18> lateRing {}; int lateAt = 0, lateFor = 0;
+    std::array<Voice, 32> voice; uint32_t clock = 0; std::array<xstudio::Resample<kBuses>, kEngines> conv; std::array<int, kEngines> tail {}; void renderEngine (int e, float* bus); void voiceStep (Voice&, float* bus); void gains (Voice&); std::array<float, 3> shares (float a, float b) const; bool anySolo = false;
     double frac = 0; int lastTick = -1; double repeatClock = 0; int freeTick = 0, repTick = 0; void repeatHeld (int t, bool inSequence); void sequencerTick (int tick); void clockTick(); void wrap(); int click = 0; float clickHz = 1000, clickPhase = 0; void click_ (bool down) { click = 1400; clickHz = down ? 1760.0f : 1175.0f; clickPhase = 0; }
     struct Held { bool on = false; int vel = 100, key = 0, var = 0, val = 64; bool keys = false; int tick = 0, out = 0, slot = -1; size_t at = 0; }; std::array<Held, kPads> held; std::array<Held, 128> heldKey; struct Ring { int slot, note, end, track; bool on; }; std::array<Ring, 64> ring {}; void ringOff (bool all); float press = 0;
     void write (int pad, int vel, int key, int track); void finish (Held&, int pad, int track); int recordTick (int raw) const; bool fromKeys = false; void touchVoices (int track, int pad, int key, float v); int pendingVar (int pad, int& val) const; std::vector<std::pair<int, Sequence>> past, future; std::vector<Event> justWritten; float keepL = 0, keepR = 0;

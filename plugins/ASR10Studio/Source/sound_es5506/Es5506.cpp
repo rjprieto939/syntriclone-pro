@@ -594,7 +594,7 @@ void Es5506::reg_write_low(es550x_voice *voice, offs_t offset, u32 data)
 		case 0x58/8:    // ACTV
 		{
 			m_active_voices = data & 0x1f;
-			m_sample_rate = m_master_clock / (16 * (m_active_voices + 1));
+			m_sample_rate = sampleRate();
 			
 			if (onRateChanged) onRateChanged (m_sample_rate);
 

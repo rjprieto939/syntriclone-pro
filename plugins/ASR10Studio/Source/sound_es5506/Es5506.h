@@ -29,7 +29,8 @@ namespace asr10
         void write (offs_t offset, u8 data);
         /** Genera numSamples tramas de 2 * canales muestras de 20 bits con signo. */
         void generate_samples (int32_t* out, int numSamples);
-        int sampleRate() const { return m_sample_rate; }
+        int sampleRate() const { return (int) ((clock24 != 0 && m_active_voices == 23 ? clock24 : m_master_clock) / (16 * (m_active_voices + 1))); }
+        u32 clock24 = 0;      // segundo reloj: la ASR-10 pasa a el con los efectos de 44,1 kHz (24 voces)
         /** Depuracion: voces que no estan paradas. */
         template <typename F> void forEachVoice (F f) const { for (int v = 0; v < 32; ++v) f (v, m_voice[v].control, (unsigned long long) m_voice[v].start, (unsigned long long) m_voice[v].end, (unsigned long long) m_voice[v].accum, m_voice[v].lvol, m_voice[v].rvol, (unsigned long long) m_voice[v].freqcount, m_voice[v].k1, m_voice[v].k2); }
         int channels() const { return m_channels; }

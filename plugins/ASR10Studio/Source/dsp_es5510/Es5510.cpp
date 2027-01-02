@@ -409,7 +409,9 @@ void Es5510::host_w(uint32_t offset, uint8_t data)
 		LOG("ES5510: Host Write Halt Enable %02x; HALT line is %d\n", data, halt_asserted);
 		if (halt_asserted) {
 			LOG("ES5510: Host Write to Halt Enable while HALT line is asserted: Halting!\n");
-			state = STATE_HALTED;
+			// (ASR10-Studio) el chip para en el END de su programa, no a medias: si se queda a medias sobra un dato en la cola de la memoria de retardo
+			// y el efecto siguiente escribe cada linea con el dato de otra (ROOM REVERB, WAH+DIST... se iban a saturacion)
+			finishFrame(); rest();
 		}
 		break;
 
@@ -862,7 +864,7 @@ Es5510::Program Es5510::program() const
 {
 	Program p {}; for (int i = 0; i < 160; ++i) p.instr[i] = instr[i] & 0xffffffffffffULL;
 	for (int i = 0; i < 0xc0; ++i) p.gpr[i] = gpr[i] & 0xffffff;
-	p.shift = memshift; p.dlength = dlength; p.abase = abase; p.bbase = bbase; p.sigreg = sigreg; p.ccr = uint8_t (ccr); p.cmr = uint8_t (cmr); return p;
+	p.shift = memshift; p.dlength = dlength; p.abase = abase; p.bbase = bbase; p.sigreg = sigreg; p.ccr = uint8_t (ccr); p.cmr = uint8_t (cmr); p.gprLatch = gpr_latch; p.dilLatch = dil_latch; p.dolLatch = dol_latch; p.dadrLatch = dadr_latch; p.ramSel = ram_sel; p.instrLatch = instr_latch; return p;
 }
 
 void Es5510::program (const Program& p)
@@ -870,8 +872,14 @@ void Es5510::program (const Program& p)
 	device_reset(); for (int i = 0; i < 160; ++i) instr[i] = p.instr[i];
 	for (int i = 0; i < 0xc0; ++i) gpr[i] = p.gpr[i] & 0xffffff;
 	const int s = p.shift < 0 ? 0 : p.shift > 23 ? 23 : p.shift; write_reg (244, (1 << s) - 1); dlength = p.dlength; abase = p.abase; bbase = p.bbase; dbase = 0; sigreg = p.sigreg; mulshift = BIT (sigreg, 22) ? 1 : 2; ccr = int8_t (p.ccr); cmr = int8_t (p.cmr);
-	machl = 0; mac_overflow = false; dil = 0; dol_count = 0; ser0r = ser0l = ser1r = ser1l = ser2r = ser2l = ser3r = ser3l = 0; pc = 0; state = STATE_HALTED; halt_asserted = true;
+	machl = 0; mac_overflow = false; dil = 0; gpr_latch = p.gprLatch; dil_latch = p.dilLatch; dol_latch = p.dolLatch; dadr_latch = p.dadrLatch; ram_sel = p.ramSel; instr_latch = p.instrLatch; rest(); ser0r = ser0l = ser1r = ser1l = ser2r = ser2l = ser3r = ser3l = 0; pc = 0; state = STATE_HALTED; halt_asserted = true;
 	const uint32_t used = s >= 4 ? (1u << (24 - s)) : DRAM_SIZE; for (uint32_t i = 0; i < used && i < DRAM_SIZE; ++i) dram[i] = 0;
+}
+
+void Es5510::rest()
+{
+	state = STATE_HALTED; pc = 0; host_control &= ~0x04; dol_count = 0; dol[0] = dol[1] = 0; mac_overflow = false; machl = 0;
+	memset (&ram, 0, sizeof (ram_t)); memset (&ram_p, 0, sizeof (ram_t)); memset (&ram_pp, 0, sizeof (ram_t)); alu.write_result = false; mulacc.write_result = false;
 }
 
 void Es5510::startFrame()

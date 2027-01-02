@@ -8,6 +8,8 @@
 #include "core/StateIO.h"
 #include <cstdint>
 #include <memory>
+#include <vector>
+#include <algorithm>
 
 namespace asr10
 {
@@ -126,9 +128,15 @@ public:
 	uint64_t instrAt (int pc) const { return instr[pc % 160]; }
 	int32_t gprAt (int r) const { return gpr[r % 0xc0]; }
 	// (ASR10-Studio) un programa cargado, sin la memoria de retardo: para usar el chip fuera de la maquina (los efectos de la MPC HYBRID)
-	struct Program { uint64_t instr[160]; int32_t gpr[0xc0]; int32_t shift, dlength, abase, bbase, sigreg, ccr, cmr; };
+	struct Program { uint64_t instr[160]; int32_t gpr[0xc0]; int32_t shift, dlength, abase, bbase, sigreg, ccr, cmr, gprLatch, dilLatch, dolLatch, dadrLatch, ramSel; uint64_t instrLatch; };
 	Program program() const;
 	void program (const Program&);
+	void rest();      // parado y con la tuberia vacia
+	std::vector<int16_t> memory() const { return { &dram[0], &dram[0] + words() }; }      // con las tablas que pone el sistema
+	void memory (const std::vector<int16_t>& m) { for (size_t i = 0; i < m.size() && i < (size_t) DRAM_SIZE; ++i) dram[i] = m[i]; }
+	int words() const { const int s = memshift < 4 ? 4 : memshift; return 1 << (24 - s); }
+	int delayWords() const { return std::min (words(), (int) ((dlength + memincrement) >> memshift)); }
+	void wipe() { for (int i = 0; i < delayWords(); ++i) dram[i] = 0; }      // solo la memoria de retardo, no las tablas
 	void setGpr (int r, int32_t v) { gpr[r % 0xc0] = v & 0xffffff; }
 
 	int16_t &_dram(int addr) { return dram[addr & DRAM_MASK]; }

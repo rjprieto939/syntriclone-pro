@@ -3,16 +3,27 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace hybrid
 {
-struct FxParam { const char* name; int lo, hi; const char* unit; };
-struct FxAlgo { const char* name; const char* group; std::vector<FxParam> params; std::vector<const char*> variations; std::vector<std::vector<int>> values; int find (const char*) const; };
+struct FxParam { const char* name; int lo, hi; const char* unit; int field = 0; };      // field: que numero de la pagina de la ASR es
+struct FxAlgo { const char* name; const char* group; std::vector<FxParam> params; std::vector<const char*> variations; std::vector<std::vector<int>> values; int rom = 0; int find (const char*) const; };
 const std::vector<FxAlgo>& fxAlgos(); int fxByName (const std::string&);
 std::string fxText (const FxAlgo&, int param, int value);      // el valor como lo escribe la maquina
+
+// quien ejecuta los efectos de la ASR-10 con sus propios programas (HybridBrain.cpp). Sin los archivos de la ASR no hay, y FxUnit usa las versiones de HybridFx.cpp
+struct FxChip
+{
+    virtual ~FxChip() = default; virtual void want (const FxAlgo&, int variation, const std::vector<int>& values) = 0; virtual void controls (float wheel, float pressure, float bend) = 0; virtual void midi (int status, int a, int b) = 0;      // notas y controles, para las fuentes de modulacion de la maquina
+    virtual bool process (const float* bus, float* out) = 0;      // hilo de audio; false: todavia carga
+    virtual void clear() = 0; virtual bool wait (double seconds) = 0; virtual int late() const = 0;
+};
+std::function<std::unique_ptr<FxChip>()>& fxChips();      // vacio si no hay
+constexpr int kAsrLate = 64;      // muestras que tarda el sonido en ir y volver del chip (conversores de frecuencia incluidos)
 
 class FxUnit
 {
@@ -21,9 +32,10 @@ public:
     void choose (int algo, int variation); void set (int param, int value); int algo() const { return now; } int variation() const { return var; } const std::vector<int>& values() const { return v; } void restore (int algo, int variation, const std::vector<int>&);
     bool on = true, insert = false, external = false; float wheel = 0;      // insert: el sonido pasa por el efecto en vez de sumarse; wheel: rueda de modulacion (0-1); external: lo procesa un VST, fuera
     void process (const float* bus, float* out);      // bus: 1L 1R 2L 2R 3L 3R
+    void live (std::unique_ptr<FxChip>); bool has() const { return chip != nullptr; } bool asAsr() const { return chip != nullptr && onChip && ! external; } FxChip* asr() const { return asAsr() ? chip.get() : nullptr; } bool whole() const { return insert || asAsr(); } int late() const; float pressure = 0, bend = 0;      // live: desde ahora, los efectos de la ASR van en su chip. Como en ella, el sonido entero pasa por el efecto (whole), y llega late() muestras despues
     void clear(); void drop();      // drop: corta las colas
 private:
-    struct Dsp; std::unique_ptr<Dsp> d; int now = 0, var = 0; std::vector<int> v;
+    struct Dsp; std::unique_ptr<Dsp> d; int now = 0, var = 0; std::vector<int> v; std::unique_ptr<FxChip> chip; bool onChip = false; void tell(); int told = 0; std::array<float, 2 * 192> line {}; int lineAt = 0; bool used = false;
 };
 
 // ecualizador de tres bandas del mezclador: graves y agudos de estante, medios de campana

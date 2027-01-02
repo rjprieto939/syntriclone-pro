@@ -31,7 +31,7 @@ public:
     void audition (const juce::File&); int engineWanted = 0, lastMpc = 1; void pickSequencer (int s);      // el secuenciador trae su motor: la ASR-10 suena como la ASR-10 (Motor se puede cambiar aparte)
     void setEngine (int); void setSound (int pad, std::shared_ptr<hybrid::Sound>, bool keepSettings = false); hybrid::SoundPtr soundAt (int pad); void edit (const juce::String& what, float amount = 0); void changeSound (const std::function<void (hybrid::Sound&)>&); void chop (const std::vector<int>&, int firstPad); bool undoSound();
     void hit (int pad, float v), lift (int pad), keyDown (int key, float v), keyUp (int key); void transport (int what); enum { TStop, TPlay, TStart, TRec, TOver };
-    void arm(), stopSampling(); juce::String sampleText(); int inputPair = 0; void clearAll(); void newKit(); void separate (const juce::File& song, std::function<void (juce::String, juce::File)> done); std::atomic<bool> separating { false };      // stems (voz, bateria, bajo...) con el motor de Xtraker; sin archivo, el sonido del pad elegido
+    void arm(), stopSampling(); juce::String sampleText(); int inputPair = 0; void clearAll(); void newKit(); void asrEffects(); bool asrWait (double seconds); std::atomic<bool> asrLooked { false }; void separate (const juce::File& song, std::function<void (juce::String, juce::File)> done); std::atomic<bool> separating { false };      // stems (voz, bateria, bajo...) con el motor de Xtraker; sin archivo, el sonido del pad elegido
    
     //--- plugins
     struct Plug { juce::String id, name; juce::File file; bool instrument = false; }; static juce::Array<juce::File> pluginFiles(); bool pluginList (juce::Array<juce::File>& out);      // la ultima lista, sin esperar al disco; false si aun la esta buscando

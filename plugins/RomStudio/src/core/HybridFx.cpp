@@ -190,10 +190,23 @@ struct FxUnit::Dsp
 };
 FxUnit::FxUnit() : d (std::make_unique<Dsp>()) { d->d2l.size (131000); d->d2r.size (131000); choose (0, 0); } FxUnit::~FxUnit() = default;
 void FxUnit::choose (int algo, int variation) { const auto& all = fxAlgos(); algo = std::clamp (algo, 0, (int) all.size() - 1); const auto& a = all[(size_t) algo]; variation = std::clamp (variation, 0, (int) a.values.size() - 1); restore (algo, variation, a.values[(size_t) variation]); }
-void FxUnit::restore (int algo, int variation, const std::vector<int>& x) { const auto& all = fxAlgos(); algo = std::clamp (algo, 0, (int) all.size() - 1); const auto& a = all[(size_t) algo]; const bool other = algo != now || v.empty(); now = algo; var = variation; v = a.values[0]; for (size_t i = 0; i < v.size() && i < x.size(); ++i) v[i] = std::clamp (x[i], a.params[i].lo, a.params[i].hi); d->a = &a; d->vals = &v; if (other) clear(); d->update(); }
-void FxUnit::set (int i, int x) { if (i < 0 || i >= (int) v.size()) return; const auto& p = fxAlgos()[(size_t) now].params[(size_t) i]; v[(size_t) i] = std::clamp (x, p.lo, p.hi); d->update(); }
-void FxUnit::process (const float* bus, float* out) { if (! on) { out[0] = out[1] = 0; if (insert) { out[0] = bus[0] + bus[2] + bus[4]; out[1] = bus[1] + bus[3] + bus[5]; } return; } d->process (bus, out, wheel, insert); if (! std::isfinite (out[0] + out[1])) { clear(); out[0] = out[1] = 0; } }
-void FxUnit::clear() { d->clear(); for (auto& x : d->tapFb) x = 0; d->d2l.clear(); d->d2r.clear(); } void FxUnit::drop() { clear(); }
+void FxUnit::restore (int algo, int variation, const std::vector<int>& x) { const auto& all = fxAlgos(); algo = std::clamp (algo, 0, (int) all.size() - 1); const auto& a = all[(size_t) algo]; const bool other = algo != now || v.empty(); now = algo; var = variation; v = a.values[0]; for (size_t i = 0; i < v.size() && i < x.size(); ++i) v[i] = std::clamp (x[i], a.params[i].lo, a.params[i].hi); d->a = &a; d->vals = &v; if (other) clear(); d->update(); tell(); }
+void FxUnit::set (int i, int x) { if (i < 0 || i >= (int) v.size()) return; const auto& p = fxAlgos()[(size_t) now].params[(size_t) i]; v[(size_t) i] = std::clamp (x, p.lo, p.hi); d->update(); tell(); }
+std::function<std::unique_ptr<FxChip>()>& fxChips() { static std::function<std::unique_ptr<FxChip>()> f; return f; }
+void FxUnit::live (std::unique_ptr<FxChip> c) { chip = std::move (c); tell(); }
+// lo que tarda el sonido directo del bus 1 dentro de cada programa, medido con un impulso: los dinamicos miran 2 ms adelante y los demas casi nada
+int FxUnit::late() const { if (! asAsr()) return 0; switch (fxAlgos()[(size_t) now].rom) { case 4: case 7: case 8: case 10: case 12: return kAsrLate + 3; case 5: return kAsrLate + 2; case 36: case 49: return kAsrLate + 5; case 42: case 44: case 45: return kAsrLate + 91; case 43: case 46: case 47: return kAsrLate + 89; default: return kAsrLate; } }
+void FxUnit::tell() { const auto& a = fxAlgos()[(size_t) now]; onChip = a.rom > 0; if (chip != nullptr && onChip) chip->want (a, var, v); }      // sin su chip, los 15 primeros suenan con las versiones de este archivo y los demas dejan pasar el sonido
+void FxUnit::process (const float* bus, float* out)
+{
+    const float dry[2] = { bus[0] + bus[2] + bus[4], bus[1] + bus[3] + bus[5] }; if (asAsr())
+    {
+        lineAt = (lineAt + 1) % 192; auto* l = &line[(size_t) lineAt * 2]; l[0] = dry[0]; l[1] = dry[1]; const auto* o = &line[(size_t) ((lineAt - late() + 192) % 192) * 2]; const float old[2] = { o[0], o[1] }; if (on) { if (--told < 0) { told = 64; chip->controls (wheel, pressure, bend); } if (chip->process (bus, out)) return; } out[0] = old[0]; out[1] = old[1]; return;
+    }
+    if (fxAlgos()[(size_t) now].rom > 15) { out[0] = dry[0]; out[1] = dry[1]; return; }
+    if (! on) { out[0] = out[1] = 0; if (insert) { out[0] = bus[0] + bus[2] + bus[4]; out[1] = bus[1] + bus[3] + bus[5]; } return; } d->process (bus, out, wheel, insert); if (! std::isfinite (out[0] + out[1])) { clear(); out[0] = out[1] = 0; }
+}
+void FxUnit::clear() { if (chip != nullptr) chip->clear(); d->clear(); for (auto& x : d->tapFb) x = 0; d->d2l.clear(); d->d2r.clear(); } void FxUnit::drop() { clear(); }
 
 void Biquad::shape (float hz, float q, float db, int type, float rate) { const float A = std::pow (10.0f, db / 40), w = 2 * kPi * std::min (hz, rate * 0.45f) / rate, cs = std::cos (w), al = std::sin (w) / (2 * q); float b0, b1, b2, a0, a1, a2; if (type == 0) { b0 = 1 + al * A; b1 = -2 * cs; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * cs; a2 = 1 - al / A; } else { const float s = 2 * std::sqrt (A) * al, e = type < 0 ? 1.0f : -1.0f; b0 = A * ((A + 1) - e * (A - 1) * cs + s); b1 = e * 2 * A * ((A - 1) - e * (A + 1) * cs); b2 = A * ((A + 1) - e * (A - 1) * cs - s); a0 = (A + 1) + e * (A - 1) * cs + s; a1 = -e * 2 * ((A - 1) + e * (A + 1) * cs); a2 = (A + 1) + e * (A - 1) * cs - s; } c[0] = b0 / a0; c[1] = b1 / a0; c[2] = b2 / a0; c[3] = a1 / a0; c[4] = a2 / a0; }
 float Biquad::gainAt (float hz, float rate) const { const float w = 2 * kPi * hz / rate, c1 = std::cos (w), s1 = std::sin (w), c2 = std::cos (2 * w), s2 = std::sin (2 * w); const float nr = c[0] + c[1] * c1 + c[2] * c2, ni = c[1] * s1 + c[2] * s2, dr = 1 + c[3] * c1 + c[4] * c2, di = c[3] * s1 + c[4] * s2; return std::sqrt ((nr * nr + ni * ni) / std::max (1e-12f, dr * dr + di * di)); }

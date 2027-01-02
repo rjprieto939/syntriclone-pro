@@ -36,6 +36,7 @@ namespace asr10
 {
 Asr10Machine::Asr10Machine()
 {
+    otto.clock24 = 16934400;      // medido: con un efecto de 44,1 el sistema 3.53 pone las voces a 29761,9/44100 de su paso
     setRamSize (16);   // maquina ampliada a 16 MB (el maximo del original)
     imp.busRead8 = [this] (uint32_t a) { return read8 (a & 0xFFFFFF); };
     imp.busWrite8 = [this] (uint32_t a, uint8_t v) { write8 (a & 0xFFFFFF, v); };
