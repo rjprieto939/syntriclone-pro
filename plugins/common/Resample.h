@@ -19,6 +19,7 @@ public:
         }
         size = 1; while (size < half * 4) size *= 2; ring.assign (size_t (size * Channels), 0.0f); head = 0; pos = 0;
     }
+    void reset() { std::fill (ring.begin(), ring.end(), 0.0f); head = 0; pos = 0; }
     // gen (float* c) produce la siguiente muestra de la maquina
     template <typename Gen> void next (float* out, Gen&& gen)
     {

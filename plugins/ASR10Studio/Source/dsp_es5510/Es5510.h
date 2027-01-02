@@ -125,6 +125,11 @@ public:
 public:
 	uint64_t instrAt (int pc) const { return instr[pc % 160]; }
 	int32_t gprAt (int r) const { return gpr[r % 0xc0]; }
+	// (ASR10-Studio) un programa cargado, sin la memoria de retardo: para usar el chip fuera de la maquina (los efectos de la MPC HYBRID)
+	struct Program { uint64_t instr[160]; int32_t gpr[0xc0]; int32_t shift, dlength, abase, bbase, sigreg, ccr, cmr; };
+	Program program() const;
+	void program (const Program&);
+	void setGpr (int r, int32_t v) { gpr[r % 0xc0] = v & 0xffffff; }
 
 	int16_t &_dram(int addr) { return dram[addr & DRAM_MASK]; }
 

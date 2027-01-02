@@ -13,13 +13,13 @@ juce::File crashNote() { return xstudio::MachineFiles::privateFolder().getChildF
 }
 HybridProcessor::HybridProcessor() : RomProcessor ("MPC HYBRID", BusesProperties().withInput ("Entrada (samplear)", juce::AudioChannelSet::stereo(), true).withOutput ("Mezcla", juce::AudioChannelSet::stereo(), true).withOutput ("Salida 3-4", juce::AudioChannelSet::stereo(), false).withOutput ("Salida 5-6", juce::AudioChannelSet::stereo(), false).withOutput ("Salida 7-8", juce::AudioChannelSet::stereo(), false))
 {
-    for (auto& p : padOfNote) p = -1; m.heard = [this] (int pad, int vel, bool on) { if (on) { recorder.note (36 + pad, vel, at); } }; m.midi = [this] (int slot, int note, int vel, bool on, int) { midiToSlot (slot, note, vel, on); };
+    for (auto& p : padOfNote) p = -1; m.heard = [this] (int pad, int vel, bool on) { if (on) { recorder.note (36 + pad, vel, at); } }; m.midi = [this] (int slot, int note, int vel, bool on, int) { midiToSlot (slot, note, vel, on); }; m.midiTouch = [this] (int slot, int note, int v) { if (juce::isPositiveAndBelow (slot, kSlots)) slots[(size_t) slot].midi.addEvent (juce::MidiMessage::aftertouchChange (1, note, juce::jlimit (0, 127, v)), juce::jmax (0, at)); };
    #if JUCE_PLUGINHOST_VST3
     formats.addFormat (std::make_unique<juce::VST3PluginFormat>()); if (const auto n = crashNote(); n.existsAsFile()) { blocked().appendText (n.loadFileAsString() + "\n"); n.deleteFile(); }
    #endif
     ok = true; text = "Preparando sus sonidos..."; m.keysOpen = true; load ({}); startTimerHz (20);
 }
-HybridProcessor::~HybridProcessor() { stopTimer(); *alive = false; alive.reset(); worker.clear(); worker.stopThread (60000); saveMemory(); recorder.stopWav(); for (auto& s : slots) s.window.reset(); const Gate g (m.gate); m.midi = nullptr; m.heard = nullptr; }
+HybridProcessor::~HybridProcessor() { stopTimer(); *alive = false; alive.reset(); worker.clear(); worker.stopThread (60000); saveMemory(); recorder.stopWav(); for (auto& s : slots) s.window.reset(); const Gate g (m.gate); m.midi = nullptr; m.midiTouch = nullptr; m.heard = nullptr; }
 bool HybridProcessor::isBusesLayoutSupported (const BusesLayout& l) const { if (l.getMainOutputChannelSet() != juce::AudioChannelSet::stereo()) return false; for (const auto& b : l.outputBuses) if (! b.isDisabled() && b != juce::AudioChannelSet::stereo()) return false; for (const auto& b : l.inputBuses) if (! b.isDisabled() && b != juce::AudioChannelSet::stereo() && b != juce::AudioChannelSet::mono()) return false; return true; }
 void HybridProcessor::load (const juce::File& f)
 {
@@ -76,7 +76,11 @@ void HybridProcessor::midiIn (const juce::MidiMessage& e, int)
         const int note = e.getNoteNumber(); const bool on = e.isNoteOn(), pads = e.getChannel() == 10 || ! m.keysOpen; if (pads) { const int p = note - 36 + (note < 52 ? m.bank * 16 : 0); if (p < 0 || p >= kPads) return; if (on) { padOfNote[(size_t) note] = p; marks.on (p / 16, p % 16, note); if (! classicOn.load()) padHit (p, e.getVelocity()); else if (classic) classic->pad (p % 16, true, e.getFloatVelocity()); } else { const int was = padOfNote[(size_t) note]; marks.off (note); if (was >= 0) { if (! classicOn.load()) m.lift (was); else if (classic) classic->pad (was % 16, false, 0); } } return; }
         if (on) { sustained[(size_t) note] = false; keyPlay (note, e.getVelocity(), true); } else if (sustain) { keyOn[(size_t) note] = false; sustained[(size_t) note] = true; } else keyPlay (note, 0, false); return;
     }
-    if (e.isPitchWheel()) m.bend = (float) (e.getPitchWheelValue() - 8192) / 8192; else if (e.isChannelPressure()) m.pressure ((float) e.getChannelPressureValue() / 127); else if (e.isAftertouch()) m.pressure ((float) e.getAfterTouchValue() / 127); else if (e.isController()) { const int c = e.getControllerNumber(), v = e.getControllerValue(); if (c == 1) m.wheel = (float) v / 127; else if (c == 64) { sustain = v >= 64; if (! sustain) for (int i = 0; i < 128; ++i) if (sustained[(size_t) i]) { sustained[(size_t) i] = false; keyPlay (i, 0, false); } } else if (c == 123 || c == 120) m.silence(); }
+    if (e.isPitchWheel()) m.bend = (float) (e.getPitchWheelValue() - 8192) / 8192; else if (e.isChannelPressure()) m.pressure ((float) e.getChannelPressureValue() / 127); else if (e.isAftertouch())      // Poly-Key: la presion de esa tecla y de ninguna otra
+    {
+        const int n = e.getNoteNumber(); const float v = (float) e.getAfterTouchValue() / 127; if (e.getChannel() == 10 || ! m.keysOpen) { if (const int p = padOfNote[(size_t) n]; p >= 0) m.touch (p, 0, false, v); } else if (keysMode.load() == 1 && m.track().slot < 0) { if (n >= 48 && n - 48 < kPads) m.touch (n - 48, 0, false, v); } else m.touch (m.padNow, n - 60, true, v);
+    }
+    else if (e.isController()) { const int c = e.getControllerNumber(), v = e.getControllerValue(); if (c == 1) m.wheel = (float) v / 127; else if (c == 64) { sustain = v >= 64; if (! sustain) for (int i = 0; i < 128; ++i) if (sustained[(size_t) i]) { sustained[(size_t) i] = false; keyPlay (i, 0, false); } } else if (c == 123 || c == 120) m.silence(); }
     if (e.isPitchWheel() || e.isController()) if (const int s = m.track().slot; s >= 0) { auto x = e; x.setChannel (1); slots[(size_t) s].midi.addEvent (x, juce::jmax (0, at)); }
 }
 void HybridProcessor::reset() { const Gate g (m.gate); m.stop(); m.silence(); }

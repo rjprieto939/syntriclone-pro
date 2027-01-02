@@ -858,6 +858,22 @@ void Es5510::run_once()
 	if (state != STATE_HALTED) { state = STATE_HALTED; pc = 0; }   // (ASR10-Studio) nunca se queda colgado
 }
 
+Es5510::Program Es5510::program() const
+{
+	Program p {}; for (int i = 0; i < 160; ++i) p.instr[i] = instr[i] & 0xffffffffffffULL;
+	for (int i = 0; i < 0xc0; ++i) p.gpr[i] = gpr[i] & 0xffffff;
+	p.shift = memshift; p.dlength = dlength; p.abase = abase; p.bbase = bbase; p.sigreg = sigreg; p.ccr = uint8_t (ccr); p.cmr = uint8_t (cmr); return p;
+}
+
+void Es5510::program (const Program& p)
+{
+	device_reset(); for (int i = 0; i < 160; ++i) instr[i] = p.instr[i];
+	for (int i = 0; i < 0xc0; ++i) gpr[i] = p.gpr[i] & 0xffffff;
+	const int s = p.shift < 0 ? 0 : p.shift > 23 ? 23 : p.shift; write_reg (244, (1 << s) - 1); dlength = p.dlength; abase = p.abase; bbase = p.bbase; dbase = 0; sigreg = p.sigreg; mulshift = BIT (sigreg, 22) ? 1 : 2; ccr = int8_t (p.ccr); cmr = int8_t (p.cmr);
+	machl = 0; mac_overflow = false; dil = 0; dol_count = 0; ser0r = ser0l = ser1r = ser1l = ser2r = ser2l = ser3r = ser3l = 0; pc = 0; state = STATE_HALTED; halt_asserted = true;
+	const uint32_t used = s >= 4 ? (1u << (24 - s)) : DRAM_SIZE; for (uint32_t i = 0; i < used && i < DRAM_SIZE; ++i) dram[i] = 0;
+}
+
 void Es5510::startFrame()
 {
 	set_HALT(false);

@@ -1,4 +1,5 @@
 #include "HybridMachine.h"
+#include "HybridCurves.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -17,13 +18,19 @@ constexpr int kVoices[kEngines] = { 16, 32, 32, 8, 31, 23 }; constexpr float kPi
 struct Sinc8 { float t[4096][8]; Sinc8() { for (int p = 0; p < 4096; ++p) { float sum = 0; for (int i = 0; i < 8; ++i) { const double d = i - 3 - p / 4096.0, w = 0.5 + 0.5 * std::cos (3.14159265358979 * std::clamp (d / 4.0, -1.0, 1.0)); t[p][i] = float ((std::abs (d) < 1e-9 ? 1.0 : std::sin (3.14159265358979 * d) / (3.14159265358979 * d)) * w); sum += t[p][i]; } for (auto& x : t[p]) x /= sum; } } };
 const Sinc8& sinc8() { static const Sinc8 s; return s; }
 float hz (float cutoff) { return 30.0f * std::pow (2.0f, std::clamp (cutoff, 0.0f, 1.0f) * 9.4f); }
+template <size_t N> float along (const uint16_t (&t)[N], float at) { const float x = std::clamp (at, 0.0f, 1.0f) * (float) (N - 1); const size_t i = std::min ((size_t) x, N - 2); return (float) t[i] + ((float) t[i + 1] - (float) t[i]) * (x - (float) i); }
+// la fuerza del golpe: lineal en las MPC y la SP (en la MPC3000, su sistema escribe fuerza x 0x81 en el volumen del chip); en la ASR, por su curva de volumen
+float strength (int e, float f)
+{
+    if (e < EngAsr10) return f; const auto amp = [] (size_t i) { const int v = curves::asrVolume[i]; return std::ldexp ((float) (256 + ((v >> 4) & 255)) / 512, (v >> 12) - 15); }; const float x = f * 99; const size_t i = std::min ((size_t) x, (size_t) 98); return f <= 0 ? 0 : (amp (i) + (amp (i + 1) - amp (i)) * (x - (float) i)) / amp (99);
+}
 }
 const char* engineName (int e) { static const char* const n[kEngines] = { "MPC60", "MPC3000", "MPC2000XL", "SP-1200", "ASR-10", "ASR-10 44K" }; return n[std::clamp (e, 0, kEngines - 1)]; } const char* seqName (int s) { static const char* const n[kSeqs] = { "MPC", "ASR-10", "SP-1200" }; return n[std::clamp (s, 0, kSeqs - 1)]; }
 const char* FaderTarget::name (int t) { static const char* const n[kTargets] = { "", "TUNE", "ATTACK", "DECAY", "FILTER", "NIVEL", "PAN", "ENVIO FX1", "ENVIO FX2", "MASTER", "FX1 P1", "FX2 P1", "SWING", "TEMPO" }; return n[std::clamp (t, 0, int (kTargets) - 1)]; }
 const ParamInfo& padParam (int i)
 {
     static const ParamInfo p[kPadParams] = { { "Nivel", 0, 100, 80, "%" }, { "Pan", -50, 50, 0, "pan" }, { "Pitch", -24, 24, 0, "st" }, { "Attack", 0, 3000, 0, "ms" }, { "Decay", 0, 100, 100, "%" }, { "Cutoff", 0, 100, 100, "hz" }, { "Res", 0, 100, 0, "%" }, { "Env filtro", -100, 100, 0, "%" }, { "Att filtro", 0, 3000, 0, "ms" }, { "Dec filtro", 0, 3000, 400, "ms" }, { "Vel>nivel", 0, 100, 100, "%" }, { "Vel>filtro", 0, 100, 0, "%" },
-        { "Modo", 0, 2, 0, "=ONE SHOT|NOTE ON|LOOP" }, { "Grupo mute", 0, 32, 0, "" }, { "Voces", 0, 1, 0, "=POLY|MONO" }, { "Envio FX1", 0, 100, 0, "%" }, { "Envio FX2", 0, 100, 0, "%" }, { "Bus FX1", 1, 3, 1, "" }, { "Bus FX2", 1, 3, 1, "" }, { "Salida", 0, 3, 0, "=1-2|3-4|5-6|7-8" }, { "Canal SP", 0, 8, 0, "=AUTO|1|2|3|4|5|6|7|8" }, { "EQ", 0, 1, 0, "=NO|SI" }, { "EQ graves", -15, 15, 0, "dB" }, { "EQ graves Hz", 30, 600, 100, "Hz" }, { "EQ medios", -15, 15, 0, "dB" }, { "EQ medios Hz", 150, 8000, 1000, "Hz" }, { "EQ ancho", 0.3f, 6, 0.8f, "" }, { "EQ agudos", -15, 15, 0, "dB" }, { "EQ agudos Hz", 1500, 16000, 8000, "Hz" } }; return p[std::clamp (i, 0, int (kPadParams) - 1)];
+        { "Modo", 0, 2, 0, "=ONE SHOT|NOTE ON|LOOP" }, { "Grupo mute", 0, 32, 0, "" }, { "Voces", 0, 1, 0, "=POLY|MONO" }, { "Envio FX1", 0, 100, 0, "%" }, { "Envio FX2", 0, 100, 0, "%" }, { "Bus FX1", 1, 3, 1, "" }, { "Bus FX2", 1, 3, 1, "" }, { "Salida", 0, 3, 0, "=1-2|3-4|5-6|7-8" }, { "Canal SP", 0, 8, 0, "=AUTO|1|2|3|4|5|6|7|8" }, { "EQ", 0, 1, 0, "=NO|SI" }, { "EQ graves", -15, 15, 0, "dB" }, { "EQ graves Hz", 30, 600, 100, "Hz" }, { "EQ medios", -15, 15, 0, "dB" }, { "EQ medios Hz", 150, 8000, 1000, "Hz" }, { "EQ ancho", 0.3f, 6, 0.8f, "" }, { "EQ agudos", -15, 15, 0, "dB" }, { "EQ agudos Hz", 1500, 16000, 8000, "Hz" }, { "Poly-Key a", 0, 4, 0, "=AUTO|OFF|FILTRO|VOLUMEN|VIBRATO" }, { "Presion", -100, 100, 50, "%" }, { "Vib. Hz", 0.5f, 12, 5.5f, "Hz" } }; return p[std::clamp (i, 0, int (kPadParams) - 1)];
 }
 Pad::Pad() { for (int i = 0; i < kPadParams; ++i) p[(size_t) i] = padParam (i).home; }
 //------------------------------------------------------------------------------ los secuenciadores
@@ -129,9 +136,9 @@ int Machine::play (int i, int vel, int key, int len, int var, int val, int trk)
         auto& v = voice[(size_t) pick]; v = {}; v.e = engine; v.pad = i; v.key = key; v.track = trk; v.slot = channel; v.age = ++clock; v.r = r; const double er = engine == EngSp1200 ? 26040 : kEngineRate[engine], ratio = r->rate / z.s->rate; const double n = (double) r->l.size(); const int s0 = z.start >= 0 ? z.start : z.s->start, e0 = z.end > 0 ? z.end : z.s->end, l0 = z.loop >= 0 ? z.loop : z.s->loop; v.pos = v.first = std::clamp (s0 * ratio, 0.0, n - 2); v.end = e0 > 0 ? std::clamp (e0 * ratio, v.pos + 1, n) : n; const int mode = (int) p.p[PMode]; v.loop = mode == 2 || (mode == 1 && l0 >= 0) ? std::clamp ((l0 >= 0 ? l0 : s0) * ratio, 0.0, v.end - 2) : -1; v.oneShot = mode == 0;
         float semis = (float) note - z.root + p.p[PTune] + bend * bendRange, attack = p.p[PAttack], decay = p.p[PDecay], cut = p.p[PCutoff] / 100; const float x = (float) val / 127;
         if (var == VarTune) semis += (float) (val - 64) / 64 * 12; else if (var == VarAttack) attack = x * x * 3000; else if (var == VarDecay) decay = x * 100; else if (var == VarFilter) cut += (float) (val - 64) / 64 * 0.7f;
-        v.step = std::pow (2.0, semis / 12.0) * r->rate / er; if (engine <= EngMpc2000) v.step = std::round (v.step * 4096) / 4096; else if (engine == EngSp1200) v.step = std::max (1.0, std::round (v.step * 128)) / 128; else v.step = std::round (v.step * 2048) / 2048; if (std::abs (semis) < 0.001f) v.step = r->rate / er;
-        const float f = (float) vel / 127, sens = p.p[PVelLevel] / 100; v.vel = (1 - sens + sens * (engine == EngMpc60 || engine == EngSp1200 ? f : f * (0.35f + 0.65f * f))) * z.gain * r->gain; v.attack = attack > 0.5f ? 1000.0f / (attack * (float) kEngineRate[engine]) : 0; v.amp = v.attack > 0 ? 0.0f : 1.0f; v.stage = v.attack > 0 ? 0 : 1;
-        v.fall = decay < 99.5f ? 1.0f / ((float) kEngineRate[engine] * 0.006f * std::pow (700.0f, decay / 100)) : 0; v.cutoff = cut; v.reso = p.p[PReso] / 100; v.famt = p.p[PFEnv] / 100 + p.p[PVelFilter] / 100 * (f - 1); const float fa = p.p[PFAttack], fd = p.p[PFDecay]; v.fatt = fa > 0.5f ? 1000.0f / (fa * (float) kEngineRate[engine]) : 1; v.fdec = 1000.0f / (std::max (1.0f, fd) * (float) kEngineRate[engine]); v.fenv = fa > 0.5f ? 0.0f : 1.0f; v.fstage = fa > 0.5f ? 0 : 1; if (len > 0) v.left = (int64_t) ((double) len * 60 / (std::max (20.0, now().bpm) * kPpq) * kEngineRate[engine]);
+        v.step = std::pow (2.0, semis / 12.0) * r->rate / er; if (engine <= EngMpc2000) v.step = std::round (v.step * 4096) / 4096; else if (engine == EngSp1200) v.step = std::max (1.0, std::round (v.step * 128)) / 128; else v.step = std::round (v.step * 2048) / 2048; if (std::abs (semis) < 0.001f) v.step = r->rate / er; v.step0 = (float) v.step; v.keys = fromKeys || key != 0;
+        const float f = (float) vel / 127, sens = p.p[PVelLevel] / 100; v.vel = (1 - sens + sens * strength (engine, f)) * z.gain * r->gain; v.attack = attack > 0.5f ? 1000.0f / (attack * (float) kEngineRate[engine]) : 0; v.amp = v.attack > 0 ? 0.0f : 1.0f; v.stage = v.attack > 0 ? 0 : 1;
+        v.fall = decay < 99.5f ? 1.0f / ((float) kEngineRate[engine] * 0.006f * std::pow (700.0f, decay / 100)) : 0; v.cutoff = cut + p.p[PVelFilter] / 100 * (f - 1); v.reso = p.p[PReso] / 100; v.famt = p.p[PFEnv] / 100; const float fa = p.p[PFAttack], fd = p.p[PFDecay]; v.fatt = fa > 0.5f ? 1000.0f / (fa * (float) kEngineRate[engine]) : 1; v.fdec = 1000.0f / (std::max (1.0f, fd) * (float) kEngineRate[engine]); v.fenv = fa > 0.5f ? 0.0f : 1.0f; v.fstage = fa > 0.5f ? 0 : 1; if (len > 0) v.left = (int64_t) ((double) len * 60 / (std::max (20.0, now().bpm) * kPpq) * kEngineRate[engine]);
         v.gl = 1 - std::max (0.0f, z.pan / 50); v.gr = 1 + std::min (0.0f, z.pan / 50); v.on = true; gains (v); std::copy (v.want, v.want + kBuses, v.g); if (first < 0) first = pick;
     }
     if (first >= 0) { lit[(size_t) i] = 1 + vel; if (heard) heard (i, vel, true); } return first;
@@ -147,7 +154,11 @@ void Machine::voiceStep (Voice& v, float* bus)
 {
     if ((++v.age32 & 31) == 1)
     {
-        gains (v); for (int i = 0; i < kBuses; ++i) v.g[i] += (v.want[i] - v.g[i]) * (v.age32 == 1 ? 1.0f : 0.35f); const float c = std::clamp (v.cutoff + v.famt * v.fenv, 0.0f, 1.0f); v.cf = c > 0.985f && v.cutoff > 0.985f ? 0.0f : std::tan (kPi * std::min (hz (c), (float) kEngineRate[v.e] * 0.45f) / (float) kEngineRate[v.e]); v.q = v.reso;
+        // Poly-Key: la presion de su tecla mueve el filtro, el volumen o un vibrato. En AUTO, como los sonidos de la ASR: vibrato en las notas del teclado
+        const auto& pk = program.pad[(size_t) v.pad].p; v.touchNow += (v.touch - v.touchNow) * 0.12f; int to = (int) pk[PKeyTo]; if (to == 0) to = v.e >= EngAsr10 && v.keys ? 4 : 1; const float much = to == 1 ? 0.0f : v.touchNow * pk[PKeyAmt] / 100;
+        if (to == 4) { v.lfo += pk[PKeyRate] * 32 / (float) kEngineRate[v.e]; v.lfo -= std::floor (v.lfo); if (std::abs (much) > 0.0005f) v.step = v.step0 * std::exp2 (much * std::sin (2 * kPi * v.lfo) / 12); else if (v.touch <= 0) v.step = (double) v.step0; }
+        gains (v); if (to == 3) for (auto& w : v.want) w *= std::max (0.0f, 1 + much); const float open = v.cutoff + (to == 2 ? much : 0.0f); for (int i = 0; i < kBuses; ++i) v.g[i] += (v.want[i] - v.g[i]) * (v.age32 == 1 ? 1.0f : 0.35f); if (v.e == EngMpc3000 || v.e == EngMpc2000) { const float a = along (curves::mpc3000Cutoff, open), b = along (curves::mpc3000Cutoff, open + v.famt); v.cf = (a + (b - a) * v.fenv) / 16384; if (v.cf > 0.9998f && v.reso < 0.033f) v.cf = 0; }      // la envolvente va recta en el registro del chip; abierto del todo y sin resonancia, el filtro devuelve la entrada
+        else if (v.e >= EngAsr10) v.cf = std::max (1e-6f, along (curves::asrCutoff, open + v.famt * v.fenv) / 65536); else { const float c = std::clamp (open + v.famt * v.fenv, 0.0f, 1.0f); v.cf = c > 0.985f && open > 0.985f ? 0.0f : std::tan (kPi * std::min (hz (c), (float) kEngineRate[v.e] * 0.45f) / (float) kEngineRate[v.e]); } v.q = v.reso;
         if ((v.age32 & 255) == 1) { auto e = eqOf (program.pad[(size_t) v.pad]); v.eqOn = e.on && ! e.flat(); if (v.eqOn) { e.update ((float) kEngineRate[v.e]); for (int i = 0; i < 3; ++i) std::copy (e.b[i].c, e.b[i].c + 5, v.eq[i].c); } }
         auto& m = meter[(size_t) v.pad]; if (v.peak > m.load (std::memory_order_relaxed)) m.store (v.peak, std::memory_order_relaxed); v.peak = 0;
     }
@@ -195,11 +206,11 @@ void Machine::voiceStep (Voice& v, float* bus)
         }
         else if (v.e >= EngAsr10)      // los cuatro polos del OTTO, sin resonancia
         {
-            const float k = v.cf > 0 ? std::min (4095.0f / 4096, 1 - std::exp (-2 * std::atan (v.cf))) : 4095.0f / 4096; for (int c = 0; c < chans; ++c) { auto* q = v.s[c]; float in = x[c]; for (int j = 0; j < 4; ++j) { q[j] += k * (in - q[j]); in = q[j]; } x[c] = in; }
+            const float k = v.cf > 0 ? v.cf : 4095.0f / 4096; for (int c = 0; c < chans; ++c) { auto* q = v.s[c]; float in = x[c]; for (int j = 0; j < 4; ++j) { q[j] += k * (in - q[j]); in = q[j]; } x[c] = in; }
         }
-        else      // 2 polos, 12 dB por octava
+        else      // el del L7A1045: dos polos, tal como los calcula el chip, con la resonancia en 16 pasos
         {
-            const float top = v.e == EngMpc3000 ? 0.94f : 0.97f, k = 2 - 2 * v.q * top, h = 1 / (1 + v.cf * (v.cf + k)); for (int c = 0; c < chans; ++c) { auto* s = v.s[c]; const float v1 = (s[0] + v.cf * (x[c] - s[1])) * h, v2 = s[1] + v.cf * v1; s[0] = 2 * v1 - s[0]; s[1] = 2 * v2 - s[1]; if (v.e == EngMpc3000) s[0] = std::clamp (s[0], -1.6f, 1.6f); x[c] = v2; }
+            const float damp = 1 - std::round (v.q * 15) / 16; for (int c = 0; c < chans; ++c) { auto* s = v.s[c]; s[0] += v.cf * (x[c] - s[1] - damp * s[0]); s[1] += v.cf * s[0]; x[c] = s[1]; }
         }
         if (chans == 1) x[1] = x[0];
     }
@@ -229,9 +240,9 @@ void Machine::tick (float* out, float inL, float inR)
     if (std::abs (l) > meterL.load (std::memory_order_relaxed)) meterL.store (std::abs (l), std::memory_order_relaxed); if (std::abs (r) > meterR.load (std::memory_order_relaxed)) meterR.store (std::abs (r), std::memory_order_relaxed);
 }
 //------------------------------------------------------------------------------ reloj y secuencia
-void Machine::start (bool top) { if (playing) return; if (top) { position = 0; if (songMode) { songAt = -1; for (size_t i = 0; i < song[(size_t) songNow].step.size(); ++i) if (songAt < 0) { songAt = (int) i; songRep = 0; seqNow = std::clamp (song[(size_t) songNow].step[i].first, 0, kSequences - 1); } } } if (position >= now().ticks()) position = 0; playing = true; countIn = rec != RecOff && metronome ? now().bar() : 0; frac = 0; lastTick = -1; justWritten.clear(); if (rec != RecOff) track().ev.reserve (track().ev.size() + 8192); if (countIn > 0) click_ (true); }
+void Machine::start (bool top) { if (playing) return; if (top) { position = 0; if (songMode) { songAt = -1; for (size_t i = 0; i < song[(size_t) songNow].step.size(); ++i) if (songAt < 0) { songAt = (int) i; songRep = 0; seqNow = std::clamp (song[(size_t) songNow].step[i].first, 0, kSequences - 1); } } } if (position >= now().ticks()) position = 0; playing = true; countIn = rec != RecOff && metronome ? now().bar() : 0; frac = 0; lastTick = -1; justWritten.clear(); if (rec != RecOff) { track().ev.reserve (track().ev.size() + 8192); track().touch.reserve (track().touch.size() + 32768); } if (countIn > 0) click_ (true); }
 void Machine::stop() { for (size_t i = 0; i < held.size(); ++i) if (held[i].on) finish (held[i], (int) i, trackNow); for (size_t i = 0; i < heldKey.size(); ++i) if (heldKey[i].on) finish (heldKey[i], padNow, trackNow); if (! playing) silence(); playing = false; rec = RecOff; countIn = 0; queued = -1; ringOff (true); for (auto& v : voice) if (v.on && ! v.oneShot) v.gateOn = false; }
-void Machine::record (Rec r) { rec = r; if (r != RecOff) track().ev.reserve (track().ev.size() + 8192); } void Machine::jump (int n)
+void Machine::record (Rec r) { rec = r; if (r != RecOff) { track().ev.reserve (track().ev.size() + 8192); track().touch.reserve (track().touch.size() + 32768); } } void Machine::jump (int n)
 {
     n = std::clamp (n, 0, kSequences - 1); songMode = false; if (! playing || countIn > 0) { seqNow = n; position = 0; queued = -1; return; } if (n == seqNow) { queued = -1; return; } if (change != AtOnce) { queued = n; return; }
     const int bar = std::max (1, now().bar()), in = position % bar, at = position / bar; seqNow = n; queued = -1; const auto& q = now(); position = (at % std::max (1, q.bars)) * q.bar() + in % std::max (1, q.bar());      // sigue en el mismo punto del compas
@@ -257,11 +268,12 @@ void Machine::sequencerTick (int t)
 {
     auto& q = now(); if (metroPlay || rec != RecOff) if (metronome) { const int beat = kPpq * 4 / q.den; if (t % beat == 0) click_ (t % q.bar() == 0); }
     bool solo = false; for (auto& x : q.track) solo = solo || x.solo;
-    if (rec == RecReplace || rec == RecWrite) { auto& e = track().ev; e.erase (std::remove_if (e.begin(), e.end(), [&] (const Event& x) { if (x.tick != t) return false; for (auto& w : justWritten) if (w.tick == x.tick && w.pad == x.pad && w.key == x.key) return false; return true; }), e.end()); }
-    if (erase) for (size_t i = 0; i < held.size(); ++i) if (held[i].on) { auto& e = track().ev; e.erase (std::remove_if (e.begin(), e.end(), [&] (const Event& x) { return x.tick == t && (x.pad == i || (x.pad == 255 && x.key == held[i].key)); }), e.end()); }
+    if (rec == RecReplace || rec == RecWrite) { auto& p = track().touch; p.erase (std::remove_if (p.begin(), p.end(), [t] (const Touch& x) { return x.tick == t; }), p.end()); auto& e = track().ev; e.erase (std::remove_if (e.begin(), e.end(), [&] (const Event& x) { if (x.tick != t) return false; for (auto& w : justWritten) if (w.tick == x.tick && w.pad == x.pad && w.key == x.key) return false; return true; }), e.end()); }
+    if (erase) for (size_t i = 0; i < held.size(); ++i) if (held[i].on) { auto& p = track().touch; p.erase (std::remove_if (p.begin(), p.end(), [t, i] (const Touch& x) { return x.tick == t && x.pad == i; }), p.end()); auto& e = track().ev; e.erase (std::remove_if (e.begin(), e.end(), [&] (const Event& x) { return x.tick == t && (x.pad == i || (x.pad == 255 && x.key == held[i].key)); }), e.end()); }
     for (int k = 0; k < kTracks; ++k)
     {
-        auto& tr = q.track[(size_t) k]; if (tr.ev.empty() || tr.mute || (solo && ! tr.solo)) continue;
+        auto& tr = q.track[(size_t) k]; if (tr.mute || (solo && ! tr.solo)) continue; if (! tr.touch.empty()) for (auto it = std::lower_bound (tr.touch.begin(), tr.touch.end(), t, [] (const Touch& a, int b) { return a.tick < b; }); it != tr.touch.end() && it->tick == t; ++it) { if (tr.slot < 0) touchVoices (k, it->pad, it->key, (float) it->val / 127); else if (midiTouch) midiTouch (tr.slot, std::clamp (60 + it->key, 0, 127), it->val); }
+        if (tr.ev.empty()) continue;
         const int late = spLate (sequencer, swing); for (int pass = 0; pass < (late > 0 ? 2 : 1); ++pass)
         {
         const int from = pass == 0 ? t : t - late; if (late > 0 && ((pass == 0) == (((from % kPpq) + kPpq) % kPpq == kPpq / 2))) continue;
@@ -306,9 +318,17 @@ void Machine::hit (int pad, int vel, int key, bool keys)
     if (vst) { int note = keys ? std::clamp (60 + key, 0, 127) : std::min (127, 36 + pad); if (levels && ! keys) { const int i = pad & 15; note = slotNote; if (levelsType == 1) note = std::clamp (slotNote + i - 3, 0, 127); else h.vel = vel = std::clamp ((i + 1) * 8 - 1, 1, 127); } else slotNote = note; h.key = note - 60; }
     if (erase) { if (! playing) { remember(); const int k = h.key; tr.ev.erase (std::remove_if (tr.ev.begin(), tr.ev.end(), [&] (const Event& x) { return vst ? x.pad == 255 && x.key == k : x.pad == pad; }), tr.ev.end()); } if (vst) h.slot = -1; return; } const bool writing = playing && rec != RecOff; if (repeat && ! playing && first) repTick = 0;
     if (vst) { h.slot = tr.slot; if (repeat && (playing || ! first)) return; if (midi) midi (tr.slot, 60 + h.key, vel, true, trackNow); if (writing) { write (255, vel, h.key, trackNow); h.tick = freeTick; h.at = (size_t) recordTick (countIn > 0 ? 0 : (position + (frac >= 0.5 ? 1 : 0)) % now().ticks()); } return; }
-    if (! keys && ! levels) padNow = pad; if (repeat) { if (! playing && first) play (out, vel, key, -1, var, val); return; } if (var == 0) var = pendingVar (out, val); play (out, vel, key, -1, var, val, trackNow); if (writing) { write (out, vel, key, trackNow); h.tick = freeTick; h.at = (size_t) recordTick (countIn > 0 ? 0 : (position + (frac >= 0.5 ? 1 : 0)) % now().ticks()); if (var != 0) for (auto& x : tr.ev) if (x.tick == (int) h.at && x.pad == out && x.key == key) { x.var = (uint8_t) var; x.val = (uint8_t) val; } }
+    if (! keys && ! levels) padNow = pad; if (repeat) { if (! playing && first) play (out, vel, key, -1, var, val); return; } if (var == 0) var = pendingVar (out, val); fromKeys = keys; play (out, vel, key, -1, var, val, trackNow); fromKeys = false; if (writing) { write (out, vel, key, trackNow); h.tick = freeTick; h.at = (size_t) recordTick (countIn > 0 ? 0 : (position + (frac >= 0.5 ? 1 : 0)) % now().ticks()); if (var != 0) for (auto& x : tr.ev) if (x.tick == (int) h.at && x.pad == out && x.key == key) { x.var = (uint8_t) var; x.val = (uint8_t) val; } }
 }
 void Machine::lift (int pad, int key, bool keys) { auto& h = keys ? heldKey[(size_t) std::clamp (key + 60, 0, 127)] : held[(size_t) std::clamp (pad, 0, kPads - 1)]; if (! h.on) return; const int out = h.out, k = h.key, slot = h.slot; finish (h, out, trackNow); if (slot < 0) release (out, k); }
+void Machine::pressure (float v) { press = v; for (size_t i = 0; i < held.size(); ++i) if (held[i].on) touch ((int) i, 0, false, v); for (size_t i = 0; i < heldKey.size(); ++i) if (heldKey[i].on) touch (0, (int) i - 60, true, v); }
+void Machine::touchVoices (int trk, int pad, int key, float v) { for (auto& x : voice) if (x.on && x.pad == pad && x.key == key && (trk < 0 || x.track == trk)) x.touch = v; }
+// la presion de una tecla: solo cambia su nota, y grabando se escribe en la pista sin cuantizar, como en la ASR
+void Machine::touch (int pad, int key, bool keys, float v)
+{
+    v = std::clamp (v, 0.0f, 1.0f); auto& h = keys ? heldKey[(size_t) std::clamp (key + 60, 0, 127)] : held[(size_t) std::clamp (pad, 0, kPads - 1)]; if (! h.on) return; if (h.slot >= 0) { if (midiTouch) midiTouch (h.slot, std::clamp (60 + h.key, 0, 127), (int) std::lround (v * 127)); } else touchVoices (-1, h.out, h.key, v);
+    if (! playing || rec == RecOff || countIn > 0) return; Touch t; t.tick = position; t.pad = (uint8_t) (h.slot >= 0 ? 255 : h.out); t.key = (int8_t) h.key; t.val = (uint8_t) std::lround (v * 127); auto& l = track().touch; auto it = std::lower_bound (l.begin(), l.end(), t, [] (const Touch& a, const Touch& b) { return a.tick < b.tick; }); for (auto x = it; x != l.end() && x->tick == t.tick; ++x) if (x->pad == t.pad && x->key == t.key) { x->val = t.val; return; } if (l.size() < l.capacity()) l.insert (it, t);
+}
 void Machine::moveFader (float v)
 {
     faderValue = std::clamp (v, 0.0f, 1.0f); const int i = faderPad >= 0 ? faderPad : padNow; auto& p = program.pad[(size_t) i];

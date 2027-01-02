@@ -2,6 +2,7 @@
 //   OTTO: el nucleo ES5506 de la ASR-10 de XStudio. L6028: las mismas cuentas del chip en MAME (BSD-3, R. Belmont y O. Galibert). L4003: la MPC60 entera, con su sistema.
 // uso: EngineReference [carpeta con r0..r3, las cuatro ROM de la MPC60 1.12 en el orden de Mpc60Machine::loadSystem]
 #include "core/HybridMachine.h"
+#include "core/HybridCurves.h"
 #include "core/Mpc60Disk.h"
 #include "core/Mpc60Machine.h"
 #include "../../ASR10Studio/Source/sound_es5506/Es5506.h"
@@ -34,6 +35,9 @@ int main (int c, char** v)
 {
     auto mp = std::make_unique<Machine>(); auto& m = *mp; m.fx[0].on = m.fx[1].on = false;
     for (float tune : { 0.0f, 7.0f, -5.0f, -12.0f }) { auto s = noise (44100, 20000, 0.6f); for (int e : { (int) EngMpc3000, (int) EngMpc2000, (int) EngAsr44 }) { prepare (*s, e); m.setEngine (e); m.setPad (0, padOf (s, tune)); m.play (0, 127); const auto x = play (m, 12000); const double r = std::pow (2.0, tune / 12.0); const auto y = e == EngAsr44 ? otto (s->as[(size_t) e]->l, r, 12000) : l6028 (s->as[(size_t) e]->l, r, 12000); const double q = rest (x, y, 4); check (q < -70, std::string (engineName (e)) + " a " + std::to_string ((int) tune) + " semitonos, contra su chip", q); play (m, 60000); } }
+    {      // el filtro de la MPC3000 con los registros que escribe su sistema, contra las cuentas del chip en enteros
+        for (const auto& [f, r] : { std::pair { 40, 0 }, { 70, 8 }, { 90, 15 } }) { auto s = noise (44100, 20000, 0.2f); prepare (*s, EngMpc3000); m.setEngine (EngMpc3000); auto p = padOf (s); p.p[PCutoff] = (float) f; p.p[PReso] = (float) r * 100 / 15; m.setPad (0, p); m.play (0, 127); const auto x = play (m, 12000); play (m, 44100); std::vector<float> y; int64_t b = 0, l = 0; const int64_t k = curves::mpc3000Cutoff[f] * 2; for (int i = 0; i < 12000; ++i) { const int64_t h = (int64_t) s->as[EngMpc3000]->l[(size_t) i] * 256 - l - b + ((r * b) >> 4); b += (k * h) >> 15; l += (k * b) >> 15; y.push_back ((float) l / 8388608); } const double q = rest (x, y, 2); check (q < -60, "filtro de la MPC3000, Frequency " + std::to_string (f) + " Reson " + std::to_string (r), q); }
+    }
     {      // la SP-1200 contra su esquema: la ganancia a cada frecuencia, respecto a 200 Hz, de los circuitos de las hojas 14 y 17 resueltos en corriente alterna
         using C = std::complex<double>; const auto db = [] (double a) { return 20 * std::log10 (std::max (1e-9, a)); };
         const auto tone = [] (double rate, double f) { auto s = std::make_shared<Sound>(); s->rate = rate; s->l.resize ((size_t) rate); for (size_t i = 0; i < s->l.size(); ++i) s->l[i] = (float) (0.5 * std::sin (2 * M_PI * f * (double) i / rate)); s->end = (int) s->l.size(); return s; };
