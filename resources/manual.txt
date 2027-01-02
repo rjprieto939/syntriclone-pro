@@ -543,9 +543,12 @@ Se cambian en MAIN, en Motor y Sec, aunque esté sonando. Las notas nuevas salen
 |ASR 44K|La ASR-10 en su modo de 44.1 kHz, con 23 voces
 - **Sec trae su Motor**: con Sec en ASR-10 suena la ASR-10, y con SP-1200, la SP-1200. Si quieres mezclarlos, cambia Motor después.
 - **Canales de la SP-1200**: 1 y 2 tienen un filtro que se abre con cada golpe y se cierra solo. 3, 4, 5 y 6 cortan en 8, 9.7, 11.6 y 13.1 kHz. 7 y 8 salen sin filtro. El canal de cada pad se elige en PROGRAM.
-- **MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo.
-- **ASR-10**: 8 pistas. Graba tal cual y cuantizas después: cursor en Quant., MENU y DO IT.
-- **SP-1200**: su AUTO CORRECT y sus seis swings.
+- **MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo. Cambiar el swing no mueve lo ya grabado: para eso, DO IT en Timing.
+- **ASR-10**: 8 pistas. Graba tal cual y cuantizas después: cursor en Quant., MENU y DO IT. No tiene swing, como la original.
+- **SP-1200**: su AUTO CORRECT y sus seis swings. El swing actúa al tocar y retrasa solo la corchea del medio de cada negra.
+## Filtro y Poly-Key
+En PARAMS, **FILTER** usa el mando de cada máquina: 0 a 100 en la 3000 y la 2000XL, 0 a 150 en la ASR. En la SP-1200 el filtro depende del canal.
+**POLY-KEY** es la presión por tecla de la ASR: si aprietas una tecla o un pad, cambia solo esa nota. Elige qué mueve: filtro, volumen o vibrato. Se graba en la pista. Necesita un teclado con presión polifónica; con presión normal, mueve todas las notas que tengas pulsadas.
 ## Grabar
 1. Pulsa REC y PLAY START. Cuenta un compás.
 2. Toca. En la segunda vuelta ya graba encima.
@@ -579,7 +582,9 @@ En EFFECTS, el final de la lista TYPE pone uno como efecto. Los VST2 (.dll) no s
 - **STEMS**, en TRIM: saca voz, batería, bajo y demás de un sonido o una canción, con el motor de Xtraker.
 ## Mixer y efectos
 - **MIXER**: LEVEL lleva nivel, pan, mute y solo; FX 1 y FX 2, los envíos; EQ, tres bandas en cada pad, VST y la salida. La quinta tecla cambia de banco, pistas o VST.
-- **EFFECTS**: los 15 de serie de la ASR-10, los tres retardos de la MPC3000 y los módulos de la 2000XL. TYPE elige el efecto y SENDS cuánto entra de cada pad. SEND lo suma; INSERT pasa el sonido por él.
+- **EFFECTS**: los 50 de la ASR-10, los tres retardos de la MPC3000 y los módulos de la 2000XL. TYPE elige el efecto y SENDS cuánto entra de cada pad. SEND lo suma; INSERT pasa el sonido por él.
+- **Los de la ASR-10** son sus propios programas, cargados por su sistema 3.53. Al elegir uno tarda uno o dos segundos en entrar. Van siempre como INSERT: pon el envío a 100 % y mezcla con BUS MIX. La rueda y la presión mueven lo que elijas en MOD SRC y DST.
+- Sin las EPROM y el disco de la ASR, quedan los 15 primeros, en una versión parecida.
 ## CLASICA
 Enciende la MPC60 original con su sistema, dentro de la pantalla. Conserva sus límites: 12 segundos y 12 bits.
 ## Studio Bridge

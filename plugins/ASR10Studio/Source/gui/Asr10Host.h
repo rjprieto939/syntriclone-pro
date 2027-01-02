@@ -3,6 +3,7 @@
 // Anfitrion del emulador: carpeta de EPROM/OS del usuario (guardada en AppData), hilo que ejecuta la
 // placa a tiempo real y puente con la interfaz. Lo usan la sala ASR de XStudio y el VST3/Standalone.
 #include <JuceHeader.h>
+#include "../../../common/Band.h"
 #include "core/Asr10Machine.h"
 
 namespace asr10
@@ -159,7 +160,7 @@ namespace asr10
         juce::File bootDisk;
         double bootInsertAt = -1.0;
         double resPos = 1.0, inPos = 0.0;
-        float inPrevL = 0, inPrevR = 0;
+        std::vector<float> inHistL, inHistR; xstudio::Band inBand, fileBand;
         std::vector<float> inTmpL, inTmpR;
         float hist[8][4] {};
         bool priming = true;

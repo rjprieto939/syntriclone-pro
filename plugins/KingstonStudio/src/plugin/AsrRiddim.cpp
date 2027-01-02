@@ -55,7 +55,7 @@ bool furnish (std::vector<Inst>& inst, bool kit, const std::vector<uint8_t>& hi,
 }
 bool asrRiddim (int index, const std::vector<uint8_t>& hi, const std::vector<uint8_t>& lo, const std::vector<uint8_t>& os, const std::function<bool (const char*, double)>& step, std::vector<uint8_t>& state, juce::String& message, const std::function<void (const std::string&)>& log)
 {
-    rid::Score s; if (! riddim (index, s)) { message = "No hay riddim"; return false; } const auto kit = riddimKit (s, xstudio::userBank, 30000, 2.0); const auto loud = riddimLoudness (s);
+    rid::Score s; if (! riddim (index, s)) { message = "No hay riddim"; return false; } const auto kit = riddimKit (s, xstudio::userBank, 44100, 2.0); const auto loud = riddimLoudness (s);
     //--- 8 instrumentos: la bateria entera en uno; bajo, acordes y melodias en los suyos
     std::vector<Inst> inst; { Inst k; k.name = "RIDDIM KIT"; int key = 36; for (int c = 0; c < rid::Bass; ++c) for (const auto& p : s.parts) for (const auto& n : p.n[(size_t) c]) { if (k.drum.count ({ c, n.note }) || k.samples.size() >= 24) continue; const rid::Voice* v = nullptr; for (const auto& x : kit.v[(size_t) c]) if (n.note >= x.lo && n.note <= x.hi) v = &x; if (v == nullptr) continue; auto z = *v; z.gain *= s.gain[(size_t) c]; k.drum[{ c, n.note }] = (int) k.keys.size(); k.keys.push_back (key); k.samples.push_back (z); key += 2; } inst.push_back (std::move (k)); }
     const bool both = s.source[rid::Skank] == s.source[rid::Skank2];      // los dos acordes con el mismo sonido van en una pista

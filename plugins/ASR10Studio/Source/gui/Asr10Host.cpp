@@ -246,16 +246,15 @@ void Asr10Host::pumpFileToInput (double ms)
     const int n = (int) fileAcc;
     fileAcc -= n;
     if (n <= 0) return;
-    const double step = fileRate / adc;
+    const double step = fileRate / adc; fileBand.set (fileRate, adc);
     std::vector<float> l ((size_t) n), r ((size_t) n);
     const int len = fileBuf.getNumSamples();
     for (int i = 0; i < n; ++i)
     {
         const int i0 = (int) filePos;
         if (i0 + 1 >= len) { filePlaying = false; l.resize ((size_t) i); r.resize ((size_t) i); break; }
-        const float t = (float) (filePos - i0);
-        l[(size_t) i] = fileBuf.getSample (0, i0) + (fileBuf.getSample (0, i0 + 1) - fileBuf.getSample (0, i0)) * t;
-        r[(size_t) i] = fileBuf.getSample (1, i0) + (fileBuf.getSample (1, i0 + 1) - fileBuf.getSample (1, i0)) * t;
+        l[(size_t) i] = fileBand.at (fileBuf.getReadPointer (0), (size_t) len, filePos);
+        r[(size_t) i] = fileBand.at (fileBuf.getReadPointer (1), (size_t) len, filePos);
         filePos += step;
     }
     const SpinLock::ScopedLockType il (inputLock);
@@ -963,18 +962,13 @@ void Asr10Host::feedNow (const float* left, const float* right, int numFrames, d
     if (! running.load() || hostRate <= 0 || numFrames <= 0) return;
     const double step = hostRate / m.adcRate();
     inTmpL.clear(); inTmpR.clear();
-    // interpolacion lineal: inPos recorre el bloque de entrada en pasos de 1/adcRate s
-    while (inPos < (double) numFrames)
+    // el convertidor de la maquina: inPos recorre la entrada (lo pendiente y el bloque nuevo) en pasos de 1/adcRate s
+    inBand.set (hostRate, m.adcRate()); const int reach = inBand.reach(); inHistL.insert (inHistL.end(), left, left + numFrames); inHistR.insert (inHistR.end(), right, right + numFrames);
+    while (inPos + reach + 1 < (double) inHistL.size())
     {
-        const int i = (int) inPos;
-        const float t = (float) (inPos - i);
-        const float l0 = i == 0 ? inPrevL : left[i - 1], r0 = i == 0 ? inPrevR : right[i - 1];
-        inTmpL.push_back (l0 + (left[i] - l0) * t);
-        inTmpR.push_back (r0 + (right[i] - r0) * t);
-        inPos += step;
+        inTmpL.push_back (inBand.at (inHistL.data(), inHistL.size(), inPos)); inTmpR.push_back (inBand.at (inHistR.data(), inHistR.size(), inPos)); inPos += step;
     }
-    inPos -= numFrames;
-    inPrevL = left[numFrames - 1]; inPrevR = right[numFrames - 1];
+    const int drop = std::min ((int) inHistL.size(), std::max (0, (int) inPos - reach)); inHistL.erase (inHistL.begin(), inHistL.begin() + drop); inHistR.erase (inHistR.begin(), inHistR.begin() + drop); inPos -= drop;
     const SpinLock::ScopedLockType il (inputLock);
     m.pushInput (inTmpL.data(), inTmpR.data(), (int) inTmpL.size());
 }

@@ -1,3 +1,4 @@
+#include "../../../common/SpInput.h"
 #include "plugin/Sp12Processor.h"
 #include "plugin/Sp12Editor.h"
 
@@ -217,10 +218,7 @@ std::shared_ptr<const std::vector<float>> Sp12Processor::decodeSample (const juc
     std::vector<float> mono ((size_t) nIn + 64, 0.0f);
     for (int ch = 0; ch < buf.getNumChannels(); ++ch)
         for (int i = 0; i < nIn; ++i) mono[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
-    const double ratio = r->sampleRate / sp12::Sp12Machine::kSampleRate;
-    auto out = std::make_shared<std::vector<float>> ((size_t) std::max (1, (int) std::floor (nIn / ratio)), 0.0f);
-    juce::WindowedSincInterpolator interp;
-    interp.process (ratio, mono.data(), out->data(), (int) out->size());
+    mono.resize ((size_t) nIn); auto out = std::make_shared<std::vector<float>> (xstudio::sampledBySp1200 (mono, r->sampleRate, sp12::Sp12Machine::kSampleRate)); if (out->empty()) out->push_back (0.0f);
     float peak = 0.0f;
     for (auto v : *out) peak = std::max (peak, std::abs (v));
     // normalizado y cuantizado a 12 bits, como lo guardaria la maquina

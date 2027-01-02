@@ -13,6 +13,7 @@ namespace hybrid
 struct FxParam { const char* name; int lo, hi; const char* unit; int field = 0; };      // field: que numero de la pagina de la ASR es
 struct FxAlgo { const char* name; const char* group; std::vector<FxParam> params; std::vector<const char*> variations; std::vector<std::vector<int>> values; int rom = 0; int find (const char*) const; };
 const std::vector<FxAlgo>& fxAlgos(); int fxByName (const std::string&);
+std::string fxText (const FxAlgo&, int param, const std::vector<int>& values); int fxAim (const FxAlgo&, int param, const std::vector<int>& values);      // fxAim: los MIN y MAX de la ASR (unidad %, en milesimas) van en la escala del valor que elige su DST; -1 si no es uno de ellos
 std::string fxText (const FxAlgo&, int param, int value);      // el valor como lo escribe la maquina
 
 // quien ejecuta los efectos de la ASR-10 con sus propios programas (HybridBrain.cpp). Sin los archivos de la ASR no hay, y FxUnit usa las versiones de HybridFx.cpp

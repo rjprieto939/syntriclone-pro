@@ -1,5 +1,6 @@
 // Onda -> maquinas: guarda el sonido abierto (o la seleccion) listo para el XS-10 (ASR), la MPC3000 y el XS-12.
 #include "MainComponent.h"
+#include "../../plugins/common/SpInput.h"
 #include "core/ProjectsFolder.h"
 #include "app/MachineTabs.h"
 
@@ -28,11 +29,7 @@ namespace
         for (int ch = 0; ch < b.getNumChannels(); ++ch)
             for (int64 i = 0; i < len; ++i) mono[(size_t) i] += b.getSample (ch, (int) (start + i)) / (float) b.getNumChannels();
         if (std::abs (fromRate - toRate) < 0.5) { mono.resize ((size_t) len); return mono; }
-        const double ratio = fromRate / toRate;
-        std::vector<float> out ((size_t) std::max<int64> (1, (int64) std::floor ((double) len / ratio)), 0.0f);
-        WindowedSincInterpolator interp;
-        interp.process (ratio, mono.data(), out.data(), (int) out.size());
-        return out;
+        mono.resize ((size_t) len); return toRate == 27500.0 ? xstudio::sampledBySp1200 (mono, fromRate, toRate) : xstudio::Band::all (mono, fromRate, toRate);      // la SP-12, por su filtro de entrada
     }
 
     bool writeWav (const File& f, const std::vector<float>& x, double rate, String& err)

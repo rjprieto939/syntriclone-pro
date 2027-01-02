@@ -66,6 +66,8 @@ float drive (float x, float gain) { const float y = x * gain; return std::tanh (
 
 int FxAlgo::find (const char* n) const { for (size_t i = 0; i < params.size(); ++i) if (std::strcmp (params[i].name, n) == 0) return (int) i; return -1; }
 int fxByName (const std::string& n) { const auto& a = fxAlgos(); for (size_t i = 0; i < a.size(); ++i) if (n == a[i].name) return (int) i; return 0; }
+int fxAim (const FxAlgo& a, int i, const std::vector<int>& v) { if (i < 1 || i >= (int) a.params.size() || std::strcmp (a.params[(size_t) i].unit, "%") != 0 || a.rom == 0) return -1; int d = i; while (d >= 0 && std::strncmp (a.params[(size_t) d].name, "DST", 3) != 0) --d; if (d < 0 || d >= (int) v.size()) return -1; const int to = v[(size_t) d]; return to >= 0 && to < d ? to : -1; }
+std::string fxText (const FxAlgo& a, int i, const std::vector<int>& v) { if (i < 0 || i >= (int) v.size()) return {}; const int to = fxAim (a, i, v); if (to < 0) return fxText (a, i, v[(size_t) i]); const auto& p = a.params[(size_t) to]; return fxText (a, to, p.lo + (int) std::lround ((double) v[(size_t) i] * (p.hi - p.lo) / 1000)); }
 std::string fxText (const FxAlgo& a, int i, int x)
 {
     if (i < 0 || i >= (int) a.params.size()) return {}; const auto& p = a.params[(size_t) i]; const std::string u = p.unit; char t[40];

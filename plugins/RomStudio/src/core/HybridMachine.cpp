@@ -1,4 +1,5 @@
 #include "HybridMachine.h"
+#include "../../../common/SpInput.h"
 #include "HybridCurves.h"
 #include <algorithm>
 #include <cmath>
@@ -59,19 +60,7 @@ static int spLate (int sequencer, float swing) { if (sequencer != SeqSp) return 
 static bool onGrid (int tick, int step, float swing) { if (step <= 1) return tick % 6 == 0; const int base = tick / step * step; for (int g : { base - step, base, base + step }) if (g >= 0 && swung (g, step, swing) == tick) return true; return false; }
 
 //------------------------------------------------------------------------------ cada motor guarda el sonido a su manera
-//--- la SP-1200, por su manual de servicio (hojas 14 a 17 del esquema de la placa principal)
-// Lo que oye su convertidor de entrada: un paso bajo eliptico de septimo orden, plano hasta 13,02 kHz (la mitad justa de 26,04) y a pico despues.
-std::vector<float> sampledBySp1200 (const std::vector<float>& x, double rate)
-{
-    if (x.empty() || std::abs (rate - 26040) < 60) return x;      // ya viene de una SP-1200
-    const int over = (double) x.size() > 60 * rate ? 4 : 8; const double fs = 26040.0 * over; constexpr double pi = 3.14159265358979323846, C = 1e-9; const double K = 2 * pi * 13020 / std::tan (pi * 13020 / fs); auto y = resampled (x, rate, fs, 0.95);
-    struct S { double r, rq, hp, bp, lp; }; const S secs[3] = { { 19.1e3, 21.0e3, 107e3, 118e3, 14.7e3 }, { 13.3e3, 43.2e3, 124e3, 402e3, 47.5e3 }, { 12.1e3, 162e3, 6.19e3, 82.5e3, 3.92e3 } };      // R44 R50 R22 R23 R25; R26 R28 R16 R15 R13; R9 R7 R8 R10 R12
-    double b[4][3], a[4][3]; const auto digital = [K] (const double* s, double* z) { z[0] = s[2] * K * K + s[1] * K + s[0]; z[1] = 2 * s[0] - 2 * s[2] * K * K; z[2] = s[2] * K * K - s[1] * K + s[0]; };
-    for (int i = 0; i < 3; ++i) { const auto& q = secs[i]; const double t = q.r * C, d = q.r / q.rq, n[3] = { 1, q.lp * (t * d / q.hp - t / q.bp), q.lp * t * t / q.hp }, e[3] = { 1, t * d, t * t }; digital (n, b[i]); digital (e, a[i]); }
-    { const double t = 31.6e3 * C; b[3][0] = b[3][1] = 1; b[3][2] = 0; a[3][0] = 1 + t * K; a[3][1] = 1 - t * K; a[3][2] = 0; }      // R6 y C51
-    for (int i = 0; i < 4; ++i) { const double g = 1 / a[i][0]; double z1 = 0, z2 = 0; for (auto& v : y) { const double in = v, o = b[i][0] * g * in + z1; z1 = b[i][1] * g * in - a[i][1] * g * o + z2; z2 = b[i][2] * g * in - a[i][2] * g * o; v = (float) o; } }
-    std::vector<float> o (y.size() / (size_t) over); for (size_t i = 0; i < o.size(); ++i) o[i] = y[i * (size_t) over]; return o;
-}
+//--- la SP-1200, por su manual de servicio (hojas 14 a 17 del esquema de la placa principal). Su entrada, en common/SpInput.h
 // Los filtros de los canales 3 a 6: cinco polos (hoja 17), cada canal con sus resistencias. El convertidor sostiene la
 // muestra, asi que entre paso y paso la entrada es constante y la solucion del circuito es exacta, no una aproximacion.
 struct SpFixed { float a[4][5][5], b[4][5]; SpFixed()
@@ -97,7 +86,7 @@ std::vector<float> resampled (const std::vector<float>& x, double from, double t
 void prepare (const Sound& s, int e)
 {
     if (e < 0 || e >= kEngines || s.as[(size_t) e] != nullptr) return; auto r = std::make_shared<Render>(); r->rate = e == EngMpc60 ? 40000 : e == EngSp1200 ? 26040 : e == EngAsr10 ? 29761 : 44100;
-    const auto take = [&] (const std::vector<float>& q) { return e == EngSp1200 ? sampledBySp1200 (q, s.rate) : resampled (q, s.rate, r->rate, e == EngAsr10 ? 0.985 : 0.95); }; auto x = take (s.l), y = take (s.r); float top = 1e-6f;
+    const auto take = [&] (const std::vector<float>& q) { return e == EngSp1200 ? xstudio::sampledBySp1200 (q, s.rate) : resampled (q, s.rate, r->rate, e == EngAsr10 ? 0.985 : 0.95); }; auto x = take (s.l), y = take (s.r); float top = 1e-6f;
     if (e == EngMpc60)      // el realce de grabacion, inverso exacto del filtro con que lee su chip
     {
         constexpr float a = (float) 0x9e227 / (1 << 20), b0 = (float) 0x5b708 / (1 << 20), b1 = (float) 0x645d / (1 << 20), k = 19.0f / 16; for (auto* q : { &x, &y }) { float yp = 0, xp = 0; for (auto& v : *q) { const float z = v; xp = ((z - a * yp) / k - b1 * xp) / b0; yp = z; v = xp; top = std::max (top, std::abs (xp)); } }

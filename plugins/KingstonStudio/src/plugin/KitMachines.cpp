@@ -2,9 +2,15 @@
 #include "SamplerRiddims.h"
 #include "Kits.h"
 #include "MpcDisk.h"
+#include "../../../common/SpInput.h"
 #include <set>
 namespace romwaves
 {
+// un sonido como lo samplea la SP-12: el filtro de entrada de la placa (esquema de la SP-1200, su hermana) y 27,5 kHz; los 12 bits los pone quien lo guarda
+emu::Sample sampledBySp12 (const emu::Sample& s, double seconds)
+{
+    auto f = rid::fit (s, s.rate, seconds); std::vector<float> x (f.l.size()); for (size_t i = 0; i < x.size(); ++i) x[i] = (float) f.l[i] / 32768; x = xstudio::sampledBySp1200 (x, f.rate, 27500); float top = 1; for (float v : x) top = std::max (top, std::abs (v)); f.l.resize (x.size()); for (size_t i = 0; i < x.size(); ++i) f.l[i] = (int16_t) std::lround (x[i] / top * 32767); f.r.clear(); f.rate = 27500; return f;
+}
 bool mpc3000Kit (int kit, const juce::File& disk, juce::String& message, Where* where)
 {
     if (! juce::isPositiveAndBelow (kit, (int) kits::all().size())) { message = "No encuentro ese kit"; return false; } const auto& k = kits::all()[(size_t) kit]; const juce::String title (juce::CharPointer_UTF8 (k.name.c_str()));
@@ -27,7 +33,7 @@ bool sp12Kit (int kit, std::vector<uint8_t>& mem, juce::String& message, Where* 
     std::array<size_t, 2> at {}; double total = 0; for (size_t i = 0; i + 1 < v.size(); ++i) total += v[i].seconds; const double scale = std::min (1.0, 2.34 / std::max (0.1, total)); const auto word = [&mem] (size_t o, int w) { mem[kRam + o * 2] = (uint8_t) w; mem[kRam + o * 2 + 1] = (uint8_t) (w >> 8); }; for (size_t i = 0; i < kBank * 2; ++i) word (i, 0x800);
     for (size_t i = 0; i < v.size(); ++i)
     {
-        auto& x = v[i]; const auto s = kits::load (*x.p); if (s == nullptr) continue; const size_t b = i + 1 == v.size() ? 1 : 0; const auto f = rid::fit (*s, kRate, x.seconds * (b ? 1 : scale)); const size_t n = std::min (f.l.size(), (size_t) 65200 - std::min<size_t> (65200, at[b])); int top = 1; for (size_t q = 0; q < n; ++q) top = std::max (top, std::abs ((int) f.l[q])); x.bank = 6 + b; x.from = at[b]; x.len = n; const size_t fade = std::min (n / 6, (size_t) 300);
+        auto& x = v[i]; const auto s = kits::load (*x.p); if (s == nullptr) continue; const size_t b = i + 1 == v.size() ? 1 : 0; const auto f = sampledBySp12 (*s, x.seconds * (b ? 1 : scale)); const size_t n = std::min (f.l.size(), (size_t) 65200 - std::min<size_t> (65200, at[b])); int top = 1; for (size_t q = 0; q < n; ++q) top = std::max (top, std::abs ((int) f.l[q])); x.bank = 6 + b; x.from = at[b]; x.len = n; const size_t fade = std::min (n / 6, (size_t) 300);
         for (size_t q = 0; q < n; ++q) word (b * kBank + at[b] + q, std::clamp (2048 + (int) std::lround ((double) f.l[q] / top * 2006 * (q + fade >= n ? (double) (n - 1 - q) / (double) fade : 1)), 0, 4095)); at[b] += n;
     }
     // directorio: salida y volumen, tono normal, banco, inicio y largo. Cada uno por una salida distinta

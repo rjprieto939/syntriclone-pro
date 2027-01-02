@@ -1,6 +1,7 @@
 #pragma once
 // Manejo del panel como un usuario (botones, teclas, lectura de la pantalla) para automatizar flujos del
 // sistema operativo real: disquetes con WAV, pruebas de funciones.
+#include "../../../common/Band.h"
 #include "core/Asr10Machine.h"
 #include "core/DiskBuilder.h"
 #include <algorithm>
@@ -23,6 +24,7 @@ namespace asr10
         bool captureRight = false;                   // guardar el canal derecho en vez del izquierdo
         double feedPos = 0.0, feedAcc = 0.0;
         bool feedDone = false;
+        xstudio::Band band;
 
         std::string screen() const
         {
@@ -54,18 +56,12 @@ namespace asr10
             feedAcc -= n;
             if (n <= 0) return;
             std::vector<float> l ((size_t) n);
-            const double step = feed->rate / adc;
+            const double step = feed->rate / adc; band.set (feed->rate, adc);
             const auto len = (double) feed->mono.size();
             for (int i = 0; i < n; ++i)
             {
                 float v = 0.0f;
-                if (feedPos + 1.0 < len)
-                {
-                    const auto i0 = (size_t) feedPos;
-                    const float t = (float) (feedPos - (double) i0);
-                    v = feed->mono[i0] + (feed->mono[i0 + 1] - feed->mono[i0]) * t;
-                    feedPos += step;
-                }
+                if (feedPos + 1.0 < len) { v = band.at (feed->mono.data(), feed->mono.size(), feedPos); feedPos += step; }
                 else feedDone = true;
                 l[(size_t) i] = v;
             }

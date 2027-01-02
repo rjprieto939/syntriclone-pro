@@ -4,6 +4,8 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -75,6 +77,11 @@ int main (int argc, char** argv)
         const auto ready = [&h] { bool ok = true; for (auto& u : h.fx) if (auto* c = u.asr()) ok = c->wait (120) && ok; run (h, 2000); return ok; }; const auto flat = [&h] (int k, const char* name) { h.fx[(size_t) k].choose (fxByName (name), 0); const auto& p = fxAlgos()[(size_t) h.fx[(size_t) k].algo()].params; for (size_t i = 0; i < p.size(); ++i) if (std::strstr (p[i].name, "GAIN") || std::strstr (p[i].name, "TRIM") || std::strstr (p[i].name, " MIX")) h.fx[(size_t) k].set ((int) i, 0); };
         flat (0, "PARAM EQ"); flat (1, "PARAM EQ"); h.fx[1].on = false; check (ready(), "ASR: los dos efectos cargan con su sistema");
         for (const char* name : { "RUMBLE FILTR", "44KHZ DELAYS", "DUAL DELAYS" }) { flat (0, name); check (ready(), name); double worst = 0; for (double hz : { 200.0, 1000.0, 5000.0, 11000.0 }) { double v[3]; for (int k = 0; k < 3; ++k) { auto p = padOf (tone (hz, 1)); p.p[PFx1] = (float) k * 50; h.setPad (0, p); h.play (0, 127); const auto x = run (h, 30000); v[k] = level (x, hz, 8000, 16384); h.silence(); run (h, 3000); } for (int k = 1; k < 3; ++k) worst = std::max (worst, std::abs (v[k] - v[0])); } check (worst < 0.6, "  plano, a medias y entero suena igual que sin el (dB)", worst); }
+        {      // la rueda y la presion, por la modulacion de la propia maquina
+            h.fx[0].choose (fxByName ("RUMBLE FILTR"), 0); auto& u = h.fx[0]; const auto& q = fxAlgos()[(size_t) u.algo()]; u.set (q.find ("BUS1 MIX"), 99); u.set (q.find ("HIGH PASS FC"), 4); u.set (q.find ("LOW PASS FC"), 29); u.set (q.find ("FILTER GAIN"), 0); u.set (q.find ("DST1"), 5); u.set (q.find ("MIN1"), 200); u.set (q.find ("MAX1"), 500); double v[3];
+            for (int k = 0; k < 3; ++k) { u.set (q.find ("MOD SRC1"), k == 2 ? 3 : 1); h.wheel = k == 1 ? 1.0f : 0.0f; h.pressure (k == 2 ? 1.0f : 0.0f); ready(); for (int i = 0; i < 60; ++i) { run (h, 441); std::this_thread::sleep_for (std::chrono::milliseconds (10)); } auto p = padOf (tone (500, 1, 44100, 0.05f)); p.p[PFx1] = 100; h.setPad (0, p); h.play (0, 127); v[k] = level (run (h, 30000), 500, 8000, 16384); h.silence(); run (h, 3000); }
+            check (std::abs (v[1] - v[0] - 28.8) < 1 && std::abs (v[2] - v[1]) < 1, "ASR: la rueda y la presion mueven el valor elegido (dB)", v[1] - v[0]); h.wheel = 0; h.pressure (0);
+        }
         h.fxSeries = true; h.fx[1].on = true; flat (0, "MULTITAP DDL"); flat (1, "DUAL DELAYS"); check (ready(), "ASR: en serie"); double worst = 0; for (double hz : { 500.0, 3000.0 }) { double v[2]; for (int k = 0; k < 2; ++k) { auto p = padOf (tone (hz, 1)); p.p[PFx1] = (float) k * 50; p.p[PFx2] = (float) k * 30; h.setPad (0, p); h.play (0, 127); const auto x = run (h, 30000); v[k] = level (x, hz, 8000, 16384); h.silence(); run (h, 3000); } worst = std::max (worst, std::abs (v[1] - v[0])); } check (worst < 0.6, "  sin peine (dB)", worst); h.fxSeries = false;
     }
     std::printf (bad ? "%d MAL\n" : "TODO BIEN\n", bad); return bad;
