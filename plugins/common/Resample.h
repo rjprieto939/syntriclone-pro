@@ -9,9 +9,9 @@ namespace xstudio
 template <int Channels> class Resample
 {
 public:
-    void prepare (double in, double out)
+    void prepare (double in, double out, double edge = 0.94, int taps = 16)
     {
-        ratio = in / out; const double cut = std::min (1.0, out / in) * 0.94; half = int (std::ceil (16 / cut)); table.assign (size_t ((half * 2) * (kPhases + 1)), 0.0f);
+        ratio = in / out; const double cut = std::min (1.0, out / in) * edge; half = int (std::ceil (taps / cut)); table.assign (size_t ((half * 2) * (kPhases + 1)), 0.0f);
         for (int p = 0; p <= kPhases; ++p)
         {
             double sum = 0; for (int i = 0; i < half * 2; ++i) { const double d = i - half + 1 - double (p) / kPhases, w = 0.5 + 0.5 * std::cos (kPi * std::clamp (d / half, -1.0, 1.0)), v = (std::abs (d) < 1e-9 ? cut : std::sin (kPi * d * cut) / (kPi * d)) * w; table[size_t (p * half * 2 + i)] = float (v); sum += v; }

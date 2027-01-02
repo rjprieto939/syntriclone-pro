@@ -10,13 +10,13 @@
 
 namespace hybrid
 {
-enum Engine { EngMpc60 = 0, EngMpc3000, EngMpc2000, EngSp1200, kEngines }; enum Seq { SeqMpc = 0, SeqAsr, SeqSp, kSeqs };
+enum Engine { EngMpc60 = 0, EngMpc3000, EngMpc2000, EngSp1200, EngAsr10, EngAsr44, kEngines }; enum Seq { SeqMpc = 0, SeqAsr, SeqSp, kSeqs };
 const char* engineName (int); const char* seqName (int);
 constexpr int kPpq = 96, kPads = 64, kTracks = 64, kSequences = 99, kSlots = 8, kBuses = 2 + 12 + 6;      // buses: mezcla, FX1 y FX2 (tres buses cada uno, como la ASR) y salidas 3-8
 constexpr double kRate = 44100;
 
 //--- sonidos
-struct Render { double rate = 44100; std::vector<int16_t> l, r; };      // el sonido tal como lo guarda cada maquina
+struct Render { double rate = 44100; std::vector<int16_t> l, r; float gain = 1; };      // el sonido tal como lo guarda cada maquina
 struct Sound { std::string name, category; double rate = 44100; std::vector<float> l, r; float root = 60, bpm = 0; int start = 0, end = 0, loop = -1; std::vector<int> slices; mutable std::array<std::shared_ptr<const Render>, kEngines> as; double seconds() const { return (double) l.size() / rate; } };
 using SoundPtr = std::shared_ptr<const Sound>;
 void prepare (const Sound&, int engine);      // hace la version de ese motor (hilo de mensajes)
@@ -66,7 +66,7 @@ public:
     //--- edicion de la secuencia
     int tracks() const { int n = sequencer == SeqAsr ? 8 : kTracks; if (n < kTracks) for (int t = kTracks; --t >= n;) { const auto& x = seq[(size_t) seqNow].track[(size_t) t]; if (! x.ev.empty() || x.slot >= 0) return t + 1; } return n; }      // la ASR lleva 8; si lo abierto trae mas, no se esconden
     Sequence& now() { return seq[(size_t) seqNow]; } Track& track() { return now().track[(size_t) trackNow]; }
-    void quantize (Track&, int step, float sw); void reswing (float from, float to); void toggle (int track, int pad, int step16, int vel); void sort (Track&);
+    void quantize (Track&, int step, float sw); void toggle (int track, int pad, int step16, int vel); void sort (Track&);
     void remember (int sequence = -1); bool undo(); bool redo(); int undoable() const { return (int) past.size(); }      // remember: antes de cambiar la secuencia
     void copySequence (int from, int to, const std::string& name); void copyTrack (int fromSeq, int fromTrack, int toSeq, int toTrack); bool copyBars (int from, int first, int last, int to, int after); void setBars (int bars, bool repeat); void setSignature (int num, int den);      // copias enteras, con sus mutes; cada secuencia guarda los suyos
     //--- sampleo
@@ -75,7 +75,7 @@ public:
     std::vector<SoundPtr> kept; void keep (const SoundPtr& s) { if (s != nullptr) kept.push_back (s); } void tidyInto (std::vector<SoundPtr>& out); void silenceNow() { for (auto& v : voice) v.on = false; for (auto& h : held) h.on = false; for (auto& h : heldKey) h.on = false; } void undoClear() { past.clear(); future.clear(); } void copySettings (const Machine&);      // tidyInto: los que ya no usa nadie, para soltarlos fuera del audio
     static Eq3 eqOf (const Pad&); static void eqTo (Pad&, const Eq3&); void setPad (int i, Pad p); void reset();
 private:
-    struct Voice { bool on = false, gateOn = true, oneShot = true; int e = 0, pad = 0, key = 0, track = -1, slot = 0; uint32_t age = 0; const Render* r = nullptr; double pos = 0, step = 1, end = 0, loop = -1; int64_t left = -1; float vel = 1, gl = 0, gr = 0; float amp = 0, attack = 0, fall = 0, choke = 0; int stage = 0; double decayAt = 0; float fenv = 0, fatt = 0, fdec = 0, famt = 0, cutoff = 1, reso = 0; int fstage = 0; float s[2][6] {}; int32_t z[2] {}; float zf[2] {}, env = 1, g[kBuses] {}, want[kBuses] {}; int age32 = 0; float cf = 0, q = 0; float peak = 0; bool eqOn = false; Biquad eq[3]; int hold = 0; float held[2] {}; };
+    struct Voice { bool on = false, gateOn = true, oneShot = true; int e = 0, pad = 0, key = 0, track = -1, slot = 0; uint32_t age = 0; const Render* r = nullptr; double pos = 0, step = 1, end = 0, loop = -1, first = 0; int64_t left = -1; float vel = 1, gl = 0, gr = 0; float amp = 0, attack = 0, fall = 0, choke = 0; int stage = 0; double decayAt = 0; float fenv = 0, fatt = 0, fdec = 0, famt = 0, cutoff = 1, reso = 0; int fstage = 0; float s[2][6] {}, out[2][5] {}, pole[2] {}; int32_t z[2] {}; float zf[2] {}, env = 4.08f, g[kBuses] {}, want[kBuses] {}; int age32 = 0; float cf = 0, q = 0; float peak = 0; bool eqOn = false; Biquad eq[3]; int hold = 0; float held[2] {}; };
     std::array<Voice, 32> voice; uint32_t clock = 0; std::array<xstudio::Resample<kBuses>, kEngines> conv; std::array<int, kEngines> tail {}; void renderEngine (int e, float* bus); void voiceStep (Voice&, float* bus); void gains (Voice&); bool anySolo = false;
     double frac = 0; int lastTick = -1; double repeatClock = 0; int freeTick = 0, repTick = 0; void repeatHeld (int t, bool inSequence); void sequencerTick (int tick); void clockTick(); void wrap(); int click = 0; float clickHz = 1000, clickPhase = 0; void click_ (bool down) { click = 1400; clickHz = down ? 1760.0f : 1175.0f; clickPhase = 0; }
     struct Held { bool on = false; int vel = 100, key = 0, var = 0, val = 64; bool keys = false; int tick = 0, out = 0, slot = -1; size_t at = 0; }; std::array<Held, kPads> held; std::array<Held, 128> heldKey; struct Ring { int slot, note, end, track; bool on; }; std::array<Ring, 64> ring {}; void ringOff (bool all); float press = 0;
@@ -84,7 +84,7 @@ private:
 };
 //--- herramientas de onda (fuera del hilo de audio)
 std::vector<int> transients (const Sound&, int most, float sensitivity); std::vector<int> equalSlices (const Sound&, int n); std::shared_ptr<Sound> trimmed (const Sound&, int from, int to); std::shared_ptr<Sound> edited (const Sound&, const std::string& what, float amount = 0);      // "normalizar", "invertir", "fundido", "estirar" (amount: proporcion), "mono", "recortar"
-std::vector<float> resampled (const std::vector<float>&, double from, double to);
+std::vector<float> resampled (const std::vector<float>&, double from, double to, double edge = 0.95);
 //--- archivos: SND de la MPC60, MPC3000 y MPC2000, SET y PGM; imagenes de disquete (IMG/HFE con formato DOS)
 struct Loaded { std::vector<std::shared_ptr<Sound>> sounds; std::vector<std::string> wanted; std::shared_ptr<Program> program; std::string error; };
 Loaded readAkai (const std::string& name, const std::vector<uint8_t>& data, const std::function<std::shared_ptr<Sound> (const std::string&)>& find = {});

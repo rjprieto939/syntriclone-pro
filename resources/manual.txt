@@ -533,12 +533,16 @@ En una pista de VST, SHIFT + KEYS abre 16 LEVELS. Toca la nota que quieras.
 - **DO IT**: esa nota en los 16 pads, con 16 fuerzas o 16 alturas.
 - **TO KEYS**: la graba en un pad y una pista nuevos. Queda afinada por todo el teclado.
 ## Motores y secuenciadores
-Se cambian en MAIN, en Motor y Sec, aunque esté sonando.
+Se cambian en MAIN, en Motor y Sec, aunque esté sonando. Las notas nuevas salen ya con el otro motor.
 |Motor|Cómo suena
-|MPC60|40 kHz y 12 bits, con su realce. El filtro solo actúa si bajas Cutoff
-|3000|44.1 kHz y 16 bits, filtro resonante de 2 polos por voz
-|2000XL|44.1 kHz y 16 bits, más limpia al afinar
-|SP1200|26 kHz y 12 bits. Canales 1 y 2 con filtro que se cierra, 3 a 6 con filtro fijo, 7 y 8 sin filtro
+|MPC60|40 kHz y 12 bits, con su realce. Sin interpolar, como su chip. 16 voces
+|3000|44.1 kHz y 16 bits, filtro resonante de 2 polos por voz. 32 voces
+|2000XL|El mismo chip de sonido que la 3000. 32 voces
+|SP1200|26.04 kHz y 12 bits. Un sonido por canal y ocho canales
+|ASR-10|29.8 kHz y 16 bits, 31 voces. El más redondo de los dos de la ASR
+|ASR 44K|La ASR-10 en su modo de 44.1 kHz, con 23 voces
+- **Sec trae su Motor**: con Sec en ASR-10 suena la ASR-10, y con SP-1200, la SP-1200. Si quieres mezclarlos, cambia Motor después.
+- **Canales de la SP-1200**: 1 y 2 tienen un filtro que se abre con cada golpe y se cierra solo. 3, 4, 5 y 6 cortan en 8, 9.7, 11.6 y 13.1 kHz. 7 y 8 salen sin filtro. El canal de cada pad se elige en PROGRAM.
 - **MPC**: corrige al grabar. Swing de 50 a 75 %; 66 % es tresillo.
 - **ASR-10**: 8 pistas. Graba tal cual y cuantizas después: cursor en Quant., MENU y DO IT.
 - **SP-1200**: su AUTO CORRECT y sus seis swings.

@@ -28,7 +28,8 @@ public:
     void getStateInformation (juce::MemoryBlock&) override; void setStateInformation (const void*, int) override; int getNumPrograms() override { return 1; }
     //--- lo que pide el panel (hilo de mensajes)
     void open (const HybridLibrary::Node&, int pad = -1, std::function<void (juce::String)> done = {});      // un programa entero o, si es un sonido, a ese pad
-    void audition (const juce::File&); void setEngine (int); void setSound (int pad, std::shared_ptr<hybrid::Sound>, bool keepSettings = false); hybrid::SoundPtr soundAt (int pad); void edit (const juce::String& what, float amount = 0); void changeSound (const std::function<void (hybrid::Sound&)>&); void chop (const std::vector<int>&, int firstPad); bool undoSound();
+    void audition (const juce::File&); int engineWanted = 0, lastMpc = 1; void pickSequencer (int s);      // el secuenciador trae su motor: la ASR-10 suena como la ASR-10 (Motor se puede cambiar aparte)
+    void setEngine (int); void setSound (int pad, std::shared_ptr<hybrid::Sound>, bool keepSettings = false); hybrid::SoundPtr soundAt (int pad); void edit (const juce::String& what, float amount = 0); void changeSound (const std::function<void (hybrid::Sound&)>&); void chop (const std::vector<int>&, int firstPad); bool undoSound();
     void hit (int pad, float v), lift (int pad), keyDown (int key, float v), keyUp (int key); void transport (int what); enum { TStop, TPlay, TStart, TRec, TOver };
     void arm(), stopSampling(); juce::String sampleText(); int inputPair = 0; void clearAll(); void newKit(); void separate (const juce::File& song, std::function<void (juce::String, juce::File)> done); std::atomic<bool> separating { false };      // stems (voz, bateria, bajo...) con el motor de Xtraker; sin archivo, el sonido del pad elegido
    
