@@ -21,11 +21,19 @@ struct Sinc8 { float t[4096][8]; Sinc8() { for (int p = 0; p < 4096; ++p) { floa
 const Sinc8& sinc8() { static const Sinc8 s; return s; }
 float hz (float cutoff) { return 30.0f * std::pow (2.0f, std::clamp (cutoff, 0.0f, 1.0f) * 9.4f); }
 template <size_t N> float along (const uint16_t (&t)[N], float at) { const float x = std::clamp (at, 0.0f, 1.0f) * (float) (N - 1); const size_t i = std::min ((size_t) x, N - 2); return (float) t[i] + ((float) t[i + 1] - (float) t[i]) * (x - (float) i); }
+float otto (float at) { const float v = at; const int x = (int) v; return std::ldexp ((float) (256 + ((x >> 4) & 255)) / 512, (x >> 12) - 15); }      // el volumen del OTTO, de su registro
 // la fuerza del golpe: lineal en las MPC y la SP (en la MPC3000, su sistema escribe fuerza x 0x81 en el volumen del chip); en la ASR, por su curva de volumen
 float strength (int e, float f)
 {
     if (e < EngAsr10) return f; const auto amp = [] (size_t i) { const int v = curves::asrVolume[i]; return std::ldexp ((float) (256 + ((v >> 4) & 255)) / 512, (v >> 12) - 15); }; const float x = f * 99; const size_t i = std::min ((size_t) x, (size_t) 98); return f <= 0 ? 0 : (amp (i) + (amp (i + 1) - amp (i)) * (x - (float) i)) / amp (99);
 }
+}
+// el nivel de un pad (80 = 1) y su panorama, medidos en cada maquina. En las MPC (DRUM MIX de la MPC60 y MIXER de la MPC3000) el nivel es lineal y el panorama de potencia constante: 255 x seno y coseno.
+// En la ASR, sus tablas WS VOLUME y PAN. En la SP-1200 lo decide una PROM cuyo contenido no esta en el manual: se queda una curva suave, y no tiene panorama (cada canal, una salida)
+float padLevel (int e, float level) { if (e <= EngMpc2000) return level / 80; if (e >= EngAsr10) { if (level <= 0) return 0; const float x = level / 100 * 99; const size_t i = std::min ((size_t) x, (size_t) 98); const float a = otto (curves::asrVolume[i]), b = otto (curves::asrVolume[i + 1]); return (a + (b - a) * (x - (float) i)) * std::min (1.0f, level) / otto (curves::asrVolume[79]); } return level * level / 6400; }
+static void padPan (int e, float pan, float& l, float& r)
+{
+    if (e <= EngMpc2000) { const float x = (pan + 1) * kPi / 4; l = 1.41421356f * std::cos (x); r = 1.41421356f * std::sin (x); if (l < 1e-6f) l = 0; } else if (e >= EngAsr10) { const int k = std::clamp ((int) std::lround (pan * 99), -99, 99); const float c = otto (curves::asrPan[99]); l = otto (curves::asrPan[99 - k]) / c; r = otto (curves::asrPan[99 + k]) / c; } else { l = std::min (1.0f, 1 - pan); r = std::min (1.0f, 1 + pan); }
 }
 // el corte como lo escribe cada maquina: 0-100 en la MPC3000 y la 2000XL, 0-150 en la ASR-10; la MPC60 y la SP-1200 no tienen ese mando y va en hercios
 std::string cutoffText (int e, float v) { if (e == EngMpc3000 || e == EngMpc2000) return std::to_string ((int) std::lround (v)); if (e == EngAsr10 || e == EngAsr44) return std::to_string ((int) std::lround (v * 1.5f)); if (v > 98.5f) return "abierto"; const float f = hz (v / 100); char t[24]; if (f >= 1000) std::snprintf (t, sizeof (t), "%.1f kHz", f / 1000); else std::snprintf (t, sizeof (t), "%d Hz", (int) std::lround (f)); return t; }
@@ -126,7 +134,7 @@ void Machine::release (int i, int key) { for (auto& f : fx) if (auto* c = f.asr(
 std::array<float, 3> Machine::shares (float a, float b) const { const bool x = fx[0].whole(), y = fx[1].whole(); if (x && y) { if (fxSeries) { b *= 1 - a; return { a, b, 1 - a - b }; } const float s = std::max (1.0f, a + b); return { a / s, b / s, std::max (0.0f, 1 - a - b) }; } return { a, b, x ? 1 - a : y ? 1 - b : 1.0f }; }
 void Machine::gains (Voice& v)
 {
-    const auto& p = program.pad[(size_t) v.pad]; std::fill (v.want, v.want + kBuses, 0.0f); if (p.mute || (anySolo && ! p.solo)) return; float l = p.p[PLevel] / 80, pan = p.p[PPan] / 50; l *= l; if (v.track >= 0) { const auto& t = now().track[(size_t) v.track]; l *= t.level; pan = std::clamp (pan + t.pan, -1.0f, 1.0f); } const float a = l * v.vel * v.gl * std::min (1.0f, 1 - pan) * 0.7f, b = l * v.vel * v.gr * std::min (1.0f, 1 + pan) * 0.7f;
+    const auto& p = program.pad[(size_t) v.pad]; std::fill (v.want, v.want + kBuses, 0.0f); if (p.mute || (anySolo && ! p.solo)) return; float l = padLevel (v.e, p.p[PLevel]), pan = p.p[PPan] / 50, wl, wr; if (v.track >= 0) { const auto& t = now().track[(size_t) v.track]; l *= t.level; pan = std::clamp (pan + t.pan, -1.0f, 1.0f); } padPan (v.e, pan, wl, wr); const float a = l * v.vel * v.gl * wl * 0.7f, b = l * v.vel * v.gr * wr * 0.7f;
     const auto share = shares (p.p[PFx1] / 100, p.p[PFx2] / 100); const float dry = share[2]; for (int k = 0; k < 2; ++k) { const float s = share[(size_t) k]; const int bus = 2 + k * 6 + (std::clamp ((int) p.p[(size_t) (PBus1 + k)], 1, 3) - 1) * 2; v.want[bus] = a * s; v.want[bus + 1] = b * s; } const int out = (int) p.p[POut], at = out > 0 ? 14 + (out - 1) * 2 : 0; v.want[at] = a * dry; v.want[at + 1] = b * dry;
 }
 void Machine::voiceStep (Voice& v, float* bus)

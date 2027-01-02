@@ -11,7 +11,7 @@
 namespace hybrid
 {
 enum Engine { EngMpc60 = 0, EngMpc3000, EngMpc2000, EngSp1200, EngAsr10, EngAsr44, kEngines }; enum Seq { SeqMpc = 0, SeqAsr, SeqSp, kSeqs };
-std::string cutoffText (int engine, float percent); const char* engineName (int); const char* seqName (int);
+float padLevel (int engine, float level); std::string cutoffText (int engine, float percent); const char* engineName (int); const char* seqName (int);
 constexpr int kPpq = 96, kPads = 64, kTracks = 64, kSequences = 99, kSlots = 8, kBuses = 2 + 12 + 6;      // buses: mezcla, FX1 y FX2 (tres buses cada uno, como la ASR) y salidas 3-8
 constexpr double kRate = 44100;
 
